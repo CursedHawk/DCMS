@@ -52,6 +52,23 @@ namespace Dcms.Shared.Data.Migrations.Sites
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<int?>("StaticBundleFileCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StaticBundleKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("StaticBundleName")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<long?>("StaticBundleSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("StaticBundleUploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
