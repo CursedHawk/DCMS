@@ -32,6 +32,9 @@ namespace Dcms.Shared.Data.Migrations.Chat
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsSandbox")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("LastMessageAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -51,7 +54,7 @@ namespace Dcms.Shared.Data.Migrations.Chat
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "Status", "LastMessageAt");
+                    b.HasIndex("TenantId", "IsSandbox", "Status", "LastMessageAt");
 
                     b.ToTable("conversations", "chat");
                 });
@@ -70,6 +73,9 @@ namespace Dcms.Shared.Data.Migrations.Chat
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsSandbox")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -87,7 +93,7 @@ namespace Dcms.Shared.Data.Migrations.Chat
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "ConversationId", "SentAt");
+                    b.HasIndex("TenantId", "IsSandbox", "ConversationId", "SentAt");
 
                     b.ToTable("messages", "chat");
                 });
