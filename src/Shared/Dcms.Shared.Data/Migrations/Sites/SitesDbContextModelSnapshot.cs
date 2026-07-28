@@ -42,6 +42,17 @@ namespace Dcms.Shared.Data.Migrations.Sites
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("GitDefaultBranch")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("GitProvisionedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GitRepoFullName")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -104,6 +115,10 @@ namespace Dcms.Shared.Data.Migrations.Sites
                     b.Property<string>("Error")
                         .HasColumnType("text");
 
+                    b.Property<string>("GitCommitSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("LogObjectKey")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -124,6 +139,48 @@ namespace Dcms.Shared.Data.Migrations.Sites
                     b.HasIndex("SiteId", "CreatedAt");
 
                     b.ToTable("site_builds", "sites");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Sites.SiteDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BaseSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Branch")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "SiteId", "UserId", "Branch")
+                        .IsUnique();
+
+                    b.ToTable("site_drafts", "sites");
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.Sites.SiteBuild", b =>
