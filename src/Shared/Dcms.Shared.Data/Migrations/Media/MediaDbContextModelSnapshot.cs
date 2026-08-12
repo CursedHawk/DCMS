@@ -53,6 +53,9 @@ namespace Dcms.Shared.Data.Migrations.Media
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<Guid?>("FolderId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("MetadataJson")
                         .IsRequired()
                         .HasColumnType("jsonb");
@@ -85,7 +88,39 @@ namespace Dcms.Shared.Data.Migrations.Media
 
                     b.HasIndex("TenantId", "Category");
 
+                    b.HasIndex("TenantId", "FolderId");
+
                     b.ToTable("media_assets", "media");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Media.MediaFolder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ParentId");
+
+                    b.ToTable("media_folders", "media");
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.Media.MediaVariant", b =>
