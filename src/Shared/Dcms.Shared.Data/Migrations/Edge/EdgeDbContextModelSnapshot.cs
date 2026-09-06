@@ -90,6 +90,9 @@ namespace Dcms.Shared.Data.Migrations.Edge
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<Guid?>("ManagedCertificateId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("NotAfter")
                         .HasColumnType("timestamp with time zone");
 
@@ -109,6 +112,10 @@ namespace Dcms.Shared.Data.Migrations.Edge
                     b.Property<int>("Source")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<string[]>("SubjectAlternativeNames")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -117,9 +124,77 @@ namespace Dcms.Shared.Data.Migrations.Edge
                     b.HasIndex("Hostname")
                         .IsUnique();
 
+                    b.HasIndex("ManagedCertificateId")
+                        .IsUnique()
+                        .HasFilter("\"ManagedCertificateId\" IS NOT NULL");
+
                     b.HasIndex("NotAfter");
 
+                    b.HasIndex("SubjectAlternativeNames");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SubjectAlternativeNames"), "gin");
+
                     b.ToTable("certificates", "edge");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Edge.EdgeManagedCertificate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<string[]>("Identifiers")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("managed_certificates", "edge");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Edge.EdgeManagedCertificateAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AttemptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Identifiers")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("ManagedCertificateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ManagedCertificateId", "AttemptedAt");
+
+                    b.ToTable("managed_certificate_attempts", "edge");
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.Edge.EdgeRoute", b =>
@@ -182,6 +257,15 @@ namespace Dcms.Shared.Data.Migrations.Edge
                     b.HasKey("Id");
 
                     b.ToTable("data_protection_keys", "edge");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Edge.EdgeManagedCertificateAttempt", b =>
+                {
+                    b.HasOne("Dcms.Shared.Data.Edge.EdgeManagedCertificate", null)
+                        .WithMany()
+                        .HasForeignKey("ManagedCertificateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
