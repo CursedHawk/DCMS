@@ -158,6 +158,9 @@ namespace Dcms.Shared.Data.Migrations.Edge
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<DateTimeOffset?>("ReissueRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -186,6 +189,11 @@ namespace Dcms.Shared.Data.Migrations.Edge
 
                     b.Property<Guid>("ManagedCertificateId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("ReachedCa")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("Succeeded")
                         .HasColumnType("boolean");
