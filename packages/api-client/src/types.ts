@@ -39,6 +39,18 @@ export interface PagedResult<T = Record<string, unknown>> {
 export interface ListParams {
   page?: number;
   pageSize?: number;
+  /** Only items carrying this tag (case-insensitive). See `listTags()` for what exists. */
+  tag?: string;
+  /** Restrict the tag match to one field, for content types with more than one tag list. */
+  tagField?: string;
+}
+
+/** Query and body for `HttpCore.call`, the primitive every generated operation is built on. */
+export interface CallOptions {
+  /** Appended as a query string; `undefined` and `null` values are dropped. */
+  query?: Record<string, string | number | boolean | null | undefined>;
+  /** Sent as JSON. */
+  body?: unknown;
 }
 
 /**
@@ -105,4 +117,65 @@ export interface ChatMessage {
   sender: string;
   body: string;
   sentAt: string;
+}
+
+/** What `POST /api/{slug}/forms/{name}` answers with (HTTP 202). */
+export interface SubmissionResult {
+  submissionId: string;
+  message?: string;
+}
+
+/** One entry of `GET /api/tags`. */
+export interface TagIndexEntry {
+  tag: string;
+  count: number;
+  occurrences: { instance: string; contentType: string; field: string; count: number; url: string }[];
+}
+
+export interface TagIndex {
+  items: TagIndexEntry[];
+  totalCount: number;
+}
+
+/**
+ * A content collection this tenant publishes — one content type of one plugin instance.
+ *
+ * <p>Emitted by the generator as `collections` so a page can be written against whatever the
+ * tenant has, rather than against slugs somebody has to look up. The `*Field` hints name which
+ * field of `data` plays which role; each is absent when the content type has no such field.</p>
+ */
+export interface CollectionInfo {
+  /** Plugin instance slug — the first path segment of its delivery URL. */
+  instance: string;
+  contentType: string;
+  /** The instance's name, as the tenant admin wrote it. */
+  label: string;
+  /** What the tenant admin says this instance is for. */
+  description: string;
+  titleField?: string;
+  summaryField?: string;
+  /** A media field holding an image asset id; resolve with `api.media.url(id, variant)`. */
+  imageField?: string;
+  /** Long-form text; `bodyFormat` says how to render it. */
+  bodyField?: string;
+  bodyFormat?: 'richtext' | 'markdown' | 'text';
+  dateField?: string;
+}
+
+export type FormFieldType = 'text' | 'email' | 'date' | 'number' | 'textarea' | 'checkbox';
+
+export interface FormFieldInfo {
+  name: string;
+  label: string;
+  type: FormFieldType;
+  required: boolean;
+  maxLength?: number;
+}
+
+/** A visitor form configured in a Forms plugin instance, emitted by the generator as `forms`. */
+export interface FormInfo {
+  instance: string;
+  name: string;
+  title: string;
+  fields: FormFieldInfo[];
 }

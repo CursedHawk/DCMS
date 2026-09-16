@@ -14,6 +14,7 @@
  */
 import type {
   AnalyticsEvent,
+  CallOptions,
   ChatMessage,
   ContentItem,
   ListParams,
@@ -21,6 +22,8 @@ import type {
   PagedResult,
   SearchParams,
   SearchResult,
+  SubmissionResult,
+  TagIndex,
   TenantClientOptions,
   VisitorCredentials,
   VisitorProfile,
@@ -64,6 +67,19 @@ export interface HttpCore {
   chatHistory(slug: string, conversationId: string): Promise<ChatMessage[]>;
   /** A typed list/get pair for one content type — usable without codegen. */
   content<T = Record<string, unknown>>(slug: string, contentType: string): ContentResolver<T>;
+  /** Submit a visitor form of a Forms instance. */
+  submitForm<TBody = Record<string, unknown>>(
+    slug: string,
+    formName: string,
+    body: TBody,
+  ): Promise<SubmissionResult>;
+  /** The tags this tenant's published content carries, and where. */
+  listTags(params?: { contentType?: string; field?: string }): Promise<TagIndex>;
+  /**
+   * Any operation in the tenant's OpenAPI document. The generated client builds every operation
+   * that has no dedicated helper out of this, so it is also the way to reach one by hand.
+   */
+  call<T>(method: string, path: string, options?: CallOptions): Promise<T>;
   /** Escape hatch for endpoints not covered by a helper. */
   request<T>(path: string, init?: RequestInit): Promise<T>;
 }
@@ -105,10 +121,13 @@ export function createHttpCore(options: TenantClientOptions = {}): HttpCore {
       const body = await safeBody(response);
       throw new ApiError(response.status, full, `${init?.method ?? 'GET'} ${path} failed: ${response.status}`, body);
     }
-    if (response.status === 204 || response.status === 202) {
+    if (response.status === 204) {
       return undefined as T;
     }
-    return (await response.json()) as T;
+    // Read as text, not json(): a 202 is sometimes a bare acknowledgement (an analytics beacon)
+    // and sometimes carries a result (a form submission), and only the body can say which.
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   async function jsonPost<T>(path: string, body: unknown): Promise<T> {
@@ -119,12 +138,34 @@ export function createHttpCore(options: TenantClientOptions = {}): HttpCore {
     });
   }
 
+  function withQuery(path: string, query?: CallOptions['query']): string {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null) search.set(key, String(value));
+    }
+    const qs = search.toString();
+    return qs ? `${path}?${qs}` : path;
+  }
+
+  function call<T>(method: string, path: string, options: CallOptions = {}): Promise<T> {
+    const upper = method.toUpperCase();
+    const init: RequestInit = { method: upper };
+    if (options.body !== undefined) {
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(options.body);
+    }
+    return request<T>(withQuery(path, options.query), init);
+  }
+
   function doList<T>(slug: string, contentType: string, params?: ListParams): Promise<PagedResult<T>> {
-    const query = new URLSearchParams();
-    if (params?.page != null) query.set('page', String(params.page));
-    if (params?.pageSize != null) query.set('pageSize', String(params.pageSize));
-    const qs = query.toString();
-    return request<PagedResult<T>>(`/api/${slug}/${contentType}${qs ? `?${qs}` : ''}`);
+    return request<PagedResult<T>>(
+      withQuery(`/api/${slug}/${contentType}`, {
+        page: params?.page,
+        pageSize: params?.pageSize,
+        tag: params?.tag,
+        tagField: params?.tagField,
+      }),
+    );
   }
 
   function doGet<T>(slug: string, contentType: string, itemSlug: string): Promise<ContentItem<T>> {
@@ -163,6 +204,13 @@ export function createHttpCore(options: TenantClientOptions = {}): HttpCore {
     chatHistory(slug: string, conversationId: string): Promise<ChatMessage[]> {
       return request<ChatMessage[]>(`/api/${slug}/chat/conversations/${conversationId}/messages`);
     },
+    submitForm<TBody>(slug: string, formName: string, body: TBody): Promise<SubmissionResult> {
+      return jsonPost<SubmissionResult>(`/api/${slug}/forms/${encodeURIComponent(formName)}`, body);
+    },
+    listTags(params?: { contentType?: string; field?: string }): Promise<TagIndex> {
+      return request<TagIndex>(withQuery('/api/tags', params));
+    },
+    call,
     request,
   };
 }
