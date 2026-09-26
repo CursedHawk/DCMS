@@ -17,7 +17,7 @@ namespace Dcms.Shared.Data.Migrations.Cms
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -106,6 +106,10 @@ namespace Dcms.Shared.Data.Migrations.Cms
 
                     b.HasIndex("TenantId", "PluginInstanceId", "ContentType", "Slug")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "PluginInstanceId", "ContentType", "UpdatedAt", "Id")
+                        .IsDescending(false, false, false, true, true)
+                        .HasDatabaseName("ix_content_items_collection_recent");
 
                     b.ToTable("content_items", "cms");
                 });
