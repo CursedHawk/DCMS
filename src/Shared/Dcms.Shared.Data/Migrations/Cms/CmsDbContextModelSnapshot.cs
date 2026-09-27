@@ -184,6 +184,62 @@ namespace Dcms.Shared.Data.Migrations.Cms
                     b.ToTable("content_versions", "cms");
                 });
 
+            modelBuilder.Entity("Dcms.Shared.Data.Cms.PluginDatum", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Collection")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("InstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("PluginId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DataJson");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("DataJson"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("DataJson"), new[] { "jsonb_path_ops" });
+
+                    b.HasIndex("TenantId", "PluginId", "InstanceId", "Collection", "Key")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "PluginId", "InstanceId", "Collection", "Key"), false);
+
+                    b.ToTable("plugin_data", "plugins");
+                });
+
             modelBuilder.Entity("Dcms.Shared.Data.Cms.PluginInstance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -237,6 +293,43 @@ namespace Dcms.Shared.Data.Migrations.Cms
                         .IsUnique();
 
                     b.ToTable("plugin_instances", "plugins");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Cms.PluginSecret", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ciphertext")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("PluginId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "InstanceId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("plugin_secrets", "plugins");
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.Cms.ScheduledPublish", b =>
