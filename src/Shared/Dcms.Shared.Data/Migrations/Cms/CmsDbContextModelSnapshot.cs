@@ -246,6 +246,9 @@ namespace Dcms.Shared.Data.Migrations.Cms
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AiToolsEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("ConfigJson")
                         .IsRequired()
                         .HasColumnType("jsonb");
