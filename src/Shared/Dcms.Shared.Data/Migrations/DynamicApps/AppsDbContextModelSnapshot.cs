@@ -127,6 +127,92 @@ namespace Dcms.Shared.Data.Migrations.DynamicApps
                     b.ToTable("changes", "apps");
                 });
 
+            modelBuilder.Entity("Dcms.Shared.Data.DynamicApps.AppRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OwnerVisitorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TableId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Data");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Data"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Data"), new[] { "jsonb_path_ops" });
+
+                    b.HasIndex("TenantId", "InstanceId", "TableId", "CreatedAt");
+
+                    b.ToTable("records", "apps");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.DynamicApps.AppRelationLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RelationshipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "InstanceId", "RelationshipId", "TargetId");
+
+                    b.HasIndex("TenantId", "InstanceId", "RelationshipId", "SourceId", "TargetId")
+                        .IsUnique();
+
+                    b.ToTable("relation_links", "apps");
+                });
+
             modelBuilder.Entity("Dcms.Shared.Data.DynamicApps.AppRevision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -210,6 +296,39 @@ namespace Dcms.Shared.Data.Migrations.DynamicApps
                         .IsUnique();
 
                     b.ToTable("revisions", "apps");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.DynamicApps.AppUniqueKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConstraintId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "RecordId");
+
+                    b.HasIndex("TenantId", "InstanceId", "ConstraintId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("unique_keys", "apps");
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.DynamicApps.DynamicApp", b =>
