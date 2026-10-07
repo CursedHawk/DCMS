@@ -236,6 +236,34 @@ namespace Dcms.Shared.Data.Migrations.Edge
                     b.ToTable("rate_limit_exemptions", "edge");
                 });
 
+            modelBuilder.Entity("Dcms.Shared.Data.Edge.EdgeSiteGate", b =>
+                {
+                    b.Property<string>("Hostname")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
+                    b.Property<string>("RealmSlug")
+                        .IsRequired()
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Hostname");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("site_gates", "edge");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
                 {
                     b.Property<int>("Id")
