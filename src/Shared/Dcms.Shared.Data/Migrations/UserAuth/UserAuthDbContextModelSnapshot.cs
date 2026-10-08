@@ -59,6 +59,34 @@ namespace Dcms.Shared.Data.Migrations.UserAuth
                         });
                 });
 
+            modelBuilder.Entity("Dcms.Shared.Data.UserAuth.ApiRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "InstanceId")
+                        .IsUnique();
+
+                    b.ToTable("api_rules", "userauth");
+                });
+
             modelBuilder.Entity("Dcms.Shared.Data.UserAuth.SiteGate", b =>
                 {
                     b.Property<Guid>("Id")
