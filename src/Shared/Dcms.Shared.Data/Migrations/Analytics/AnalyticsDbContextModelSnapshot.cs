@@ -18,7 +18,7 @@ namespace Dcms.Shared.Data.Migrations.Analytics
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("analytics")
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -44,6 +44,13 @@ namespace Dcms.Shared.Data.Migrations.Analytics
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Hostname")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -67,6 +74,9 @@ namespace Dcms.Shared.Data.Migrations.Analytics
                     b.Property<string>("SessionId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("SiteId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -94,9 +104,15 @@ namespace Dcms.Shared.Data.Migrations.Analytics
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "EventId")
+                        .IsUnique()
+                        .HasFilter("\"EventId\" IS NOT NULL");
+
                     b.HasIndex("TenantId", "OccurredAt");
 
                     b.HasIndex("TenantId", "OccurredAt", "VisitorHash");
+
+                    b.HasIndex("TenantId", "SiteId", "OccurredAt");
 
                     b.ToTable("events", "analytics");
                 });
@@ -109,6 +125,9 @@ namespace Dcms.Shared.Data.Migrations.Analytics
                     b.Property<DateOnly>("Day")
                         .HasColumnType("date");
 
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Type")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -120,9 +139,44 @@ namespace Dcms.Shared.Data.Migrations.Analytics
                     b.Property<long>("Count")
                         .HasColumnType("bigint");
 
-                    b.HasKey("TenantId", "Day", "Type", "Path");
+                    b.HasKey("TenantId", "Day", "SiteId", "Type", "Path");
 
                     b.ToTable("daily_rollups", "analytics");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Audit.AuditOutboxMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("AppliedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("audit_outbox", "audit", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
                 });
 #pragma warning restore 612, 618
         }
