@@ -1689,7 +1689,8 @@
         "plugin-data": "Kopírují se data aplikací",
         "visitors": "Kopírují se účty návštěvníků",
         "form-submissions": "Kopírují se odeslané formuláře",
-        "chat": "Kopírují se konverzace v chatu"
+        "chat": "Kopírují se konverzace živého chatu",
+        "community": "Kopírují se kanály a zprávy chatu"
       },
       "auditBuilding": "Sestavuji nepublikovaný web",
       "auditMobile": "Test na mobilu",
@@ -2633,7 +2634,8 @@
       "plugin-data": "Data aplikací",
       "visitors": "Účty návštěvníků",
       "form-submissions": "Odeslané formuláře",
-      "chat": "Konverzace v chatu"
+      "chat": "Konverzace živého chatu",
+      "community": "Kanály a zprávy chatu"
     },
     "deleteWhenMerged": "Po sloučení smazat",
     "featureOf": "Funkce z {{name}}",

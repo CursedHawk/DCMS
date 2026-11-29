@@ -2,6 +2,7 @@ using Dcms.Shared.Data.Ai;
 using Dcms.Shared.Data.Analytics;
 using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DynamicApps;
 using Dcms.Shared.Data.Functions;
@@ -57,6 +58,7 @@ public class RlsCoverageTests
         new AnalyticsDbContext(Options<AnalyticsDbContext>()),
         new VisitorsDbContext(Options<VisitorsDbContext>()).WithTenant(Tenant),
         new ChatDbContext(Options<ChatDbContext>()).WithTenant(Tenant),
+        new CommunityDbContext(Options<CommunityDbContext>()).WithTenant(Tenant),
         new FormsDbContext(Options<FormsDbContext>()).WithTenant(Tenant),
         new SocialDbContext(Options<SocialDbContext>()).WithTenant(Tenant),
         new AppsDbContext(Options<AppsDbContext>()).WithTenant(Tenant),

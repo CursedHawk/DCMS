@@ -10,6 +10,7 @@ using Dcms.Shared.Data.Ai;
 using Dcms.Shared.Data.Analytics;
 using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DataProtection;
 using Dcms.Shared.Data.DynamicApps;
@@ -87,6 +88,7 @@ public static class AdminPlaneHostingExtensions
         builder.Services.AddDcmsAnalyticsData(builder.Configuration);
         builder.Services.AddDcmsVisitorsData(builder.Configuration);
         builder.Services.AddDcmsChatData(builder.Configuration);
+        builder.Services.AddDcmsCommunityData(builder.Configuration);
         builder.Services.AddDcmsFormsData(builder.Configuration);
         builder.Services.AddDcmsAppsData(builder.Configuration);
         builder.Services.AddDcmsFunctionsData(builder.Configuration);
@@ -169,6 +171,7 @@ public static class AdminPlaneHostingExtensions
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier, Dcms.AdminApi.Environments.Copiers.VisitorsCopier>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier, Dcms.AdminApi.Environments.Copiers.FormSubmissionsCopier>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier, Dcms.AdminApi.Environments.Copiers.ChatCopier>();
+        builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier, Dcms.AdminApi.Environments.Copiers.CommunityCopier>();
 
         // Permission evaluation: dynamic policy + tenancy-backed, Redis-cached resolver.
 

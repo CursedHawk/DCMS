@@ -36,6 +36,12 @@ public static class SubscribeAccess
     /// <summary>A keyed channel whose key is the caller's own id: one private stream per user.</summary>
     public const string Self = "self";
 
+    /// <summary>
+    /// The declaring plugin decides, through its set's <see cref="WebSocketChannelSet.Authorize"/>.
+    /// A plugin's own channel set only: a tenant's channel config cannot name it.
+    /// </summary>
+    public const string Plugin = "plugin";
+
     public static readonly string[] All = [Public, SignedIn, Permission, Self];
 }
 
@@ -53,6 +59,9 @@ public static class PublishAccess
     /// (<c>websockets:{instance}:channel:{name}:publish</c>) through a role.
     /// </summary>
     public const string Permission = "permission";
+
+    /// <summary>The declaring plugin decides, as for <see cref="SubscribeAccess.Plugin"/>.</summary>
+    public const string Plugin = "plugin";
 
     public static readonly string[] All = [None, Subscribers, Permission];
 }
@@ -187,7 +196,24 @@ public interface IWebSocketChannelAdmin
 /// at <c>/hub/ws?instance={that instance's slug}</c> while the instance is enabled, with no
 /// WebSockets app of the tenant's own: what LiveChat speaks to visitors over.
 /// </summary>
-public sealed record WebSocketChannelSet(string PluginId, IReadOnlyList<ChannelDefinition> Channels);
+/// <param name="Authorize">
+/// Decides the set's <see cref="SubscribeAccess.Plugin"/> and <see cref="PublishAccess.Plugin"/>
+/// channels (a chat room only its members may hear): null to allow, or the refusal the caller sees.
+/// </param>
+public sealed record WebSocketChannelSet(string PluginId, IReadOnlyList<ChannelDefinition> Channels, ChannelAuthorizer? Authorize = null);
+
+/// <summary>A browser asking to subscribe to, or publish on, a plugin-authorized channel.</summary>
+/// <param name="Instance">The plugin instance the connection is for.</param>
+/// <param name="UserId">The signed-in site user or visitor; null when anonymous.</param>
+/// <param name="Publish">True for a publish, false for a subscribe.</param>
+/// <param name="Query">A query-string value of the connection's upgrade request (a guest token).</param>
+/// <param name="Services">A scope already narrowed to the instance's tenant and environment.</param>
+public sealed record ChannelAccessRequest(
+    PluginInstanceContext Instance, string Channel, string? Key, Guid? UserId, bool Publish,
+    Func<string, string?> Query, IServiceProvider Services);
+
+/// <summary>Null to allow; otherwise the refusal the caller sees.</summary>
+public delegate Task<string?> ChannelAuthorizer(ChannelAccessRequest request, CancellationToken ct);
 
 /// <summary>
 /// Server sends to a plugin's own <see cref="WebSocketChannelSet"/>, from any plane, over the
@@ -197,4 +223,11 @@ public sealed record WebSocketChannelSet(string PluginId, IReadOnlyList<ChannelD
 public interface IWebSocketPush
 {
     Task SendAsync(string pluginId, Guid tenantId, Guid environmentId, string instanceSlug, ChannelMessage message, CancellationToken ct);
+
+    /// <summary>
+    /// One payload to many keys of a keyed channel in one backplane call, such as each member's
+    /// inbox. Browsers receive it with a null key.
+    /// </summary>
+    Task SendManyAsync(string pluginId, Guid tenantId, Guid environmentId, string instanceSlug, string channel,
+        IReadOnlyCollection<string> keys, JsonElement payload, CancellationToken ct);
 }

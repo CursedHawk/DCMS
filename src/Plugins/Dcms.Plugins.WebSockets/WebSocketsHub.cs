@@ -136,9 +136,11 @@ public sealed class WebSocketsHub(
     public async Task Subscribe(string channel, string? key = null)
     {
         var state = State;
-        var definition = await ChannelAsync(channel);
+        var (instance, definition) = await ChannelAsync(channel);
         Refuse(Channels.CheckKey(definition, key));
-        Refuse(Access.CheckSubscribe(definition, state, key));
+        Refuse(definition.Subscribe == SubscribeAccess.Plugin
+            ? await PluginAccessAsync(instance, definition, key, publish: false)
+            : Access.CheckSubscribe(definition, state, key));
         var group = ChannelGroups.Channel(state.TenantId, state.EnvironmentId, state.Slug, channel, key);
         lock (state)
         {
@@ -166,9 +168,11 @@ public sealed class WebSocketsHub(
     public async Task Publish(string channel, string? key, JsonElement payload)
     {
         var state = State;
-        var definition = await ChannelAsync(channel);
+        var (instance, definition) = await ChannelAsync(channel);
         Refuse(Channels.CheckKey(definition, key));
-        Refuse(Access.CheckPublish(definition, state, key));
+        Refuse(definition.Publish == PublishAccess.Plugin
+            ? await PluginAccessAsync(instance, definition, key, publish: true)
+            : Access.CheckPublish(definition, state, key));
         lock (state)
         {
             var now = DateTimeOffset.UtcNow;
@@ -197,7 +201,7 @@ public sealed class WebSocketsHub(
     }
 
     /// <summary>The channel as the instance declares it now; refuses a disabled instance or an unknown channel.</summary>
-    private async Task<ChannelDefinition> ChannelAsync(string channel)
+    private async Task<(PluginInstanceContext Instance, ChannelDefinition Channel)> ChannelAsync(string channel)
     {
         var state = State;
         if (!Channels.NamePattern().IsMatch(channel))
@@ -214,7 +218,32 @@ public sealed class WebSocketsHub(
             Context.Abort();
             throw new HubException("This realtime service is no longer available.");
         }
-        return Channels.Find(instance, sets, channel) ?? throw new HubException("Unknown channel.");
+        return (instance, Channels.Find(instance, sets, channel) ?? throw new HubException("Unknown channel."));
+    }
+
+    /// <summary>A plugin-authorized channel: its set's authorizer decides; without one, nobody may.</summary>
+    private async Task<string?> PluginAccessAsync(PluginInstanceContext instance, ChannelDefinition definition, string? key, bool publish)
+    {
+        var authorize = sets.FirstOrDefault(s => s.PluginId == instance.PluginId)?.Authorize;
+        if (authorize is null)
+        {
+            return publish ? "Only the server publishes on this channel." : "You may not subscribe to this channel.";
+        }
+        var state = State;
+        var query = Context.GetHttpContext()?.Request.Query;
+        using var scope = scopes.CreateScope();
+        using var rls = RlsScope.Environment(state.TenantId, state.EnvironmentId);
+        try
+        {
+            return await authorize(new ChannelAccessRequest(instance, definition.Name, key, state.UserId, publish,
+                name => query is not null && query.TryGetValue(name, out var v) ? v.ToString() : null,
+                scope.ServiceProvider), Context.ConnectionAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "The {Plugin} channel authorizer failed; refusing.", instance.PluginId);
+            return "This channel is unavailable right now.";
+        }
     }
 
     /// <summary>Best effort: delivery already happened, and a bus problem must never cost a message.</summary>

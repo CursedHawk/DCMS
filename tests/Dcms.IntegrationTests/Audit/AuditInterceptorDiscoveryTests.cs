@@ -4,6 +4,7 @@ using Dcms.Shared.Data.Ai;
 using Dcms.Shared.Data.Analytics;
 using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DynamicApps;
 using Dcms.Shared.Data.Functions;
@@ -66,7 +67,7 @@ public sealed class AuditInterceptorDiscoveryTests(AdminApiHostFixture fixture)
     public static TheoryData<Type> BusinessContexts() =>
     [
         typeof(TenancyDbContext), typeof(CmsDbContext), typeof(MediaDbContext), typeof(SitesDbContext),
-        typeof(FormsDbContext), typeof(ChatDbContext), typeof(VisitorsDbContext), typeof(AiDbContext),
+        typeof(FormsDbContext), typeof(ChatDbContext), typeof(CommunityDbContext), typeof(VisitorsDbContext), typeof(AiDbContext),
         typeof(SearchDbContext), typeof(AnalyticsDbContext), typeof(AppsDbContext), typeof(FunctionsDbContext), typeof(UserAuthDbContext),
     ];
 

@@ -14,6 +14,7 @@ using Dcms.Plugins.Functions;
 using Dcms.Plugins.GoogleAnalytics;
 using Dcms.Plugins.ImageGallery;
 using Dcms.Plugins.Instagram;
+using Dcms.Plugins.Chat;
 using Dcms.Plugins.LiveChat;
 using Dcms.Plugins.Roster;
 using Dcms.Plugins.Search;
@@ -47,6 +48,7 @@ public static class DcmsPluginSet
         .Add<ImageGalleryPlugin>()
         .Add<InstagramPlugin>()
         .Add<LiveChatPlugin>()
+        .Add<ChatPlugin>()
         .Add<RosterPlugin>()
         .Add<SearchPlugin>()
         .Add<VideoGalleryPlugin>()

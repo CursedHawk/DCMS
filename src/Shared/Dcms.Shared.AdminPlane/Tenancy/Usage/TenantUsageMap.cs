@@ -79,6 +79,13 @@ public static class TenantUsageMap
             [("visitors", "visitor_refresh_tokens")] = Plugin("visitor-auth"),
             [("chat", "conversations")] = Plugin("live-chat"),
             [("chat", "messages")] = Plugin("live-chat"),
+            [("community", "participants")] = Plugin("chat"),
+            [("community", "channels")] = Plugin("chat"),
+            [("community", "channel_members")] = Plugin("chat"),
+            [("community", "messages")] = Plugin("chat"),
+            [("community", "reactions")] = Plugin("chat"),
+            [("community", "attachments")] = Plugin("chat"),
+            [("community", "reports")] = Plugin("chat"),
             [("forms", "form_submissions")] = Plugin("forms"),
             // Instagram and Facebook share these tables.
             [("social", "meta_connections")] = new("plugins", "social"),

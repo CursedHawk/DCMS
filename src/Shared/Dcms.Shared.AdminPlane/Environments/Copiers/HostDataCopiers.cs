@@ -1,5 +1,6 @@
 using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.Forms;
 using Dcms.Shared.Data.Tenancy;
@@ -175,6 +176,72 @@ public sealed class ChatCopier(ChatDbContext db) : IEnvironmentDataCopier
             copy.InSource, copy.InTarget, m =>
             {
                 (m.Id, m.EnvironmentId, m.ConversationId) = (copy.NewId(m.Id), copy.TargetEnvironmentId, copy.Map(m.ConversationId));
+                return true;
+            }, ct);
+}
+
+/// <summary>
+/// The Chat plugin's channels and direct messages (ADR 0038), parents before children. Attachments
+/// and reports stay behind: a file's object would be shared by two environments, and a report is
+/// about the source's moderation.
+/// shortcut: a duplicated environment shows no attachments; copy the objects too if that matters.
+/// </summary>
+public sealed class CommunityCopier(CommunityDbContext db) : IEnvironmentDataCopier
+{
+    public string Scope => "community";
+
+    public int Order => 61;
+
+    public bool PersonalData => true;
+
+    public async Task<int> CopyAsync(EnvironmentDataCopy copy, CancellationToken ct) =>
+        await EnvironmentRows.CopyAsync(db,
+            db.Participants.IgnoreTenantFilter()
+                .Where(p => p.TenantId == copy.TenantId && p.EnvironmentId == copy.SourceEnvironmentId).OrderBy(p => p.Id),
+            copy.InSource, copy.InTarget, p =>
+            {
+                (p.Id, p.EnvironmentId) = (copy.NewId(p.Id), copy.TargetEnvironmentId);
+                p.SubjectId = p.Kind == CommunityParticipantKind.User ? copy.Map(p.SubjectId) : p.SubjectId;
+                return true;
+            }, ct)
+        + await EnvironmentRows.CopyAsync(db,
+            db.Channels.IgnoreTenantFilter()
+                .Where(c => c.TenantId == copy.TenantId && c.EnvironmentId == copy.SourceEnvironmentId).OrderBy(c => c.Id),
+            copy.InSource, copy.InTarget, c =>
+            {
+                (c.Id, c.EnvironmentId) = (copy.NewId(c.Id), copy.TargetEnvironmentId);
+                c.CreatedById = c.CreatedById is { } by ? copy.Map(by) : null;
+                c.DirectKey = c.DirectKey is { } key ? CommunityDirectKey.Remap(key, copy.Map) : null;
+                return true;
+            }, ct)
+        + await EnvironmentRows.CopyAsync(db,
+            db.Members.IgnoreTenantFilter()
+                .Where(m => m.TenantId == copy.TenantId && m.EnvironmentId == copy.SourceEnvironmentId).OrderBy(m => m.Id),
+            copy.InSource, copy.InTarget, m =>
+            {
+                (m.Id, m.EnvironmentId) = (copy.NewId(m.Id), copy.TargetEnvironmentId);
+                (m.ChannelId, m.ParticipantId) = (copy.Map(m.ChannelId), copy.Map(m.ParticipantId));
+                return true;
+            }, ct)
+        // A reply may sort before its thread's first message, so the parent goes through NewId:
+        // the same new id whichever of the two is copied first.
+        + await EnvironmentRows.CopyAsync(db,
+            db.Messages.IgnoreTenantFilter()
+                .Where(m => m.TenantId == copy.TenantId && m.EnvironmentId == copy.SourceEnvironmentId).OrderBy(m => m.Id),
+            copy.InSource, copy.InTarget, m =>
+            {
+                (m.Id, m.EnvironmentId) = (copy.NewId(m.Id), copy.TargetEnvironmentId);
+                (m.ChannelId, m.AuthorId) = (copy.Map(m.ChannelId), copy.Map(m.AuthorId));
+                m.ParentId = m.ParentId is { } parent ? copy.NewId(parent) : null;
+                return true;
+            }, ct)
+        + await EnvironmentRows.CopyAsync(db,
+            db.Reactions.IgnoreTenantFilter()
+                .Where(r => r.TenantId == copy.TenantId && r.EnvironmentId == copy.SourceEnvironmentId).OrderBy(r => r.Id),
+            copy.InSource, copy.InTarget, r =>
+            {
+                (r.Id, r.EnvironmentId) = (copy.NewId(r.Id), copy.TargetEnvironmentId);
+                (r.MessageId, r.ChannelId, r.ParticipantId) = (copy.Map(r.MessageId), copy.Map(r.ChannelId), copy.Map(r.ParticipantId));
                 return true;
             }, ct);
 }

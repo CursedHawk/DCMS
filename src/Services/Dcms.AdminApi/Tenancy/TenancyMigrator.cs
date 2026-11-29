@@ -5,6 +5,7 @@ using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Data.Ai;
 using Dcms.Shared.Data.Analytics;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DataProtection;
 using Dcms.Shared.Data.DynamicApps;
@@ -79,6 +80,7 @@ public static class DcmsMigrationRunner
         await MigrateAsync(scoped.GetRequiredService<AnalyticsDbContext>(), ct);
         await MigrateAsync(scoped.GetRequiredService<VisitorsDbContext>(), ct);
         await MigrateAsync(scoped.GetRequiredService<ChatDbContext>(), ct);
+        await MigrateAsync(scoped.GetRequiredService<CommunityDbContext>(), ct);
         await MigrateAsync(scoped.GetRequiredService<FormsDbContext>(), ct);
         await MigrateAsync(scoped.GetRequiredService<SocialDbContext>(), ct);
         await MigrateAsync(scoped.GetRequiredService<NotificationsDbContext>(), ct);
@@ -194,6 +196,7 @@ public static class DcmsMigrationRunner
                 scoped.GetRequiredService<AnalyticsDbContext>(),
                 scoped.GetRequiredService<VisitorsDbContext>(),
                 scoped.GetRequiredService<ChatDbContext>(),
+                scoped.GetRequiredService<CommunityDbContext>(),
                 scoped.GetRequiredService<FormsDbContext>(),
                 scoped.GetRequiredService<SocialDbContext>(),
                 scoped.GetRequiredService<NotificationsDbContext>(),

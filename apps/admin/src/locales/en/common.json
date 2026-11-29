@@ -1656,7 +1656,8 @@
         "plugin-data": "Copying app data",
         "visitors": "Copying visitor accounts",
         "form-submissions": "Copying form submissions",
-        "chat": "Copying chat conversations"
+        "chat": "Copying live chat conversations",
+        "community": "Copying chat channels and messages"
       },
       "auditBuilding": "Building the unpublished site",
       "auditMobile": "Testing on mobile",
@@ -2580,7 +2581,8 @@
       "plugin-data": "App data",
       "visitors": "Visitor accounts",
       "form-submissions": "Form submissions",
-      "chat": "Chat conversations"
+      "chat": "Live chat conversations",
+      "community": "Chat channels and messages"
     },
     "deleteWhenMerged": "Delete once merged",
     "featureOf": "Feature of {{name}}",

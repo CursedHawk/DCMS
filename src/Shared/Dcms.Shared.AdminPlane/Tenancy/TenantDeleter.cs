@@ -7,6 +7,7 @@ using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data.Ai;
 using Dcms.Shared.Data.Analytics;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DynamicApps;
 using Dcms.Shared.Data.Functions;
@@ -62,6 +63,7 @@ public sealed class TenantDeleter(
     SearchDbContext search,
     AnalyticsDbContext analytics,
     ChatDbContext chat,
+    CommunityDbContext community,
     AiDbContext ai,
     VisitorsDbContext visitors,
     SocialDbContext social,
@@ -354,6 +356,17 @@ public sealed class TenantDeleter(
 
         await SweepAsync(search, manifest, ct,
             ("search.Documents", () => search.Documents.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
+
+        // Chat (ADR 0038): children before what they point at. Attachment objects live under the
+        // tenant's media prefix, which the storage sweep below deletes.
+        await SweepAsync(community, manifest, ct,
+            ("community.Reports", () => community.Reports.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Reactions", () => community.Reactions.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Attachments", () => community.Attachments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Messages", () => community.Messages.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Members", () => community.Members.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Channels", () => community.Channels.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Participants", () => community.Participants.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
 
         await SweepAsync(chat, manifest, ct,
             ("chat.Messages", () => chat.Messages.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),

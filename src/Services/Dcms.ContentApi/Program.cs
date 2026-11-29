@@ -10,6 +10,7 @@ using Dcms.Shared.Audit.Http;
 using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Hosting;
 using Dcms.Shared.Data.Chat;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DataProtection;
 using Dcms.Shared.Data.DynamicApps;
@@ -57,6 +58,7 @@ builder.Services.AddDcmsEmailQueue();
 builder.Services.AddDcmsSearchData(builder.Configuration);
 builder.Services.AddDcmsVisitorsData(builder.Configuration);
 builder.Services.AddDcmsChatData(builder.Configuration);
+builder.Services.AddDcmsCommunityData(builder.Configuration);
 
 // Data Protection, persisted to Postgres and shared with every other service.
 //
