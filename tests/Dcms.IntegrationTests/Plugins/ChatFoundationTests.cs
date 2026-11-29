@@ -17,7 +17,8 @@ public sealed class ChatFoundationTests
     public void An_empty_config_takes_the_defaults()
     {
         using var config = JsonDocument.Parse("{}");
-        ChatSettings.Parse(config).Should().Be(ChatSettings.Default);
+        // Structurally: the blocked-word lists are different (empty) instances.
+        ChatSettings.Parse(config).Should().BeEquivalentTo(ChatSettings.Default);
         ChatSettings.Default.Guests.Should().Be(GuestAccess.Off, "only signed-in members chat until the tenant says otherwise");
     }
 
