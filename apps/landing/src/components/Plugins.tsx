@@ -192,7 +192,7 @@ const showcase: { name: string; body: string; hue: number; span: string; art: Re
     art: <GalleryArt />,
   },
   {
-    name: 'AI Chatbot',
+    name: 'Live Chat',
     body: 'Answers visitors from your own pages and hands the conversation to your team when needed.',
     hue: 243,
     span: 'lg:col-span-2',

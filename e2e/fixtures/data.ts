@@ -40,7 +40,7 @@ export const PLUGIN_UI = [
     instances: [{ id: 'cccccccc-0000-0000-0000-0000000000f1', slug: 'contact', name: 'Contact', enabled: true }],
   },
   {
-    pluginId: 'live-chat', name: 'AI Chatbot', icon: 'MessagesSquare', source: 'builtin',
+    pluginId: 'live-chat', name: 'Live Chat', icon: 'MessagesSquare', source: 'builtin',
     module: { kind: 'builtin', key: 'Dcms.Plugins.LiveChat' },
     screens: [
       {

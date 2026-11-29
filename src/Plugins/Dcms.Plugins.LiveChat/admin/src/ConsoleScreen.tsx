@@ -29,7 +29,7 @@ const KEY = 'plugin:live-chat:conversations';
 
 /**
  * The live chat console: every conversation as it happens, with takeover from the chatbot.
- * A screen of the AI Chatbot plugin (manifest screen "console"), at /apps/{slug}/console.
+ * A screen of the Live Chat plugin (manifest screen "console"), at /apps/{slug}/console.
  * Reads and writes are the plugin's admin routes; the visitor hears a reply on the app's
  * WebSockets channel.
  */

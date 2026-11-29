@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Dcms.Plugins.LiveChat;
 
 /// <summary>
-/// AI Chatbot: an assistant embedded on the published visitor site that answers
+/// Live Chat (was "AI Chatbot"): an assistant embedded on the published visitor site that answers
 /// questions automatically, grounded in the tenant's published content (RAG over
 /// the search index). Conversations still surface in the admin chat console, where
 /// a human agent can take over — once an agent replies, the bot stays silent for
@@ -74,8 +74,8 @@ public sealed class LiveChatPlugin : IPlugin
 
     public PluginManifest Manifest { get; } = PluginManifest.Create(
         id: PluginId,
-        name: "AI Chatbot",
-        description: "An AI assistant on your website that answers visitors automatically, grounded in your published content, with human takeover from the admin chat console.",
+        name: "Live Chat",
+        description: "Support chat on your website: an AI assistant answers visitors from your published content, and your team takes over from the console. Add it with the Live chat block.",
         allowMultipleInstances: false,
         configJsonSchema: ConfigSchema,
         permissions:
@@ -93,7 +93,7 @@ public sealed class LiveChatPlugin : IPlugin
                 "GET /api/{slug}/chat/conversations/{id}/messages", "Messages of one chat conversation.", ["ChatMessage"]),
         ],
         category: "Engagement",
-        summary: "Live chat between site visitors and your team.",
+        summary: "Support chat for your site's visitors: an AI assistant, with your team taking over.",
         iconName: "MessagesSquare",
         provides: [ContractProvision.Of<ILiveChat, LiveChatConversations>(), ContractProvision.Of<ILiveChatModeration, LiveChatModeration>()],
         consumes:

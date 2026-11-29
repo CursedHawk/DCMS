@@ -493,6 +493,7 @@ const BY_TYPE: Record<string, string> = {
   ButtonGroup: 'button',
   Carousel: 'carousel',
   Modal: 'card',
+  LiveChat: 'card',
   Form: 'form',
   NewsletterSignup: 'form',
   VisitorSignIn: 'form',

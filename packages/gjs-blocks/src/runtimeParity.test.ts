@@ -26,6 +26,7 @@ import {
   userSpecs,
 } from './specs/users';
 import { formSpecs } from './specs/forms';
+import { LIVE_CHAT_ATTR, interactiveSpecs } from './specs/interactive';
 
 /**
  * The canvas and the published page must draw the same thing.
@@ -416,5 +417,30 @@ describe('shared regions', () => {
     }
     expect(runtime).toContain("'dcms-form-status'");
     expect(BLOCKS_CSS).toContain('.dcms-form-status');
+  });
+});
+
+describe('the Live chat block', () => {
+  // The plugin's own widget (#679) reads the host's attributes; the block is inert markup without it.
+  const WIDGET = resolve(here, '../../../src/Plugins/Dcms.Plugins.LiveChat/Site/widget.js');
+  const widget = readFileSync(WIDGET, 'utf8');
+  const spec = interactiveSpecs.find((s) => s.type === 'LiveChat')!;
+
+  it('is loaded by hydrate.js through the attribute the block writes', () => {
+    expect(spec.snippet).toContain(LIVE_CHAT_ATTR);
+    expect(runtime).toContain(`'${LIVE_CHAT_ATTR}'`);
+    expect(runtime).toContain("'/widget.js'");
+    expect(widget).toContain(`'[${LIVE_CHAT_ATTR}]'`);
+  });
+
+  it('has every option it offers read by the widget', () => {
+    for (const trait of spec.traits) {
+      expect(widget, `widget.js ignores ${trait.name}`).toContain(`'${trait.name}'`);
+    }
+  });
+
+  it('styles the preview the canvas shows', () => {
+    expect(spec.snippet).toContain('dcms-live-chat-preview');
+    expect(BLOCKS_CSS).toContain('.dcms-live-chat-preview');
   });
 });

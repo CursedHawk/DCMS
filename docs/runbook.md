@@ -278,8 +278,29 @@ a separate per-tenant identity pool. content-api endpoints
 
 ### Live chat
 
-The AI Chatbot (LiveChat plugin) has no hub of its own any more (ADR 0037 addendum, #669). The
-visitor's widget, `createChatWidget({ app })` from `@dcms/site-components`, writes over HTTP to
+Live Chat (the `live-chat` plugin, once "AI Chatbot") is support chat: the AI assistant answers
+visitors and the team takes over from the console. It has no hub of its own any more (ADR 0037
+addendum, #669).
+
+**The widget is served by the plugin** (#679): `GET /api/{app}/widget.js`, embedded in the plugin
+assembly (`Site/widget.js`) with the app's slug and its configured heading, greeting and assistant
+name appended as the call. Caching is `max-age=300` plus an ETag, so a deploy or a settings change
+reaches every site within minutes and no site is rebuilt. Sites place it with:
+- the Mode A block **Live chat**, which writes `<div class="dcms-live-chat" data-dcms-live-chat
+  data-instance="{app}" …>`; `hydrate.js` loads the script for every app on the page;
+- the Mode D component `dcms.live-chat`;
+- in Mode B or hand-written pages, the same div plus `<script src="/api/{app}/widget.js" async>`.
+  With no div at all, the script puts a launcher in the corner.
+
+Everything on the host is optional: `data-layout` (bubble|inline), `data-position`
+(right|left), `data-open`, `data-heading`, `data-greeting`, `data-launcher-label`,
+`data-placeholder`, `data-theme` (light|dark|auto), `data-accent`, `data-height`. The widget renders
+in a shadow root. It is styled by `--dcms-live-chat-*` custom properties (`accent`, `accent-text`,
+`surface`, `text`, `muted`, `radius`, `font`, `shadow`), which default to the site theme's
+`--dcms-color-brand` and `--dcms-font-body`, and by `::part()` (launcher, panel, header, log,
+message, visitor, reply, form, input, send).
+
+The visitor's widget writes over HTTP to
 the app's routes (`POST /api/{app}/chat/conversations`, `POST|GET
 /api/{app}/chat/conversations/{id}/messages`; capped per address and per conversation) and listens
 on the plugin's WebSockets channel `conversation/{id}` at `/hub/ws?instance={app}`. Agents answer

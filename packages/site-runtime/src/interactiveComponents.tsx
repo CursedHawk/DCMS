@@ -301,6 +301,69 @@ function SocialLinks({ props }: ComponentRenderProps<Props>) {
 }
 
 // ---------------------------------------------------------------------------
+// Live chat (#679) — the Live Chat plugin serves the widget at /api/{app}/widget.js; this places
+// its host and loads the script. On the canvas, a preview: no tenant service runs there.
+// ---------------------------------------------------------------------------
+
+const LIVE_CHAT_LAYOUTS = ['bubble', 'inline'] as const;
+const LIVE_CHAT_CORNERS = ['right', 'left'] as const;
+const LIVE_CHAT_THEMES = ['light', 'dark', 'auto'] as const;
+const APP_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+declare global {
+  interface Window {
+    /** Set by each app's widget script: mounts it on a host placed after the script loaded. */
+    dcmsLiveChat?: Record<string, () => void>;
+  }
+}
+
+function LiveChat({ props }: ComponentRenderProps<Props>) {
+  const mode = useRenderMode();
+  const app = text(props.instance).trim();
+  const valid = APP_SLUG.test(app);
+  useEffect(() => {
+    if (mode === 'edit' || !valid) return;
+    const mounted = window.dcmsLiveChat?.[app];
+    if (mounted) return mounted();
+    const src = `/api/${app}/widget.js`;
+    if (document.querySelector(`script[src="${src}"]`)) return;
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.setAttribute('data-dcms-loader', '');
+    document.head.appendChild(script);
+  }, [mode, app, valid]);
+
+  if (mode === 'edit') {
+    return (
+      <p className="dcms-editor-note">
+        {valid ? 'Live chat — the support widget appears here on the published site.' : 'Live chat — choose the Live Chat app that answers.'}
+      </p>
+    );
+  }
+  if (!valid) return null;
+  const opt = (value: unknown) => text(value).trim() || undefined;
+  const height = Number(props.height);
+  return (
+    <div
+      className="dcms-live-chat"
+      data-dcms-live-chat=""
+      data-instance={app}
+      data-layout={choice(props.layout, LIVE_CHAT_LAYOUTS, 'bubble')}
+      data-position={choice(props.position, LIVE_CHAT_CORNERS, 'right')}
+      data-open={props.open === true ? 'true' : undefined}
+      data-heading={opt(props.heading)}
+      data-greeting={opt(props.greeting)}
+      data-launcher-label={opt(props.launcherLabel)}
+      data-placeholder={opt(props.placeholder)}
+      data-theme={choice(props.theme, LIVE_CHAT_THEMES, 'light')}
+      data-accent={opt(props.accent)}
+      data-height={Number.isFinite(height) && height > 0 ? String(height) : undefined}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 export const INTERACTIVE_COMPONENTS: readonly ComponentDefinition[] = [
   {
@@ -457,6 +520,28 @@ export const INTERACTIVE_COMPONENTS: readonly ComponentDefinition[] = [
         group: 'style',
         description: 'How the links are drawn.',
       }),
+    ],
+  },
+  {
+    type: 'dcms.live-chat',
+    version: 1,
+    label: 'Live chat',
+    description: 'Support chat: the AI assistant answers visitors, and your team takes over from the console.',
+    category: 'Interactive',
+    keywords: ['chat', 'support', 'help', 'chatbot', 'assistant', 'live chat', 'messenger'],
+    component: LiveChat,
+    props: [
+      { kind: 'text', name: 'instance', label: 'Live Chat app', maxLength: 64, group: 'data', description: 'The Live Chat app that answers, by its address, e.g. “chat”.' },
+      select('layout', 'Layout', LIVE_CHAT_LAYOUTS, 'bubble', { bubble: 'Button in a corner', inline: 'In the page' }, { group: 'layout', description: 'A launcher button that opens the chat, or the chat itself in the page.' }),
+      select('position', 'Corner', LIVE_CHAT_CORNERS, 'right', { right: 'Bottom right', left: 'Bottom left' }, { group: 'layout', description: 'Where the launcher sits.' }),
+      { kind: 'number', name: 'height', label: 'Height in the page (px)', default: 480, min: 240, max: 1200, group: 'layout', description: 'For the in-page layout.' },
+      { kind: 'boolean', name: 'open', label: 'Open when the page loads', default: false, group: 'behaviour', description: 'Show the chat open instead of just the button.' },
+      { kind: 'text', name: 'heading', label: 'Heading', maxLength: 80, group: 'content', description: 'Empty: the heading set in the app.' },
+      { kind: 'text', name: 'greeting', label: 'Greeting', maxLength: 300, group: 'content', description: 'Empty: the greeting set in the app.' },
+      { kind: 'text', name: 'launcherLabel', label: 'Button text', maxLength: 60, group: 'content', description: 'Empty: the heading.' },
+      { kind: 'text', name: 'placeholder', label: 'Message hint', maxLength: 80, group: 'content', description: 'Empty: “Type a message…”.' },
+      select('theme', 'Colours', LIVE_CHAT_THEMES, 'light', { light: 'Light', dark: 'Dark', auto: 'Follow the visitor’s device' }, { group: 'style', description: 'Light or dark panel.' }),
+      { kind: 'color', name: 'accent', label: 'Accent colour', group: 'style', description: 'Empty: the site’s brand colour.' },
     ],
   },
 ];

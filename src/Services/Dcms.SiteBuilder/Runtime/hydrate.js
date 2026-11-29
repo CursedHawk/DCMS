@@ -1620,6 +1620,26 @@
     }
   }
 
+  // Live Chat (#679): the plugin serves its widget at /api/{app}/widget.js. Load it once per app
+  // the page places; the widget finds its host elements itself (packages/gjs-blocks LIVE_CHAT_ATTR).
+  var LIVE_CHAT_ATTR = 'data-dcms-live-chat';
+  var SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+  function loadLiveChat() {
+    var hosts = document.querySelectorAll('[' + LIVE_CHAT_ATTR + ']');
+    var loaded = {};
+    for (var i = 0; i < hosts.length; i++) {
+      var app = hosts[i].getAttribute('data-instance');
+      if (!app || !SLUG.test(app) || loaded[app]) continue;
+      loaded[app] = true;
+      var script = document.createElement('script');
+      script.src = '/api/' + app + '/widget.js';
+      script.async = true;
+      script.setAttribute('data-dcms-loader', '');
+      document.head.appendChild(script);
+    }
+  }
+
   function run() {
     // The banner and both trackers wait for the GA answer, so the consent decision
     // knows every provider the page has before it asks (or decides not to).
@@ -1628,6 +1648,7 @@
     exposeApi();
     bindForms();
     bindUserLinks();
+    loadLiveChat();
     applyVisitorGates(document);
     applyUserGates(document);
     var nodes = document.querySelectorAll('[data-dcms-component]');

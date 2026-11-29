@@ -66,6 +66,7 @@ const ICONS: Record<string, string> = {
   social: svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4"/>'),
   progress: svg('<rect x="2" y="10" width="20" height="4" rx="2"/><rect x="2" y="10" width="11" height="4" rx="2" fill="currentColor" stroke="none"/>'),
   rating: svg('<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>'),
+  chat: svg('<path d="M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.4A8 8 0 1121 12z"/>'),
   cookie: svg('<path d="M12 3a9 9 0 109 9 4 4 0 01-4-4 4 4 0 01-5-5z"/><path d="M9 10h.01M13 14h.01M9.5 15h.01"/>'),
   embed: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 12l-2 2 2 2M15 12l2 2-2 2"/>'),
   raw: svg('<path d="M5 4h14v16H5z"/><path d="M9 9l-2 3 2 3M15 9l2 3-2 3"/>'),

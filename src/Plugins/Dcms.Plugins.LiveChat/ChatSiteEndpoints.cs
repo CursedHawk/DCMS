@@ -25,6 +25,10 @@ internal static class ChatSiteEndpoints
 
     public static void Map(IPluginEndpointBuilder endpoints)
     {
+        // The widget itself (#679): what a "Live chat" block or a site's own code loads.
+        endpoints.MapGet("/widget.js", (HttpContext http, IPluginContext context) => Site.LiveChatWidget.Serve(http, context.Instance))
+            .PermissionExempt("The widget's script: as public as the page that loads it, and it carries only the app's public texts.");
+
         endpoints.MapPost("/chat/conversations", async (
             StartBody? body, HttpContext http, IPluginContext context, CancellationToken ct) =>
         {

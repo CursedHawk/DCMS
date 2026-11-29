@@ -8,6 +8,13 @@ import type { DcmsComponentSpec } from '@dcms/gjs-schema';
  * respectively, so what the canvas shows is what the published page does, and a
  * Mode A site stays a static site.
  */
+/**
+ * The Live Chat plugin's widget host (#679). The plugin serves the widget itself at
+ * `/api/{app}/widget.js`; hydrate.js loads it for every host on the page, and the widget renders
+ * into a shadow root, which hides the host's own markup — the preview the canvas shows instead.
+ */
+export const LIVE_CHAT_ATTR = 'data-dcms-live-chat';
+
 export const interactiveSpecs: DcmsComponentSpec[] = [
   {
     type: 'Button',
@@ -241,6 +248,68 @@ export const interactiveSpecs: DcmsComponentSpec[] = [
   <p>We use cookies to understand how this site is used.</p>
   <a class="dcms-button" href="#" data-variant="solid">Accept</a>
   <a class="dcms-link" href="/privacy">Read more</a>
+</div>`,
+  },
+  {
+    type: 'LiveChat',
+    label: 'Live chat',
+    category: 'interactive',
+    tag: 'div',
+    icon: 'chat',
+    acceptsChildren: false,
+    order: 13,
+    requiredPluginId: 'live-chat',
+    docs: 'Support chat: the AI assistant answers visitors, and your team takes over from the console.',
+    traits: [
+      {
+        name: 'data-instance',
+        label: 'Live Chat app',
+        kind: 'contentRef',
+        required: true,
+        accepts: { pluginId: 'live-chat' },
+        description: 'The Live Chat app that answers, by its address, e.g. “chat”.',
+      },
+      {
+        name: 'data-layout',
+        label: 'Layout',
+        kind: 'select',
+        default: 'bubble',
+        options: [
+          { value: 'bubble', label: 'Button in a corner' },
+          { value: 'inline', label: 'In the page' },
+        ],
+      },
+      {
+        name: 'data-position',
+        label: 'Corner',
+        kind: 'select',
+        default: 'right',
+        options: [
+          { value: 'right', label: 'Bottom right' },
+          { value: 'left', label: 'Bottom left' },
+        ],
+      },
+      { name: 'data-open', label: 'Open when the page loads', kind: 'checkbox' },
+      { name: 'data-heading', label: 'Heading', kind: 'text', description: 'Empty: the heading set in the app.' },
+      { name: 'data-greeting', label: 'Greeting', kind: 'text', description: 'Empty: the greeting set in the app.' },
+      { name: 'data-launcher-label', label: 'Button text', kind: 'text', description: 'Empty: the heading.' },
+      { name: 'data-placeholder', label: 'Message hint', kind: 'text', description: 'Empty: “Type a message…”.' },
+      {
+        name: 'data-theme',
+        label: 'Colours',
+        kind: 'select',
+        default: 'light',
+        options: [
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
+          { value: 'auto', label: 'Follow the visitor’s device' },
+        ],
+      },
+      { name: 'data-accent', label: 'Accent colour', kind: 'color', description: 'Empty: the site’s brand colour.' },
+      { name: 'data-height', label: 'Height in the page (px)', kind: 'number', default: 480 },
+    ],
+    snippet: `<div class="dcms-live-chat" data-dcms-live-chat data-instance="" data-layout="bubble" data-position="right" data-theme="light">
+  <p class="dcms-live-chat-preview">Live chat — the support widget appears here on the published site.</p>
 </div>`,
   },
 ];

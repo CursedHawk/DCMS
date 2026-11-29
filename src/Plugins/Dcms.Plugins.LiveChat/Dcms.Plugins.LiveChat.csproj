@@ -5,6 +5,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The site widget, served at /api/{app}/widget.js (#679). -->
+    <EmbeddedResource Include="Site/widget.js" LogicalName="Dcms.Plugins.LiveChat.Site.widget.js" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="$(DcmsSrcRoot)PluginSdk\Dcms.PluginSdk.Abstractions\Dcms.PluginSdk.Abstractions.csproj" />
     <ProjectReference Include="$(DcmsSrcRoot)Plugins\Dcms.Plugins.LiveChat.Api\Dcms.Plugins.LiveChat.Api.csproj" />
     <!-- Its visitors' realtime is a WebSockets channel set of its own (ADR 0037, #669). -->

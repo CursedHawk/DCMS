@@ -983,6 +983,17 @@ a.dcms-card-link { text-decoration: none; color: inherit; display: block; }
 }
 .dcms-cookie-banner p { margin: 0; flex: 1 1 20rem; font-size: var(--dcms-text-sm); }
 
+/* The Live Chat widget's host: the widget's shadow root hides this preview on the published
+   page, so only the canvas (and a page without scripts) shows it. */
+.dcms-live-chat-preview {
+  margin: 0;
+  padding: var(--dcms-space-md) var(--dcms-space-lg);
+  border: 1px dashed var(--dcms-color-border);
+  border-radius: var(--dcms-radius-md);
+  color: var(--dcms-color-muted);
+  font-size: var(--dcms-text-sm);
+}
+
 /* --- Forms ----------------------------------------------------- */
 
 .dcms-form { display: flex; flex-direction: column; gap: var(--dcms-space-md); max-width: 32rem; }

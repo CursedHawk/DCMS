@@ -111,7 +111,7 @@ await sp.GetRequiredService<IWebSocketPush>().SendAsync(PluginId, tenantId, envi
     new ChannelMessage("conversation", payload, key), ct);
 ```
 
-Browsers subscribe at `/hub/ws?instance={the plugin's instance slug}`. The AI Chatbot (live chat)
+Browsers subscribe at `/hub/ws?instance={the plugin's instance slug}`. Live Chat
 works this way.
 
 ## Limits

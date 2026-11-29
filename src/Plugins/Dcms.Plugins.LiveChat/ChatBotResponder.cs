@@ -25,7 +25,7 @@ namespace Dcms.Plugins.LiveChat;
 
 /// <summary>
 /// Generates the AI assistant's replies for the visitor chat. Triggered fire-and-forget
-/// by the visitor's message route (<see cref="ChatSiteEndpoints"/>) after a visitor message: it reads the tenant's AI Chatbot
+/// by the visitor's message route (<see cref="ChatSiteEndpoints"/>) after a visitor message: it reads the tenant's Live Chat
 /// (<c>live-chat</c>) instance config, optionally grounds the answer in the tenant's
 /// published content (RAG over the search index), calls ai-gateway for a completion,
 /// and posts the reply as a <see cref="ChatSender.Bot"/> message through <see cref="ChatFlow"/>,
