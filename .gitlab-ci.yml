@@ -42,6 +42,8 @@ variables:
   # Repo path on each deploy target. Overridable per environment in CI/CD settings.
   DEV_DEPLOY_PATH: "baas-dcms"
   PROD_DEPLOY_PATH: "baas-dcms"
+  # Dependency-Track: the sbom job (source) and every image job (container contents) upload here.
+  DTRACK_API_URL: "https://dtrack-api.highgeek.eu"
 
 # ---------------------------------------------------------------------------
 # build + test
@@ -167,7 +169,6 @@ sbom:
   image: node:24-alpine
   needs: ["dotnet"]
   variables:
-    DTRACK_API_URL: "https://dtrack-api.highgeek.eu"
     CDXGEN_VERSION: "12.9.3"
   script:
     - apk add --no-cache curl
@@ -279,8 +280,17 @@ mirror-base-images:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
+    SYFT_VERSION: "1.57.2"
+    SYFT_SHA256: "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # For the container SBOM in build-image.sh. Best-effort: without them the images still build.
+    - >
+      (apk add --no-cache curl >/dev/null
+      && curl -fsSL -o /tmp/syft.tgz "https://github.com/anchore/syft/releases/download/v$SYFT_VERSION/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+      && echo "$SYFT_SHA256  /tmp/syft.tgz" | sha256sum -c -
+      && tar -xzf /tmp/syft.tgz -C /usr/local/bin syft)
+      || echo "WARNING: syft unavailable, no container SBOMs this run"
   script:
     - sh scripts/ci/build-image.sh "$SERVICE" "$DOCKERFILE"
   # THREE image jobs at a time -- a lane count, not "as many as there are runners".
