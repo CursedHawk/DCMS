@@ -13,14 +13,23 @@ COPY src/ src/
 COPY packages/api-client/src/ packages/api-client/src/
 COPY packages/site-template-react/ packages/site-template-react/
 COPY packages/site-runtime/src/ packages/site-runtime/src/
+# One parallel build of everything, then publishes that only copy (--no-build): separate
+# `dotnet publish` calls each re-ran restore and the reference checks, ~45 s apiece. WasmHost
+# (WebAssembly SDK) keeps its own full publish.
 RUN set -e; \
-    for p in Identity AdminApi JobsWorker ContentApi MediaWorker EmailWorker ScriptRunner \
-             SiteBuilder SiteHost AiGateway Edge PlatformApi; do \
-      dotnet publish "src/Services/Dcms.$p/Dcms.$p.csproj" -c Release -o "/out/$p/app"; \
+    svcs="Identity AdminApi JobsWorker ContentApi MediaWorker EmailWorker ScriptRunner \
+          SiteBuilder SiteHost AiGateway Edge PlatformApi"; \
+    dotnet new sln -n services -o /tmp/sln; \
+    sln=$(ls /tmp/sln/services.sln*); \
+    for p in $svcs; do dotnet sln "$sln" add "src/Services/Dcms.$p/Dcms.$p.csproj"; done; \
+    dotnet sln "$sln" add src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj; \
+    dotnet build "$sln" -c Release; \
+    for p in $svcs; do \
+      dotnet publish "src/Services/Dcms.$p/Dcms.$p.csproj" -c Release --no-build -o "/out/$p/app"; \
     done; \
     dotnet publish src/Functions/Dcms.Functions.WasmHost/Dcms.Functions.WasmHost.csproj -c Release -o /tmp/wasmhost; \
     cp -r /tmp/wasmhost/wwwroot /out/ScriptRunner/app/dotnet; \
-    dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release -o /out/ScriptRunner/app/csc
+    dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release --no-build -o /out/ScriptRunner/app/csc
 
 FROM scratch
 COPY --from=publish /out /
