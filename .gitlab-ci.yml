@@ -282,38 +282,19 @@ mirror-base-images:
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
-    - IMAGE="$CI_REGISTRY_IMAGE/$SERVICE"
-    # Warm the layer cache from the last dev build (best-effort).
-    - docker pull "$IMAGE:dev" || true
-    - >
-      docker build
-      --file "$DOCKERFILE"
-      --cache-from "$IMAGE:dev"
-      --build-arg BUILDKIT_INLINE_CACHE=1
-      --build-arg DCMS_VERSION="$CI_COMMIT_SHORT_SHA"
-      --tag "$IMAGE:$CI_COMMIT_SHORT_SHA"
-      .
-    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
-    - docker tag "$IMAGE:$CI_COMMIT_SHORT_SHA" "$IMAGE:dev"
-    - docker push "$IMAGE:dev"
-  # FOUR image jobs at a time -- a lane count, not "as many as there are runners".
+    - sh scripts/ci/build-image.sh "$SERVICE" "$DOCKERFILE"
+  # THREE image jobs at a time -- a lane count, not "as many as there are runners".
   #
-  # The eight runners are on another machine, so build CPU is free. The registry is not: it
-  # runs INSIDE the GitLab container (`gitlab-ctl status` lists it next to puma, postgresql
-  # and sidekiq), sharing one memory cgroup on a 4-core box. That is why the unrestricted
-  # first run of this pipeline took down the WEB UI rather than merely being slow -- ten
-  # concurrent pushes drove the load average past 50, pinned the container against its
-  # memory limit, returned 504, and failed seven of the ten pushes.
+  # The registry runs INSIDE the GitLab container (`gitlab-ctl status` lists it next to puma,
+  # postgresql and sidekiq), sharing one memory cgroup on a 4-core box. That is why the
+  # unrestricted first run of this pipeline took down the WEB UI rather than merely being slow
+  # -- ten concurrent pushes drove the load average past 50, pinned the container against its
+  # memory limit, returned 504, and failed seven of the ten pushes. So the lanes bound registry
+  # concurrency. They also bound runner CPU: the eight runners share one host, and a fourth
+  # lane (pipeline 228) made every job ~2.5x slower rather than the pipeline faster.
   #
-  # So the lane count is sized against the registry, not the runners. Pushing is 10-20 s of a
-  # ~2 min job, so four lanes rarely push at the same moment. If the GitLab container
-  # struggles again, go back to three by moving lane d's entries. Raise or lower it by
-  # editing the LANE letters below; nothing else has to change. If jobs run more serially
-  # than the lanes allow, the cap is `concurrent` in the runner host's config.toml.
-  #
-  # Lanes are balanced by MEASURED job time (pipeline 223), ~8 min each. Every job gets its
-  # own fresh dind, so images share no layers across jobs: each .NET image compiles the
-  # solution from scratch (1-3.5 min), and lane order buys no cache hits.
+  # Lane c is build-dotnet-images alone (every .NET service, one compile). Lanes a and b split
+  # the rest by measured time: admin-spa (~4.5 min) against the four small ones.
   #
   # resource_group expands CI/CD variables (Gitlab::Ci::Pipeline::Seed::Processable::
   # ResourceGroup calls ExpandVariables.expand over the job's own variables), and matrix
@@ -331,50 +312,9 @@ build-image:
   extends: .build-image
   parallel:
     matrix:
-      - SERVICE: identity
-        LANE: a
-        DOCKERFILE: src/Services/Dcms.Identity/Dockerfile
-      - SERVICE: admin-api
-        LANE: b
-        DOCKERFILE: src/Services/Dcms.AdminApi/Dockerfile
-      # The platform's background work (ADR 0036): admin-api's code split off, so its own image.
-      - SERVICE: jobs-worker
-        LANE: c
-        DOCKERFILE: src/Services/Dcms.JobsWorker/Dockerfile
-      - SERVICE: content-api
-        LANE: c
-        DOCKERFILE: src/Services/Dcms.ContentApi/Dockerfile
-      - SERVICE: media-worker
-        LANE: d
-        DOCKERFILE: src/Services/Dcms.MediaWorker/Dockerfile
-      # email-worker and site-build-sandbox were missing from this matrix entirely, so
-      # email-worker had never had a registry image and the Mode B build sandbox had to be
-      # built by hand on the host.
-      - SERVICE: email-worker
-        LANE: d
-        DOCKERFILE: src/Services/Dcms.EmailWorker/Dockerfile
-      # Dynamic Apps flow scripts (ADR 0025).
-      - SERVICE: script-runner
-        LANE: b
-        DOCKERFILE: src/Services/Dcms.ScriptRunner/Dockerfile
-      - SERVICE: site-builder
-        LANE: d
-        DOCKERFILE: src/Services/Dcms.SiteBuilder/Dockerfile
       - SERVICE: site-build-sandbox
         LANE: b
         DOCKERFILE: src/Services/Dcms.SiteBuilder/sandbox.Dockerfile
-      - SERVICE: site-host
-        LANE: c
-        DOCKERFILE: src/Services/Dcms.SiteHost/Dockerfile
-      - SERVICE: ai-gateway
-        LANE: c
-        DOCKERFILE: src/Services/Dcms.AiGateway/Dockerfile
-      - SERVICE: edge
-        LANE: d
-        DOCKERFILE: src/Services/Dcms.Edge/Dockerfile
-      - SERVICE: platform-api
-        LANE: d
-        DOCKERFILE: src/Services/Dcms.PlatformApi/Dockerfile
       - SERVICE: admin-spa
         LANE: a
         DOCKERFILE: apps/admin/Dockerfile
@@ -382,7 +322,7 @@ build-image:
         LANE: b
         DOCKERFILE: apps/platform/Dockerfile
       - SERVICE: landing-spa
-        LANE: a
+        LANE: b
         DOCKERFILE: apps/landing/Dockerfile
       # Built even though it is off by default. The deploy pulls images and never builds on the
       # host, so an operator who turns on the `logjanitor` profile there would otherwise hit a
@@ -391,6 +331,28 @@ build-image:
       - SERVICE: log-janitor
         LANE: b
         DOCKERFILE: infra/log-janitor/Dockerfile
+
+# Every .NET service image, in one job: src/Services/publish.Dockerfile compiles the solution
+# once and publishes all twelve services, then each service Dockerfile runs with that output as
+# its `build` stage (a named build context of the same name replaces the stage). Before, each
+# of twelve jobs compiled the whole solution again in its own dind. Images build and push one
+# at a time, so this is one registry lane; the shared pyroscope and runtime stages build once in
+# this job's dind and are cached for the rest.
+build-dotnet-images:
+  extends: .build-image
+  resource_group: registry-c
+  script:
+    - docker build --file src/Services/publish.Dockerfile --output type=local,dest=.ci-publish .
+    - |
+      set -e
+      for pair in identity:Identity admin-api:AdminApi jobs-worker:JobsWorker content-api:ContentApi \
+                  media-worker:MediaWorker email-worker:EmailWorker script-runner:ScriptRunner \
+                  site-builder:SiteBuilder site-host:SiteHost ai-gateway:AiGateway edge:Edge \
+                  platform-api:PlatformApi; do
+        project=${pair#*:}
+        sh scripts/ci/build-image.sh "${pair%%:*}" "src/Services/Dcms.$project/Dockerfile" \
+          --build-context build=".ci-publish/$project"
+      done
 
 # ---------------------------------------------------------------------------
 # promote
@@ -488,6 +450,7 @@ deploy:dev:
     - { job: frontend, artifacts: false }
     - { job: integration, artifacts: false }
     - { job: build-image, artifacts: false }
+    - { job: build-dotnet-images, artifacts: false }
   variables:
     DEPLOY_ENV: dev
     IMAGE_TAG: $CI_COMMIT_SHORT_SHA

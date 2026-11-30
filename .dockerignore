@@ -14,3 +14,5 @@
 *.suo
 # local deploy secrets must never enter an image layer
 .env
+# CI: build-dotnet-images publishes every .NET service here (src/Services/publish.Dockerfile)
+.ci-publish/
