@@ -195,6 +195,42 @@ sbom:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DTRACK_API_KEY'
 
 # ---------------------------------------------------------------------------
+# SonarQube (https://sonar.highgeek.eu), project "baas-dcms": C# through the .NET scanner's own
+# build, and the TypeScript/JS beside it (sonar.scanner.scanAll, on by default). The scanner
+# fetches its own JRE from the server. Default branch only: Community Build keeps one branch,
+# and an analysis of any other would overwrite master's.
+#
+# Its own job and build, not the dotnet job's: during analysis the scanner turns off
+# TreatWarningsAsErrors, and the dotnet job is the gate that must keep it. It starts after the
+# dotnet job so its compile does not land on the busiest minutes, and nothing waits for it.
+# Needs SONAR_TOKEN (masked, protected); it never blocks a deploy.
+# ---------------------------------------------------------------------------
+
+sonarqube:
+  stage: test
+  image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
+  needs: [{ job: dotnet, artifacts: false }]
+  variables:
+    GIT_DEPTH: "0"  # blame data, which SonarQube uses to tell new code from old
+    SONAR_HOST_URL: "https://sonar.highgeek.eu"
+    SONARSCANNER_VERSION: "12.1.0"
+  script:
+    - dotnet tool install --global dotnet-sonarscanner --version "$SONARSCANNER_VERSION"
+    - export PATH="$PATH:$HOME/.dotnet/tools"
+    - >
+      dotnet sonarscanner begin /k:baas-dcms /n:baas-dcms
+      /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN"
+      /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/Migrations/**,**/*.g.cs,loadtest/**,benchmarks/**"
+    - dotnet build Dcms.sln -c Release --no-incremental
+    - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+  allow_failure: true
+  interruptible: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $SONAR_TOKEN'
+
+# ---------------------------------------------------------------------------
 # Plugin SDK packages -> this project's package registry. Only when something an outside
 # plugin compiles against changed: the registry lives inside the GitLab container on a box
 # with little disk, and an unchanged SDK republished every pipeline is pure growth.
