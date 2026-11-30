@@ -174,6 +174,8 @@ sbom:
     - npm install -g --omit=optional "@cyclonedx/cdxgen@$CDXGEN_VERSION"
     # 1.6: the newest spec Dependency-Track 4.14 reads.
     - cdxgen -t dotnet -t js --no-install-deps --spec-version 1.6 --project-name "$CI_PROJECT_NAME" --project-version "$CI_COMMIT_REF_NAME" -o bom.json .
+    # Without this the root depends on nothing and Dependency-Track's dependency graph is empty.
+    - node scripts/ci/sbom-link-root.mjs bom.json
     - >
       curl -fsS -X POST "$DTRACK_API_URL/api/v1/bom"
       -H "X-Api-Key: $DTRACK_API_KEY"
