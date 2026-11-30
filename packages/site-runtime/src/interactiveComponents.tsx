@@ -314,25 +314,32 @@ declare global {
   interface Window {
     /** Set by each app's widget script: mounts it on a host placed after the script loaded. */
     dcmsLiveChat?: Record<string, () => void>;
+    /** The same for the Chat plugin's client (ADR 0038). */
+    dcmsChat?: Record<string, () => void>;
   }
 }
 
-function LiveChat({ props }: ComponentRenderProps<Props>) {
-  const mode = useRenderMode();
-  const app = text(props.instance).trim();
-  const valid = APP_SLUG.test(app);
+/** Loads an app's plugin-served script once, or remounts it on a host placed after it loaded. */
+function usePluginScript(mode: string, app: string, valid: boolean, file: string, global: 'dcmsLiveChat' | 'dcmsChat') {
   useEffect(() => {
     if (mode === 'edit' || !valid) return;
-    const mounted = window.dcmsLiveChat?.[app];
-    if (mounted) return mounted();
-    const src = `/api/${app}/widget.js`;
+    const mount = window[global]?.[app];
+    if (mount) return mount();
+    const src = `/api/${app}${file}`;
     if (document.querySelector(`script[src="${src}"]`)) return;
     const script = document.createElement('script');
     script.src = src;
     script.async = true;
     script.setAttribute('data-dcms-loader', '');
     document.head.appendChild(script);
-  }, [mode, app, valid]);
+  }, [mode, app, valid, file, global]);
+}
+
+function LiveChat({ props }: ComponentRenderProps<Props>) {
+  const mode = useRenderMode();
+  const app = text(props.instance).trim();
+  const valid = APP_SLUG.test(app);
+  usePluginScript(mode, app, valid, '/widget.js', 'dcmsLiveChat');
 
   if (mode === 'edit') {
     return (
@@ -362,6 +369,46 @@ function LiveChat({ props }: ComponentRenderProps<Props>) {
     />
   );
 }
+
+// ---------------------------------------------------------------------------
+// Chat (ADR 0038) — the Chat plugin serves its client at /api/{app}/chat.js; this places its
+// host and loads the script. On the canvas, a preview.
+// ---------------------------------------------------------------------------
+
+function Chat({ props }: ComponentRenderProps<Props>) {
+  const mode = useRenderMode();
+  const app = text(props.instance).trim();
+  const valid = APP_SLUG.test(app);
+  usePluginScript(mode, app, valid, '/chat.js', 'dcmsChat');
+
+  if (mode === 'edit') {
+    return (
+      <p className="dcms-editor-note">
+        {valid ? 'Chat — channels and direct messages for your members appear here on the published site.' : 'Chat — choose the Chat app.'}
+      </p>
+    );
+  }
+  if (!valid) return null;
+  const opt = (value: unknown) => text(value).trim() || undefined;
+  const height = Number(props.height);
+  return (
+    <div
+      className="dcms-chat"
+      data-dcms-chat=""
+      data-instance={app}
+      data-layout={choice(props.layout, CHAT_LAYOUTS, 'inline')}
+      data-position={choice(props.position, LIVE_CHAT_CORNERS, 'right')}
+      data-open={props.open === true ? 'true' : undefined}
+      data-title={opt(props.title)}
+      data-channel={opt(props.channel)}
+      data-theme={choice(props.theme, LIVE_CHAT_THEMES, 'light')}
+      data-accent={opt(props.accent)}
+      data-height={Number.isFinite(height) && height > 0 ? String(height) : undefined}
+    />
+  );
+}
+
+const CHAT_LAYOUTS = ['inline', 'bubble'] as const;
 
 // ---------------------------------------------------------------------------
 
@@ -540,6 +587,26 @@ export const INTERACTIVE_COMPONENTS: readonly ComponentDefinition[] = [
       { kind: 'text', name: 'greeting', label: 'Greeting', maxLength: 300, group: 'content', description: 'Empty: the greeting set in the app.' },
       { kind: 'text', name: 'launcherLabel', label: 'Button text', maxLength: 60, group: 'content', description: 'Empty: the heading.' },
       { kind: 'text', name: 'placeholder', label: 'Message hint', maxLength: 80, group: 'content', description: 'Empty: “Type a message…”.' },
+      select('theme', 'Colours', LIVE_CHAT_THEMES, 'light', { light: 'Light', dark: 'Dark', auto: 'Follow the visitor’s device' }, { group: 'style', description: 'Light or dark panel.' }),
+      { kind: 'color', name: 'accent', label: 'Accent colour', group: 'style', description: 'Empty: the site’s brand colour.' },
+    ],
+  },
+  {
+    type: 'dcms.chat',
+    version: 1,
+    label: 'Chat',
+    description: 'Community chat: your members talk to each other in channels, direct messages and threads.',
+    category: 'Interactive',
+    keywords: ['chat', 'community', 'channels', 'messages', 'forum', 'direct messages', 'discussion'],
+    component: Chat,
+    props: [
+      { kind: 'text', name: 'instance', label: 'Chat app', maxLength: 64, group: 'data', description: 'The Chat app, by its address, e.g. “community”.' },
+      select('layout', 'Layout', CHAT_LAYOUTS, 'inline', { inline: 'In the page', bubble: 'Button in a corner' }, { group: 'layout', description: 'The chat itself in the page, or a launcher button that opens it.' }),
+      select('position', 'Corner', LIVE_CHAT_CORNERS, 'right', { right: 'Bottom right', left: 'Bottom left' }, { group: 'layout', description: 'Where the launcher sits.' }),
+      { kind: 'number', name: 'height', label: 'Height in the page (px)', default: 560, min: 320, max: 1400, group: 'layout', description: 'For the in-page layout.' },
+      { kind: 'boolean', name: 'open', label: 'Open when the page loads', default: false, group: 'behaviour', description: 'Show the chat open instead of just the button.' },
+      { kind: 'text', name: 'channel', label: 'Channel to open first', maxLength: 80, group: 'behaviour', description: 'By name, e.g. “general”. Empty: the first one.' },
+      { kind: 'text', name: 'title', label: 'Heading', maxLength: 80, group: 'content', description: 'Empty: the app’s name.' },
       select('theme', 'Colours', LIVE_CHAT_THEMES, 'light', { light: 'Light', dark: 'Dark', auto: 'Follow the visitor’s device' }, { group: 'style', description: 'Light or dark panel.' }),
       { kind: 'color', name: 'accent', label: 'Accent colour', group: 'style', description: 'Empty: the site’s brand colour.' },
     ],

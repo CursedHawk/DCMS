@@ -1625,19 +1625,27 @@
   var LIVE_CHAT_ATTR = 'data-dcms-live-chat';
   var SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-  function loadLiveChat() {
-    var hosts = document.querySelectorAll('[' + LIVE_CHAT_ATTR + ']');
+  // Chat (ADR 0038): the same for the community chat's client, /api/{app}/chat.js (CHAT_ATTR).
+  var CHAT_ATTR = 'data-dcms-chat';
+
+  function loadScripts(attr, file) {
+    var hosts = document.querySelectorAll('[' + attr + ']');
     var loaded = {};
     for (var i = 0; i < hosts.length; i++) {
       var app = hosts[i].getAttribute('data-instance');
       if (!app || !SLUG.test(app) || loaded[app]) continue;
       loaded[app] = true;
       var script = document.createElement('script');
-      script.src = '/api/' + app + '/widget.js';
+      script.src = '/api/' + app + file;
       script.async = true;
       script.setAttribute('data-dcms-loader', '');
       document.head.appendChild(script);
     }
+  }
+
+  function loadLiveChat() {
+    loadScripts(LIVE_CHAT_ATTR, '/widget.js');
+    loadScripts(CHAT_ATTR, '/chat.js');
   }
 
   function run() {

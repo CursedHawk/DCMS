@@ -225,6 +225,8 @@ public static class ChatFiles
     /// </summary>
     private static async Task<long> UsedAsync(IServiceProvider services, ChatApp app, CancellationToken ct)
     {
+        // rls: request tenant. Every query names app.TenantId, the request's own tenant, so the
+        // policy and the predicate agree; the filters go only to count every environment's files.
         var media = services.GetRequiredService<MediaDbContext>();
         var originals = await media.Assets.IgnoreQueryFilters()
             .Where(a => a.TenantId == app.TenantId && a.OriginalDeletedAt == null).SumAsync(a => (long?)a.SizeBytes, ct) ?? 0;

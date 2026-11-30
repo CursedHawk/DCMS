@@ -83,6 +83,23 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
     }
 
     [DockerFact]
+    public async Task The_client_script_is_served_for_the_app_with_its_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var site = await SiteAsync("{}", ct);
+        var res = await Send(site, HttpMethod.Get, "/chat.js", null, ct: ct);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Content.Headers.ContentType!.MediaType.Should().Be("text/javascript");
+        res.Headers.GetValues("X-Content-Type-Options").Should().Contain("nosniff");
+        var script = (await res.Content.ReadAsStringAsync(ct)).TrimEnd();
+        script.Should().Contain("[data-dcms-chat]").And.EndWith($"(\"{App}\",{{\"title\":\"{App}\"}});");
+
+        var again = SiteReq(site, HttpMethod.Get, $"/api/{App}/chat.js", null, null);
+        again.Headers.TryAddWithoutValidation("If-None-Match", res.Headers.ETag!.Tag);
+        (await fixture.Content.CreateClient().SendAsync(again, ct)).StatusCode.Should().Be(HttpStatusCode.NotModified);
+    }
+
+    [DockerFact]
     public async Task Direct_messages_reach_only_people_who_share_a_channel()
     {
         var ct = TestContext.Current.CancellationToken;

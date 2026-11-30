@@ -44,7 +44,7 @@ public sealed record ChatMessageReported(Guid ChannelId, Guid MessageId, Guid Re
 public interface IChatChannels
 {
     [Operation(OpRisk.Read, Permission = ChatPermissions.Read, Expose = OpExposure.Admin | OpExposure.Ai,
-        Description = "The chat's channels, most recently active first; direct conversations only when asked for.")]
+        ReturnsExternalText = true, Description = "The chat's channels, most recently active first; direct conversations only when asked for.")]
     Task<ChannelList> ListAsync(ChannelQuery input, CancellationToken ct);
 
     [Operation(OpRisk.Read, Permission = ChatPermissions.Read, Expose = OpExposure.Admin | OpExposure.Ai,

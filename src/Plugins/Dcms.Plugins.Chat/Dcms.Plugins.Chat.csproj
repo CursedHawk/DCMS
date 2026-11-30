@@ -5,6 +5,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The site client, served at /api/{app}/chat.js (Site/ChatClient.cs). -->
+    <EmbeddedResource Include="Site/chat.js" LogicalName="Dcms.Plugins.Chat.Site.chat.js" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="$(DcmsSrcRoot)PluginSdk\Dcms.PluginSdk.Abstractions\Dcms.PluginSdk.Abstractions.csproj" />
     <ProjectReference Include="$(DcmsSrcRoot)Plugins\Dcms.Plugins.Chat.Api\Dcms.Plugins.Chat.Api.csproj" />
     <!-- Its realtime is a WebSockets channel set of its own, authorized by membership (ADR 0038). -->

@@ -34,6 +34,9 @@ internal static class ChatSiteEndpoints
 
     public static void Map(IPluginEndpointBuilder endpoints)
     {
+        endpoints.MapGet("/chat.js", (HttpContext http, IPluginContext context) => Site.ChatClient.Serve(http, context.Instance))
+            .PermissionExempt("The chat's script: as public as the page that loads it, and it carries only the app's name.");
+
         endpoints.MapGet("/chat/me", async (HttpContext http, IPluginContext context, CancellationToken ct) =>
         {
             var flow = await FlowAsync(http, context, ct);

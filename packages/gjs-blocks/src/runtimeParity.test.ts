@@ -26,7 +26,7 @@ import {
   userSpecs,
 } from './specs/users';
 import { formSpecs } from './specs/forms';
-import { LIVE_CHAT_ATTR, interactiveSpecs } from './specs/interactive';
+import { CHAT_ATTR, LIVE_CHAT_ATTR, interactiveSpecs } from './specs/interactive';
 
 /**
  * The canvas and the published page must draw the same thing.
@@ -417,6 +417,31 @@ describe('shared regions', () => {
     }
     expect(runtime).toContain("'dcms-form-status'");
     expect(BLOCKS_CSS).toContain('.dcms-form-status');
+  });
+});
+
+describe('the Chat block', () => {
+  // The Chat plugin's client (ADR 0038) reads the host's attributes; the block is inert markup without it.
+  const CLIENT = resolve(here, '../../../src/Plugins/Dcms.Plugins.Chat/Site/chat.js');
+  const client = readFileSync(CLIENT, 'utf8');
+  const spec = interactiveSpecs.find((s) => s.type === 'Chat')!;
+
+  it('is loaded by hydrate.js through the attribute the block writes', () => {
+    expect(spec.snippet).toContain(CHAT_ATTR);
+    expect(runtime).toContain(`'${CHAT_ATTR}'`);
+    expect(runtime).toContain("'/chat.js'");
+    expect(client).toContain(`'[${CHAT_ATTR}]'`);
+  });
+
+  it('has every option it offers read by the client', () => {
+    for (const trait of spec.traits) {
+      expect(client, `chat.js ignores ${trait.name}`).toContain(`'${trait.name}'`);
+    }
+  });
+
+  it('styles the preview the canvas shows', () => {
+    expect(spec.snippet).toContain('dcms-chat-preview');
+    expect(BLOCKS_CSS).toContain('.dcms-chat-preview');
   });
 });
 

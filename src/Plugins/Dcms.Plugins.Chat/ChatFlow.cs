@@ -418,9 +418,15 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
                 return;
             }
         }
-        else if (await db.Reactions.In(app).Where(r => r.MessageId == message.Id && r.ParticipantId == me.Id && r.Emoji == emoji).ExecuteDeleteAsync(ct) == 0)
+        else
         {
-            return;
+            var mine = await db.Reactions.In(app).FirstOrDefaultAsync(r => r.MessageId == message.Id && r.ParticipantId == me.Id && r.Emoji == emoji, ct);
+            if (mine is null)
+            {
+                return;
+            }
+            db.Reactions.Remove(mine);
+            await db.SaveChangesAsync(ct);
         }
         await PushAsync(access.Channel, new { kind = "reaction", channelId = access.Channel.Id, messageId = message.Id, emoji, participantId = me.Id, on }, ct);
     }

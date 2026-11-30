@@ -14,6 +14,8 @@ import type { DcmsComponentSpec } from '@dcms/gjs-schema';
  * into a shadow root, which hides the host's own markup — the preview the canvas shows instead.
  */
 export const LIVE_CHAT_ATTR = 'data-dcms-live-chat';
+/** The Chat plugin's client (ADR 0038) mounts on hosts carrying this attribute. */
+export const CHAT_ATTR = 'data-dcms-chat';
 
 export const interactiveSpecs: DcmsComponentSpec[] = [
   {
@@ -310,6 +312,66 @@ export const interactiveSpecs: DcmsComponentSpec[] = [
     ],
     snippet: `<div class="dcms-live-chat" data-dcms-live-chat data-instance="" data-layout="bubble" data-position="right" data-theme="light">
   <p class="dcms-live-chat-preview">Live chat — the support widget appears here on the published site.</p>
+</div>`,
+  },
+  {
+    type: 'Chat',
+    label: 'Chat',
+    category: 'interactive',
+    tag: 'div',
+    icon: 'chat',
+    acceptsChildren: false,
+    order: 14,
+    requiredPluginId: 'chat',
+    docs: 'Community chat: your members talk to each other in channels, direct messages and threads.',
+    traits: [
+      {
+        name: 'data-instance',
+        label: 'Chat app',
+        kind: 'contentRef',
+        required: true,
+        accepts: { pluginId: 'chat' },
+        description: 'The Chat app, by its address, e.g. “community”.',
+      },
+      {
+        name: 'data-layout',
+        label: 'Layout',
+        kind: 'select',
+        default: 'inline',
+        options: [
+          { value: 'inline', label: 'In the page' },
+          { value: 'bubble', label: 'Button in a corner' },
+        ],
+      },
+      {
+        name: 'data-position',
+        label: 'Corner',
+        kind: 'select',
+        default: 'right',
+        options: [
+          { value: 'right', label: 'Bottom right' },
+          { value: 'left', label: 'Bottom left' },
+        ],
+      },
+      { name: 'data-open', label: 'Open when the page loads', kind: 'checkbox' },
+      { name: 'data-title', label: 'Heading', kind: 'text', description: 'Empty: the app’s name.' },
+      { name: 'data-channel', label: 'Channel to open first', kind: 'text', description: 'By name, e.g. “general”. Empty: the first one.' },
+      {
+        name: 'data-theme',
+        label: 'Colours',
+        kind: 'select',
+        default: 'light',
+        options: [
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
+          { value: 'auto', label: 'Follow the visitor’s device' },
+        ],
+      },
+      { name: 'data-accent', label: 'Accent colour', kind: 'color', description: 'Empty: the site’s brand colour.' },
+      { name: 'data-height', label: 'Height in the page (px)', kind: 'number', default: 560 },
+    ],
+    snippet: `<div class="dcms-chat" data-dcms-chat data-instance="" data-layout="inline" data-theme="light">
+  <p class="dcms-chat-preview">Chat — channels and direct messages for your members appear here on the published site.</p>
 </div>`,
   },
 ];

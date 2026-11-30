@@ -45,7 +45,7 @@ internal static class ChatConsoleEndpoints
                 IPluginContext context, HttpContext http, CancellationToken ct) =>
                 Run(context, http, async flow => Results.Ok(await flow.MessagesAsync(channelId, parentId, before, limit ?? ChatFlow.PageSize, ct)), ct))
             .RequirePluginPermission("read")
-            .Cli("messages", "A channel's latest messages, or one thread's replies.", OpRisk.Read, externalText: true);
+            .Cli("channel-messages", "A channel's latest messages, or one thread's replies.", OpRisk.Read, externalText: true);
 
         endpoints.MapPost("/_chat/channels/{channelId:guid}/messages", (Guid channelId, PostBody body, IPluginContext context, HttpContext http, CancellationToken ct) =>
                 Run(context, http, async flow => Results.Ok(await flow.PostAsync(channelId, body.Body, body.ParentId, null, ct)), ct))

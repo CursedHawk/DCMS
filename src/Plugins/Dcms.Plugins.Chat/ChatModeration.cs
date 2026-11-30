@@ -207,6 +207,11 @@ public sealed partial class ChatFlow
             throw new ChatProblem(400, "A report is dismissed, removed or banned.");
         }
         var report = await db.Reports.In(app).FirstOrDefaultAsync(r => r.Id == reportId, ct) ?? throw ChatProblem.NotFound();
+        // As in ReportsAsync: the app's moderators settle public channels' reports only.
+        if (!caller.IsTeam && !await db.Channels.In(app).AnyAsync(c => c.Id == report.ChannelId && c.Kind == CommunityChannelKind.Public, ct))
+        {
+            throw ChatProblem.NotFound();
+        }
         if (resolution != "dismissed")
         {
             var author = await db.Messages.In(app).Where(m => m.Id == report.MessageId).Select(m => (Guid?)m.AuthorId).FirstOrDefaultAsync(ct);
@@ -217,8 +222,12 @@ public sealed partial class ChatFlow
             }
         }
         var now = DateTimeOffset.UtcNow;
-        await db.Reports.In(app).Where(r => r.MessageId == report.MessageId && r.ResolvedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ResolvedAt, now).SetProperty(r => r.Resolution, resolution), ct);
+        foreach (var open in await db.Reports.In(app).Where(r => r.MessageId == report.MessageId && r.ResolvedAt == null).ToListAsync(ct))
+        {
+            open.ResolvedAt = now;
+            open.Resolution = resolution;
+        }
+        await db.SaveChangesAsync(ct);
         await SignalConsolesAsync(ReportsTag, ct);
     }
 
