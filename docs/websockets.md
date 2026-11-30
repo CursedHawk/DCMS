@@ -114,6 +114,13 @@ await sp.GetRequiredService<IWebSocketPush>().SendAsync(PluginId, tenantId, envi
 Browsers subscribe at `/hub/ws?instance={the plugin's instance slug}`. Live Chat
 works this way.
 
+A plugin whose channels follow its own membership rules declares them `subscribe: plugin` or
+`publish: plugin` and passes an authorizer (`WebSocketChannelSet(..., Authorize)`, ADR 0038): the
+hub asks it with the instance, channel, key, caller and a scoped service provider, and refuses on
+a non-null answer, an exception or a missing authorizer. A tenant's own channel config cannot name
+`plugin`. Chat works this way: `room/{channel}` and `typing/{channel}` are authorized by membership,
+and `inbox/{subject}` is `self`. `IWebSocketPush.SendManyAsync` sends one payload to many keys.
+
 ## Limits
 
 16 KB per browser frame, 32 KB per server send, 50 subscriptions and 20 publishes per 10 s per

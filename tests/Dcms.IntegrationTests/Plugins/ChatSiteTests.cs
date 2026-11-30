@@ -189,6 +189,16 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
         (await Send(site, HttpMethod.Patch, $"/chat/channels/{general}", bob.Token, new { topic = "mine" }, ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
+        // A private channel's owner invites by name; the invited see it, nobody else is told.
+        var secret = await ChannelAsync(site, "secret", CommunityChannelKind.Private, ct);
+        await OwnAsync(site, secret, ada, ct);
+        var candidates = await Ok(await Send(site, HttpMethod.Get, $"/chat/channels/{secret}/candidates?q=Member", ada.Token, ct: ct), ct);
+        candidates.EnumerateArray().Select(p => p.GetProperty("id").GetGuid()).Should().Contain(bob.Id).And.NotContain(ada.Id);
+        (await Send(site, HttpMethod.Get, $"/chat/channels/{secret}/candidates", bob.Token, ct: ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await Ok(await Send(site, HttpMethod.Post, $"/chat/channels/{secret}/members", ada.Token, new { participantId = bob.Id }, ct), ct);
+        (await Ok(await Send(site, HttpMethod.Get, "/chat/channels", bob.Token, ct: ct), ct))
+            .EnumerateArray().Should().Contain(c => c.GetProperty("id").GetGuid() == secret && c.GetProperty("joined").GetBoolean());
+
         byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R'];
         var upload = await Ok(await Upload(site, general, ada, png, "dot.png", "application/octet-stream", ct), ct);
         upload.GetProperty("contentType").GetString().Should().Be("image/png", "the type is sniffed, never the client's word");

@@ -86,6 +86,8 @@
     '.attach{border:1px solid var(--b);background:transparent;border-radius:10px;padding:7px 10px}.pending{padding:0 12px;font-size:12px;opacity:.8}' +
     '.thread,.members{width:260px;flex:none;display:flex;flex-direction:column;border-left:1px solid var(--b);min-height:0}' +
     '.members ul{list-style:none;margin:0;padding:8px 12px;overflow-y:auto}.members li{display:flex;gap:6px;align-items:center;padding:3px 0}' +
+    '.field{display:flex;flex-direction:column;gap:2px;font-size:12px}.field input[type=checkbox]{align-self:flex-start}' +
+    '.tools-row{display:flex;flex-wrap:wrap;gap:4px;padding:0 0 6px 14px!important}.tools-row .ghost{padding:2px 8px;font-size:12px}' +
     '.dot{width:8px;height:8px;border-radius:4px;background:var(--b)}.dot.on{background:#16a34a}' +
     '.search{padding:8px 12px;display:flex;flex-direction:column;gap:4px}.search button{border:0;background:transparent;text-align:left;padding:4px 6px;border-radius:6px}.search button:hover{background:var(--m)}' +
     '@media (max-width:640px){.sidebar{width:120px}.thread,.members{position:absolute;inset:0;width:auto;background:var(--s);z-index:2}.body{position:relative}}';
@@ -254,8 +256,12 @@
     bar.appendChild(barText);
     var joinButton = button('ghost', 'Join', null, function () { join(); });
     var membersButton = button('ghost', 'Members', 'Show members', function () { toggleMembers(); });
+    var settingsButton = button('ghost', 'Settings', 'Channel settings', function () { channelSettings(); });
+    var leaveButton = button('ghost', 'Leave', 'Leave the channel', function () { leave(); });
     bar.appendChild(joinButton);
     bar.appendChild(membersButton);
+    bar.appendChild(settingsButton);
+    bar.appendChild(leaveButton);
     var log = el('div', 'log');
     log.setAttribute('role', 'log');
     log.setAttribute('aria-live', 'polite');
@@ -334,6 +340,11 @@
       return names.join(', ') || 'Direct message';
     }
 
+    /** Runs the channel: its owners and moderators, and the app's moderators. */
+    function moderates(c) {
+      return !!me && me.kind === 'user' && c.kind !== 'direct' && (me.canModerate || c.role === 'owner' || c.role === 'moderator');
+    }
+
     function canPost(c) {
       if (!me || (me.bannedUntil && new Date(me.bannedUntil) > new Date())) return false;
       if (me.kind === 'guest' && (!c.allowGuests || c.kind !== 'public')) return false;
@@ -354,6 +365,12 @@
       if (me && me.canCreateChannels) head.appendChild(button(null, '+', 'New channel', newChannel));
       sidebar.appendChild(head);
       rooms.forEach(item);
+      if (me && me.canModerate) {
+        var mod = el('div', 'group');
+        mod.appendChild(el('span', null, 'Moderation'));
+        sidebar.appendChild(mod);
+        sidebar.appendChild(button('channel', null, 'Reports', reports)).appendChild(el('span', 'name', '⚑ Reports'));
+      }
       if (settings && settings.directMessages !== 'off' && me && me.kind === 'user') {
         var dm = el('div', 'group');
         dm.appendChild(el('span', null, 'Direct'));
@@ -453,6 +470,8 @@
       barTopic.textContent = c.topic || '';
       barTopic.hidden = !c.topic;
       joinButton.hidden = c.joined || c.kind !== 'public' || !me || !canPost(c);
+      settingsButton.hidden = !moderates(c);
+      leaveButton.hidden = !c.joined || c.role === 'owner';
       renderComposer(composer, c);
       renderSidebar();
       log.textContent = '';
@@ -463,13 +482,133 @@
       if (membersOpen) renderMembers();
     }
 
+    var PAGE = 50;
     function load(c, parentId, target) {
       return call('GET', '/channels/' + c.id + '/messages' + (parentId ? '?parentId=' + parentId : '')).then(function (list) {
         target.textContent = '';
-        (list || []).forEach(function (m) { target.appendChild(render(m, c)); });
+        list = list || [];
+        list.forEach(function (m) { target.appendChild(render(m, c)); });
+        if (!parentId && list.length >= PAGE) target.insertBefore(earlier(c, list[0].createdAt), target.firstChild);
         target.scrollTop = target.scrollHeight;
         if (!parentId) markRead(c.id);
       }, fail);
+    }
+
+    /** Older messages, a page at a time, above what is shown. */
+    function earlier(c, before) {
+      var more = button('thread-link', 'Load earlier messages', null, function () {
+        more.disabled = true;
+        call('GET', '/channels/' + c.id + '/messages?before=' + encodeURIComponent(before)).then(function (list) {
+          if (selected !== c.id) return;
+          list = list || [];
+          var height = log.scrollHeight;
+          var anchor = more.nextSibling;
+          more.parentNode.removeChild(more);
+          list.forEach(function (m) {
+            if (!log.querySelector('[data-id="' + m.id + '"]')) log.insertBefore(render(m, c), anchor);
+          });
+          if (list.length >= PAGE) log.insertBefore(earlier(c, list[0].createdAt), log.firstChild);
+          log.scrollTop += log.scrollHeight - height;
+        }, function (err) { more.disabled = false; fail(err); });
+      });
+      return more;
+    }
+
+    function leave() {
+      var c = find(selected);
+      if (!c || !window.confirm('Leave ' + nameOf(c) + '?')) return;
+      call('POST', '/channels/' + c.id + '/leave').then(function () {
+        if (c.kind === 'public') {
+          c.joined = false;
+          c.role = null;
+          open(c.id);
+        } else {
+          channels = channels.filter(function (x) { return x.id !== c.id; });
+          selected = null;
+          if (channels.length) open(channels[0].id);
+          else log.textContent = '';
+          renderSidebar();
+        }
+      }, fail);
+    }
+
+    function field(box, label, input) {
+      var wrap = document.createElement('label');
+      wrap.className = 'field';
+      wrap.appendChild(el('span', null, label));
+      wrap.appendChild(input);
+      box.appendChild(wrap);
+      return input;
+    }
+
+    function channelSettings() {
+      var c = find(selected);
+      if (!c || !moderates(c)) return;
+      showSide('Channel settings', function (box) {
+        var form = el('form', 'search');
+        var name = field(form, 'Name', el('input', 'input'));
+        name.value = c.name;
+        name.maxLength = 80;
+        var topic = field(form, 'Topic', el('input', 'input'));
+        topic.value = c.topic || '';
+        topic.maxLength = 500;
+        var slow = field(form, 'Slow mode (seconds between a member’s messages)', el('input', 'input'));
+        slow.type = 'number';
+        slow.min = '0';
+        slow.max = '3600';
+        slow.value = String(c.slowModeSeconds || 0);
+        var only = document.createElement('input');
+        only.type = 'checkbox';
+        only.checked = c.postPolicy === 'moderators';
+        field(form, 'Only moderators post', only);
+        var guests = document.createElement('input');
+        guests.type = 'checkbox';
+        guests.checked = !!c.allowGuests;
+        if (c.kind === 'public' && settings.guests !== 'off') field(form, 'Guests may join in', guests);
+        var save = el('button', 'send', 'Save');
+        save.type = 'submit';
+        form.appendChild(save);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          call('PATCH', '/channels/' + c.id, {
+            name: name.value, topic: topic.value, slowModeSeconds: parseInt(slow.value, 10) || 0,
+            postPolicy: only.checked ? 'moderators' : 'everyone', allowGuests: guests.checked,
+          }).then(function (updated) {
+            var keep = { joined: c.joined, role: c.role, unread: c.unread };
+            Object.assign(c, updated, keep);
+            open(c.id);
+          }, fail);
+        });
+        box.appendChild(form);
+        box.appendChild(button('ghost', 'Archive channel', null, function () {
+          if (!window.confirm('Archive ' + nameOf(c) + '? It leaves everyone’s list; its messages stay stored.')) return;
+          call('DELETE', '/channels/' + c.id).catch(fail);
+        }));
+      });
+    }
+
+    function reports() {
+      showSide('Reports', function (box) {
+        var list = el('div', 'search');
+        box.appendChild(list);
+        call('GET', '/reports').then(function (open) {
+          (open || []).forEach(function (r) {
+            var card = el('div', 'notice');
+            card.appendChild(el('div', 'meta', '#' + r.channelName + ' · reported by ' + r.reporter.name));
+            card.appendChild(el('div', 'text', (r.author ? r.author.name + ': ' : '') + (r.body === null ? '(removed)' : r.body)));
+            card.appendChild(el('div', 'time', 'Reason: ' + r.reason));
+            ['dismissed', 'removed', 'banned'].forEach(function (how) {
+              var label = how === 'dismissed' ? 'Dismiss' : how === 'removed' ? 'Remove message' : 'Ban author';
+              card.appendChild(button('ghost', label, null, function () {
+                if (how !== 'dismissed' && !window.confirm(label + '?')) return;
+                call('POST', '/reports/' + r.id, { resolution: how }).then(function () { card.parentNode.removeChild(card); }, fail);
+              }));
+            });
+            list.appendChild(card);
+          });
+          if (!open || !open.length) list.appendChild(el('div', 'pending', 'No open reports.'));
+        }, fail);
+      });
     }
 
     function markRead(id) {
@@ -522,10 +661,70 @@
           li.appendChild(el('span', null, m.name));
           if (m.role !== 'member') li.appendChild(el('span', 'tag', m.role));
           if (m.kind === 'guest') li.appendChild(el('span', 'tag', 'guest'));
+          if (m.mutedUntil) li.appendChild(el('span', 'tag', 'muted'));
           ul.appendChild(li);
+          var c = find(selected);
+          if (c && moderates(c) && m.id !== me.id) ul.appendChild(memberTools(c, m));
         });
+        var c = find(selected);
+        if (c && moderates(c)) box.appendChild(addPeople(c));
         box.appendChild(ul);
       }, 'members');
+    }
+
+    function memberAction(method, path, body) {
+      call(method, '/channels/' + selected + '/members' + path, body).then(function () { loadMembers(find(selected)); }, fail);
+    }
+
+    function memberTools(c, m) {
+      var row = el('li', 'tools-row');
+      row.appendChild(button('ghost', m.mutedUntil ? 'Unmute' : 'Mute 1 h', null, function () {
+        memberAction('POST', '/' + m.id + '/mute', { minutes: m.mutedUntil ? 0 : 60 });
+      }));
+      if (m.kind === 'user' && (c.role === 'owner' || me.canModerate)) {
+        row.appendChild(button('ghost', m.role === 'member' ? 'Make moderator' : 'Make member', null, function () {
+          memberAction('PUT', '/' + m.id + '/role', { role: m.role === 'member' ? 'moderator' : 'member' });
+        }));
+      }
+      row.appendChild(button('ghost', 'Remove', null, function () {
+        if (window.confirm('Remove ' + m.name + ' from the channel?')) memberAction('DELETE', '/' + m.id);
+      }));
+      if (me.canModerate) {
+        row.appendChild(button('ghost', 'Ban', null, function () {
+          var reason = window.prompt('Ban ' + m.name + ' from the whole chat. Why?');
+          if (reason === null) return;
+          call('POST', '/participants/' + m.id + '/ban', { reason: reason }).then(function () { say(m.name + ' is banned.'); }, fail);
+        }));
+      }
+      return row;
+    }
+
+    function addPeople(c) {
+      var wrap = el('div', 'search');
+      var q = el('input', 'input');
+      q.placeholder = 'Add someone by name';
+      q.setAttribute('aria-label', 'Add someone by name');
+      var results = el('div', null);
+      var timer = null;
+      q.addEventListener('input', function () {
+        clearTimeout(timer);
+        if (q.value.trim().length < 2) { results.textContent = ''; return; }
+        timer = setTimeout(function () {
+          call('GET', '/channels/' + c.id + '/candidates?q=' + encodeURIComponent(q.value)).then(function (list) {
+            results.textContent = '';
+            (list || []).forEach(function (p) {
+              results.appendChild(button(null, '+ ' + p.name, null, function () {
+                q.value = '';
+                results.textContent = '';
+                memberAction('POST', '', { participantId: p.id });
+              }));
+            });
+          }, fail);
+        }, 250);
+      });
+      wrap.appendChild(q);
+      wrap.appendChild(results);
+      return wrap;
     }
 
     function showSide(heading, fill, cls) {
@@ -775,9 +974,12 @@
 
     // --- realtime -------------------------------------------------------------------------------
 
+    // A message we sent arrives twice: from our own request and from the hub.
+    var placed = {};
     function place(m) {
       var c = find(m.channelId);
-      if (!c) return;
+      if (!c || placed[m.id]) return;
+      placed[m.id] = true;
       if (m.channelId !== selected) {
         if (!m.parentId && (!me || m.author.id !== me.id)) {
           c.unread = (c.unread || 0) + 1;

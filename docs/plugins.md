@@ -472,7 +472,7 @@ export default definePluginAdmin({
 - **Built-in plugins** keep their UI beside their C#: `src/Plugins/{Assembly}/admin`, a pnpm
   package whose `src/index.tsx` is the module. The console compiles every such folder in,
   lazily, by folder name — adding a plugin is adding the folder, since every plugin provides at
-  least its settings. Forms (inbox), Live Chat (support console), Analytics (dashboard) and
+  least its settings. Forms (inbox), Live Chat (support console), Chat (channels and moderation), Analytics (dashboard) and
   Instagram/Facebook (the Meta account widget) are the examples; Blog's is the settings alone.
 - **Installed plugins** ship `admin/index.js` (and optionally `admin/index.css`) in their folder,
   built with the SDK's preset, which leaves React, `@dcms/ui`, react-query, i18n and

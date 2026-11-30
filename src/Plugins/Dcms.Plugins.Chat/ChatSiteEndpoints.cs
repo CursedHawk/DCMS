@@ -118,6 +118,10 @@ internal static class ChatSiteEndpoints
         endpoints.MapGet("/chat/channels/{channelId:guid}/members", (Guid channelId, HttpContext http, IPluginContext context, CancellationToken ct) =>
             Run(http, context, async flow => Results.Ok(await flow.MembersAsync(channelId, ct)), ct)).PermissionExempt(Member);
 
+        endpoints.MapGet("/chat/channels/{channelId:guid}/candidates", (Guid channelId, string? q, HttpContext http, IPluginContext context, CancellationToken ct) =>
+            Run(http, context, async flow => Results.Ok(await flow.CandidatesAsync(channelId, q, ct)), ct))
+            .PermissionExempt("The channel's moderators; ChatFlow checks.");
+
         endpoints.MapPost("/chat/channels/{channelId:guid}/members", (Guid channelId, ParticipantBody body, HttpContext http, IPluginContext context, CancellationToken ct) =>
                 Run(http, context, async flow => Results.Ok(await flow.AddMemberAsync(channelId, body.ParticipantId, ct)), ct))
             .PermissionExempt("The channel's moderators; ChatFlow checks.")

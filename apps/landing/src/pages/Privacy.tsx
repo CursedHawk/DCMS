@@ -181,6 +181,11 @@ const sections: Section[] = [
             <strong>Chat</strong>: the name given, the messages and their times.
           </li>
           <li>
+            <strong>Community chat</strong>: the display name or nickname, the messages, reactions,
+            files shared and reports filed, with their times, and which channels the person is in.
+            Whether someone is online is held in memory only.
+          </li>
+          <li>
             <strong>Visitor accounts</strong>: email, display name, a hashed password and when the
             email was verified.
           </li>
@@ -264,7 +269,10 @@ const sections: Section[] = [
         </p>
         <p>
           The admin console also keeps preferences such as language, theme and the last workspace
-          you opened in your browser’s local storage. None of this is used to track you.
+          you opened in your browser’s local storage. On sites with chat, the browser’s local storage
+          also holds the open conversation (<code>dcms.chat.conversation.*</code>) and a guest’s
+          nickname token (<code>dcms.chat.guest.*</code>, valid for 30 days). None of this is used to
+          track you.
         </p>
       </>
     ),

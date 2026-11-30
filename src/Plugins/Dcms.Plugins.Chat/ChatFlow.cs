@@ -166,6 +166,24 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         return (await query.OrderBy(p => p.DisplayName).Take(50).ToListAsync(ct)).Select(ChatDtos.Author).ToList();
     }
 
+    /// <summary>Signed-in people not yet in a channel, for its moderators to add.</summary>
+    public async Task<List<AuthorDto>> CandidatesAsync(Guid channelId, string? q, CancellationToken ct)
+    {
+        var access = await ReadableAsync(channelId, ct);
+        if (!Moderates(access) || access.Channel.Kind == CommunityChannelKind.Direct)
+        {
+            throw new ChatProblem(403, "Only the channel's moderators add people.");
+        }
+        var inside = db.Members.In(app).Where(m => m.ChannelId == channelId).Select(m => m.ParticipantId);
+        var query = db.Participants.In(app).AsNoTracking()
+            .Where(p => p.Kind == CommunityParticipantKind.User && !inside.Contains(p.Id));
+        if (q?.Trim() is { Length: > 0 } term)
+        {
+            query = query.Where(p => EF.Functions.ILike(p.DisplayName, Like(term)));
+        }
+        return (await query.OrderBy(p => p.DisplayName).Take(20).ToListAsync(ct)).Select(ChatDtos.Author).ToList();
+    }
+
     /// <summary>A name containing the term, its wildcards escaped.</summary>
     private static string Like(string term) => "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 

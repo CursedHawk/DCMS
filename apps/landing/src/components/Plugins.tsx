@@ -4,6 +4,7 @@ import {
   Download,
   Facebook,
   GalleryHorizontal,
+  Hash,
   Instagram,
   Lock,
   MonitorPlay,
@@ -252,6 +253,11 @@ const more = [
     icon: Newspaper,
     name: 'Articles',
     body: 'Long-form articles with authors, tags and scheduled publishing.',
+  },
+  {
+    icon: Hash,
+    name: 'Chat',
+    body: 'Channels, direct messages and threads where your members talk to each other, moderated by your team.',
   },
   { icon: Users, name: 'Roster', body: 'People and line-ups to show on any page.' },
   {

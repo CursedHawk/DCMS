@@ -310,6 +310,52 @@ notification hub's `plugin:live-chat:conversations` hint, which jobs-worker rela
 `notify.changed`. Every message is still the plugin's `live-chat.message.received` event (a
 visitor's first, `live-chat.conversation.started`) on **PLUGIN_EVENTS**.
 
+### Chat
+
+Chat (the `chat` plugin, ADR 0038) is community chat: the site's members talk to each other.
+It is independent of Live Chat; a site can run either or both. One app per environment; every
+feature is a switch in its settings (guests off/read/post, direct messages off/members/everyone,
+threads, reactions, files and their size, online status and typing, blocked words). Its data is
+the `community` schema.
+
+**Members' API**, content-api, `/api/{app}/chat/…`. Who is asking is the site's sign-in (Visitor
+Authentication or User Authentication), else a guest token (`X-Dcms-Chat-Guest`, from `POST
+/chat/guest {name}`), else nobody. Routes: `me`, `channels` (list, create, `PATCH`, archive, `join`,
+`leave`, `read`, `members` with mute and role), `channels/{id}/messages` (page with `before` and
+`parentId`; post with `parentId` and `attachments`), `channels/{id}/files` (upload),
+`files/{id}`, `messages/{id}` (edit, delete, `reactions/{emoji}`, `report`), `direct`, `people`,
+`presence`, and for the app's moderators `reports`, `bans` and `participants/{id}/ban`. Creating
+channels is the site permission `chat:{app}:channels:create`, moderating everything
+`chat:{app}:chat:moderate`, both granted through User Authentication roles. Channel owners and
+moderators run their own channel.
+
+**Realtime** is the plugin's WebSockets channel set at `/hub/ws?instance={app}`: `room/{channel}`
+(public channels), `inbox/{subject}` (each member's private channels and direct messages, so a
+removal takes effect at once), `typing/{channel}` (browsers publish). Presence is an HTTP
+heartbeat held in memory per replica.
+
+**Files** go to the media bucket under `tenants/{t}/environments/{e}/chat/`, sniffed (images, PDF,
+plain text), capped by the app's setting (at most 10 MB) and the tenant's storage quota, and are
+served to readers of the channel only, with `nosniff`. An upload no message claims is dropped a day
+later, the next time its uploader uploads.
+
+**The console**: Chat → Channels and Chat → Moderation, on `/api/admin/plugins/{app}/_chat/…`
+(`plugin:chat:read`, `plugin:chat:manage`). The team writes as "Team" without joining. A report
+rings the bell of whoever may read the chat; open screens refetch on the `plugin:chat:channels`
+and `plugin:chat:reports` hints. Contract `chat.channels@1`; events `chat.message.posted` and
+`chat.message.reported` on **PLUGIN_EVENTS**.
+
+**The client is served by the plugin**: `GET /api/{app}/chat.js` (`Site/chat.js`, `max-age=300` plus
+an ETag). Sites place it with the Mode A block **Chat** (`<div class="dcms-chat" data-dcms-chat
+data-instance="{app}" …>`, loaded by `hydrate.js`), the Mode D component `dcms.chat`, or in Mode B
+the same div plus `<script src="/api/{app}/chat.js" async>`. Host options: `data-layout`
+(inline|bubble), `data-position`, `data-open`, `data-title`, `data-channel`, `data-height`,
+`data-theme`, `data-accent`. Styling: `--dcms-chat-*` custom properties (`accent`, `accent-text`,
+`surface`, `text`, `muted`, `border`, `radius`, `font`, `shadow`) and `::part()` (launcher, panel,
+header, sidebar, channel, main, log, message, author, reactions, composer, input, send, thread,
+members). The client sends the site's visitor token (localStorage `dcms.visitor`) with every call
+and to the hub as `access_token`.
+
 ### Hardening (Phase 12)
 
 - **RLS** — `RlsConfigurator` puts two permissive policies on every tenant-scoped
