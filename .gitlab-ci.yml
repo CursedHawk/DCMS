@@ -201,15 +201,19 @@ sbom:
 # and an analysis of any other would overwrite master's.
 #
 # Its own job and build, not the dotnet job's: during analysis the scanner turns off
-# TreatWarningsAsErrors, and the dotnet job is the gate that must keep it. It starts after the
-# dotnet job so its compile does not land on the busiest minutes, and nothing waits for it.
+# TreatWarningsAsErrors, and the dotnet job is the gate that must keep it. It starts once
+# integration and the .NET images are done, off the busiest minutes, and nothing waits for it.
 # Needs SONAR_TOKEN (masked, protected); it never blocks a deploy.
 # ---------------------------------------------------------------------------
 
 sonarqube:
   stage: test
   image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
-  needs: [{ job: dotnet, artifacts: false }]
+  # After integration and the .NET images, which are what the deploy waits on: its compile used
+  # to start mid-pipeline and slow both down.
+  needs:
+    - { job: integration, artifacts: false }
+    - { job: build-dotnet-images, artifacts: false }
   variables:
     GIT_DEPTH: "0"  # blame data, which SonarQube uses to tell new code from old
     SONAR_HOST_URL: "https://sonar.highgeek.eu"
@@ -332,6 +336,7 @@ mirror-base-images:
       || echo "WARNING: syft unavailable, no container SBOMs this run"
   script:
     - sh scripts/ci/build-image.sh "$SERVICE" "$DOCKERFILE"
+    - sh scripts/ci/sbom-image.sh "$SERVICE"
   # THREE image jobs at a time -- a lane count, not "as many as there are runners".
   #
   # The registry runs INSIDE the GitLab container (`gitlab-ctl status` lists it next to puma,
@@ -401,7 +406,10 @@ build-dotnet-images:
         project=${pair#*:}
         sh scripts/ci/build-image.sh "${pair%%:*}" "src/Services/Dcms.$project/Dockerfile" \
           --build-context build=".ci-publish/$project"
+        # Scan this image while the next one builds and pushes.
+        sh scripts/ci/sbom-image.sh "${pair%%:*}" &
       done
+      wait
 
 # ---------------------------------------------------------------------------
 # promote
