@@ -282,6 +282,9 @@ mirror-base-images:
     DOCKER_BUILDKIT: "1"
     SYFT_VERSION: "1.57.2"
     SYFT_SHA256: "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+    # Packages only. By default syft also lists every file a package owns (~85% of an image's
+    # components in Dependency-Track), which no analyzer matches.
+    SYFT_FILE_METADATA_SELECTION: "none"
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     # For the container SBOM in build-image.sh. Best-effort: without them the images still build.
