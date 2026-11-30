@@ -57,6 +57,9 @@ dotnet:
     when: always
     reports:
       junit: "**/TestResults/*.xml"
+    # Restore output, for the sbom job: it lists every transitive NuGet package with its version.
+    paths:
+      - "**/obj/project.assets.json"
     expire_in: 1 week
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
@@ -146,6 +149,45 @@ integration:
       when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# ---------------------------------------------------------------------------
+# SBOM -> Dependency-Track (https://dtrack.highgeek.eu), project "baas-dcms", version "master".
+# One CycloneDX BOM for NuGet (from the dotnet job's restore output) and pnpm (pnpm-lock.yaml);
+# Dependency-Track scans it for vulnerabilities and licences after the upload.
+#
+# Needs the CI/CD variable DTRACK_API_KEY (masked): the API key of a Dependency-Track team with
+# BOM_UPLOAD and PROJECT_CREATION_UPLOAD. The job does not run without it, and its failure never
+# blocks a deploy.
+# ---------------------------------------------------------------------------
+
+sbom:
+  stage: test
+  image: node:24-alpine
+  needs: ["dotnet"]
+  variables:
+    DTRACK_API_URL: "https://dtrack-api.highgeek.eu"
+    CDXGEN_VERSION: "12.9.3"
+  script:
+    - apk add --no-cache curl
+    - npm install -g --omit=optional "@cyclonedx/cdxgen@$CDXGEN_VERSION"
+    # 1.6: the newest spec Dependency-Track 4.14 reads.
+    - cdxgen -t dotnet -t js --no-install-deps --spec-version 1.6 --project-name "$CI_PROJECT_NAME" --project-version "$CI_COMMIT_REF_NAME" -o bom.json .
+    - >
+      curl -fsS -X POST "$DTRACK_API_URL/api/v1/bom"
+      -H "X-Api-Key: $DTRACK_API_KEY"
+      -F autoCreate=true
+      --form-string "projectName=$CI_PROJECT_NAME"
+      --form-string "projectVersion=$CI_COMMIT_REF_NAME"
+      -F "bom=@bom.json"
+  allow_failure: true
+  interruptible: true
+  artifacts:
+    paths: [bom.json]
+    expire_in: 1 week
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DTRACK_API_KEY'
 
 # ---------------------------------------------------------------------------
 # Plugin SDK packages -> this project's package registry. Only when something an outside
