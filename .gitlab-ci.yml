@@ -207,7 +207,8 @@ sbom:
 # ---------------------------------------------------------------------------
 
 sonarqube:
-  stage: test
+  # images, not test: a job can only need jobs of its own or earlier stages.
+  stage: images
   image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
   # After integration and the .NET images, which are what the deploy waits on: its compile used
   # to start mid-pipeline and slow both down.
