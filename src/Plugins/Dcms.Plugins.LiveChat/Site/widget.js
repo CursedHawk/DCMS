@@ -180,6 +180,8 @@
     var retry = 0;
     var seen = {};
     var typingTimer = null;
+    // Once a person from the team answers, the assistant stays quiet: no dots promising it.
+    var human = false;
 
     function remember(id) {
       conversationId = id;
@@ -212,6 +214,7 @@
       }
       var mine = m.sender === 'Visitor';
       if (!mine) hideTyping();
+      if (m.sender === 'Agent') human = true;
       var bubble = el('div', 'message ' + (mine ? 'visitor' : 'reply'), m.body);
       if (!mine) bubble.title = m.sender === 'Bot' ? (defaults.botName || 'Assistant') : 'Team';
       log.appendChild(bubble);
@@ -225,6 +228,7 @@
 
     function forget() {
       remember(null);
+      human = false;
       if (socket) socket.close();
       socket = null;
       hideTyping();
@@ -297,7 +301,7 @@
           return res.json().then(function (m) {
             show(m);
             input.value = '';
-            showTyping();
+            if (!human) showTyping();
           });
         });
     }
