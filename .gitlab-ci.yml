@@ -49,10 +49,23 @@ variables:
 # build + test
 # ---------------------------------------------------------------------------
 
+# Unit AND integration tests: Dcms.sln includes Dcms.IntegrationTests, whose [DockerFact] tests
+# skip without a Docker daemon. The dind service gives them one, so the solution compiles once for
+# every test; a separate integration job compiled it a second time beside this one, on the same
+# runner CPU.
 dotnet:
   stage: build
   image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
   script:
+    # Testcontainers pulls MinIO from this project's registry (mirror/, see TestMinio.cs), which
+    # needs credentials. This job has no docker CLI to `docker login` with; Testcontainers reads
+    # DOCKER_AUTH_CONFIG instead. Built from the job token, so it dies with the job.
+    - export DOCKER_AUTH_CONFIG="{\"auths\":{\"$CI_REGISTRY\":{\"auth\":\"$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 -w0)\"}}}"
     - dotnet build Dcms.sln -c Release
     - dotnet test Dcms.sln -c Release --no-build --logger "junit;LogFilePath=./TestResults/{assembly}.xml" || dotnet test Dcms.sln -c Release --no-build
   artifacts:
@@ -82,77 +95,6 @@ frontend:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
       when: never
     - when: on_success
-
-# qlty (https://qlty.sh) linters + smells, published as a GitLab Code Quality report: the MR
-# widget shows new/resolved issues, the pipeline's Code Quality tab the full list. Linters and
-# their settings live in .qlty/qlty.toml.
-#
-# In `build` so it runs beside dotnet/frontend, and it gates nothing: issues never fail it
-# (--no-fail) and the job is allow_failure. A linter that ERRORS does fail it -- orange, not red
-# -- so a broken linter is noticed rather than quietly reporting nothing; the report is still
-# written from whatever did run.
-#
-# qlty only speaks SARIF; sarif-to-codequality.py turns it into the Code Climate JSON GitLab
-# reads. No `cache:` -- qlty's tool cache is ~1.5 GB under $HOME, and the runner disks have
-# filled up before; downloading the linters costs about a minute.
-code-quality:
-  stage: build
-  # Has curl, git, xz and python3, all of which the job needs; qlty fetches its own node/python
-  # runtimes for the linters.
-  image: python:3.13-bookworm
-  variables:
-    QLTY_VERSION: "0.651.0"
-    QLTY_SHA256: "b96eaea35490573985fc98b4847e756dc591ea2b8f8de1777108a598fd6f55be"
-    QLTY_TELEMETRY: "off"
-  script:
-    - curl -fsSL "https://qlty-releases.s3.amazonaws.com/qlty/v$QLTY_VERSION/qlty-x86_64-unknown-linux-gnu.tar.xz" -o /tmp/qlty.tar.xz
-    - echo "$QLTY_SHA256  /tmp/qlty.tar.xz" | sha256sum -c -
-    - tar -xJf /tmp/qlty.tar.xz -C /usr/local/bin --strip-components=1 --wildcards '*/qlty'
-    - rc=0
-    # Install every linter up front, one at a time, with one retry. Left to check/smells, qlty
-    # installs in parallel and can exec a binary another thread still holds open for writing
-    # ("hadolint: Text file busy"), which empties the SARIF.
-    - Q="qlty install --jobs 1 --no-progress --no-upgrade-check"; $Q || $Q || rc=$?
-    - qlty check --all --sarif --no-fail --no-progress --no-upgrade-check > qlty-check.sarif || rc=$?
-    - qlty smells --all --sarif --no-upgrade-check > qlty-smells.sarif || rc=$?
-    - python3 scripts/ci/sarif-to-codequality.py qlty-check.sarif qlty-smells.sarif > gl-code-quality-report.json
-    - exit $rc
-  allow_failure: true
-  interruptible: true
-  artifacts:
-    when: always
-    reports:
-      codequality: gl-code-quality-report.json
-    expire_in: 1 week
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-
-# Integration tests need Docker-in-Docker (Testcontainers); enabled on runners
-# that support it.
-integration:
-  stage: test
-  # Builds its own copy of the solution, so it waits on nothing.
-  needs: []
-  image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
-  services:
-    - docker:27-dind
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-  script:
-    # Testcontainers pulls MinIO from this project's registry (mirror/, see TestMinio.cs), which
-    # needs credentials. This job has no docker CLI to `docker login` with; Testcontainers reads
-    # DOCKER_AUTH_CONFIG instead. Built from the job token, so it dies with the job.
-    - export DOCKER_AUTH_CONFIG="{\"auths\":{\"$CI_REGISTRY\":{\"auth\":\"$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 -w0)\"}}}"
-    - dotnet test tests/Dcms.IntegrationTests -c Release
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
 # ---------------------------------------------------------------------------
 # SBOM -> Dependency-Track (https://dtrack.highgeek.eu), project "baas-dcms", version "master".
@@ -202,7 +144,7 @@ sbom:
 #
 # Its own job and build, not the dotnet job's: during analysis the scanner turns off
 # TreatWarningsAsErrors, and the dotnet job is the gate that must keep it. It starts once
-# integration and the .NET images are done, off the busiest minutes, and nothing waits for it.
+# the tests and the .NET images are done, off the busiest minutes, and nothing waits for it.
 # Needs SONAR_TOKEN (masked, protected); it never blocks a deploy.
 # ---------------------------------------------------------------------------
 
@@ -210,10 +152,10 @@ sonarqube:
   # images, not test: a job can only need jobs of its own or earlier stages.
   stage: images
   image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
-  # After integration and the .NET images, which are what the deploy waits on: its compile used
+  # After the tests and the .NET images, which are what the deploy waits on: its compile used
   # to start mid-pipeline and slow both down.
   needs:
-    - { job: integration, artifacts: false }
+    - { job: dotnet, artifacts: false }
     - { job: build-dotnet-images, artifacts: false }
   variables:
     GIT_DEPTH: "0"  # blame data, which SonarQube uses to tell new code from old
@@ -502,11 +444,10 @@ promote-images:
 deploy:dev:
   extends: .deploy
   stage: deploy
-  # Everything that gates a deploy. code-quality and sbom are allow_failure and gate nothing.
+  # Everything that gates a deploy. sbom and sonarqube are allow_failure and gate nothing.
   needs:
     - { job: dotnet, artifacts: false }
     - { job: frontend, artifacts: false }
-    - { job: integration, artifacts: false }
     - { job: build-image, artifacts: false }
     - { job: build-dotnet-images, artifacts: false }
   variables:
