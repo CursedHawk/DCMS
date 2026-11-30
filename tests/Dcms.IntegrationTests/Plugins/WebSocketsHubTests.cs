@@ -119,7 +119,7 @@ public sealed class WebSocketsHubTests(ContentFlowFixture fixture)
     }
 
     /// <summary>A browser's side of the hub: the handshake, invocations and the server's message calls.</summary>
-    private sealed class Hub : IAsyncDisposable
+    internal sealed class Hub : IAsyncDisposable
     {
         private const char Rs = '\u001e';
         private readonly WebSocket socket;
@@ -135,12 +135,16 @@ public sealed class WebSocketsHubTests(ContentFlowFixture fixture)
         private Hub(WebSocket socket) => this.socket = socket;
 
         public static async Task<Hub> ConnectAsync(ContentFlowFixture fixture, string tenant, string? siteHost, string origin,
-            CancellationToken ct, string instance = "rt")
+            CancellationToken ct, string instance = "rt", string? token = null)
         {
             var client = fixture.Content.Server.CreateWebSocketClient();
             client.ConfigureRequest = r =>
             {
                 r.Headers["X-Dcms-Tenant"] = tenant;
+                if (token is not null)
+                {
+                    r.Headers.Authorization = "Bearer " + token;
+                }
                 if (siteHost is not null)
                 {
                     r.Headers["X-Dcms-Site"] = Guid.NewGuid().ToString();

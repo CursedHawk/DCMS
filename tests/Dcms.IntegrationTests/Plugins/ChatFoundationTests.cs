@@ -115,4 +115,30 @@ public sealed class ChatFoundationTests
         ChatRealtime.Set.Authorize.Should().NotBeNull();
         ChatRealtime.Set.Channels.Select(c => c.Name).Should().Equal(ChatRealtime.Room, ChatRealtime.Typing, ChatRealtime.Inbox);
     }
+
+    [Theory]
+    [InlineData("👍", true)]
+    [InlineData("👩‍💻", true)]
+    [InlineData("1️⃣", true)]
+    [InlineData("❤️", true)]
+    [InlineData("ok", false)]
+    [InlineData("👍 👍", false)]
+    [InlineData("1", false)]
+    [InlineData("", false)]
+    public void A_reaction_is_an_emoji(string text, bool expected)
+    {
+        ChatFlow.IsEmoji(text).Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_file_is_what_its_bytes_say()
+    {
+        ChatFiles.Sniff([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]).Should().Be("image/png");
+        ChatFiles.Sniff("%PDF-1.7"u8).Should().Be("application/pdf");
+        ChatFiles.Sniff("plain words, ünïcode\n"u8).Should().Be("text/plain; charset=utf-8");
+        ChatFiles.Sniff("cut \u00fc"u8[..^1]).Should().Be("text/plain; charset=utf-8", "a character the window cuts in two is still text");
+        ChatFiles.Sniff([(byte)'M', (byte)'Z', 0x90, 0]).Should().BeNull();
+        ChatFiles.Sniff([0xFF, 0xFE, 0xFD]).Should().BeNull("not UTF-8");
+        ChatFiles.Sniff("<svg onload=alert(1)>"u8).Should().Be("text/plain; charset=utf-8", "markup is only ever served as text");
+    }
 }

@@ -17,7 +17,6 @@ public sealed record ChatGuest(Guid Id, string Nickname);
 public sealed class GuestTokens(IDataProtectionProvider provider)
 {
     public const string Header = "X-Dcms-Chat-Guest";
-    public const string QueryName = "guest";
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
 
     private readonly ITimeLimitedDataProtector protector =

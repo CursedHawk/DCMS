@@ -64,13 +64,9 @@ public static class ChatRealtime
                 {
                     return null;
                 }
-                // Not signed in: only where the app lets guests in, on channels that allow them;
-                // a guest who may write proves who they are with their token.
-                var guestRead = settings.Guests == GuestAccess.Read
-                    || (settings.Guests == GuestAccess.Post
-                        && request.Services.GetRequiredService<GuestTokens>()
-                            .Read(request.Instance.InstanceId, request.Query(GuestTokens.QueryName)) is not null);
-                return channel.AllowGuests && guestRead ? null : "Sign in to read this channel.";
+                // Not signed in: only where the app lets guests in, on channels that allow them,
+                // which anyone may then read (as over HTTP).
+                return channel.AllowGuests && settings.Guests != GuestAccess.Off ? null : "Sign in to read this channel.";
 
             case Typing:
                 if (!settings.Presence)

@@ -1,7 +1,9 @@
+using Dcms.Plugins.Chat.Api;
 using Dcms.Plugins.UserAuth.Api;
 using Dcms.Plugins.VisitorAuth.Api;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.PluginSdk.Abstractions.Contracts;
+using Dcms.PluginSdk.Abstractions.Platform;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.Plugins.Chat;
@@ -83,6 +85,8 @@ public sealed class ChatPlugin : IPlugin
         [
             // Creating channels and moderating, granted to site users through User Authentication roles.
             ContractProvision.Of<IUserResources, ChatUserResources>(),
+            // The channels and what is said in them, for the assistant, the CLI and other plugins.
+            ContractProvision.Of<IChatChannels, ChatChannelsContract>(),
         ],
         consumes:
         [
@@ -90,8 +94,20 @@ public sealed class ChatPlugin : IPlugin
             // their roles grant; nobody is signed in without them.
             ContractRequirement.Of<IVisitorIdentity>(optional: true),
             ContractRequirement.Of<IUserAccess>(optional: true),
+            // Reports reach the moderators' bell; open consoles refetch on a hint.
+            ContractRequirement.Of<IPluginNotifications>(),
+            ContractRequirement.Of<IPluginEvents>(),
         ],
-        adminScreens: [AdminScreen.Settings]);
+        adminScreens:
+        [
+            AdminScreen.Settings,
+            new AdminScreen("channels", "Channels", AdminScreenScope.Instance, Permission: "read", IconName: "Hash",
+                Titles: new Dictionary<string, string> { ["cs"] = "Kanály" },
+                Description: "Create and run channels, read along and write as the team."),
+            new AdminScreen("moderation", "Moderation", AdminScreenScope.Instance, Permission: "read", IconName: "ShieldAlert",
+                Titles: new Dictionary<string, string> { ["cs"] = "Moderace" },
+                Description: "Reports members filed, and who is banned."),
+        ]);
 
     public void ConfigureServices(IServiceCollection services, PluginHost host)
     {
@@ -104,8 +120,9 @@ public sealed class ChatPlugin : IPlugin
         }
     }
 
-    /// <summary>No routes yet: the members' API arrives with C2 (#673).</summary>
-    public void MapEndpoints(IPluginEndpointBuilder endpoints)
-    {
-    }
+    /// <summary>The members' routes: <c>/api/{app}/chat/…</c>.</summary>
+    public void MapEndpoints(IPluginEndpointBuilder endpoints) => ChatSiteEndpoints.Map(endpoints);
+
+    /// <summary>The console's routes: <c>/api/admin/plugins/{app}/_chat/…</c>.</summary>
+    public void MapAdminEndpoints(IPluginEndpointBuilder endpoints) => ChatConsoleEndpoints.Map(endpoints);
 }

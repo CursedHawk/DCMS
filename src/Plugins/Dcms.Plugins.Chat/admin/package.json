@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The Chat plugin's admin screens: its settings now, channels and moderation to come.",
+  "description": "The Chat plugin's admin screens: settings, channels and moderation.",
   "main": "src/index.tsx",
   "scripts": {
     "build": "tsc --noEmit -p ."

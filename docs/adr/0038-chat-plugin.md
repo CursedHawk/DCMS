@@ -42,10 +42,10 @@ Earlier decisions that still hold:
      - a guest;
      - a console member writing as the team.
    - A guest holds a time-limited, data-protected token bound to the app, carrying a
-     server-chosen id and their nickname. It is sent as `X-Dcms-Chat-Guest` over HTTP and as
-     `?guest=` on the hub.
-   - Guests reach only public channels that allow guests. They never get direct messages or
-     typing indicators.
+     server-chosen id and their nickname. It is sent as `X-Dcms-Chat-Guest`.
+   - Guests reach only public channels that allow guests: anyone reads them where the app lets
+     guests in at all (`read` or `post`), and only a nickname holder writes (`post`). Guests never
+     get direct messages, typing indicators or file uploads, and need no token on the hub.
 4. **Realtime on a plugin channel set, plus one extension to ADR 0037.**
    - A plugin's channel may say `subscribe: plugin` or `publish: plugin`; the set's `Authorize`
      delegate then decides.
@@ -65,8 +65,9 @@ Earlier decisions that still hold:
      `chat:{app}:channels:create` and `chat:{app}:chat:moderate`.
    - Console permissions: `plugin:chat:read` and `plugin:chat:manage`.
    - Channel roles are owner, moderator and member.
-6. **Files** live in the media bucket under `tenants/{tenant}/chat/`, which tenant deletion
-   already sweeps.
+6. **Files** live in the media bucket under `tenants/{tenant}/environments/{environment}/chat/`,
+   which tenant and environment deletion already sweep. A file is uploaded first and claimed by
+   the message that carries it; an upload never sent is dropped a day later.
    - The type is sniffed, never taken from the client: images, PDF and plain text only.
    - The size is capped by the app's settings, at most 10 MB, and checked against the tenant's
      storage quota.
