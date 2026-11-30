@@ -132,6 +132,8 @@ code-quality:
 # that support it.
 integration:
   stage: test
+  # Builds its own copy of the solution, so it waits on nothing.
+  needs: []
   image: registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0
   services:
     - docker:27-dind
@@ -264,6 +266,10 @@ mirror-base-images:
 
 .build-image:
   stage: images
+  # Builds from source and uses no other job's output, so it starts with the build stage
+  # instead of waiting ~11 min for build + test. Untested images get pushed when a test
+  # fails, but deploy:dev needs the tests, and :dev is only a cache source.
+  needs: []
   image: docker:27-cli
   services:
     - docker:27-dind
@@ -288,7 +294,7 @@ mirror-base-images:
     - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
     - docker tag "$IMAGE:$CI_COMMIT_SHORT_SHA" "$IMAGE:dev"
     - docker push "$IMAGE:dev"
-  # THREE image jobs at a time -- a lane count, not "as many as there are runners".
+  # FOUR image jobs at a time -- a lane count, not "as many as there are runners".
   #
   # The eight runners are on another machine, so build CPU is free. The registry is not: it
   # runs INSIDE the GitLab container (`gitlab-ctl status` lists it next to puma, postgresql
@@ -297,18 +303,15 @@ mirror-base-images:
   # concurrent pushes drove the load average past 50, pinned the container against its
   # memory limit, returned 504, and failed seven of the ten pushes.
   #
-  # So the lane count is sized against the registry, not the runners. Three is the most that
-  # leaves useful headroom against the GitLab container's limit at its idle baseline. Raise
-  # or lower it by editing the LANE letters below; nothing else has to change. If jobs run
-  # more serially than the lanes allow, the cap is `concurrent` in the runner host's
-  # config.toml rather than anything here.
+  # So the lane count is sized against the registry, not the runners. Pushing is 10-20 s of a
+  # ~2 min job, so four lanes rarely push at the same moment. If the GitLab container
+  # struggles again, go back to three by moving lane d's entries. Raise or lower it by
+  # editing the LANE letters below; nothing else has to change. If jobs run more serially
+  # than the lanes allow, the cap is `concurrent` in the runner host's config.toml.
   #
-  # Lanes are assigned by COST, not round-robin. admin-spa (node:24-alpine) and
-  # site-build-sandbox (node:24-slim) are the two builds that share no layers with anything
-  # else, so they go in different lanes -- putting both in one would give that lane the
-  # wall-clock of a serial run and make the other two wait on it. Lane c carries four .NET
-  # services precisely because they share the SDK and runtime layers, so all but the first
-  # are nearly free.
+  # Lanes are balanced by MEASURED job time (pipeline 223), ~8 min each. Every job gets its
+  # own fresh dind, so images share no layers across jobs: each .NET image compiles the
+  # solution from scratch (1-3.5 min), and lane order buys no cache hits.
   #
   # resource_group expands CI/CD variables (Gitlab::Ci::Pipeline::Seed::Processable::
   # ResourceGroup calls ExpandVariables.expand over the job's own variables), and matrix
@@ -340,56 +343,51 @@ build-image:
         LANE: c
         DOCKERFILE: src/Services/Dcms.ContentApi/Dockerfile
       - SERVICE: media-worker
-        LANE: a
+        LANE: d
         DOCKERFILE: src/Services/Dcms.MediaWorker/Dockerfile
       # email-worker and site-build-sandbox were missing from this matrix entirely, so
       # email-worker had never had a registry image and the Mode B build sandbox had to be
       # built by hand on the host.
       - SERVICE: email-worker
-        LANE: c
+        LANE: d
         DOCKERFILE: src/Services/Dcms.EmailWorker/Dockerfile
       # Dynamic Apps flow scripts (ADR 0025).
       - SERVICE: script-runner
         LANE: b
         DOCKERFILE: src/Services/Dcms.ScriptRunner/Dockerfile
       - SERVICE: site-builder
-        LANE: c
+        LANE: d
         DOCKERFILE: src/Services/Dcms.SiteBuilder/Dockerfile
       - SERVICE: site-build-sandbox
         LANE: b
         DOCKERFILE: src/Services/Dcms.SiteBuilder/sandbox.Dockerfile
       - SERVICE: site-host
-        LANE: b
+        LANE: c
         DOCKERFILE: src/Services/Dcms.SiteHost/Dockerfile
       - SERVICE: ai-gateway
         LANE: c
         DOCKERFILE: src/Services/Dcms.AiGateway/Dockerfile
       - SERVICE: edge
-        LANE: a
+        LANE: d
         DOCKERFILE: src/Services/Dcms.Edge/Dockerfile
       - SERVICE: platform-api
-        LANE: a
+        LANE: d
         DOCKERFILE: src/Services/Dcms.PlatformApi/Dockerfile
       - SERVICE: admin-spa
         LANE: a
         DOCKERFILE: apps/admin/Dockerfile
-      # Lane b, not a: this is a second node build that shares no layers with the .NET images,
-      # and putting it in admin-spa's lane would serialise the two SPA builds behind each other
-      # for no benefit — the lanes exist to bound registry concurrency, not build concurrency.
       - SERVICE: platform-spa
         LANE: b
         DOCKERFILE: apps/platform/Dockerfile
-      # Lane c: the .NET lane's later images are nearly free (shared SDK layers), so a third
-      # node build fits there without making either SPA lane wait on it.
       - SERVICE: landing-spa
-        LANE: c
+        LANE: a
         DOCKERFILE: apps/landing/Dockerfile
       # Built even though it is off by default. The deploy pulls images and never builds on the
       # host, so an operator who turns on the `logjanitor` profile there would otherwise hit a
       # compose file that wants a build context vps1 does not have. A 60 MB image that nothing
       # starts costs a registry layer; a profile that cannot be enabled costs an evening.
       - SERVICE: log-janitor
-        LANE: c
+        LANE: b
         DOCKERFILE: infra/log-janitor/Dockerfile
 
 # ---------------------------------------------------------------------------
@@ -482,6 +480,12 @@ promote-images:
 deploy:dev:
   extends: .deploy
   stage: deploy
+  # Everything that gates a deploy. code-quality and sbom are allow_failure and gate nothing.
+  needs:
+    - { job: dotnet, artifacts: false }
+    - { job: frontend, artifacts: false }
+    - { job: integration, artifacts: false }
+    - { job: build-image, artifacts: false }
   variables:
     DEPLOY_ENV: dev
     IMAGE_TAG: $CI_COMMIT_SHORT_SHA
