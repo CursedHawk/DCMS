@@ -153,7 +153,8 @@ sbom:
 # Frontend unit tests (vitest in every workspace package that has them) with coverage, for the
 # GitLab Tests tab and the sonarqube job. Its own job, off the deploy path: the suites never ran
 # in CI before, so a failure here turns it orange and blocks nothing. Workspace packages export
-# their src/, so no build is needed first.
+# their src/, so no build is needed first. testTimeout: coverage instrumentation on the shared
+# runner host makes CPU-heavy tests several times slower than locally (a 0.1 s diff test took 8 s).
 # ---------------------------------------------------------------------------
 
 vitest:
@@ -167,6 +168,7 @@ vitest:
     - >
       pnpm -r --no-bail test
       --coverage.enabled --coverage.reporter=lcov --coverage.reportOnFailure
+      --testTimeout=30000
       --reporter=default --reporter=junit --outputFile.junit=junit.xml
   # lcov paths are relative to each package; SonarQube resolves them from the repo root.
   after_script:

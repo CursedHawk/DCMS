@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code coverage for SonarQube (CI dotnet job: dotnet test --settings coverage.runsettings).
+<!-- Code coverage for SonarQube (used by the CI dotnet job's dotnet test).
      Microsoft Code Coverage ships inside Microsoft.NET.Test.Sdk; "xml" is the format SonarQube's
      sonar.cs.vscoveragexml.reportsPaths reads. Only our own assemblies, never the test projects. -->
 <RunSettings>
