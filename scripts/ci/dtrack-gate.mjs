@@ -44,7 +44,7 @@ for (const v of violations) {
 }
 for (const [state, rows] of Object.entries(byState)) {
   console.log(`\n${state}: ${rows.length}`);
-  const unique = [...new Set(rows)].sort();
+  const unique = [...new Set(rows)].sort((a, b) => a.localeCompare(b));
   console.log(unique.slice(0, MAX_ROWS).join('\n'));
   if (unique.length > MAX_ROWS) console.log(`  … and ${unique.length - MAX_ROWS} more`);
 }
