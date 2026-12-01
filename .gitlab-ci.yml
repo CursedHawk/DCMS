@@ -159,14 +159,22 @@ sbom:
 
 cbom:
   stage: test
-  # Debian, not Alpine, and cdxgen WITH its optional plugins: the .NET source analyzer (dosai)
-  # ships in cdxgen-plugins-bin as a glibc binary. Without it the C# side finds nothing.
+  # C# crypto comes from dosai (Roslyn source analysis). The copy bundled in cdxgen's plugins is
+  # framework-dependent and needs a .NET 11 runtime this image lacks, so it never starts ("Unable
+  # to generate usages slice using dosai"). The pinned "-full" release carries its own runtime.
   image: node:24-bookworm-slim
   needs: ["dotnet"]  # obj/project.assets.json, as for the sbom job
   variables:
     CDXGEN_VERSION: "12.9.3"
-    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"  # dosai is a self-contained .NET binary; no ICU here
+    DOSAI_VERSION: "5.0.0"
+    DOSAI_SHA256: "75934ea2837df0715c47f04333ae736092da9f7d2cf76ed284f45bbb92d5777b"
+    DOSAI_CMD: "/usr/local/bin/dosai"
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"  # no ICU in this image
   script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+    - curl -fsSL -o "$DOSAI_CMD" "https://github.com/owasp-dep-scan/dosai/releases/download/v$DOSAI_VERSION/Dosai-linux-amd64-full"
+    - echo "$DOSAI_SHA256  $DOSAI_CMD" | sha256sum -c -
+    - chmod +x "$DOSAI_CMD"
     - npm install -g "@cyclonedx/cdxgen@$CDXGEN_VERSION"
     - cdxgen -t dotnet -t js --no-install-deps --include-crypto --spec-version 1.6 -o cbom.json . || echo "cdxgen --include-crypto failed"
     - cbom -t dotnet --no-install-deps --spec-version 1.6 -o cbom-dotnet.json . || echo "cbom -t dotnet failed"
