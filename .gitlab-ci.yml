@@ -152,9 +152,8 @@ sbom:
 # ---------------------------------------------------------------------------
 # CBOM (cryptographic assets: algorithms, keys, certificates) -- an artifact only, never uploaded:
 # Dependency-Track 4.14 has no cryptographic-asset type, and a BOM holding them may fail import.
-# Two cdxgen paths, to see which finds crypto in which language: --include-crypto over the same
-# js+dotnet scan as the sbom job (source-level for JS/TS), and cdxgen's own `cbom` command for
-# .NET. scripts/ci/cbom-summary.mjs prints what each found, per language, in the job log.
+# cdxgen's cbom mode over .NET (dosai, Roslyn source analysis) and JS/TS (node:crypto, WebCrypto,
+# JWT call sites); scripts/ci/cbom-summary.mjs prints what it found in the job log.
 # ---------------------------------------------------------------------------
 
 cbom:
@@ -176,13 +175,14 @@ cbom:
     - echo "$DOSAI_SHA256  $DOSAI_CMD" | sha256sum -c -
     - chmod +x "$DOSAI_CMD"
     - npm install -g "@cyclonedx/cdxgen@$CDXGEN_VERSION"
-    - cdxgen -t dotnet -t js --no-install-deps --include-crypto --spec-version 1.6 -o cbom.json . || echo "cdxgen --include-crypto failed"
-    - cbom -t dotnet --no-install-deps --spec-version 1.6 -o cbom-dotnet.json . || echo "cbom -t dotnet failed"
-    - node scripts/ci/cbom-summary.mjs cbom.json cbom-dotnet.json
+    # One run of cdxgen's cbom mode over both: `cdxgen --include-crypto` listed every crypto asset
+    # twice (a schema-invalid BOM), the cbom command does not.
+    - cbom -t dotnet -t js --no-install-deps --spec-version 1.6 -o cbom.json .
+    - node scripts/ci/cbom-summary.mjs cbom.json
   allow_failure: true
   interruptible: true
   artifacts:
-    paths: [cbom.json, cbom-dotnet.json]
+    paths: [cbom.json]
     expire_in: 30 days
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'

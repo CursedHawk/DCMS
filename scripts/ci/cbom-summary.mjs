@@ -36,6 +36,8 @@ for (const file of process.argv.slice(2)) {
     }
   }
   for (const [key, n] of [...byKind].sort((a, b) => b[1] - a[1])) console.log(`    ${String(n).padStart(4)}  ${key}`);
+  // shortcut: raw entries in the log until we know where dosai records source locations; drop then.
+  for (const c of crypto) console.log(`    raw: ${JSON.stringify({ ...c, cryptoProperties: undefined }).slice(0, 700)}`);
   console.log('  found in:');
   if (byLang.size === 0) console.log('    (no source locations recorded)');
   for (const [lang, locations] of byLang) {
