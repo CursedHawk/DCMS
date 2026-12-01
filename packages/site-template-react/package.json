@@ -12,6 +12,7 @@
     "@types/node": "^26.4.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitest/coverage-v8": "4.1.11",
     "dompurify": "3.4.16",
     "jsdom": "^27",
     "react": "^19",

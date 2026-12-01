@@ -67,14 +67,20 @@ dotnet:
     # DOCKER_AUTH_CONFIG instead. Built from the job token, so it dies with the job.
     - export DOCKER_AUTH_CONFIG="{\"auths\":{\"$CI_REGISTRY\":{\"auth\":\"$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 -w0)\"}}}"
     - dotnet build Dcms.sln -c Release
-    - dotnet test Dcms.sln -c Release --no-build --logger "junit;LogFilePath=./TestResults/{assembly}.xml" || dotnet test Dcms.sln -c Release --no-build
+    # Coverage (coverage.runsettings) and .trx results are for the sonarqube job.
+    - >
+      dotnet test Dcms.sln -c Release --no-build --settings coverage.runsettings --collect "Code Coverage"
+      --logger trx --logger "junit;LogFilePath=./TestResults/{assembly}.xml"
+      || dotnet test Dcms.sln -c Release --no-build --settings coverage.runsettings --collect "Code Coverage" --logger trx
   artifacts:
     when: always
     reports:
       junit: "**/TestResults/*.xml"
     # Restore output, for the sbom job: it lists every transitive NuGet package with its version.
+    # TestResults: coverage (<guid>/*.xml) and .trx, for the sonarqube job.
     paths:
       - "**/obj/project.assets.json"
+      - "tests/*/TestResults/"
     expire_in: 1 week
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
@@ -101,9 +107,12 @@ frontend:
 # One CycloneDX BOM for NuGet (from the dotnet job's restore output) and pnpm (pnpm-lock.yaml);
 # Dependency-Track scans it for vulnerabilities and licences after the upload.
 #
+# Then it waits for the analysis and fails on a FAIL policy violation (scripts/ci/dtrack-gate.mjs):
+# an orange job, never a blocked deploy.
+#
 # Needs the CI/CD variable DTRACK_API_KEY (masked): the API key of a Dependency-Track team with
-# BOM_UPLOAD and PROJECT_CREATION_UPLOAD. The job does not run without it, and its failure never
-# blocks a deploy.
+# BOM_UPLOAD, PROJECT_CREATION_UPLOAD, VIEW_PORTFOLIO, VIEW_VULNERABILITY and
+# VIEW_POLICY_VIOLATION. The job does not run without it.
 # ---------------------------------------------------------------------------
 
 sbom:
@@ -112,6 +121,9 @@ sbom:
   needs: ["dotnet"]
   variables:
     CDXGEN_VERSION: "12.9.3"
+    # Licenses from the npm and NuGet registries; without them every component's license is
+    # unknown and the license policies have nothing to judge.
+    FETCH_LICENSE: "true"
   script:
     - apk add --no-cache curl
     - npm install -g --omit=optional "@cyclonedx/cdxgen@$CDXGEN_VERSION"
@@ -120,12 +132,13 @@ sbom:
     # Without this the root depends on nothing and Dependency-Track's dependency graph is empty.
     - node scripts/ci/sbom-link-root.mjs bom.json
     - >
-      curl -fsS -X POST "$DTRACK_API_URL/api/v1/bom"
+      curl -fsS -o upload.json -X POST "$DTRACK_API_URL/api/v1/bom"
       -H "X-Api-Key: $DTRACK_API_KEY"
       -F autoCreate=true
       --form-string "projectName=$CI_PROJECT_NAME"
       --form-string "projectVersion=$CI_COMMIT_REF_NAME"
       -F "bom=@bom.json"
+    - node scripts/ci/dtrack-gate.mjs upload.json
   allow_failure: true
   interruptible: true
   artifacts:
@@ -135,6 +148,46 @@ sbom:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
       when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DTRACK_API_KEY'
+
+# ---------------------------------------------------------------------------
+# Frontend unit tests (vitest in every workspace package that has them) with coverage, for the
+# GitLab Tests tab and the sonarqube job. Its own job, off the deploy path: the suites never ran
+# in CI before, so a failure here turns it orange and blocks nothing. Workspace packages export
+# their src/, so no build is needed first.
+# ---------------------------------------------------------------------------
+
+vitest:
+  stage: test
+  image: node:24-alpine
+  needs: []
+  before_script:
+    - npm install -g pnpm@11
+  script:
+    - pnpm install --frozen-lockfile
+    - >
+      pnpm -r --no-bail test
+      --coverage.enabled --coverage.reporter=lcov --coverage.reportOnFailure
+      --reporter=default --reporter=junit --outputFile.junit=junit.xml
+  # lcov paths are relative to each package; SonarQube resolves them from the repo root.
+  after_script:
+    - >
+      find apps packages src samples -path '*/node_modules' -prune -o -path '*/coverage/lcov.info' -print |
+      while read -r f; do d="${f%/coverage/lcov.info}"; sed -i "s#^SF:\([^/]\)#SF:$d/\1#" "$f"; done
+  allow_failure: true
+  interruptible: true
+  artifacts:
+    when: always
+    reports:
+      junit: "**/junit.xml"
+    paths:
+      - "**/coverage/lcov.info"
+    exclude:
+      - "**/node_modules/**"
+    expire_in: 1 week
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
 # ---------------------------------------------------------------------------
 # SonarQube (https://sonar.highgeek.eu), project "baas-dcms": C# through the .NET scanner's own
@@ -155,7 +208,8 @@ sonarqube:
   # After the tests and the .NET images, which are what the deploy waits on: its compile used
   # to start mid-pipeline and slow both down.
   needs:
-    - { job: dotnet, artifacts: false }
+    - { job: dotnet, artifacts: true }   # coverage + .trx
+    - { job: vitest, artifacts: true }   # lcov
     - { job: build-dotnet-images, artifacts: false }
   variables:
     GIT_DEPTH: "0"  # blame data, which SonarQube uses to tell new code from old
@@ -164,12 +218,23 @@ sonarqube:
   script:
     - dotnet tool install --global dotnet-sonarscanner --version "$SONARSCANNER_VERSION"
     - export PATH="$PATH:$HOME/.dotnet/tools"
+    - LCOV=$(find apps packages src samples -path '*/node_modules' -prune -o -path '*/coverage/lcov.info' -print | paste -sd, -)
+    # qualitygate.wait: the end step fails (job orange) on a red gate.
     - >
       dotnet sonarscanner begin /k:baas-dcms /n:baas-dcms
       /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN"
       /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/Migrations/**,**/*.g.cs,loadtest/**,benchmarks/**"
+      /d:sonar.test.inclusions="**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx,e2e/**"
+      /d:sonar.coverage.exclusions="**/*.config.*,**/test/**,e2e/**,scripts/**,tests/**,samples/**,src/Tools/**"
+      /d:sonar.cs.vscoveragexml.reportsPaths="tests/*/TestResults/*/*.xml"
+      /d:sonar.cs.vstest.reportsPaths="tests/*/TestResults/*.trx"
+      /d:sonar.javascript.lcov.reportsPaths="$LCOV"
+      /d:sonar.qualitygate.wait=true
     - dotnet build Dcms.sln -c Release --no-incremental
-    - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+    - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN" || GATE=$?
+    # Discord message only when this analysis changed the gate status (DISCORD_WEBHOOK_URL).
+    - dotnet run scripts/ci/sonar-notify.cs
+    - exit ${GATE:-0}
   allow_failure: true
   interruptible: true
   rules:
@@ -272,7 +337,7 @@ mirror-base-images:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     # For the container SBOM in build-image.sh. Best-effort: without them the images still build.
     - >
-      (apk add --no-cache curl >/dev/null
+      (apk add --no-cache curl jq >/dev/null
       && curl -fsSL -o /tmp/syft.tgz "https://github.com/anchore/syft/releases/download/v$SYFT_VERSION/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
       && echo "$SYFT_SHA256  /tmp/syft.tgz" | sha256sum -c -
       && tar -xzf /tmp/syft.tgz -C /usr/local/bin syft)

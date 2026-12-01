@@ -31,19 +31,20 @@
     "@dcms/core": "workspace:*"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "^5",
     "react": "^19",
-    "react-i18next": "^15",
-    "@tanstack/react-query": "^5"
+    "react-i18next": "^15"
   },
   "devDependencies": {
     "@tanstack/react-query": "^5",
     "@testing-library/react": "^16",
     "@types/react": "^19",
+    "@vitest/coverage-v8": "4.1.11",
+    "i18next": "^25",
     "jsdom": "^26",
     "react": "^19",
     "react-dom": "^19",
     "react-i18next": "^15",
-    "i18next": "^25",
     "typescript": "^5",
     "vite": "^7",
     "vitest": "^4"

@@ -58,6 +58,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^5",
+    "@vitest/coverage-v8": "4.1.11",
     "jsdom": "^26",
     "tailwindcss": "^4",
     "typescript": "^5",
