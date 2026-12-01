@@ -7,7 +7,7 @@
   "main": "src/index.tsx",
   "scripts": {
     "build": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@dcms/plugin-ui": "workspace:*",

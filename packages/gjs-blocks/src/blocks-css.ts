@@ -990,7 +990,7 @@ a.dcms-card-link { text-decoration: none; color: inherit; display: block; }
   margin: 0;
   padding: var(--dcms-space-md) var(--dcms-space-lg);
   border: 1px dashed var(--dcms-color-border);
-  border-radius: var(--dcms-radius-md);
+  border-radius: var(--dcms-radius-sm);
   color: var(--dcms-color-muted);
   font-size: var(--dcms-text-sm);
 }
