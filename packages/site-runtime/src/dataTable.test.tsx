@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
 import { DataClientContext, type DataClient } from './data';
 import { DataTable } from './dataTable';
 
@@ -54,11 +54,21 @@ function fakeClient(signedIn: boolean) {
   return { client, posts, sent };
 }
 
+// Unmounted after each test: a root left mounted keeps rendering after the file ends, and on a busy
+// CI runner that work lands after jsdom is torn down ("window is not defined", an unhandled error).
+const roots: Root[] = [];
+afterEach(async () => {
+  await act(async () => roots.splice(0).forEach((r) => r.unmount()));
+  document.body.replaceChildren();
+});
+
 async function render(data: DataClient, props: Record<string, unknown> = {}): Promise<HTMLElement> {
   const el = document.createElement('div');
   document.body.append(el);
+  const root = createRoot(el);
+  roots.push(root);
   await act(async () => {
-    createRoot(el).render(
+    root.render(
       <DataClientContext.Provider value={data}>
         <DataTable nodeId="t" props={{ instance: 'crm', table: 'deals', columns: 'name,amount,company', ...props }} slot={() => null} />
       </DataClientContext.Provider>,
