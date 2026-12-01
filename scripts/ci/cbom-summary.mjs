@@ -1,11 +1,8 @@
-// Prints what a CycloneDX CBOM holds: its cryptographic-asset components by kind and name, and
-// the source files they were found in, grouped by language. Never fails the job (a missing file
-// only prints a note).
+// Prints what a CycloneDX CBOM holds: one line per cryptographic asset (kind, name, dosai's
+// strength and reachability verdicts) and the source lines it was found at. Never fails the job
+// (a missing file only prints a note).
 //   node scripts/ci/cbom-summary.mjs <bom.json>...
 import { existsSync, readFileSync } from 'node:fs';
-import { extname } from 'node:path';
-
-const LANG = { '.cs': 'C#', '.ts': 'TypeScript', '.tsx': 'TypeScript', '.js': 'JavaScript', '.mjs': 'JavaScript', '.jsx': 'JavaScript' };
 
 function* walk(components = []) {
   for (const c of components) {
@@ -14,6 +11,8 @@ function* walk(components = []) {
   }
 }
 
+const prop = (c, name) => (c.properties ?? []).filter((p) => p.name === name).map((p) => p.value);
+
 for (const file of process.argv.slice(2)) {
   console.log(`\n=== ${file}`);
   if (!existsSync(file)) {
@@ -21,27 +20,24 @@ for (const file of process.argv.slice(2)) {
     continue;
   }
   const bom = JSON.parse(readFileSync(file, 'utf8'));
-  const all = [...walk(bom.components)];
-  const crypto = all.filter((c) => c.type === 'cryptographic-asset' || c.cryptoProperties);
-  console.log(`  components: ${all.length}, cryptographic assets: ${crypto.length}`);
-
-  const byKind = new Map();
-  const byLang = new Map();
-  for (const c of crypto) {
-    const key = `${c.cryptoProperties?.assetType ?? '?'} ${c.name}`;
-    byKind.set(key, (byKind.get(key) ?? 0) + 1);
-    for (const o of c.evidence?.occurrences ?? []) {
-      const lang = LANG[extname(String(o.location ?? '').split('#')[0])] ?? 'other';
-      byLang.set(lang, (byLang.get(lang) ?? new Set()).add(o.location));
-    }
+  // The same asset can also appear nested under another component: count each bom-ref once.
+  const crypto = new Map();
+  for (const c of walk(bom.components)) {
+    if (c.type !== 'cryptographic-asset' && !c.cryptoProperties) continue;
+    const key = c['bom-ref'] ?? c.name;
+    const seen = crypto.get(key);
+    // Merge the copies' properties: a nested copy may carry fewer of them than the top-level one.
+    crypto.set(key, seen ? { ...seen, properties: [...(seen.properties ?? []), ...(c.properties ?? [])] } : c);
   }
-  for (const [key, n] of [...byKind].sort((a, b) => b[1] - a[1])) console.log(`    ${String(n).padStart(4)}  ${key}`);
-  // shortcut: raw entries in the log until we know where dosai records source locations; drop then.
-  for (const c of crypto) console.log(`    raw: ${JSON.stringify({ ...c, cryptoProperties: undefined }).slice(0, 700)}`);
-  console.log('  found in:');
-  if (byLang.size === 0) console.log('    (no source locations recorded)');
-  for (const [lang, locations] of byLang) {
-    console.log(`    ${lang}: ${locations.size} location(s)`);
-    for (const l of [...locations].sort((a, b) => a.localeCompare(b)).slice(0, 15)) console.log(`      ${l}`);
+  console.log(`  cryptographic assets: ${crypto.size}`);
+  for (const c of [...crypto.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    const kind = c.cryptoProperties?.assetType ?? '?';
+    const strength = prop(c, 'cdx:dosai:crypto:strength')[0] ?? '-';
+    const r = prop(c, 'cdx:dosai:crypto:reachableFromEntryPoint');
+    const reachable = r.includes('true') ? 'yes' : r.length ? 'no' : '?';
+    const where = [...new Set(prop(c, 'cdx:crypto:sourceLocation'))].sort((a, b) => a.localeCompare(b));
+    console.log(`\n  ${c.name}  (${kind}, strength: ${strength}, reachable from an endpoint: ${reachable})`);
+    for (const w of where.slice(0, 20)) console.log(`      ${w}`);
+    if (where.length > 20) console.log(`      … and ${where.length - 20} more`);
   }
 }
