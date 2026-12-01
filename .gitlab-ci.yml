@@ -177,11 +177,10 @@ cbom:
     - npm install -g "@cyclonedx/cdxgen@$CDXGEN_VERSION"
     # One run of cdxgen's cbom mode over both: `cdxgen --include-crypto` listed every crypto asset
     # twice (a schema-invalid BOM), the cbom command does not.
-    # Shipped code only: test fixtures carry fake keys and test-only hashes.
-    - >
-      cbom -t dotnet -t js --no-install-deps --spec-version 1.6 -o cbom.json
-      --exclude "tests/**" --exclude "**/*.test.*" --exclude "e2e/**" --exclude "loadtest/**"
-      --exclude "benchmarks/**" --exclude "samples/**" .
+    - cbom -t dotnet -t js --no-install-deps --spec-version 1.6 -o cbom.json .
+    # Shipped code only: test fixtures carry fake keys and test-only hashes. A filter afterwards,
+    # because dosai ignores cdxgen's --exclude.
+    - node scripts/ci/cbom-shipped.mjs cbom.json tests/ e2e/ loadtest/ benchmarks/ samples/
     - node scripts/ci/cbom-summary.mjs cbom.json
   allow_failure: true
   interruptible: true
