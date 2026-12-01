@@ -159,12 +159,15 @@ sbom:
 
 cbom:
   stage: test
-  image: node:24-alpine
+  # Debian, not Alpine, and cdxgen WITH its optional plugins: the .NET source analyzer (dosai)
+  # ships in cdxgen-plugins-bin as a glibc binary. Without it the C# side finds nothing.
+  image: node:24-bookworm-slim
   needs: ["dotnet"]  # obj/project.assets.json, as for the sbom job
   variables:
     CDXGEN_VERSION: "12.9.3"
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"  # dosai is a self-contained .NET binary; no ICU here
   script:
-    - npm install -g --omit=optional "@cyclonedx/cdxgen@$CDXGEN_VERSION"
+    - npm install -g "@cyclonedx/cdxgen@$CDXGEN_VERSION"
     - cdxgen -t dotnet -t js --no-install-deps --include-crypto --spec-version 1.6 -o cbom.json . || echo "cdxgen --include-crypto failed"
     - cbom -t dotnet --no-install-deps --spec-version 1.6 -o cbom-dotnet.json . || echo "cbom -t dotnet failed"
     - node scripts/ci/cbom-summary.mjs cbom.json cbom-dotnet.json
