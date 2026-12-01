@@ -150,6 +150,35 @@ sbom:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DTRACK_API_KEY'
 
 # ---------------------------------------------------------------------------
+# CBOM (cryptographic assets: algorithms, keys, certificates) -- an artifact only, never uploaded:
+# Dependency-Track 4.14 has no cryptographic-asset type, and a BOM holding them may fail import.
+# Two cdxgen paths, to see which finds crypto in which language: --include-crypto over the same
+# js+dotnet scan as the sbom job (source-level for JS/TS), and cdxgen's own `cbom` command for
+# .NET. scripts/ci/cbom-summary.mjs prints what each found, per language, in the job log.
+# ---------------------------------------------------------------------------
+
+cbom:
+  stage: test
+  image: node:24-alpine
+  needs: ["dotnet"]  # obj/project.assets.json, as for the sbom job
+  variables:
+    CDXGEN_VERSION: "12.9.3"
+  script:
+    - npm install -g --omit=optional "@cyclonedx/cdxgen@$CDXGEN_VERSION"
+    - cdxgen -t dotnet -t js --no-install-deps --include-crypto --spec-version 1.6 -o cbom.json . || echo "cdxgen --include-crypto failed"
+    - cbom -t dotnet --no-install-deps --spec-version 1.6 -o cbom-dotnet.json . || echo "cbom -t dotnet failed"
+    - node scripts/ci/cbom-summary.mjs cbom.json cbom-dotnet.json
+  allow_failure: true
+  interruptible: true
+  artifacts:
+    paths: [cbom.json, cbom-dotnet.json]
+    expire_in: 30 days
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# ---------------------------------------------------------------------------
 # Frontend unit tests (vitest in every workspace package that has them) with coverage, for the
 # GitLab Tests tab and the sonarqube job. Its own job, off the deploy path: the suites never ran
 # in CI before, so a failure here turns it orange and blocks nothing. Workspace packages export
