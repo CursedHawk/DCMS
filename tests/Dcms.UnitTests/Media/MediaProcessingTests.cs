@@ -97,6 +97,27 @@ public class MediaProcessingTests
     }
 
     [Fact]
+    public void Sanitizer_and_ladder_refuse_an_animation_with_too_many_frames()
+    {
+        // Alternating frames, so the GIF saver cannot merge them into one.
+        using var a = Rgb(2, 2);
+        using var b = a.Invert();
+        // One over VipsImages.MaxFrames (1000).
+        var frames = Enumerable.Range(0, 1001).Select(i => i % 2 == 0 ? a : b).ToArray();
+        using var strip = Image.Arrayjoin(frames, across: 1).Mutate(m =>
+        {
+            m.Set(GValue.GIntType, "page-height", 2);
+            m.Set(GValue.ArrayIntType, "delay", Enumerable.Repeat(10, frames.Length).ToArray());
+        });
+        var gif = strip.GifsaveBuffer();
+
+        new Action(() => new MediaSanitizer().SanitizeImage(gif))
+            .Should().Throw<MediaSanitizationException>().WithMessage("*1001 frame(s)*");
+        new Action(() => new WebpLadderGenerator().Generate(gif))
+            .Should().Throw<MediaSanitizationException>().WithMessage("*1001 frame(s)*");
+    }
+
+    [Fact]
     public void Sanitizer_rejects_non_image_bytes()
     {
         var act = () => new MediaSanitizer().SanitizeImage("not an image"u8.ToArray());

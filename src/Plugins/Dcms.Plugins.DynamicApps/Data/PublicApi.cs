@@ -362,7 +362,7 @@ public static class PublicApi
         ["name"] = "id", ["in"] = "path", ["required"] = true, ["schema"] = new JsonObject { ["type"] = "string", ["format"] = "uuid" },
     };
 
-    private static JsonNode ExpandParameter() => Query("expand", "string");
+    private static JsonObject ExpandParameter() => Query("expand", "string");
 
     private static JsonObject Query(string name, string type) => new JsonObject
     {

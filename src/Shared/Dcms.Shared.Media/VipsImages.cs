@@ -44,7 +44,15 @@ internal static class VipsImages
         }
     }
 
-    /// <summary>Every frame of an animation, so a GIF or WebP stays animated. Pixels decode lazily.</summary>
+    // A frame is bounded by MediaSanitizer.MaxDimension; these bound the whole animation, which a
+    // few MB of GIF can otherwise inflate to gigabytes of pixels (every frame is decoded).
+    public const int MaxFrames = 1000;
+    public const long MaxTotalPixels = 256_000_000;
+
+    /// <summary>
+    /// Every frame of an animation, so a GIF or WebP stays animated. Pixels decode lazily; the
+    /// frame count and total size are checked from the header before anything is decoded.
+    /// </summary>
     public static Image Load(byte[] data, VipsFormat format)
     {
         var options = new VOption { { "fail_on", Enums.FailOn.Error } };
@@ -52,6 +60,15 @@ internal static class VipsImages
         {
             options.Add("n", -1);
         }
-        return (Image)Operation.Call(format.Loader, options, data);
+        var image = (Image)Operation.Call(format.Loader, options, data);
+        var frames = image.Height / Math.Max(1, image.PageHeight);
+        if (frames > MaxFrames || (long)image.Width * image.Height > MaxTotalPixels)
+        {
+            var message = $"Image is too large to process: {frames} frame(s) of {image.Width}x{image.PageHeight} " +
+                $"(at most {MaxFrames} frames and {MaxTotalPixels / 1_000_000} megapixels in all).";
+            image.Dispose();
+            throw new MediaSanitizationException(message);
+        }
+        return image;
     }
 }
