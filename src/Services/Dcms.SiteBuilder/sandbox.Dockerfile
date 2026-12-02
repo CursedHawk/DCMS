@@ -10,20 +10,33 @@
 FROM node:24-alpine
 RUN apk upgrade --no-cache
 
-# Pre-activate the package managers so the build phase (which has NO network) never
-# needs corepack to fetch them. corepack ships with Node. npm is replaced too: the copy
-# bundled with Node lags on tar fixes, and npm extracts the tenant's (untrusted) tarballs.
-# pnpm 12 bundles tar 8, the only line with the 2026-11 extraction fixes; npm (11 and 12 alike)
-# still bundles tar 7, so its findings are suppressed in Dependency-Track until it moves.
+# Pre-activate the package managers so a build never fetches one. corepack ships with Node.
+# They are prepared into /opt/corepack, not root's home: builds run as `node` with HOME=/work
+# and corepack looks for its cache under HOME, so before this every build downloaded the newest
+# pnpm or yarn from npmjs during install (unpinned) and kept it in the work dir. The entrypoint
+# now seeds HOME's cache from here; a site that pins another version in package.json's
+# packageManager still downloads that one during install, as before. pnpm 12 fetches its native
+# binary on first run, so both run once here.
+# npm is replaced too: the copy bundled with Node lags on tar fixes, and npm extracts the
+# tenant's (untrusted) tarballs. pnpm 12 bundles tar 8, the only line with the 2026-11
+# extraction fixes; npm (11 and 12 alike) still bundles tar 7.
+ENV COREPACK_DEFAULT_TO_LATEST=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN npm install -g npm@11.21.3 \
     && corepack enable \
+    && export COREPACK_HOME=/opt/corepack \
     && corepack prepare pnpm@12.25.1 --activate \
-    && corepack prepare yarn@1.22.22 --activate
+    && corepack prepare yarn@1.22.22 --activate \
+    && pnpm --version && yarn --version \
+    && chmod -R a+rX /opt/corepack
 
 # umask 0 so files created under the bind-mounted /work by this (possibly
 # different-uid) container are readable and removable by the builder service that
-# collects dist/ and cleans up the throwaway work dir afterwards.
-RUN printf '#!/bin/sh\numask 0000\nexec "$@"\n' > /usr/local/bin/dcms-entry \
+# collects dist/ and cleans up the throwaway work dir afterwards. Then HOME's corepack
+# cache is seeded, once per work dir (the build phase finds the install phase's copy).
+RUN printf '%s\n' '#!/bin/sh' 'umask 0000' \
+      'cache="${HOME:-/tmp}/.cache/node/corepack"' \
+      '[ -e "$cache" ] || { mkdir -p "${cache%/*}" && cp -R /opt/corepack "$cache"; }' \
+      'exec "$@"' > /usr/local/bin/dcms-entry \
     && chmod +x /usr/local/bin/dcms-entry
 
 # Never run the untrusted build as root, even inside the sandbox.

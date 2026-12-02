@@ -65,6 +65,27 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
     }
 
     /// <summary>
+    /// Lets the sandbox, which runs as another uid, rewrite the tree this service wrote into the
+    /// throwaway work dir. Creating files already worked (the work dir itself is 0777); rewriting
+    /// one did not, and yarn 1 rewrites an out-of-date yarn.lock in place: EACCES, failed publish.
+    /// </summary>
+    public static void OpenToSandbox(string workDir)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        foreach (var dir in Directory.EnumerateDirectories(workDir, "*", SearchOption.AllDirectories))
+        {
+            File.SetUnixFileMode(dir, (UnixFileMode)0b111_111_111);
+        }
+        foreach (var file in Directory.EnumerateFiles(workDir, "*", SearchOption.AllDirectories))
+        {
+            File.SetUnixFileMode(file, (UnixFileMode)0b110_110_110);
+        }
+    }
+
+    /// <summary>
     /// Build the site. All step output (install + build) is appended to
     /// <paramref name="log"/> so the caller can persist it whether the build
     /// succeeds or fails — a failing build must be inspectable in the IDE.
@@ -125,6 +146,8 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
             log.AppendLine("› No package.json found — using a default React + Vite project.");
             await File.WriteAllTextAsync(Path.Combine(workDir, "package.json"), DefaultPackageJson, ct);
         }
+
+        OpenToSandbox(workDir);
 
         var pm = PackageManager.Detect(workDir);
         log.AppendLine($"› Detected {pm.Name} project.");
