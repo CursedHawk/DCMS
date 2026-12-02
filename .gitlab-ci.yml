@@ -336,20 +336,24 @@ mirror-base-images:
   script:
     - |
       set -e
-      for pair in sdk:DOTNET_SDK_VERSION aspnet:ASPNET_VERSION; do
-        name=${pair%%:*}; var=${pair#*:}
-        src=mcr.microsoft.com/dotnet/$name:10.0
+      # name:variant:version-variable. The runtime images are Alpine (-extra: ICU and tzdata, as
+      # the Ubuntu image had), so the scanners see only CVEs an apk upgrade can fix.
+      for entry in sdk::DOTNET_SDK_VERSION aspnet:-alpine-extra:ASPNET_VERSION; do
+        name=${entry%%:*}; rest=${entry#*:}; variant=${rest%%:*}; var=${rest#*:}
+        src=mcr.microsoft.com/dotnet/$name:10.0$variant
         # Pin by digest first, so the version read and the bits copied cannot disagree if mcr
         # moves the tag mid-job.
         digest=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest}}' | grep -m1 -o 'sha256:[0-9a-f]*')
         ver=$(docker buildx imagetools inspect "$src@$digest" --format '{{json (index .Image "linux/amd64").Config.Env}}' \
               | grep -o "\"$var=[^\"]*" | cut -d= -f2)
         [ -n "$ver" ] || { echo "no $var in $src@$digest"; exit 1; }
-        sh scripts/mirror-image.sh "$src@$digest" "dotnet-$name:$ver"
-        sh scripts/mirror-image.sh "$CI_REGISTRY_IMAGE/mirror/dotnet-$name:$ver" "dotnet-$name:10.0"
+        sh scripts/mirror-image.sh "$src@$digest" "dotnet-$name:$ver$variant"
+        sh scripts/mirror-image.sh "$CI_REGISTRY_IMAGE/mirror/dotnet-$name:$ver$variant" "dotnet-$name:10.0$variant"
       done
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    # Run Pipeline with MIRROR_BASE_IMAGES=1: a new base image is needed before the next push.
+    - if: '$MIRROR_BASE_IMAGES == "1"'
 
 # ---------------------------------------------------------------------------
 # images
