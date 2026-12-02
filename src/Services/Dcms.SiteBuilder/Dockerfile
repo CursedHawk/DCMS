@@ -18,6 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends binutils && apt
     && strip --strip-unneeded /pyroscope/Pyroscope.Profiler.Native.so
 
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-alpine-extra AS runtime
+# No Kerberos on these images. Npgsql prefers GSS encryption by default, and probing for it
+# made .NET print a libgssapi_krb5 load error at the first connection; nothing here uses it.
+ENV PGGSSENCMODE=disable
 # Mode A prerender is pure C# (no Node). Mode B (untrusted React) builds no longer
 # run in this container at all — they run in an ephemeral, locked-down sandbox
 # container (see sandbox.Dockerfile) that this service launches over a restricted

@@ -22,6 +22,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends binutils && apt
 FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
 
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-alpine-extra AS runtime
+# No Kerberos on these images. Npgsql prefers GSS encryption by default, and probing for it
+# made .NET print a libgssapi_krb5 load error at the first connection; nothing here uses it.
+ENV PGGSSENCMODE=disable
 # Alpine, not Ubuntu: its security database lists only CVEs that have a fix, and apk upgrade
 # takes every one published when the image is built, so the scanners see what is left to do.
 RUN apk upgrade --no-cache && apk add --no-cache curl

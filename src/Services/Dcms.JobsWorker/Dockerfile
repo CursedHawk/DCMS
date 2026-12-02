@@ -20,6 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends binutils && apt
     && strip --strip-unneeded /pyroscope/Pyroscope.Profiler.Native.so
 
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-alpine-extra AS runtime
+# No Kerberos on these images. Npgsql prefers GSS encryption by default, and probing for it
+# made .NET print a libgssapi_krb5 load error at the first connection; nothing here uses it.
+ENV PGGSSENCMODE=disable
 # curl backs the compose healthcheck; git, because the site git service shared with admin-api
 # shells out to it for merge commits (the Forgejo REST API only makes single-parent commits).
 # Alpine, not Ubuntu: its security database lists only CVEs that have a fix, and apk upgrade
