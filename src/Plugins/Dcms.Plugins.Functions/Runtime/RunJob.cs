@@ -37,13 +37,16 @@ public sealed class RunJob(FunctionsDbContext db, FunctionRunner runner, RunQueu
         {
             throw new ContractValidationException("A run needs its instance and function.");
         }
-        FunctionDeployment? live;
+        RunTarget? target = null;
         using (RlsScope.Environment(context.TenantId, context.EnvironmentId))
         {
-            live = await db.Deployments.AsNoTracking()
+            var live = await RunTargets.Slim(db.Deployments)
                 .FirstOrDefaultAsync(d => d.InstanceId == instance.InstanceId && d.Status == FunctionDeploymentStatus.Active, ct);
+            if (live is not null)
+            {
+                target = RunTargets.Of(live, await RunTargets.ArtifactsAsync(db, live, ct), run.Function, live.VouchedPermissions);
+            }
         }
-        var target = live is null ? null : RunTargets.Of(live, run.Function, live.VouchedPermissions);
         if (target is null)
         {
             throw new ContractConflictException($"No live deployment has a function '{run.Function}'.");

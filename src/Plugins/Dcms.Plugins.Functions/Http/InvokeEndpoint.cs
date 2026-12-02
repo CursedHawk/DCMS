@@ -78,9 +78,10 @@ public static class InvokeEndpoint
     private static async Task<IResult> RunAsync(InvokeRequest body, PluginSdk.Abstractions.Contracts.IPluginContext context, IServiceProvider sp, CancellationToken ct)
     {
         var db = sp.GetRequiredService<FunctionsDbContext>();
-        var live = await db.Deployments.AsNoTracking()
+        var live = await RunTargets.Slim(db.Deployments)
             .FirstOrDefaultAsync(d => d.InstanceId == body.InstanceId && d.Status == FunctionDeploymentStatus.Active, ct);
-        var target = live is null ? null : RunTargets.Of(live, body.Function, live.VouchedPermissions);
+        var target = live is null ? null
+            : RunTargets.Of(live, await RunTargets.ArtifactsAsync(db, live, ct), body.Function, live.VouchedPermissions);
         if (target is null || target.Function.Http.Count == 0)
         {
             // Not deployed, or not callable over HTTP: the same answer, so nothing is learnt by asking.

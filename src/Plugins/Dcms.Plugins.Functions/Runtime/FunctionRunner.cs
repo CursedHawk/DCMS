@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
@@ -8,6 +9,8 @@ using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Telemetry;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.Plugins.Functions.Runtime;
@@ -32,8 +35,9 @@ public sealed record RunTrigger(string Kind, JsonNode? Detail = null, int Genera
 /// <summary>One function of one deployment, with the permissions it runs under (definer's rights).</summary>
 /// <param name="Bundle">deno-ts: its bundle. dotnet: its class, run from <paramref name="Assembly"/> (ADR 0030).</param>
 /// <param name="Packages">C#: the deployment's NuGet assemblies (ADR 0031), base64, loaded before <paramref name="Assembly"/>.</param>
+/// <param name="Artifacts">The whole deployment's parsed build, for the functions this one invokes.</param>
 public sealed record RunTarget(FunctionDeployment Deployment, FunctionSpec Function, IReadOnlyCollection<string> Vouched, string Bundle,
-    string? Assembly = null, string? Pdb = null, string? SourceMap = null, IReadOnlyList<string>? Packages = null);
+    string? Assembly, string? Pdb, string? SourceMap, IReadOnlyList<string>? Packages, DeploymentArtifacts Artifacts);
 
 /// <param name="Status"><c>ok</c>, <c>error</c> (the function threw or a call was refused) or <c>limit</c>.</param>
 /// <param name="Trace">Its host calls in order (<see cref="RunTrace"/>): what the editor's Runs and Run tabs show.</param>
@@ -181,8 +185,9 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
         logs.Append(entry.Length <= MaxLogChars - logs.Length ? entry : entry[..(MaxLogChars - logs.Length)]);
     }
 
+    // Straight to UTF-8: a C# start message carries the deployment's assembly, megabytes of base64.
     private static Task SendAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
-        socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, ct);
+        socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, ct);
 
     private static async Task<JsonObject?> ReceiveAsync(WebSocket socket, CancellationToken ct)
     {
@@ -316,20 +321,91 @@ public sealed class RunTrace
 /// <summary>A refused or failed host call, as the function sees it: an Error with this message.</summary>
 public sealed class HostCallException(string message) : Exception(message);
 
+/// <summary>A deployment's build, parsed: its functions and its bundles by name.</summary>
+public sealed record DeploymentArtifacts(IReadOnlyList<FunctionSpec> Functions, IReadOnlyDictionary<string, string> Bundles)
+{
+    public static DeploymentArtifacts Parse(string manifest, string bundles) =>
+        new(FunctionManifest.Deserialize(manifest), JsonSerializer.Deserialize<Dictionary<string, string>>(bundles) ?? []);
+}
+
 /// <summary>Finds what a run executes: the instance's live deployment, or a built one being tried out.</summary>
 public static class RunTargets
 {
-    public static RunTarget? Of(FunctionDeployment deployment, string function, IReadOnlyCollection<string> vouched)
+    // A built deployment's manifest and bundles never change (only who vouched for it does), and
+    // they are the bulk of it: a C# deployment carries its assembly, megabytes of base64. Parsed
+    // once per deployment, not per call -- a page calling a dozen functions of a 143-function
+    // deployment parsed 3.5 MB a dozen times at once and ran admin-api out of memory (2026-12-02).
+    // Sized in characters; a draft (number 0) is built for one test and never kept.
+    private static readonly MemoryCache Parsed = new(new MemoryCacheOptions { SizeLimit = 48_000_000 });
+
+    // The first calls after a deploy arrive together: one read and parse serves them all.
+    private static readonly ConcurrentDictionary<Guid, Lazy<Task<DeploymentArtifacts>>> Loading = new();
+
+    /// <summary>A deployment row without its manifest and bundles, for <see cref="ArtifactsAsync"/>.</summary>
+    public static IQueryable<FunctionDeployment> Slim(IQueryable<FunctionDeployment> deployments) =>
+        deployments.AsNoTracking().Select(d => new FunctionDeployment
+        {
+            Id = d.Id, TenantId = d.TenantId, EnvironmentId = d.EnvironmentId, InstanceId = d.InstanceId,
+            Number = d.Number, Status = d.Status, VouchedPermissions = d.VouchedPermissions,
+        });
+
+    /// <summary>A built deployment's artifacts, from the cache or read once from the database.</summary>
+    public static async Task<DeploymentArtifacts> ArtifactsAsync(FunctionsDbContext db, FunctionDeployment deployment, CancellationToken ct)
     {
-        var spec = FunctionManifest.Deserialize(deployment.Manifest).FirstOrDefault(f => f.Name == function);
-        var bundles = JsonSerializer.Deserialize<Dictionary<string, string>>(deployment.Bundles) ?? [];
+        if (Parsed.TryGetValue(deployment.Id, out DeploymentArtifacts? known))
+        {
+            return known!;
+        }
+        var load = Loading.GetOrAdd(deployment.Id, _ => new Lazy<Task<DeploymentArtifacts>>(async () =>
+        {
+            // Not the caller's token: the others waiting on this read would fail with it.
+            var built = await db.Deployments.AsNoTracking().Where(d => d.Id == deployment.Id)
+                .Select(d => new { d.Manifest, d.Bundles }).FirstAsync(CancellationToken.None);
+            return Remember(deployment, built.Manifest, built.Bundles);
+        }));
+        try
+        {
+            return await load.Value.WaitAsync(ct);
+        }
+        finally
+        {
+            Loading.TryRemove(KeyValuePair.Create(deployment.Id, load));
+        }
+    }
+
+    /// <summary>The artifacts of a deployment read whole, or of a draft.</summary>
+    public static DeploymentArtifacts Artifacts(FunctionDeployment deployment) =>
+        Parsed.TryGetValue(deployment.Id, out DeploymentArtifacts? known) ? known! : Remember(deployment, deployment.Manifest, deployment.Bundles);
+
+    private static DeploymentArtifacts Remember(FunctionDeployment deployment, string manifest, string bundles)
+    {
+        var artifacts = DeploymentArtifacts.Parse(manifest, bundles);
+        if (deployment.Number > 0)
+        {
+            Parsed.Set(deployment.Id, artifacts, new MemoryCacheEntryOptions
+            {
+                Size = manifest.Length + bundles.Length,
+                SlidingExpiration = TimeSpan.FromMinutes(30),
+            });
+        }
+        return artifacts;
+    }
+
+    public static RunTarget? Of(FunctionDeployment deployment, string function, IReadOnlyCollection<string> vouched) =>
+        Of(deployment, Artifacts(deployment), function, vouched);
+
+    public static RunTarget? Of(FunctionDeployment deployment, DeploymentArtifacts artifacts, string function, IReadOnlyCollection<string> vouched)
+    {
+        var spec = artifacts.Functions.FirstOrDefault(f => f.Name == function);
+        var bundles = artifacts.Bundles;
         return spec is not null && bundles.TryGetValue(function, out var bundle)
             ? new RunTarget(deployment, spec, vouched, bundle,
                 bundles.GetValueOrDefault(BuildOutput.DotnetAssembly), bundles.GetValueOrDefault(BuildOutput.DotnetPdb),
                 bundles.GetValueOrDefault(function + ".map"),
                 spec.Runtime == FunctionManifest.Dotnet
                     ? bundles.Where(b => b.Key.StartsWith(BuildOutput.NuGetPrefix, StringComparison.Ordinal)).OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Value).ToList()
-                    : null)
+                    : null,
+                artifacts)
             : null;
     }
 

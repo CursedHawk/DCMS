@@ -465,7 +465,7 @@ public sealed partial class HostCalls(
         {
             throw new HostCallException($"A run, with the functions it invokes, invokes at most {MaxInvokes} functions.");
         }
-        var callee = RunTargets.Of(target.Deployment, name, target.Vouched)
+        var callee = RunTargets.Of(target.Deployment, target.Artifacts, name, target.Vouched)
                      ?? throw new HostCallException($"There is no function '{name}' in this deployment.");
         var outcome = await services.GetRequiredService<FunctionRunner>()
             .RunAsync(callee, args?["input"], trigger with { Kind = "invoke", Detail = null }, ct, depth: depth + 1, budget: budget);
@@ -475,7 +475,7 @@ public sealed partial class HostCalls(
     private async Task<JsonNode?> EnqueueAsync(JsonNode? args, CancellationToken ct)
     {
         var name = args?["function"]?.GetValue<string>() ?? "";
-        if (RunTargets.Of(target.Deployment, name, target.Vouched) is null)
+        if (RunTargets.Of(target.Deployment, target.Artifacts, name, target.Vouched) is null)
         {
             throw new HostCallException($"There is no function '{name}' in this deployment.");
         }

@@ -117,8 +117,8 @@ public sealed partial class RunWorker(
             {
                 var db = sp.GetRequiredService<FunctionsDbContext>();
                 var run = await db.Runs.FirstAsync(r => r.Id == claimed.Id, ct);
-                var deployment = await db.Deployments.AsNoTracking().FirstAsync(d => d.Id == run.DeploymentId, ct);
-                var target = RunTargets.Of(deployment, run.Function, deployment.VouchedPermissions);
+                var deployment = await RunTargets.Slim(db.Deployments).FirstAsync(d => d.Id == run.DeploymentId, ct);
+                var target = RunTargets.Of(deployment, await RunTargets.ArtifactsAsync(db, deployment, ct), run.Function, deployment.VouchedPermissions);
                 RunOutcome outcome;
                 if (target is null)
                 {
