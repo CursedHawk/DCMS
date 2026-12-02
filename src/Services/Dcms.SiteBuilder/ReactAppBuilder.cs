@@ -65,27 +65,6 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
     }
 
     /// <summary>
-    /// Lets the sandbox, which runs as another uid, rewrite the tree this service wrote into the
-    /// throwaway work dir. Creating files already worked (the work dir itself is 0777); rewriting
-    /// one did not, and yarn 1 rewrites an out-of-date yarn.lock in place: EACCES, failed publish.
-    /// </summary>
-    public static void OpenToSandbox(string workDir)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-        foreach (var dir in Directory.EnumerateDirectories(workDir, "*", SearchOption.AllDirectories))
-        {
-            File.SetUnixFileMode(dir, (UnixFileMode)0b111_111_111);
-        }
-        foreach (var file in Directory.EnumerateFiles(workDir, "*", SearchOption.AllDirectories))
-        {
-            File.SetUnixFileMode(file, (UnixFileMode)0b110_110_110);
-        }
-    }
-
-    /// <summary>
     /// Build the site. All step output (install + build) is appended to
     /// <paramref name="log"/> so the caller can persist it whether the build
     /// succeeds or fails — a failing build must be inspectable in the IDE.
@@ -147,8 +126,6 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
             await File.WriteAllTextAsync(Path.Combine(workDir, "package.json"), DefaultPackageJson, ct);
         }
 
-        OpenToSandbox(workDir);
-
         var pm = PackageManager.Detect(workDir);
         log.AppendLine($"› Detected {pm.Name} project.");
 
@@ -158,7 +135,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
         {
             throw new InvalidOperationException(
                 "The build sandbox is not configured but DCMS_BUILD_REQUIRE_SANDBOX is set. " +
-                "Set DCMS_BUILD_SANDBOX_IMAGE and DCMS_BUILD_WORK_HOST_ROOT so builds run isolated.");
+                "Set DCMS_BUILD_SANDBOX_IMAGE so builds run isolated.");
         }
         if (_sandbox.Enabled)
         {
@@ -169,6 +146,26 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
             log.AppendLine("› Building unsandboxed (development mode) — install scripts are still disabled.");
         }
 
+        if (_sandbox.Enabled)
+        {
+            await OpenWorkspaceAsync(workDir, ct);
+        }
+        try
+        {
+            return await InstallAndBuildAsync(pm, workDir, log, ct);
+        }
+        finally
+        {
+            if (_sandbox.Enabled)
+            {
+                await CloseWorkspaceAsync(workDir);
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<BuiltArtifact>> InstallAndBuildAsync(
+        PackageManager pm, string workDir, StringBuilder log, CancellationToken ct)
+    {
         try
         {
             await RunPhaseAsync(BuildPhase.Install, pm.Exe, pm.InstallArgs, workDir,
@@ -186,6 +183,10 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
             "build", BuildTimeout, log, ct);
 
         var dist = Path.Combine(workDir, "dist");
+        if (_sandbox.Enabled)
+        {
+            await CopyDistOutAsync(workDir, dist, ct);
+        }
         if (!Directory.Exists(dist))
         {
             var produced = Directory.Exists(workDir)
@@ -375,7 +376,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
         {
             // Inside the sandbox the work dir is bind-mounted at /work.
             containerEnv["HOME"] = "/work";
-            var argv = _sandbox.BuildDockerArgv(phase == BuildPhase.Install, pmExe, pmArgv, workDir, containerEnv);
+            var argv = _sandbox.BuildDockerArgv(phase == BuildPhase.Install, pmExe, pmArgv, workDir, containerEnv, timeout);
             // The `docker` client itself gets only PATH + HOME (+ DOCKER_HOST, added
             // below) — never the build env, never any secret.
             var cliEnv = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -389,6 +390,141 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger)
         // work dir — package managers write cache/state under it.
         containerEnv["HOME"] = workDir;
         return RunAsync(pmExe, pmArgv, workDir, label, timeout, log, containerEnv, ct);
+    }
+
+    /// <summary>
+    /// Creates the build's /work volume and its holder container, and copies the tree in owned by
+    /// the sandbox user. Sweeps first: what a build left behind when this service died (a holder
+    /// over an hour old, then every volume no container holds any more).
+    /// </summary>
+    private async Task OpenWorkspaceAsync(string workDir, CancellationToken ct)
+    {
+        foreach (var sweep in new string[][] {
+            ["container", "prune", "-f", "--filter", "label=dcms.build=1", "--filter", "until=1h"],
+            ["volume", "prune", "-af", "--filter", "label=dcms.build=1"]})
+        {
+            var (exit, error) = await DockerAsync(sweep, ct);
+            if (exit != 0)
+            {
+                logger.LogWarning("Sandbox sweep `docker {Args}` failed: {Error}", string.Join(' ', sweep), error);
+            }
+        }
+
+        var volume = SandboxOptions.VolumeName(workDir);
+        var holder = SandboxOptions.HolderName(workDir);
+        await DockerOrThrowAsync(["volume", "create", "--label", "dcms.build=1", volume], ct);
+        await DockerOrThrowAsync(["create", "--name", holder, "--label", "dcms.build=1", "--network", "none",
+            "-v", $"{volume}:/work", _sandbox.Image!, "true"], ct);
+        await DockerOrThrowAsync(["cp", "-a", "-", $"{holder}:/work"], ct,
+            stdin: (s, token) => SandboxTar.WriteAsync(workDir, s, token));
+    }
+
+    private async Task CopyDistOutAsync(string workDir, string dist, CancellationToken ct)
+    {
+        var (exit, error) = await DockerAsync(["cp", $"{SandboxOptions.HolderName(workDir)}:/work/dist", "-"], ct,
+            stdout: (s, token) => SandboxTar.ExtractFilesAsync(s, dist, token));
+        if (exit == 0)
+        {
+            Directory.CreateDirectory(dist);
+        }
+        else if (!error.Contains("Could not find the file", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Could not copy dist/ out of the build sandbox: {error}");
+        }
+    }
+
+    private async Task CloseWorkspaceAsync(string workDir)
+    {
+        // Not the build's token: a cancelled build still removes what it made.
+        foreach (var argv in new string[][] {
+            ["rm", "-f", SandboxOptions.HolderName(workDir)],
+            ["volume", "rm", "-f", SandboxOptions.VolumeName(workDir)]})
+        {
+            var (exit, error) = await DockerAsync(argv, CancellationToken.None);
+            if (exit != 0)
+            {
+                logger.LogWarning("Sandbox cleanup `docker {Args}` failed (the next build's sweep retries): {Error}",
+                    string.Join(' ', argv), error);
+            }
+        }
+    }
+
+    private async Task DockerOrThrowAsync(string[] argv, CancellationToken ct,
+        Func<Stream, CancellationToken, Task>? stdin = null)
+    {
+        var (exit, error) = await DockerAsync(argv, ct, stdin);
+        if (exit != 0)
+        {
+            throw new InvalidOperationException($"Could not prepare the build sandbox (docker {argv[0]}): {error}");
+        }
+    }
+
+    /// <summary>One `docker` CLI call with the same bare environment as the phases, a 10-minute cap,
+    /// and stdin/stdout optionally streamed (the tar handoff). Returns the exit code and stderr.</summary>
+    private async Task<(int Exit, string Error)> DockerAsync(string[] argv, CancellationToken ct,
+        Func<Stream, CancellationToken, Task>? stdin = null, Func<Stream, CancellationToken, Task>? stdout = null)
+    {
+        var startInfo = new ProcessStartInfo("docker")
+        {
+            RedirectStandardInput = stdin is not null,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var a in argv)
+        {
+            startInfo.ArgumentList.Add(a);
+        }
+        startInfo.Environment.Clear();
+        startInfo.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/local/bin:/usr/bin:/bin";
+        startInfo.Environment["HOME"] = Environment.GetEnvironmentVariable("HOME") ?? Path.GetTempPath();
+        if (_sandbox.DockerHost is { Length: > 0 } host)
+        {
+            startInfo.Environment["DOCKER_HOST"] = host;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        var token = timeout.Token;
+        using var process = Process.Start(startInfo)!;
+        try
+        {
+            var error = process.StandardError.ReadToEndAsync(token);
+            var output = ReadOutputAsync();
+            if (stdin is not null)
+            {
+                try
+                {
+                    await stdin(process.StandardInput.BaseStream, token);
+                }
+                catch (IOException)
+                {
+                    // docker stopped reading: it failed, and stderr says why.
+                }
+                finally
+                {
+                    try { process.StandardInput.Close(); } catch (IOException) { /* already gone */ }
+                }
+            }
+            await output;
+            await process.WaitForExitAsync(token);
+            return (process.ExitCode, (await error).Trim());
+        }
+        catch
+        {
+            try { process.Kill(entireProcessTree: true); } catch { /* best effort */ }
+            throw;
+        }
+
+        async Task ReadOutputAsync()
+        {
+            var stream = process.StandardOutput.BaseStream;
+            if (stdout is not null)
+            {
+                await stdout(stream, token);
+            }
+            await stream.CopyToAsync(Stream.Null, token);
+        }
     }
 
     /// <summary>

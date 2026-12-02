@@ -139,9 +139,6 @@ services:
       SITEBUILDER_MINIO_USER: "${SITEBUILDER_MINIO_USER:-dcms-sitebuilder}"
       SITEBUILDER_MINIO_PASSWORD: "${SITEBUILDER_MINIO_PASSWORD:-dcms-sitebuilder-dev}"
 
-  # Host-specific sandbox wiring: DCMS_BUILD_WORK_HOST_ROOT is the host path that
-  # backs the builder's /var/build-work bind (see the build-work volume below), which
-  # the nested `docker run` needs to mount each per-build dir into the sandbox.
   # The platform console's API and the log-janitor sidecar, each with its own AppRole. The
   # janitor's policy reads exactly one key from one path -- it is the container with write
   # access to Docker's container directory, so it gets the narrowest secret reach in the stack.
@@ -170,7 +167,6 @@ services:
     environment:
       VAULT_ROLE_ID: "${VAULT_ROLE_ID_SITE_BUILDER:-}"
       VAULT_SECRET_ID: "${VAULT_SECRET_ID_SITE_BUILDER:-}"
-      DCMS_BUILD_WORK_HOST_ROOT: "/home/cursedhawk/dcms-data/build-work"
       # scripts/deploy.sh exports runsc here when the host has gVisor (installed once with
       # sudo infra/host/install-gvisor.sh). Without it each build still runs in a scrubbed,
       # no-network, cap-dropped ephemeral container, on the host kernel.
@@ -430,12 +426,6 @@ volumes:
   forgejo-data:
     driver: local
     driver_opts: { type: none, o: bind, device: /home/cursedhawk/dcms-data/forgejo }
-  # Per-build work area, bind-mounted so the nested sandbox `docker run` can mount
-  # each build dir by host path. Create the dir before `up` (chmod 0777 so both the
-  # builder and the sandbox uid can write): mkdir -p dcms-data/build-work.
-  build-work:
-    driver: local
-    driver_opts: { type: none, o: bind, device: /home/cursedhawk/dcms-data/build-work }
   # Telemetry stores. Same one-visible-directory convention as everything else, and the same
   # ownership caveat: Docker does not chown a bind mount, so these must exist and be owned by
   # uid 1001 before `up`, which is why each of those containers pins user: "1001:1001".

@@ -163,7 +163,7 @@ Identical for dev and prod. Everything that differs is in `.env`.
 ### 2.1 Data directories
 
 ```bash
-mkdir -p ~/dcms-data/{grafana,prometheus,loki,tempo,alloy,build-work}
+mkdir -p ~/dcms-data/{grafana,prometheus,loki,tempo,alloy}
 ```
 
 **Do not chown these.** They are named volumes with `o: bind`, and Docker populates an empty

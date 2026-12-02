@@ -10,10 +10,6 @@ namespace Dcms.SiteBuilder;
 /// <list type="bullet">
 ///   <item><c>DCMS_BUILD_SANDBOX_IMAGE</c> — image that runs the build (node + pnpm/yarn).
 ///     When empty the sandbox is disabled (dev fallback).</item>
-///   <item><c>DCMS_BUILD_WORK_HOST_ROOT</c> — the <b>host</b> path that the builder's
-///     work root (<c>DCMS_BUILD_WORK_DIR</c>) is bind-mounted from. Required to bind the
-///     per-build dir into the sandbox, because the shared Docker daemon resolves bind
-///     sources against the host, not against the builder container.</item>
 ///   <item><c>DCMS_BUILD_REQUIRE_SANDBOX=true</c> — fail a build rather than run it
 ///     unsandboxed (set in production).</item>
 ///   <item><c>DCMS_BUILD_RUNTIME</c> — optional container runtime, e.g. <c>runsc</c> (gVisor).</item>
@@ -24,14 +20,14 @@ namespace Dcms.SiteBuilder;
 ///     (default <c>none</c>): the build executes site code, so it gets no network.</item>
 ///   <item><c>DCMS_BUILD_MEM</c> / <c>DCMS_BUILD_CPUS</c> / <c>DCMS_BUILD_PIDS</c> —
 ///     per-build limits (defaults 2g / 2 / 512).</item>
-///   <item><c>DCMS_BUILD_USER</c> — optional uid:gid the sandbox runs as.</item>
 ///   <item><c>DCMS_BUILD_REGISTRY</c> — optional npm registry URL for installs.</item>
 /// </list>
+/// Each build gets its own docker volume at /work, filled and emptied with <c>docker cp</c>
+/// (<see cref="SandboxTar"/>): no host path is shared with the sandbox (SR2, #682).
 /// </summary>
 public sealed class SandboxOptions
 {
     public string? Image { get; private init; }
-    public string? WorkHostRoot { get; private init; }
     public bool Required { get; private init; }
     public string? Runtime { get; private init; }
     public string? DockerHost { get; private init; }
@@ -41,10 +37,8 @@ public sealed class SandboxOptions
     private string Memory { get; init; } = "2g";
     private string Cpus { get; init; } = "2";
     private string Pids { get; init; } = "512";
-    private string? User { get; init; }
 
-    /// <summary>Sandboxing is active when both an image and a host work root are known.</summary>
-    public bool Enabled => !string.IsNullOrWhiteSpace(Image) && !string.IsNullOrWhiteSpace(WorkHostRoot);
+    public bool Enabled => !string.IsNullOrWhiteSpace(Image);
 
     public static SandboxOptions FromEnvironment()
     {
@@ -57,7 +51,6 @@ public sealed class SandboxOptions
         return new SandboxOptions
         {
             Image = Env("DCMS_BUILD_SANDBOX_IMAGE"),
-            WorkHostRoot = Env("DCMS_BUILD_WORK_HOST_ROOT"),
             Required = string.Equals(Env("DCMS_BUILD_REQUIRE_SANDBOX"), "true", StringComparison.OrdinalIgnoreCase),
             Runtime = Env("DCMS_BUILD_RUNTIME"),
             DockerHost = Env("DOCKER_HOST"),
@@ -67,14 +60,14 @@ public sealed class SandboxOptions
             Memory = Env("DCMS_BUILD_MEM") ?? "2g",
             Cpus = Env("DCMS_BUILD_CPUS") ?? "2",
             Pids = Env("DCMS_BUILD_PIDS") ?? "512",
-            User = Env("DCMS_BUILD_USER"),
         };
     }
 
     /// <summary>
     /// Builds the <c>docker run …</c> argument vector that runs
     /// <paramref name="pmExe"/> <paramref name="pmArgv"/> inside a locked-down,
-    /// ephemeral container with the per-build work dir bind-mounted at /work.
+    /// ephemeral container with the build's volume at /work. The command runs under
+    /// <c>timeout</c> inside the container, so it ends even if this service dies mid-build.
     /// </summary>
     /// <param name="install">
     /// True for the install phase (may use network to fetch dependencies; runs no
@@ -83,9 +76,8 @@ public sealed class SandboxOptions
     /// </param>
     public IReadOnlyList<string> BuildDockerArgv(
         bool install, string pmExe, IReadOnlyList<string> pmArgv,
-        string workDir, IReadOnlyDictionary<string, string> containerEnv)
+        string workDir, IReadOnlyDictionary<string, string> containerEnv, TimeSpan timeout)
     {
-        var hostDir = HostPathFor(workDir);
         var network = install ? (InstallNetwork ?? "bridge") : BuildNetwork;
 
         var argv = new List<string>
@@ -105,7 +97,7 @@ public sealed class SandboxOptions
             "--memory", Memory,
             "--cpus", Cpus,
             "--pids-limit", Pids,
-            "-v", $"{hostDir}:/work",
+            "-v", $"{VolumeName(workDir)}:/work",
             "-w", "/work",
         };
 
@@ -113,11 +105,6 @@ public sealed class SandboxOptions
         {
             argv.Add("--runtime");
             argv.Add(Runtime!);
-        }
-        if (!string.IsNullOrWhiteSpace(User))
-        {
-            argv.Add("--user");
-            argv.Add(User!);
         }
 
         // Only the allow-listed build env crosses into the container. PATH is the
@@ -133,25 +120,22 @@ public sealed class SandboxOptions
         }
 
         argv.Add(Image!);
+        // A minute past the builder's own limit, which reports the timeout when it is alive.
+        argv.AddRange(["timeout", "-s", "KILL", ((int)timeout.TotalSeconds + 60).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         argv.Add(pmExe);
         argv.AddRange(pmArgv);
         return argv;
-    }
-
-    /// <summary>
-    /// Maps a per-build work dir (a path inside the builder container, directly under
-    /// the mounted work root) to the equivalent path on the Docker host, which is what
-    /// the daemon needs to satisfy the bind mount.
-    /// </summary>
-    private string HostPathFor(string workDir)
-    {
-        var leaf = Path.GetFileName(workDir.TrimEnd('/', '\\'));
-        var root = WorkHostRoot!.TrimEnd('/', '\\');
-        return $"{root}/{leaf}";
     }
 
     /// <summary>Deterministic per-build container name, derived from the unique work-dir leaf, so
     /// a leaked container can be removed by name and swept by label. (REL-01)</summary>
     public static string ContainerName(string workDir) =>
         "dcms-build-" + Path.GetFileName(workDir.TrimEnd('/', '\\'));
+
+    /// <summary>The build's /work volume. It is held by <see cref="HolderName"/>, a container that is
+    /// created but never started, from which the tree is copied in and dist/ copied out; while it
+    /// exists the label sweep cannot prune the volume from under the build.</summary>
+    public static string VolumeName(string workDir) => ContainerName(workDir);
+
+    public static string HolderName(string workDir) => ContainerName(workDir) + "-io";
 }

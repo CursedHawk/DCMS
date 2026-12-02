@@ -423,19 +423,16 @@ services:
       # sitebuilder policy deliberately excludes, so the check answered AccessDenied and
       # /health was Unhealthy for as long as this service has existed.
       Storage__HealthBucket: "dcms-sites"
-      # Sandbox each untrusted build. WORK_HOST_ROOT (the host path backing
-      # /var/build-work) is host-specific and set in the vps overlay; without it the
-      # builder refuses to run (DCMS_BUILD_REQUIRE_SANDBOX) rather than run unsafely.
+      # Sandbox each untrusted build. Each build gets its own docker volume, filled and emptied
+      # with `docker cp`, so no host path is shared (SR2). Without the image the builder refuses
+      # to run (DCMS_BUILD_REQUIRE_SANDBOX) rather than run unsafely.
       DOCKER_HOST: "tcp://docker-socket-proxy:2375"
       DCMS_BUILD_SANDBOX_IMAGE: "dcms/site-build-sandbox:latest"
       DCMS_BUILD_REQUIRE_SANDBOX: "true"
-      DCMS_BUILD_WORK_DIR: "/var/build-work"
       DCMS_BUILD_NETWORK_BUILD: "none"
     depends_on:
       docker-socket-proxy:
         condition: service_started
-    volumes:
-      - build-work:/var/build-work
     # `default` must stay listed: naming any network replaces the implicit one, and
     # site-builder still needs Postgres, NATS, MinIO and Vault there.
     networks:
@@ -444,7 +441,7 @@ services:
 
   # Least-privilege Docker API so the site-builder can launch per-build sandbox
   # containers WITHOUT mounting the raw (root-equivalent) docker socket itself.
-  # Exposes only the container/image operations `docker run --rm` needs; the real
+  # Exposes only the container/image/volume operations a build needs; the real
   # socket is mounted read-only here and nowhere else.
   docker-socket-proxy:
     image: tecnativa/docker-socket-proxy:latest
@@ -454,6 +451,8 @@ services:
       CONTAINERS: "1"
       IMAGES: "1"
       NETWORKS: "1"
+      # Each build's /work volume: create, remove, and prune the label-swept leftovers.
+      VOLUMES: "1"
       VERSION: "1"
       POST: "1"
       # Same reason as docker-socket-proxy-ro in the base file: `option httplog` narrates
@@ -649,11 +648,6 @@ services:
 
 volumes:
   vault-data:
-  # Per-build work area. The site-builder writes each build's files here and the
-  # sandbox container bind-mounts them by host path (see DCMS_BUILD_WORK_HOST_ROOT,
-  # set in the vps overlay). Anonymous named volume by default; re-pointed to a bind
-  # mount on hosts that need a known host path for the nested docker run.
-  build-work:
 
 networks:
   # The write-enabled Docker API's private network (INF-01): docker-socket-proxy and

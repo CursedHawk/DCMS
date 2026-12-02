@@ -29,15 +29,15 @@ RUN npm install -g npm@11.21.3 \
     && pnpm --version && yarn --version \
     && chmod -R a+rX /opt/corepack
 
-# umask 0 so files created under the bind-mounted /work by this (possibly
-# different-uid) container are readable and removable by the builder service that
-# collects dist/ and cleans up the throwaway work dir afterwards. Then HOME's corepack
-# cache is seeded, once per work dir (the build phase finds the install phase's copy).
-RUN printf '%s\n' '#!/bin/sh' 'umask 0000' \
+# Seeds HOME's corepack cache, once per build (the build phase finds the install phase's copy
+# in the build's /work volume). /work is node's so a fresh volume mounted there is too; the
+# tree arrives by `docker cp` owned by node as well (SandboxTar).
+RUN printf '%s\n' '#!/bin/sh' \
       'cache="${HOME:-/tmp}/.cache/node/corepack"' \
       '[ -e "$cache" ] || { mkdir -p "${cache%/*}" && cp -R /opt/corepack "$cache"; }' \
       'exec "$@"' > /usr/local/bin/dcms-entry \
-    && chmod +x /usr/local/bin/dcms-entry
+    && chmod +x /usr/local/bin/dcms-entry \
+    && install -d -o node -g node /work
 
 # Never run the untrusted build as root, even inside the sandbox.
 USER node

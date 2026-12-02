@@ -232,11 +232,9 @@ tenants (see [[git-integration-progress]]):
 
 1. Build the sandbox image so the daemon can launch it:
    `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.vps.yml --profile sandbox build site-build-sandbox`
-2. Create the host work dir (world-writable so the builder and sandbox uid can both
-   write): `mkdir -p ~/dcms-data/build-work && chmod 0777 ~/dcms-data/build-work`.
-3. Set a strong `FORGEJO_WEBHOOK_SECRET` in `.env` (admin-api now refuses to start
+2. Set a strong `FORGEJO_WEBHOOK_SECRET` in `.env` (admin-api now refuses to start
    in Production with an empty/default one); re-register site webhooks afterwards.
-4. Optionally set `SITEBUILDER_DB_PASSWORD` / `SITEBUILDER_MINIO_USER` /
+3. Optionally set `SITEBUILDER_DB_PASSWORD` / `SITEBUILDER_MINIO_USER` /
    `SITEBUILDER_MINIO_PASSWORD` in `.env`.
 
 **Existing cluster note:** the scoped Postgres role and MinIO account are created by
