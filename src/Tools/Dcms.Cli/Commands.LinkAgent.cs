@@ -162,7 +162,7 @@ internal sealed partial class Commands
         return $"{path}#{serverName}";
     }
 
-    private void RemoveAgentConfig(AgentLink agent)
+    private static void RemoveAgentConfig(AgentLink agent)
     {
         if (agent.ConfigPath is not { } at) return;
         var hash = at.LastIndexOf('#');

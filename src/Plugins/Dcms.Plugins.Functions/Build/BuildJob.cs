@@ -96,7 +96,7 @@ public sealed class BuildJob(FunctionsDbContext db, Builder builder, ILogger<Bui
     {
         deployment.Status = FunctionDeploymentStatus.Failed;
         deployment.Diagnostics = JsonSerializer.Serialize(diagnostics.Take(200), Json);
-        var first = diagnostics.FirstOrDefault()?.Message ?? "The build failed.";
+        var first = (diagnostics.Count > 0 ? diagnostics[0].Message : null) ?? "The build failed.";
         deployment.Error = first.Length > 4000 ? first[..4000] : first;
     }
 

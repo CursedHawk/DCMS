@@ -77,7 +77,7 @@ public static class GrafanaSessionCookies
         return Names.Contains(name, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static IEnumerable<string> Split(string? cookieHeader)
+    private static string[] Split(string? cookieHeader)
         => string.IsNullOrEmpty(cookieHeader)
             ? []
             : cookieHeader.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

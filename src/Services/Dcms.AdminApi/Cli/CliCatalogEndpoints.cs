@@ -58,7 +58,7 @@ public static class CliCatalogEndpoints
             {
                 if (endpoint.Metadata.GetMetadata<CliOperationMetadata>() is not { } cli) continue;
                 // For an agent, exactly what its token would let through (AgentScopeMiddleware): nothing it would be refused.
-                var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.FirstOrDefault() ?? "GET";
+                var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is [var verb, ..] ? verb : "GET";
                 if (agent && AgentScope.Refusal(cli, user, tenantId, EnvironmentName(http), method) is not null) continue;
                 if (endpoint.Metadata.GetMetadata<PermissionMetadata>() is { } permission && !await allowed(permission.Permission)) continue;
                 operations.Add(Describe(endpoint, cli));
@@ -108,7 +108,7 @@ public static class CliCatalogEndpoints
     /// <summary>One route as a client needs it: where it is, what it takes, what it can change.</summary>
     public static CliOperation Describe(RouteEndpoint endpoint, CliOperationMetadata cli)
     {
-        var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.FirstOrDefault() ?? "GET";
+        var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is [var verb, ..] ? verb : "GET";
         var pathNames = endpoint.RoutePattern.Parameters.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var handler = endpoint.Metadata.GetMetadata<MethodInfo>();
         var parameters = handler?.GetParameters() ?? [];

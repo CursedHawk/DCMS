@@ -260,7 +260,7 @@ public static class RealmAccountEndpoints
         <form><h1>Not found</h1><p class="lead">There is no sign-in here. Check the address you were given.</p></form>
         """), "text/html", statusCode: StatusCodes.Status404NotFound);
 
-    private static string LoginPage(Realm realm, IReadOnlyList<RealmProvider> providers, string? returnUrl, string? error, string csrf)
+    private static string LoginPage(Realm realm, List<RealmProvider> providers, string? returnUrl, string? error, string csrf)
     {
         var slug = Uri.EscapeDataString(realm.Slug);
         var problem = error switch

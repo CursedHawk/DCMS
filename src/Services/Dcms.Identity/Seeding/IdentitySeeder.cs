@@ -562,7 +562,7 @@ public sealed class IdentitySeeder(
         string clientId,
         string displayName,
         IReadOnlyList<string> resourceScopes,
-        IReadOnlyList<string> redirectUris,
+        string[] redirectUris,
         IReadOnlyList<string> postLogoutUris,
         CancellationToken ct)
     {
@@ -604,7 +604,7 @@ public sealed class IdentitySeeder(
         if (existing is null)
         {
             await manager.CreateAsync(descriptor, ct);
-            logger.LogInformation("Seeded {Client} with {Count} redirect URI(s).", clientId, redirectUris.Count);
+            logger.LogInformation("Seeded {Client} with {Count} redirect URI(s).", clientId, redirectUris.Length);
             return;
         }
 

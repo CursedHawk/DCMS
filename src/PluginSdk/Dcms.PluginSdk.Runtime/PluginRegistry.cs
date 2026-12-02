@@ -463,7 +463,7 @@ public sealed class PluginRegistry : IPluginCatalog
         .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The events platform contracts declare, by name, with the contract that declares each.</summary>
-    private static readonly IReadOnlyDictionary<string, string> PlatformEvents = typeof(IPlugin).Assembly.GetTypes()
+    private static readonly Dictionary<string, string> PlatformEvents = typeof(IPlugin).Assembly.GetTypes()
         .Where(t => t.IsInterface && t.GetCustomAttributes(typeof(DcmsContractAttribute), false).FirstOrDefault() is DcmsContractAttribute a
                     && ContractIds.IsPlatform(a.Id))
         .Select(ContractDescriptorBuilder.Build)

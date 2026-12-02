@@ -183,7 +183,7 @@ public sealed class JobConsumerHost(
     /// The handler, in a scope of its own, inside the job's tenant and with the enqueuing request's
     /// audit context restored, so what it records names the person who asked.
     /// </summary>
-    private async Task<object?> RunHandlerAsync(JobHandlerRegistration registration, Job job, IJobContext context)
+    private async Task<object?> RunHandlerAsync(JobHandlerRegistration registration, Job job, LedgerJobContext context)
     {
         using var scope = services.CreateScope();
         var sp = scope.ServiceProvider;

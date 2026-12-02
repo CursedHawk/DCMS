@@ -520,7 +520,7 @@ public static partial class FunctionManifest
         return array.Take(max);
     }
 
-    private static IEnumerable<string> Strings(JsonNode? node, int max, string where, List<string> problems) =>
+    private static List<string> Strings(JsonNode? node, int max, string where, List<string> problems) =>
         Array(node, max, where, problems).Select(item => Text(item, 256, where, problems)).OfType<string>().ToList();
 
     private static IEnumerable<string> Matching(JsonNode? node, int max, string where, Regex pattern, string shape, List<string> problems)

@@ -52,7 +52,7 @@ public sealed partial class AuditBulkCommandInterceptor : DbCommandInterceptor
         return ValueTask.FromResult(result);
     }
 
-    private void Record(DbCommand command, CommandExecutedEventData eventData, int rows)
+    private static void Record(DbCommand command, CommandExecutedEventData eventData, int rows)
     {
         // CommandSource is the only reliable way to tell a set-based statement from the
         // ordinary INSERTs and UPDATEs that SaveChanges issues through the same path — and

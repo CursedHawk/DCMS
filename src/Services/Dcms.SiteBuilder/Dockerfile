@@ -6,18 +6,18 @@ RUN dotnet publish src/Services/Dcms.SiteBuilder/Dcms.SiteBuilder.csproj -c Rele
 
 # Pyroscope .NET profiler (TODO/PYROSCOPE-INTGERATION-PLAN.MD). The release ships the native
 # library with debug info -- 181 MB; stripped it is 13 MB, and only the stripped copy reaches
-# the runtime image. glibc x86_64, matching the aspnet base (Ubuntu noble) and vps1.
+# the runtime image. musl x86_64, matching the aspnet base (Alpine).
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0 AS pyroscope
 ARG PYROSCOPE_DOTNET_VERSION=1.5.1
-ARG PYROSCOPE_DOTNET_SHA256=06bc3888e45d53cecefc3263db957833b1c0cb082f9129d1b1e5f63c84b88d18
+ARG PYROSCOPE_DOTNET_SHA256=4c666fd08a4cb3f0806e2147d0167ab512866affa519106f868a00c616af6848
 RUN apt-get update && apt-get install -y --no-install-recommends binutils && apt-get clean \
     && curl -fsSL -o /tmp/pyroscope.tar.gz \
-       "https://github.com/grafana/pyroscope-dotnet/releases/download/pyroscope-${PYROSCOPE_DOTNET_VERSION}/pyroscope.${PYROSCOPE_DOTNET_VERSION}-glibc-x86_64.tar.gz" \
+       "https://github.com/grafana/pyroscope-dotnet/releases/download/pyroscope-${PYROSCOPE_DOTNET_VERSION}/pyroscope.${PYROSCOPE_DOTNET_VERSION}-musl-x86_64.tar.gz" \
     && echo "${PYROSCOPE_DOTNET_SHA256}  /tmp/pyroscope.tar.gz" | sha256sum -c - \
     && mkdir /pyroscope && tar -xzf /tmp/pyroscope.tar.gz -C /pyroscope \
     && strip --strip-unneeded /pyroscope/Pyroscope.Profiler.Native.so
 
-FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0 AS runtime
+FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-alpine-extra AS runtime
 # Mode A prerender is pure C# (no Node). Mode B (untrusted React) builds no longer
 # run in this container at all — they run in an ephemeral, locked-down sandbox
 # container (see sandbox.Dockerfile) that this service launches over a restricted
@@ -25,19 +25,19 @@ FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0 
 # CLI to start those sandboxes — never a package manager or the untrusted code.
 ARG DOCKER_CLI_VERSION=29.10.1
 # curl is kept: the compose healthcheck (x-service-defaults) probes /health/live with it.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates \
-    && arch="$(dpkg --print-architecture)" \
+# Alpine, not Ubuntu: its security database lists only CVEs that have a fix, and apk upgrade
+# takes every one published when the image is built, so the scanners see what is left to do.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache curl ca-certificates \
+    && arch="$(uname -m)" \
     && case "$arch" in \
-         amd64) dl=x86_64 ;; \
-         arm64) dl=aarch64 ;; \
+         x86_64|aarch64) dl=$arch ;; \
          *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
        esac \
     && curl -fsSL "https://download.docker.com/linux/static/stable/${dl}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz \
     && tar -xzf /tmp/docker.tgz -C /tmp \
     && mv /tmp/docker/docker /usr/local/bin/docker \
-    && rm -rf /tmp/docker.tgz /tmp/docker \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /tmp/docker.tgz /tmp/docker
 
 # Loaded into the CLR at startup; pushes to PYROSCOPE_SERVER_ADDRESS (x-otel-env in compose).
 # Kill switch without a rebuild: CORECLR_ENABLE_PROFILING=0 in the service's environment.

@@ -1,5 +1,4 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
+using NetVips;
 
 namespace Dcms.Shared.Media;
 
@@ -8,10 +7,10 @@ public sealed record SanitizedImage(byte[] Data, string ContentType, int Width, 
 public sealed class MediaSanitizationException(string message) : Exception(message);
 
 /// <summary>
-/// Re-encodes raster images through ImageSharp to neutralize embedded payloads
-/// and strip metadata (EXIF/IPTC/XMP), enforcing dimension limits. SVG is vector
-/// XML with a different threat model and is handled by <see cref="SvgSanitizer"/>;
-/// other non-raster image types have no safe re-encode here and are rejected.
+/// Re-encodes raster images through libvips to neutralize embedded payloads and strip metadata
+/// (EXIF/IPTC/XMP), enforcing dimension limits. SVG is vector XML with a different threat model
+/// and is handled by <see cref="SvgSanitizer"/>; other non-raster image types have no safe
+/// re-encode here and are rejected.
 /// </summary>
 public sealed class MediaSanitizer
 {
@@ -19,32 +18,35 @@ public sealed class MediaSanitizer
 
     public SanitizedImage SanitizeImage(byte[] input)
     {
-        IImageFormat format;
+        var format = VipsImages.Detect(input)
+            ?? throw new MediaSanitizationException("Unrecognized or corrupt image: not a JPEG, PNG, GIF or WebP.");
+
         try
         {
-            format = Image.DetectFormat(input);
+            using var loaded = VipsImages.Load(input, format);
+            // Read from the header: nothing is decoded until the size is known to be allowed.
+            if (loaded.Width > MaxDimension || loaded.PageHeight > MaxDimension)
+            {
+                throw new MediaSanitizationException(
+                    $"Image exceeds the maximum dimension of {MaxDimension}px ({loaded.Width}x{loaded.PageHeight}).");
+            }
+
+            // The EXIF orientation goes with the rest of the metadata, so apply it first: a phone
+            // photo would otherwise come out on its side.
+            using var image = loaded.Autorot();
+            // ICC is kept: it is colour, not a payload, and without it a wide-gamut photo shifts.
+            var data = format.ContentType switch
+            {
+                "image/jpeg" => image.JpegsaveBuffer(q: 90, keep: Enums.ForeignKeep.Icc),
+                "image/png" => image.PngsaveBuffer(keep: Enums.ForeignKeep.Icc),
+                "image/gif" => image.GifsaveBuffer(keep: Enums.ForeignKeep.None),
+                _ => image.WebpsaveBuffer(q: 90, keep: Enums.ForeignKeep.Icc),
+            };
+            return new SanitizedImage(data, format.ContentType, image.Width, image.PageHeight);
         }
-        catch (Exception ex)
+        catch (VipsException ex)
         {
-            throw new MediaSanitizationException("Unrecognized or corrupt image: " + ex.Message);
+            throw new MediaSanitizationException("Unrecognized or corrupt image: " + ex.Message.Trim());
         }
-
-        using var image = Image.Load(input);
-
-        if (image.Width > MaxDimension || image.Height > MaxDimension)
-        {
-            throw new MediaSanitizationException(
-                $"Image exceeds the maximum dimension of {MaxDimension}px ({image.Width}x{image.Height}).");
-        }
-
-        // Strip all metadata profiles, then re-encode to the detected format.
-        image.Metadata.ExifProfile = null;
-        image.Metadata.IptcProfile = null;
-        image.Metadata.XmpProfile = null;
-
-        using var output = new MemoryStream();
-        image.Save(output, format);
-
-        return new SanitizedImage(output.ToArray(), format.DefaultMimeType, image.Width, image.Height);
     }
 }

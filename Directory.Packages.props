@@ -96,24 +96,12 @@
 
   <ItemGroup Label="Media">
     <PackageVersion Include="FFMpegCore" Version="5.4.0" />
-    <!-- Pinned to 3.1.x: ImageSharp 4.x (and 3.2) enforces a commercial license key at
-         build time. 3.1 ships under the Six Labors Split License (free below
-         the revenue threshold). Revisit in Phase 5 (docs/adr). -->
-    <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
-  </ItemGroup>
-
-  <!-- ImageSharp advisories of 2026-10-07, fixed only in 4.1.2 (licence key, above), and the
-       tiled-fax TIFF one of 2026-10-28 (v76p), fixed in 3.2.0, which enforces the key as well.
-       Suppressed until that is decided. Uploads are sniffed to jpeg/png/gif/webp/svg, so the TIFF decoder
-       and encoders and HistogramEqualization are never reached; the ICC one (gwg2) is: a crafted
-       profile can make the media worker over-allocate — a worker crash, not a data exposure. -->
-  <ItemGroup Label="Audit suppressions">
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" />
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" />
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" />
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jjfr-hcj7-qf5w" />
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-wmxv-xphr-5c9g" />
+    <!-- libvips (LGPL, dynamically linked) through NetVips (MIT), replacing ImageSharp (ADR 0039).
+         Only the two Linux native builds: glibc for development and tests, musl for the Alpine
+         images. NetVips.Native would add every platform's binaries to every image. -->
+    <PackageVersion Include="NetVips" Version="3.2.0" />
+    <PackageVersion Include="NetVips.Native.linux-x64" Version="8.18.8" />
+    <PackageVersion Include="NetVips.Native.linux-musl-x64" Version="8.18.8" />
   </ItemGroup>
 
   <ItemGroup Label="AI">

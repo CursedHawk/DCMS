@@ -5,7 +5,7 @@ namespace Dcms.IntegrationTests.Functions;
 /// <summary>The Deno binary, copied out of the official image of the version script-runner's Dockerfile pins.</summary>
 public sealed class DenoBinary : IAsyncLifetime
 {
-    // Keep in step with src/Services/Dcms.ScriptRunner/Dockerfile (denoland/deno:bin-<same version>).
+    // Keep in step with src/Services/Dcms.ScriptRunner/Dockerfile (Alpine edge deno, the same minor).
     private const string Image = "denoland/deno:distroless-2.9.8";
 
     public string Path { get; private set; } = "";

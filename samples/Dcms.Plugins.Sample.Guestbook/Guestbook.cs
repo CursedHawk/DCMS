@@ -106,7 +106,7 @@ public sealed class Guestbook(IPluginContext context, GuestbookOptions options, 
         string? latest = null;
         if (context.Contracts.TryGet<IBlogPosts>() is { } blog)
         {
-            latest = (await blog.ListAsync(new ContentPageRequest(PageSize: 1), ct)).Items.FirstOrDefault()?.Data.Title;
+            latest = (await blog.ListAsync(new ContentPageRequest(PageSize: 1), ct)).Items is [var first, ..] ? first.Data.Title : null;
         }
         return new GuestbookStats(
             await _store.CountAsync(instance.InstanceId, EntryStatus.Pending, ct),

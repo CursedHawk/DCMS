@@ -269,7 +269,7 @@ public sealed class PluginContent(IPluginContext caller, PublishedContentReader 
     {
         // A ContentRef carries the item id; the reader is slug-keyed, so list the one id.
         var page = await reader.ListAsync(caller.TenantId, input.InstanceId, input.ContentType, 1, 1, ct, [input.ItemId]);
-        return page.Items.FirstOrDefault();
+        return page.Items.Count > 0 ? page.Items[0] : null;
     }
 
     private Guid InstanceFor(Guid? requested) =>

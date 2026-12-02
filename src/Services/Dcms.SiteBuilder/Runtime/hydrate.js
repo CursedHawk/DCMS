@@ -1555,7 +1555,7 @@
   }
 
   function humanize(segment) {
-    var words = decodeURIComponent(segment).replace(/[-_]+/g, ' ').replace(/^s+|s+$/g, '');
+    var words = decodeURIComponent(segment).replace(/[-_]+/g, ' ').trim();
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 

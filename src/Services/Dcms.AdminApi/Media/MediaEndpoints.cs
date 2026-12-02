@@ -42,7 +42,7 @@ public static class MediaEndpoints
             // past 64 KB are spooled to a temp file, so 1 GB never sits in memory.
             var form = await request.ReadFormAsync(
                 new Microsoft.AspNetCore.Http.Features.FormOptions { MultipartBodyLengthLimit = bodyLimit }, ct);
-            var file = form.Files["file"] ?? form.Files.FirstOrDefault();
+            var file = form.Files["file"] ?? (form.Files.Count > 0 ? form.Files[0] : null);
             if (file is null)
             {
                 return Results.BadRequest(new { error = "No file was uploaded." });

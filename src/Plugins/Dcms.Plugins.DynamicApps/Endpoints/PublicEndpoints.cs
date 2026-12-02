@@ -194,7 +194,7 @@ internal static class PublicEndpoints
         return (Ours(held.Permissions), Ours(held.BypassRowAccess ?? []));
     }
 
-    private static IReadOnlyList<string> List(string? csv) =>
+    private static string[] List(string? csv) =>
         string.IsNullOrWhiteSpace(csv) ? [] : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static IResult NotFound(string table, Guid id) => Results.NotFound(new { error = $"There is no {table} record {id}." });

@@ -82,7 +82,7 @@ public sealed record MetaFeedSettings(
     /// Absent means "all of them". An empty array, by contrast, means the admin deliberately
     /// deselected everything — and must sync nothing rather than silently everything.
     /// </summary>
-    private static IReadOnlyCollection<string> ReadMediaTypes(JsonElement root)
+    private static HashSet<string> ReadMediaTypes(JsonElement root)
     {
         if (!root.TryGetProperty(MetaFeedConfig.MediaTypesKey, out var v) || v.ValueKind != JsonValueKind.Array)
         {

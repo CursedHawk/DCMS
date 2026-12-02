@@ -444,7 +444,7 @@ public sealed class CertesAcmeIssuer(
         }
     }
 
-    private static IAcmeHttpClient BuildHttpClient(CertificateOptions config, Uri directoryUri)
+    private static AcmeHttpClient BuildHttpClient(CertificateOptions config, Uri directoryUri)
     {
         if (!config.AcceptInsecureAcmeDirectory)
         {

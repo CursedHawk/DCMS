@@ -47,7 +47,7 @@ internal static class Deployer
         var built = await builder.BuildAsync(files.Files, FunctionsPlugin.PackagesAllowed(plugin.Instance), ct);
         if (!built.Ok)
         {
-            var first = built.Diagnostics.FirstOrDefault();
+            var first = built.Diagnostics.Count > 0 ? built.Diagnostics[0] : null;
             deployment.Status = FunctionDeploymentStatus.Failed;
             deployment.Diagnostics = JsonSerializer.Serialize(built.Diagnostics.Take(200), JsonSerializerOptions.Web);
             deployment.Error = first?.Message is { } m ? m[..Math.Min(m.Length, 4000)] : "The build failed.";

@@ -368,6 +368,14 @@ describe('page-aware navigation', () => {
     expect(runtime).toContain("function normalizePath");
   });
 
+  it('labels a segment the way nav.ts does', () => {
+    // It once stripped the letter s (`/^s+|s+$/`): /support read "Upport", /news "New".
+    const source = runtime.match(/function humanize\(segment\) \{[\s\S]*?\n {2}\}/)![0];
+    const humanize = new Function(`${source}; return humanize;`)() as (segment: string) => string;
+    expect(humanize('support')).toBe('Support');
+    expect(humanize('_latest-news_')).toBe('Latest news');
+  });
+
   it('is emitted by every builder snippet that needs it', () => {
     const breadcrumbs = navigationSpecs.find((s) => s.type === 'Breadcrumbs')!;
     expect(breadcrumbs.snippet).toContain('data-dcms-nav="breadcrumbs"');

@@ -117,6 +117,8 @@ internal static partial class Clone
 
     public static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
 
+    private static readonly string[] IgnoredDirs = [".dcms/", "bin/", "obj/", "node_modules/"];
+
     /// <summary><c>.dcms/</c> (generated per environment), a desktop build's bin/ and obj/, and node_modules/ in .gitignore, once.</summary>
     public static bool IgnoreDcms(string root)
     {
@@ -124,7 +126,7 @@ internal static partial class Clone
         var path = Path.Combine(root, ".gitignore");
         var text = File.Exists(path) ? File.ReadAllText(path) : "";
         var has = text.Split('\n').Select(l => l.Trim().TrimEnd('/')).ToHashSet();
-        var missing = new[] { ".dcms/", "bin/", "obj/", "node_modules/" }.Where(l => !has.Contains(l.TrimEnd('/'))).ToList();
+        var missing = IgnoredDirs.Where(l => !has.Contains(l.TrimEnd('/'))).ToList();
         if (missing.Count == 0) return false;
         File.WriteAllText(path, text + (text.Length > 0 && !text.EndsWith('\n') ? "\n" : "") + string.Join('\n', missing) + "\n");
         return true;

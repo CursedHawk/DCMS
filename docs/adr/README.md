@@ -7,7 +7,7 @@ layout, media proxy-streaming, Mode B build sandboxing, no .NET Aspire, JWTs
 without permission claims) are recorded in the project plan and get an ADR here
 as their implementation phase lands.
 
-- [0001](0001-imagesharp-pinned-to-3x.md) — ImageSharp pinned to 3.x
+- [0001](0001-imagesharp-pinned-to-3x.md) — ImageSharp pinned to 3.x (superseded by 0039)
 - [0002](0002-awesomeassertions-over-fluentassertions.md) — AwesomeAssertions over FluentAssertions
 - [0003](0003-tenancy-owned-by-admin-api.md) — Tenancy & authorization data owned by admin-api
 - [0004](0004-live-chat-signalr-redis.md) — Live chat via SignalR + Redis backplane in content-api
@@ -44,3 +44,4 @@ as their implementation phase lands.
 - [0036](0036-jobs-worker-service.md) — jobs-worker is its own service and image; admin-api serves admin requests only; one shared admin-plane composition
 - [0037](0037-websockets-plugin.md) — WebSockets plugin: a site hub with its own backplane, channels with JSON-Schema payloads typing the site client, the Functions SDK and validation
 - [0038](0038-chat-plugin.md) — Chat: a community chat plugin (channels, direct messages, threads, files, moderation) apart from Live Chat; plugin-authorized WebSockets channels
+- [0039](0039-netvips-for-images.md) — libvips (NetVips) for raster images, replacing ImageSharp and its licence-gated fixes

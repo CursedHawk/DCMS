@@ -1,6 +1,4 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
+using NetVips;
 
 namespace Dcms.Shared.Media;
 
@@ -9,7 +7,7 @@ public sealed record GeneratedVariant(string Kind, byte[] Data, string ContentTy
 /// <summary>
 /// Produces the webp responsive ladder for an image: widths 320/640/1280/1920
 /// (skipping any wider than the source) plus a 160px square-ish thumbnail. All
-/// outputs are webp.
+/// outputs are webp; an animated source gives animated renditions.
 /// </summary>
 public sealed class WebpLadderGenerator
 {
@@ -18,40 +16,37 @@ public sealed class WebpLadderGenerator
 
     public IReadOnlyList<GeneratedVariant> Generate(byte[] imageBytes)
     {
-        using var source = Image.Load(imageBytes);
-        var variants = new List<GeneratedVariant>();
-
-        foreach (var width in Widths)
+        var format = VipsImages.Detect(imageBytes)
+            ?? throw new MediaSanitizationException("Unrecognized or corrupt image: not a JPEG, PNG, GIF or WebP.");
+        int sourceWidth;
+        using (var source = VipsImages.Load(imageBytes, format))
         {
-            if (width > source.Width)
-            {
-                continue;
-            }
-            variants.Add(Encode(source, $"webp-{width}", width));
+            sourceWidth = source.Width;
+        }
+
+        var variants = new List<GeneratedVariant>();
+        foreach (var width in Widths.Where(w => w <= sourceWidth))
+        {
+            variants.Add(Encode(imageBytes, format, $"webp-{width}", width));
         }
 
         // Always include at least one rendition (the original width) and a thumb.
         if (variants.Count == 0)
         {
-            variants.Add(Encode(source, $"webp-{source.Width}", source.Width));
+            variants.Add(Encode(imageBytes, format, $"webp-{sourceWidth}", sourceWidth));
         }
-        variants.Add(Encode(source, "thumb", Math.Min(ThumbWidth, source.Width)));
+        variants.Add(Encode(imageBytes, format, "thumb", Math.Min(ThumbWidth, sourceWidth)));
 
         return variants;
     }
 
-    private static GeneratedVariant Encode(Image source, string kind, int targetWidth)
+    private static GeneratedVariant Encode(byte[] imageBytes, VipsFormat format, string kind, int targetWidth)
     {
-        using var clone = source.Clone(ctx => ctx.Resize(new ResizeOptions
-        {
-            Mode = ResizeMode.Max,
-            Size = new Size(targetWidth, 0),
-        }));
-
-        using var output = new MemoryStream();
-        // FileFormat must be explicit: unset, ImageSharp takes it from the source's metadata, which
-        // for a PNG means lossless -- Quality ignored, near-PNG-sized output, most of the CPU.
-        clone.Save(output, new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = 80 });
-        return new GeneratedVariant(kind, output.ToArray(), "image/webp", clone.Width, clone.Height);
+        // thumbnail_buffer shrinks while it decodes (a JPEG at 1/8 scale is barely read), and the
+        // height bound is only there to make the width the one that decides.
+        using var resized = Image.ThumbnailBuffer(imageBytes, targetWidth, format.Animated ? "n=-1" : "",
+            height: 10_000_000, size: Enums.Size.Down, failOn: Enums.FailOn.Error);
+        var data = resized.WebpsaveBuffer(q: 80, keep: Enums.ForeignKeep.None);
+        return new GeneratedVariant(kind, data, "image/webp", resized.Width, resized.PageHeight);
     }
 }

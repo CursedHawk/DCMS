@@ -62,7 +62,7 @@ domain is just a `Host` header.
 | `sitehost` | site-host, MinIO, DomainResolver | no | yes |
 | `admin` | admin-api list endpoints, permission cache, audit | yes | yes |
 | `publish` | outbox → NATS → cache invalidation, end to end | yes | yes |
-| `media` | media-worker, ImageSharp, MinIO writes | yes | **no — run alone** |
+| `media` | media-worker, libvips, MinIO writes | yes | **no — run alone** |
 | `sitebuild` | site-builder, build queue, all three render modes | yes | **no — run alone** |
 | `ratelimit` | content-api's per-IP limiter, deliberately | no | alone |
 | `mixed` | all of the above at realistic ratios | yes | — |
@@ -266,7 +266,7 @@ Four choices worth knowing:
   platform-owned managed zone, verified on creation. The ordinary domain endpoint issues a
   TXT challenge that `Domains:AutoVerify=false` would never let a script satisfy.
 - **Generated assets.** PNGs are generated, not committed, because the media pipeline
-  sniffs magic bytes and re-encodes through ImageSharp — a renamed text blob is rejected at
+  sniffs magic bytes and re-encodes through libvips — a renamed text blob is rejected at
   ingest and the scenario would measure the rejection path.
 
 Both seeding and teardown are idempotent. Teardown finds tenants by slug prefix rather than

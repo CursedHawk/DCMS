@@ -357,14 +357,14 @@ public static class PublicApi
         Query("select", "string"), Query("expand", "string"),
     ];
 
-    private static JsonNode IdParameter() => new JsonObject
+    private static JsonObject IdParameter() => new JsonObject
     {
         ["name"] = "id", ["in"] = "path", ["required"] = true, ["schema"] = new JsonObject { ["type"] = "string", ["format"] = "uuid" },
     };
 
     private static JsonNode ExpandParameter() => Query("expand", "string");
 
-    private static JsonNode Query(string name, string type) => new JsonObject
+    private static JsonObject Query(string name, string type) => new JsonObject
     {
         ["name"] = name, ["in"] = "query", ["required"] = false, ["schema"] = new JsonObject { ["type"] = type },
     };

@@ -74,7 +74,7 @@ public static class SiteTemplates
         var files = new Dictionary<string, string>(Materialize("content", generated), StringComparer.Ordinal)
         {
             [".env"] = new StringBuilder()
-                .Append("VITE_API_BASE_URL=").Append(api.Servers.FirstOrDefault() ?? string.Empty).Append('\n')
+                .Append("VITE_API_BASE_URL=").Append((api.Servers.Count > 0 ? api.Servers[0] : string.Empty)).Append('\n')
                 .ToString(),
         };
         return PackageIo.Zip(files);

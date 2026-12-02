@@ -148,7 +148,7 @@ public sealed class IdempotencyMiddleware(
         }
     }
 
-    private async Task AnswerRepeatAsync(HttpContext context, IDatabase db, string redisKey, string fingerprint)
+    private static async Task AnswerRepeatAsync(HttpContext context, IDatabase db, string redisKey, string fingerprint)
     {
         var stored = Deserialize(await db.StringGetAsync(redisKey));
         if (stored is null || stored.State == InFlight)

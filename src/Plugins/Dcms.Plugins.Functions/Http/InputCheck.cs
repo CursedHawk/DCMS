@@ -47,7 +47,7 @@ public static class InputCheck
         return text;
     }
 
-    private static IReadOnlyList<string> Types(JsonObject? schema) => schema?["type"] switch
+    private static List<string> Types(JsonObject? schema) => schema?["type"] switch
     {
         JsonValue one when one.TryGetValue<string>(out var t) => [t],
         JsonArray many => many.Select(t => t is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").ToList(),

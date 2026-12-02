@@ -1,42 +1,89 @@
 using System.Text;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Media;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
+using NetVips;
 
 namespace Dcms.UnitTests.Media;
 
 public class MediaProcessingTests
 {
-    private static byte[] CreatePng(int width, int height, bool withExif = false)
+    private static Image Rgb(int width, int height) =>
+        (Image.Black(width, height) + new[] { 10, 120, 220 }).Cast(Enums.BandFormat.Uchar);
+
+    private static byte[] CreatePng(int width, int height)
     {
-        using var image = new Image<Rgba32>(width, height, new Rgba32(10, 120, 220));
-        if (withExif)
+        using var image = Rgb(width, height);
+        return image.PngsaveBuffer();
+    }
+
+    /// <summary>A JPEG as a phone writes one: EXIF with an orientation (6 = turn 90° clockwise) and an owner.</summary>
+    private static byte[] CreateRotatedJpeg(int width, int height)
+    {
+        using var image = Rgb(width, height).Mutate(m =>
         {
-            image.Metadata.ExifProfile = new ExifProfile();
-            image.Metadata.ExifProfile.SetValue(ExifTag.Copyright, "secret");
-        }
-        using var ms = new MemoryStream();
-        image.Save(ms, new PngEncoder());
-        return ms.ToArray();
+            m.Set(GValue.GIntType, "orientation", 6);
+            m.Set(GValue.GStrType, "exif-ifd0-Copyright", "secret");
+        });
+        return image.JpegsaveBuffer(keep: Enums.ForeignKeep.All);
+    }
+
+    /// <summary>
+    /// Two different frames stacked: libvips' animation layout, one page-height per frame. (Two
+    /// identical frames would be saved as one.)
+    /// </summary>
+    private static byte[] CreateAnimatedGif(int width, int frameHeight)
+    {
+        using var first = Rgb(width, frameHeight);
+        using var second = first.Invert();
+        using var image = first.Join(second, Enums.Direction.Vertical).Mutate(m =>
+        {
+            m.Set(GValue.GIntType, "page-height", frameHeight);
+            m.Set(GValue.ArrayIntType, "delay", new[] { 100, 100 });
+        });
+        return image.GifsaveBuffer();
+    }
+
+    private static int Pages(byte[] data)
+    {
+        using var image = Image.NewFromBuffer(data, "n=-1");
+        return image.Height / image.PageHeight;
     }
 
     [Fact]
-    public void Sanitizer_strips_metadata_and_preserves_dimensions()
+    public void Sanitizer_keeps_a_png_as_it_is_and_reports_its_size()
     {
-        var input = CreatePng(120, 90, withExif: true);
-
-        var result = new MediaSanitizer().SanitizeImage(input);
+        var result = new MediaSanitizer().SanitizeImage(CreatePng(120, 90));
 
         result.Width.Should().Be(120);
         result.Height.Should().Be(90);
         result.ContentType.Should().Be("image/png");
+    }
 
-        using var reloaded = Image.Load(result.Data);
-        reloaded.Metadata.ExifProfile.Should().BeNull();
+    [Fact]
+    public void Sanitizer_applies_the_orientation_then_strips_the_metadata()
+    {
+        var input = CreateRotatedJpeg(120, 90);
+        using (var original = Image.NewFromBuffer(input))
+        {
+            original.GetFields().Should().Contain("exif-data", "the test needs metadata to strip");
+        }
+
+        var result = new MediaSanitizer().SanitizeImage(input);
+
+        result.ContentType.Should().Be("image/jpeg");
+        (result.Width, result.Height).Should().Be((90, 120), "the photo is turned upright before its orientation goes");
+        using var reloaded = Image.NewFromBuffer(result.Data);
+        reloaded.GetFields().Should().NotContain(f => f.StartsWith("exif", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Sanitizer_keeps_an_animated_gif_animated()
+    {
+        var result = new MediaSanitizer().SanitizeImage(CreateAnimatedGif(40, 30));
+
+        result.ContentType.Should().Be("image/gif");
+        (result.Width, result.Height).Should().Be((40, 30), "the size is one frame's");
+        Pages(result.Data).Should().Be(2);
     }
 
     [Fact]
@@ -57,6 +104,23 @@ public class MediaProcessingTests
     }
 
     [Fact]
+    public void Sanitizer_refuses_formats_uploads_are_never_sniffed_to()
+    {
+        // libvips reads TIFF; this platform does not let it.
+        using var image = Rgb(20, 20);
+        var act = () => new MediaSanitizer().SanitizeImage(image.TiffsaveBuffer());
+        act.Should().Throw<MediaSanitizationException>().WithMessage("*not a JPEG, PNG, GIF or WebP*");
+    }
+
+    [Fact]
+    public void Sanitizer_rejects_a_truncated_image()
+    {
+        var png = CreatePng(200, 200);
+        var act = () => new MediaSanitizer().SanitizeImage(png[..(png.Length / 2)]);
+        act.Should().Throw<MediaSanitizationException>();
+    }
+
+    [Fact]
     public void Webp_ladder_produces_renditions_up_to_source_width_plus_thumb()
     {
         var input = CreatePng(1000, 800);
@@ -72,17 +136,33 @@ public class MediaProcessingTests
             v.Data.Should().NotBeEmpty();
             v.Width.Should().BeLessThanOrEqualTo(1000);
         });
+        variants.Single(v => v.Kind == "webp-640").Should().Match<GeneratedVariant>(v => v.Width == 640 && v.Height == 512);
+        variants.Single(v => v.Kind == "thumb").Width.Should().Be(160);
     }
 
     [Fact]
     public void Webp_ladder_encodes_lossy()
     {
-        // Left to ImageSharp's default, a PNG source came out LOSSLESS: Quality was ignored, the
-        // renditions were near PNG-sized, and the encode was most of media-worker's CPU.
+        // ImageSharp, left to its default, once encoded a PNG source LOSSLESS: Quality ignored,
+        // near-PNG-sized renditions, most of media-worker's CPU. A lossy WebP holds a "VP8 " chunk;
+        // a lossless one "VP8L".
         var variants = new WebpLadderGenerator().Generate(CreatePng(700, 500));
 
         variants.Should().AllSatisfy(v =>
-            Image.Identify(v.Data).Metadata.GetWebpMetadata().FileFormat.Should().Be(WebpFileFormatType.Lossy));
+        {
+            var text = Encoding.ASCII.GetString(v.Data);
+            text.Should().Contain("VP8 ").And.NotContain("VP8L");
+        });
+    }
+
+    [Fact]
+    public void Webp_ladder_keeps_an_animation_animated()
+    {
+        var variants = new WebpLadderGenerator().Generate(CreateAnimatedGif(400, 300));
+
+        variants.Select(v => v.Kind).Should().Equal("webp-320", "thumb");
+        variants.Should().AllSatisfy(v => Pages(v.Data).Should().Be(2));
+        variants[0].Should().Match<GeneratedVariant>(v => v.Width == 320 && v.Height == 240);
     }
 
     [Theory]

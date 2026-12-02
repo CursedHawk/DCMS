@@ -149,7 +149,7 @@ public static class PluginReference
     }
 
     /// <summary>A starting point for a consumer: the manifest lines and one call of each kind.</summary>
-    private static string CSharp(PluginManifest manifest, IReadOnlyList<ContractInfo> provides, PluginRegistry registry)
+    private static string CSharp(PluginManifest manifest, List<ContractInfo> provides, PluginRegistry registry)
     {
         if (provides.Count == 0)
         {

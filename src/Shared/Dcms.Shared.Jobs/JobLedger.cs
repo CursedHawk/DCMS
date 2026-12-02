@@ -53,7 +53,7 @@ public sealed class JobLedger(
         tenantId is { } tenant ? RlsScope.Tenant(tenant) : RlsScope.Platform();
 
     /// <summary>The job's tenant for the database, and no per-statement audit (see the class remarks).</summary>
-    private IDisposable Enter(Guid? tenantId)
+    private Both Enter(Guid? tenantId)
     {
         var rls = ScopeFor(tenantId);
         var quiet = audit?.SuppressBulkCapture();

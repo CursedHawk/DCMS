@@ -16,9 +16,6 @@ using NATS.Client.Serializers.Json;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
 using NATS.Net;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
 using Testcontainers.Minio;
 using Testcontainers.Nats;
 using Testcontainers.PostgreSql;
@@ -321,10 +318,8 @@ public class MediaWorkerTests : IAsyncLifetime
 
     private static byte[] CreatePng(int w, int h)
     {
-        using var image = new Image<Rgba32>(w, h, new Rgba32(30, 90, 200));
-        using var ms = new MemoryStream();
-        image.Save(ms, new PngEncoder());
-        return ms.ToArray();
+        using var image = (NetVips.Image.Black(w, h) + new[] { 30, 90, 200 }).Cast(NetVips.Enums.BandFormat.Uchar);
+        return image.PngsaveBuffer();
     }
 
     private static async Task PollUntil(Func<Task<bool>> condition, TimeSpan timeout)

@@ -1,6 +1,6 @@
 # ADR 0001: Pin SixLabors.ImageSharp to 3.1.x
 
-**Status:** accepted (2026-06-12) · **Phase:** 1 · **Revisit:** Phase 5 (media pipeline)
+**Status:** superseded by [ADR 0039](0039-netvips-for-images.md) (2026-12-02) · was accepted (2026-06-12) · **Phase:** 1 · **Revisit:** Phase 5 (media pipeline)
 
 ## Context
 

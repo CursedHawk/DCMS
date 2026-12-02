@@ -361,7 +361,7 @@ public static class TypeScriptClientEmitter
         private static IReadOnlyList<string> Named(JsonObject op, IReadOnlyList<string> fallback) =>
             ClientPath(op) is { } declared ? [fallback[0], .. declared] : fallback;
 
-        private static IReadOnlyList<string>? ClientPath(JsonObject op)
+        private static List<string>? ClientPath(JsonObject op)
         {
             if (op["x-dcms-client"] is not JsonArray array || array.Count == 0)
             {

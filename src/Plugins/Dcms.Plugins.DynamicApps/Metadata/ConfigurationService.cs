@@ -769,7 +769,7 @@ public sealed class ConfigurationService(
     public const int MaxRecordsForDryUnique = 20_000;
 
     /// <summary>The issues; nothing in a configuration needs vouching since flows are functions (ADR 0029).</summary>
-    private Task<(List<ConfigIssue> Issues, List<string> Permissions)> CheckAsync(AppConfig config, AppConfig? published, CancellationToken ct) =>
+    private static Task<(List<ConfigIssue> Issues, List<string> Permissions)> CheckAsync(AppConfig config, AppConfig? published, CancellationToken ct) =>
         Task.FromResult((ConfigValidator.Validate(config, published).ToList(), new List<string>()));
 
     /// <summary>

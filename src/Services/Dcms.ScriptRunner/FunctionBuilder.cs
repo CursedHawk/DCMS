@@ -381,7 +381,7 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
     }
 
     /// <summary>Every specifier must be <c>@dcms/functions</c> or a relative path that stays inside the repository.</summary>
-    private static IEnumerable<BuildDiagnostic> CheckImports(string root, string path, string content, IReadOnlySet<string> dependencies)
+    private static IEnumerable<BuildDiagnostic> CheckImports(string root, string path, string content, HashSet<string> dependencies)
     {
         var directory = Path.GetDirectoryName(Path.Combine(root, path))!;
         // esbuild bundles require() calls, which Deno's module graph (ContainAsync) does not list.
@@ -710,7 +710,7 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
 
     /// <summary>A diagnostic may be passed on only if it is about the repository's own files: one about any other file can quote it.</summary>
     /// <summary>package.json's <c>dependencies</c>: the packages a function may import by name.</summary>
-    private static HashSet<string> Dependencies(IReadOnlyDictionary<string, string> files)
+    private static HashSet<string> Dependencies(Dictionary<string, string> files)
     {
         try
         {

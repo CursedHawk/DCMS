@@ -406,7 +406,7 @@ public sealed class StaticSiteAssembler
         return $"<div class=\"dcms-region dcms-region-{Attr(region.Slug)}\" data-dcms-region=\"{Attr(region.Id)}\">{markup}</div>";
     }
 
-    private static string RenderNav(IReadOnlyList<NavItem> nav)
+    private static string RenderNav(List<NavItem> nav)
     {
         if (nav.Count == 0)
         {

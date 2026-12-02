@@ -132,7 +132,7 @@ internal static class RecordEndpoints
             .Cli("unrelate", "Removes a relation between two records.", OpRisk.Safe);
     }
 
-    private static IReadOnlyList<string> List(string? csv) =>
+    private static string[] List(string? csv) =>
         string.IsNullOrWhiteSpace(csv) ? [] : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static IResult NotFound(string table, Guid id) => Results.NotFound(new { error = $"There is no {table} record {id}." });

@@ -11,11 +11,6 @@ RUN dotnet publish src/Functions/Dcms.Functions.WasmHost/Dcms.Functions.WasmHost
 # ...and dcms-csc, which compiles them at build time, with refs/: what tenant C# compiles against.
 RUN dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release -o /app/csc
 
-# Deno runs the flow scripts (ADR 0025). Pinned by digest: a Deno upgrade is a security
-# upgrade -- its permission checks are the sandbox -- so it happens on purpose, in a commit,
-# with the escape probes in ScriptRunnerTests passing on the new version.
-FROM denoland/deno:bin-2.9.8@sha256:b507583d3c68ba69f3ed2ce5969ae5b8b70f43421c781279c7aea06435263543 AS deno
-
 # esbuild bundles each function at deploy time (ADR 0029); it never runs tenant code. The
 # platform binary from npm, pinned by version and checksum and kept in step with the repo's
 # esbuild override (pnpm-workspace.yaml). Deno's own `deno bundle` fetches esbuild from npm at
@@ -43,19 +38,28 @@ RUN curl -fsSL -o /tmp/typescript.tgz "https://registry.npmjs.org/typescript/-/t
 # the .NET host loads it; a script's Deno process starts with a cleared environment.
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0 AS pyroscope
 ARG PYROSCOPE_DOTNET_VERSION=1.5.1
-ARG PYROSCOPE_DOTNET_SHA256=06bc3888e45d53cecefc3263db957833b1c0cb082f9129d1b1e5f63c84b88d18
+ARG PYROSCOPE_DOTNET_SHA256=4c666fd08a4cb3f0806e2147d0167ab512866affa519106f868a00c616af6848
 RUN apt-get update && apt-get install -y --no-install-recommends binutils && apt-get clean \
     && curl -fsSL -o /tmp/pyroscope.tar.gz \
-       "https://github.com/grafana/pyroscope-dotnet/releases/download/pyroscope-${PYROSCOPE_DOTNET_VERSION}/pyroscope.${PYROSCOPE_DOTNET_VERSION}-glibc-x86_64.tar.gz" \
+       "https://github.com/grafana/pyroscope-dotnet/releases/download/pyroscope-${PYROSCOPE_DOTNET_VERSION}/pyroscope.${PYROSCOPE_DOTNET_VERSION}-musl-x86_64.tar.gz" \
     && echo "${PYROSCOPE_DOTNET_SHA256}  /tmp/pyroscope.tar.gz" | sha256sum -c - \
     && mkdir /pyroscope && tar -xzf /tmp/pyroscope.tar.gz -C /pyroscope \
     && strip --strip-unneeded /pyroscope/Pyroscope.Profiler.Native.so
 
-FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0 AS runtime
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && apt-get clean
-COPY --from=deno /deno /usr/local/bin/deno
+FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-alpine-extra AS runtime
+# Alpine, not Ubuntu: its security database lists only CVEs that have a fix, and apk upgrade
+# takes every one published when the image is built, so the scanners see what is left to do.
+# Deno runs the flow scripts (ADR 0025); its permission checks are the sandbox, so a minor
+# upgrade happens on purpose, in a commit, with the escape probes in ScriptRunnerTests passing.
+# Deno from Alpine edge: a musl build (the official binary is glibc-only), and the 2.9 line --
+# 3.24's own deno is 2.7.4, behind a dozen advisories. Same gcc and musl as 3.24; its few leaf
+# libraries (sqlite, icu, simdutf) come from edge with it. `~2.9`: a move to 2.10 fails the
+# build here instead of changing the runtime silently. util-linux-misc: choom and prlimit,
+# which every confined process starts under (Confined.cs).
+RUN apk upgrade --no-cache && apk add --no-cache curl util-linux-misc \
+    && apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main \
+       --repository=https://dl-cdn.alpinelinux.org/alpine/edge/community 'deno~2.9' \
+    && deno --version
 COPY --from=esbuild /esbuild /usr/local/bin/esbuild
 COPY --from=pyroscope /pyroscope/Pyroscope.Profiler.Native.so /pyroscope/Pyroscope.Linux.ApiWrapper.x64.so /opt/pyroscope/
 ENV CORECLR_ENABLE_PROFILING=1 \
@@ -65,7 +69,7 @@ ENV CORECLR_ENABLE_PROFILING=1 \
     LD_LIBRARY_PATH=/opt/pyroscope \
     PYROSCOPE_PROFILING_ENABLED=1 \
     PYROSCOPE_APPLICATION_NAME=script-runner \
-    ScriptRunner__DenoPath=/usr/local/bin/deno \
+    ScriptRunner__DenoPath=/usr/bin/deno \
     ScriptRunner__EsbuildPath=/usr/local/bin/esbuild
 WORKDIR /app
 COPY --from=build /app .

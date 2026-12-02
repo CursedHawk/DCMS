@@ -233,7 +233,7 @@ internal static class FormSubmissionEndpoints
     };
 
     /// <summary>Returns an error message, or null when the body satisfies the form.</summary>
-    private static string? Validate(FormDefinition definition, IReadOnlyDictionary<string, JsonElement> body)
+    private static string? Validate(FormDefinition definition, Dictionary<string, JsonElement> body)
     {
         foreach (var field in definition.Fields)
         {

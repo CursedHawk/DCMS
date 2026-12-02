@@ -40,8 +40,8 @@ public sealed class ImageProcessingConsumer(
 {
     protected override string Subject => Subjects.MediaProcessImage;
     protected override string DurableName => "media-worker-image";
-    // Four at a time. Image work is a MinIO download, an ImageSharp sanitising re-encode, an
-    // ImageSharp re-encode per rung of the webp ladder, and a MinIO upload each -- so it
+    // Four at a time. Image work is a MinIO download, a libvips sanitising re-encode, a
+    // libvips re-encode per rung of the webp ladder, and a MinIO upload each -- so it
     // interleaves I/O and CPU well, and one job measured at 4.7s used a single core of four.
     protected override int MaxConcurrency => 4;
 
