@@ -264,16 +264,18 @@ sonarqube:
     - dotnet tool install --global dotnet-sonarscanner --version "$SONARSCANNER_VERSION"
     - export PATH="$PATH:$HOME/.dotnet/tools"
     - LCOV=$(find apps packages src samples -path '*/node_modules' -prune -o -path '*/coverage/lcov.info' -print | paste -sd, -)
-    # qualitygate.wait: the end step fails (job orange) on a red gate.
+    # qualitygate.wait: the end step fails (job orange) on a red gate. The coverage exclusions
+    # after src/Tools are scripts no coverage tool can see: tests read them as text into jsdom,
+    # or they run inside Deno or as wasm in the script-runner sandbox.
     - >
       dotnet sonarscanner begin /k:baas-dcms /n:baas-dcms
       /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN"
       /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/Migrations/**,**/*.g.cs,loadtest/**,benchmarks/**"
       /d:sonar.test.inclusions="**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx,e2e/**"
-      /d:sonar.coverage.exclusions="**/*.config.*,**/test/**,e2e/**,scripts/**,tests/**,samples/**,src/Tools/**"
+      /d:sonar.coverage.exclusions="**/*.config.*,**/test/**,e2e/**,scripts/**,tests/**,samples/**,src/Tools/**,src/Services/Dcms.SiteBuilder/Runtime/*.js,src/Plugins/*/Site/*.js,src/Services/Dcms.ScriptRunner/*.js,src/Services/Dcms.ScriptRunner.CSharp/**"
       /d:sonar.cs.vscoveragexml.reportsPaths="tests/*/TestResults/*/*.xml"
       /d:sonar.cs.vstest.reportsPaths="tests/*/TestResults/*.trx"
-      /d:sonar.javascript.lcov.reportsPaths="$LCOV"
+      /d:sonar.javascript.lcov.reportPaths="$LCOV"
       /d:sonar.qualitygate.wait=true
     - dotnet build Dcms.sln -c Release --no-incremental
     - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN" || GATE=$?

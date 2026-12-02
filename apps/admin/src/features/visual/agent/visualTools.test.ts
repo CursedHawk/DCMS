@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createTransaction, type WorkspacePort } from '../../agent/transaction';
 import { normalizePath } from '../../site-source/paths';
 import { useVfs } from '../../site-source/vfs';
+import { createCodeComponent } from '../documents';
 import { useVisual } from '../store';
 import { VISUAL_TOOLS, validateVisualSite } from './visualTools';
 
@@ -51,6 +52,17 @@ const run = (name: string, input: Record<string, unknown>) => tool(name).run(inp
 const page = (id: string) => JSON.parse(useVfs.getState().files[`dcms/pages/${id}.json`]!);
 
 describe('Mode D agent tools', () => {
+  it('summarises the site, and names a developer component that does not clash with one already there', async () => {
+    const site = JSON.parse((await run('inspect_site', {})).content as string);
+    expect(site.pages).toContainEqual(expect.objectContaining({ doc: 'page:home', title: 'Home' }));
+
+    const first = createCodeComponent('Price card');
+    const second = createCodeComponent('Price card');
+    expect(first.name).toBe('price-card');
+    expect(second.name).not.toBe(first.name);
+    expect(useVfs.getState().files[first.sourcePath]).toContain('export default function PriceCard(');
+  });
+
   it('inserts a whole section in one call, with generated ids, and the site stays valid', async () => {
     const out = await run('insert_node', {
       doc: 'page:home',

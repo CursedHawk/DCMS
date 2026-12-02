@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataClientContext, type DataClient } from './data';
 import { DataTable } from './dataTable';
 
@@ -144,6 +144,13 @@ describe('data table', () => {
     });
     expect(root.querySelector('select')?.value).toBe('v1');
     expect(button(root, 'Share')).toBeDefined();
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    click(button(root, 'Delete'));
+    await settle();
+    expect(confirm).toHaveBeenCalledWith('Delete the view “My big ones”?');
+    expect(sent[1]).toEqual({ method: 'DELETE', path: '/api/crm/views/deals/v1', body: undefined });
+    confirm.mockRestore();
   });
 
   it('compares a text field with the current user, and sends the token for the server to fill', async () => {
