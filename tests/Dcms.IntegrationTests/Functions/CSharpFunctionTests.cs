@@ -32,7 +32,6 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         {
             DenoPath = deno.Path,
             EsbuildPath = esbuild.Path,
-            DotnetHarnessPath = dotnet.HarnessPath,
             CSharpCompilerPath = dotnet.CompilerPath,
             TypeScriptPath = typescript.Path,
         };
@@ -87,7 +86,7 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         built.Diagnostics.Should().BeEmpty(string.Join("; ", built.Diagnostics.Select(d => d.Message)));
         built.Packages.Should().ContainKey("Tiny.Money.dll");
 
-        var run = await SessionDriver.RunAsync(new FunctionSession(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionSession>.Instance), new JsonObject
+        var run = await SessionDriver.RunAsync(SessionDriver.Session(Options()), new JsonObject
         {
             ["type"] = "start",
             ["runtime"] = "dotnet",
@@ -139,7 +138,7 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         var built = await Build(new() { ["functions/F.cs"] = code }, sdk);
         built.Diagnostics.Should().BeEmpty();
         var function = built.Functions.Single();
-        return await SessionDriver.RunAsync(session ?? new FunctionSession(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionSession>.Instance), new JsonObject
+        return await SessionDriver.RunAsync(session ?? SessionDriver.Session(Options()), new JsonObject
         {
             ["warm"] = warm,
             ["type"] = "start",
@@ -472,18 +471,6 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(sent["bodyBase64"]!.GetValue<string>())).Should().Be("{\"a\":1}");
     }
 
-    [DockerTheory]
-    [InlineData("return System.IO.File.ReadAllText(\"/etc/passwd\");", "/etc/passwd")]
-    [InlineData("return string.Join(\",\", System.IO.Directory.GetFiles(\"/app\"));", "/app")]
-    [InlineData("return Environment.GetEnvironmentVariable(\"PATH\") == \"/usr/bin:/bin\" ? \"host env\" : throw new Exception(\"no host env\");", "no host env")]
-    public async Task A_csharp_run_is_as_sandboxed_as_a_typescript_one(string body, string reason)
-    {
-        var run = await Run(Function("probe", body));
-
-        run.Done["status"]!.GetValue<string>().Should().Be("error", run.Done.ToJsonString());
-        run.Done["error"]!.GetValue<string>().Should().Contain(reason).And.NotContain("root:");
-    }
-
     [DockerFact]
     public async Task An_exception_names_the_file_and_line_it_was_thrown_at()
     {
@@ -586,7 +573,7 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
                 public override Task<int> Run(JsonNode input, Context ctx) => Task.FromResult(++s_runs);
             }
             """;
-        using var session = new FunctionSession(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionSession>.Instance);
+        var session = SessionDriver.Session(Options());
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var first = await Run(counter, session: session, warm: "tenant-a:deployment-1");
         var cold = clock.Elapsed;
@@ -623,7 +610,7 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
                 }
             }
             """;
-        using var session = new FunctionSession(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionSession>.Instance);
+        var session = SessionDriver.Session(Options());
         var first = (await Run(hog, session: session, warm: "t:d")).Done;
         first["status"]!.GetValue<string>().Should().Be("limit", "{0}", first["error"]);
         var second = (await Run(hog, session: session, warm: "t:d")).Done;
@@ -647,7 +634,7 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
                 }
             }
             """;
-        using var session = new FunctionSession(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionSession>.Instance);
+        var session = SessionDriver.Session(Options());
         (await Run(spinner, session: session, warm: "t:spin")).Done["result"]!.GetValue<int>().Should().Be(1);
         await Task.Delay(1_000, TestContext.Current.CancellationToken);
         (await Run(spinner, session: session, warm: "t:spin")).Done["result"]!.GetValue<int>().Should().Be(1, "the busy process was retired, not reused");

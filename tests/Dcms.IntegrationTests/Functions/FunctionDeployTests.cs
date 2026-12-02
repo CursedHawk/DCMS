@@ -46,8 +46,8 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         _runner = new WebApplicationFactory<ScriptRunnerApp::Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ScriptRunner:DenoPath", deno.Path);
+            b.UseSetting("ScriptRunner:Sandboxes", "local");
             b.UseSetting("ScriptRunner:EsbuildPath", esbuild.Path);
-            b.UseSetting("ScriptRunner:DotnetHarnessPath", dotnet.HarnessPath);
             b.UseSetting("ScriptRunner:CSharpCompilerPath", dotnet.CompilerPath);
         });
     }

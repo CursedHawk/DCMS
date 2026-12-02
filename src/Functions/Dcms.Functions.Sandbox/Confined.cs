@@ -1,14 +1,14 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace Dcms.ScriptRunner;
+namespace Dcms.Functions.Sandbox;
 
 /// <summary>
 /// Starts a program the way every tenant-facing process here starts (ADR 0025): first in line for
 /// the OOM killer, no core dumps, a kernel cap on writable memory, and an environment holding
 /// nothing of this host's — PATH only, for choom to find prlimit.
 /// </summary>
-internal static class Confined
+public static class Confined
 {
     public static Process Start(string program, IEnumerable<string> args, long dataLimitBytes,
         IReadOnlyDictionary<string, string>? environment = null, string? workingDirectory = null)

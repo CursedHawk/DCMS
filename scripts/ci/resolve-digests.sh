@@ -34,6 +34,10 @@ OUT="${3:-docker-compose.images.yml}"
 # site-build-sandbox is here even though compose never starts it: sandbox-runner launches it
 # with `docker run` against the shared daemon, so it has to be present on the host. See the
 # sandbox step in scripts/deploy.sh.
+#
+# functions-sandbox likewise (ADR 0041): sandbox-runner starts one per tenant environment, by the
+# digest written into its own environment below, so this overlay -- which --rollback swaps back
+# -- always pairs the runner with the sandbox image of the same release. It comes first for that.
 SERVICES="
 identity:identity
 identity-migrate:identity
@@ -45,6 +49,7 @@ media-worker:media-worker
 email-worker:email-worker
 script-runner:script-runner
 site-builder:site-builder
+functions-sandbox:functions-sandbox
 sandbox-runner:sandbox-runner
 site-build-sandbox:site-build-sandbox
 site-host:site-host
@@ -86,6 +91,11 @@ for entry in $SERVICES; do
 
   echo "  $service:" >> "$OUT"
   echo "    image: $PREFIX/$image@$digest" >> "$OUT"
+  [ "$service" = functions-sandbox ] && fn_ref="$PREFIX/$image@$digest"
+  if [ "$service" = sandbox-runner ] && [ -n "${fn_ref:-}" ]; then
+    echo "    environment:" >> "$OUT"
+    echo "      DCMS_FN_SANDBOX_IMAGE: $fn_ref" >> "$OUT"
+  fi
   echo "  $service -> $image@$digest"
 done
 

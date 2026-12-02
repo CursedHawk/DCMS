@@ -3,13 +3,12 @@ using System.Diagnostics;
 namespace Dcms.IntegrationTests.Functions;
 
 /// <summary>
-/// What script-runner's image holds for C# functions (ADR 0030), published from this checkout as
-/// its Dockerfile does: Dcms.Functions.WasmHost's wwwroot (.NET on WebAssembly and
-/// dotnet-harness.js) and dcms-csc with its refs/.
+/// dcms-csc with its refs/, what script-runner's image compiles C# functions with (ADR 0030),
+/// published from this checkout as its Dockerfile does. The C# worker that runs them (ADR 0041)
+/// is beside the tests already, as script-runner's own reference.
 /// </summary>
 public sealed class DotnetFunctionsRuntime : IAsyncLifetime
 {
-    public string HarnessPath { get; private set; } = "";
     public string CompilerPath { get; private set; } = "";
     private string? _root;
 
@@ -25,9 +24,7 @@ public sealed class DotnetFunctionsRuntime : IAsyncLifetime
             repo = repo.Parent;
         }
         _root = Directory.CreateTempSubdirectory("dcms-dotnet-fn-").FullName;
-        await PublishAsync(Path.Combine(repo!.FullName, "src/Functions/Dcms.Functions.WasmHost/Dcms.Functions.WasmHost.csproj"), Path.Combine(_root, "wasmhost"));
-        await PublishAsync(Path.Combine(repo.FullName, "src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj"), Path.Combine(_root, "csc"));
-        HarnessPath = Path.Combine(_root, "wasmhost", "wwwroot", "dotnet-harness.js");
+        await PublishAsync(Path.Combine(repo!.FullName, "src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj"), Path.Combine(_root, "csc"));
         CompilerPath = Path.Combine(_root, "csc", "dcms-csc.dll");
     }
 

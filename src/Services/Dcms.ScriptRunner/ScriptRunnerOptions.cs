@@ -17,10 +17,18 @@ public sealed class ScriptRunnerOptions
     public string SessionHarnessPath { get; set; } = Path.Combine(AppContext.BaseDirectory, "session-harness.js");
 
     /// <summary>
-    /// A C# function's harness (ADR 0030), in the published Dcms.Functions.WasmHost beside the .NET
-    /// runtime it imports. The image puts it here; tests point it at their own publish.
+    /// Where runs go (ADR 0041): <c>sandbox-runner</c>, a gVisor sandbox per tenant environment,
+    /// or <c>local</c>, the same agent inside this process (the integration tests, a dev box).
     /// </summary>
-    public string DotnetHarnessPath { get; set; } = Path.Combine(AppContext.BaseDirectory, "dotnet", "dotnet-harness.js");
+    public string Sandboxes { get; set; } = "sandbox-runner";
+
+    public string SandboxRunnerUrl { get; set; } = "http://sandbox-runner:8080";
+
+    /// <summary>The volume of the sandboxes' agent sockets, one directory per tenant environment.</summary>
+    public string SandboxSocketRoot { get; set; } = "/run/dcms/fn";
+
+    /// <summary>The C# worker (Dcms.Functions.Worker.dll) a local sandbox starts.</summary>
+    public string WorkerPath { get; set; } = Path.Combine(AppContext.BaseDirectory, "Dcms.Functions.Worker.dll");
 
     /// <summary>The static <c>@dcms/functions</c> runtime every bundle imports in place of the SDK.</summary>
     public string RuntimePath { get; set; } = Path.Combine(AppContext.BaseDirectory, "sdk-runtime.js");
@@ -40,7 +48,7 @@ public sealed class ScriptRunnerOptions
     /// <summary>RLIMIT_DATA for dcms-csc; its GC is capped 256 MB below. A typical build peaks at ~230 MB.</summary>
     public int CSharpDataLimitMegabytes { get; set; } = 1_024;
 
-    /// <summary>Functions running at once. Callers cap each tenant below this.</summary>
+    /// <summary>Functions running at once in one local sandbox (a container's agent has its own setting).</summary>
     public int MaxSessions { get; set; } = 4;
 
     /// <summary>

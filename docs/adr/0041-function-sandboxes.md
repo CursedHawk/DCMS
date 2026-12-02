@@ -1,0 +1,112 @@
+# ADR 0041: Functions run in a gVisor sandbox per tenant environment — C# on .NET itself
+
+**Status:** accepted (2026-12-02) · kanban epic #680, item #684 (SR4, children #686–#693) ·
+supersedes the runtime of [0030](0030-csharp-functions.md); extends [0029](0029-functions.md) and [0040](0040-sandbox-runner.md)
+
+## Context
+
+Until SR4, every tenant's functions ran inside the one shared script-runner container:
+- **TypeScript:** a permission-less Deno process per run.
+- **C#:** .NET's *browser* WebAssembly runtime (Mono) booted inside such a Deno (ADR 0030), kept warm per deployment (#607).
+
+The boundary was Deno's permission system, in a container every tenant shared. C# paid for it:
+- It ran an interpreter-grade Mono on Wasm, with 0.6–1.2 s per run on dev and 4 s when four booted together.
+- It had a curated BCL sized to Deno's memory.
+- It had one thread.
+- Packages that need what the browser lacks could not run.
+
+The user's requirement (2026-12-02): C# "as good as native" with no uncertainty, compiled at deploy and kept warm; only C# and TypeScript.
+
+### What was ruled out
+
+| Option | Why not |
+| --- | --- |
+| C# on .NET's WASI runtime (Mono `wasi-experimental`) | Works (spiked: ~260 ms cold), but has no successor after .NET 10 and needs internal APIs pumped by reflection. |
+| C# as a NativeAOT Wasm component (componentize-dotnet) | Preview tooling. Native AOT drops reflection-based `System.Text.Json` and `Assembly.Load`, and puts NuGet packages and error line numbers at risk. |
+| CoreCLR on Wasm | Not before .NET 12. |
+| TypeScript as a StarlingMonkey component | No `Intl`, and a second runtime infrastructure beside the C# one. |
+| One sandbox per deployment | Memory on a 7.6 GB host. |
+
+## Decision
+
+### The sandbox is the boundary, not the runtime
+
+Each **tenant environment** gets one long-lived container started by sandbox-runner (ADR 0040's runner, a second profile):
+- `--network none`, `--read-only` with a 256 MB `noexec` tmpfs, `--cap-drop ALL`, `no-new-privileges`, a non-root user;
+- 768 MB, 1 CPU, 256 pids;
+- `--runtime runsc-fn` where the host has it.
+
+Its one mount is its own directory of the volume `dcms-fn-sockets`, mounted with `volume-subpath`. Inside, the **sandbox agent** (`src/Functions/Dcms.Functions.Sandbox`) listens on `/run/dcms/agent.sock` and runs each run in a process of its own:
+- **C#:** the **C# worker** (`src/Functions/Dcms.Functions.Worker`), .NET itself (CoreCLR, ReadyToRun). It loads the deployment's assembly, PDB and packages into one `AssemblyLoadContext`, with full reflection, real threads, `file:line` stack traces, and `DOTNET_GCHeapHardLimit` set to the run's heap (past it, `OutOfMemoryException` is a `limit`).
+- **TypeScript:** Deno with `session-harness.js` and no `--allow-*` flag, as before.
+
+Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs.
+
+An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image, so a deploy replaces them.
+
+### script-runner routes and holds every budget
+
+`FunctionSession` connects to the tenant environment's agent and relays. The start message names the sandbox (`{tenant:N}-{environment:N}`, sent by `FunctionRunner`).
+
+If the socket answers nobody:
+1. It makes the sandbox's directory in the volume.
+2. It asks sandbox-runner (`PUT /function-sandboxes/{key}`).
+3. It retries the connect while the agent binds.
+
+It keeps every budget: wall time, host calls, I/O bytes, log, result, line size. Breaking one closes the connection, and the agent kills the run. The sandbox decides only its own memory.
+
+The agent protocol is the old JSON lines plus one handshake:
+- `start` carries a `codeHash`.
+- An agent without that code answers `need`, and script-runner sends a `code` line once.
+- The agent keeps code as a ready-made start-line tail, never re-parsed per spawn.
+
+Where there is no sandbox-runner (the integration tests, a dev box: `ScriptRunner:Sandboxes=local`), script-runner hosts the same agent in-process on a temp socket. Only the container around it is missing.
+
+### Egress for any HttpClient
+
+The sandbox has no network, so every request must become the run's `http.fetch` host call, which keeps `uses.egress` and secret refs working.
+- **`ctx.Http.Client`:** uses `BrokerHandler`, which sends that call directly.
+- **Every other `HttpClient`** (tenant code and NuGet packages alike): goes through `HttpClient.DefaultProxy`, a forward proxy on loopback in the worker (`EgressProxy`).
+  - Plain HTTP is forwarded.
+  - HTTPS `CONNECT` is TLS-terminated with a certificate minted per host, under an authority the agent writes once per sandbox and the worker trusts (`SSL_CERT_FILE`).
+  - A refusal answers 502 with the reason.
+  - A raw socket fails, as there is no network.
+
+### gVisor needs its own runtime for sockets
+
+gVisor keeps a socket bound inside the sandbox in its own kernel, so script-runner could not see it (tested on vps1). `infra/host/install-gvisor.sh` therefore also registers **`runsc-fn`**: runsc with `--host-uds=create`. Site builds keep plain `runsc`. The deploy exports `DCMS_FN_RUNTIME=runsc-fn` when the host has it, and otherwise warns: sandboxes then run on runc, with everything above except gVisor's kernel.
+
+### Shipping
+
+`functions-sandbox` is an image built in the one-compile .NET job. `resolve-digests.sh` writes its digest into sandbox-runner's environment in the images overlay, so a release, its rollback and a re-apply always pair the runner with its sandbox image. The deploy pulls it, keeps it through `free_disk`, and fails if it is missing.
+
+### Measured on vps1 (2026-12-02, hr-system's 2.2 MB, 143-function assembly)
+
+| | gVisor | runc |
+| --- | --- | --- |
+| Cold: container, .NET, load, first run | 1.05–1.16 s | 1.4 s (agent path: 0.57 s first run) |
+| Warm run, median | 0.84–0.98 ms | 0.67–0.82 ms over the agent socket |
+| Memory: agent + one warm worker | ~66 MB (worker alone) | 90 MB |
+
+The baseline was 0.6–1.2 s per run.
+
+Two traps were found on the way:
+- **The thread pool.** A worker that read stdin on the thread pool stalled ~500 ms every ~85 runs in a 1-CPU sandbox, because the pool starts with one thread. It now reads on the main thread.
+- **Pyroscope.** The profiler in script-runner's image adds 400 ms and 50 MB per .NET process, so the sandbox image has none.
+
+## Consequences
+
+- **C# functions are ordinary .NET:**
+  - threads, `Thread.Sleep`, sync-over-async, reflection-based JSON;
+  - packages that use `HttpClient` their own way (Stripe.net's client);
+  - real stack traces.
+
+  The curated BCL is still the compile contract (`CuratedAssemblies.txt`); widening it is a separate decision.
+- **What a function can reach is its sandbox, not a permission flag.** That is no network, the image's read-only files and its tmpfs, its own tenant environment's processes, and nothing of another tenant's. The live probes (`/etc/passwd` is the image's, `169.254.169.254` is refused by the broker, no socket connects out) are run on vps1 under `runsc-fn`. CI asserts the container profile (`SandboxRunnerTests`), because the CI daemon has no gVisor.
+- **Warm state stays inside a tenant environment's sandbox.** Kept processes are still per deployment and per code hash.
+- **The Mono-in-Deno path is gone from images.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are no longer published; their deletion, ReadyToRun at deploy for tenant assemblies, warm TypeScript and the describe pass moving into the sandbox are SR4's remaining phases (#691–#693).
+- **The Kubernetes mapping (ADR 0040's SR5):**
+  - A sandbox is a Pod with `runtimeClassName: gvisor`, PSA `restricted`.
+  - The socket becomes TCP with a NetworkPolicy: ingress from script-runner only, no egress.
+  - The agent protocol is a byte stream, so only the transport changes.
+- **Hosts need a step:** run `sudo infra/host/install-gvisor.sh` once more on each host, for `runsc-fn`.

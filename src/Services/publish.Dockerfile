@@ -14,8 +14,9 @@ COPY packages/api-client/src/ packages/api-client/src/
 COPY packages/site-template-react/ packages/site-template-react/
 COPY packages/site-runtime/src/ packages/site-runtime/src/
 # One parallel build of everything, then publishes that only copy (--no-build): separate
-# `dotnet publish` calls each re-ran restore and the reference checks, ~45 s apiece. WasmHost
-# (WebAssembly SDK) keeps its own full publish.
+# `dotnet publish` calls each re-ran restore and the reference checks, ~45 s apiece. The
+# functions-sandbox image's agent and worker (ADR 0041) are ReadyToRun for its musl runtime, so
+# they keep their own full publish.
 RUN set -e; \
     svcs="Identity AdminApi JobsWorker ContentApi MediaWorker EmailWorker ScriptRunner \
           SiteBuilder SiteHost AiGateway Edge PlatformApi SandboxRunner"; \
@@ -27,9 +28,10 @@ RUN set -e; \
     for p in $svcs; do \
       dotnet publish "src/Services/Dcms.$p/Dcms.$p.csproj" -c Release --no-build -o "/out/$p/app"; \
     done; \
-    dotnet publish src/Functions/Dcms.Functions.WasmHost/Dcms.Functions.WasmHost.csproj -c Release -o /tmp/wasmhost; \
-    cp -r /tmp/wasmhost/wwwroot /out/ScriptRunner/app/dotnet; \
-    dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release --no-build -o /out/ScriptRunner/app/csc
+    dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release --no-build -o /out/ScriptRunner/app/csc; \
+    dotnet publish src/Functions/Dcms.Functions.Sandbox/Dcms.Functions.Sandbox.csproj -c Release -r linux-musl-x64 --self-contained false -o /out/FunctionsSandbox/app/agent; \
+    dotnet publish src/Functions/Dcms.Functions.Worker/Dcms.Functions.Worker.csproj -c Release -r linux-musl-x64 --self-contained false -o /out/FunctionsSandbox/app/worker; \
+    cp src/Services/Dcms.ScriptRunner/session-harness.js /out/FunctionsSandbox/app/
 
 FROM scratch
 COPY --from=publish /out /

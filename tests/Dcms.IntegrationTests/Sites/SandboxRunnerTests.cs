@@ -18,8 +18,43 @@ public sealed class SandboxRunnerTests
         "DCMS_BUILD_SANDBOX_IMAGE" => "dcms/site-build-sandbox:latest",
         "DCMS_BUILD_RUNTIME" => runtime,
         "DCMS_BUILD_REGISTRY" => "https://registry.example/",
+        "DCMS_FN_SANDBOX_IMAGE" => "registry.example/functions-sandbox@sha256:abc",
+        "DCMS_FN_RUNTIME" => runtime is null ? null : "runsc-fn",
         _ => null,
     });
+
+    private const string Key = "0123456789abcdef0123456789abcdef-fedcba9876543210fedcba9876543210";
+
+    /// <summary>
+    /// A tenant environment's function sandbox (ADR 0041) runs that tenant's code for as long as it
+    /// lives: no network at all, nothing writable but its tmpfs, and of the host only its own
+    /// socket directory. Escaping the worker inside it reaches nothing (the live probes are in ADR 0041).
+    /// </summary>
+    [Fact]
+    public void A_function_sandbox_has_no_network_and_only_its_own_socket_directory()
+    {
+        var argv = Options().FunctionArgv(Key);
+
+        argv.Should().ContainInConsecutiveOrder("--network", "none");
+        argv.Should().ContainInConsecutiveOrder("--runtime", "runsc-fn");
+        argv.Should().Contain(["--read-only", "--init", "--rm", "-d"]);
+        argv.Should().ContainInConsecutiveOrder("--cap-drop", "ALL");
+        argv.Should().ContainInConsecutiveOrder("--security-opt", "no-new-privileges");
+        argv.Should().ContainInConsecutiveOrder("--name", $"dcms-fn-{Key}");
+        argv.Where((_, i) => i > 0 && argv[i - 1] is "-v" or "--volume" or "--mount")
+            .Should().Equal($"type=volume,src=dcms-fn-sockets,dst=/run/dcms,volume-subpath={Key}");
+        argv.Should().NotContain(a => a.StartsWith("--privileged", StringComparison.Ordinal)
+            || a.StartsWith("--cap-add", StringComparison.Ordinal) || a.Contains("docker.sock", StringComparison.Ordinal));
+        argv[^1].Should().Be("registry.example/functions-sandbox@sha256:abc");
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef-fedcba9876543210fedcba9876543210", true)]
+    [InlineData("0123456789abcdef0123456789abcdef", false)]
+    [InlineData("0123456789abcdef0123456789abcdef-../../../../etc/x0123456789abcdef", false)]
+    [InlineData("0123456789abcdef0123456789abcdef-fedcba9876543210fedcba987654321,", false)]
+    public void Only_a_tenant_environment_names_a_function_sandbox(string key, bool valid) =>
+        SandboxOptions.IsFunctionKey(key).Should().Be(valid);
 
     [Fact]
     public void A_step_runs_in_the_fixed_profile_with_only_its_workspace_mounted()

@@ -235,8 +235,16 @@ if [ "$ENVIRONMENT" != "local" ]; then
   if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
     export DCMS_BUILD_RUNTIME=runsc
     log "site builds run on gVisor (runsc)"
+    # Function sandboxes need runsc with host sockets (ADR 0041): their own runtime, added later.
+    if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc-fn"'; then
+      export DCMS_FN_RUNTIME=runsc-fn
+      log "function sandboxes run on gVisor (runsc-fn)"
+    else
+      warn "this host's gVisor predates function sandboxes: they run on runc, sharing the host kernel.
+     Re-run once: sudo $REPO_ROOT/infra/host/install-gvisor.sh"
+    fi
   else
-    warn "gVisor is not installed on this host: site builds run on runc, sharing the host kernel.
+    warn "gVisor is not installed on this host: site builds and function sandboxes run on runc, sharing the host kernel.
      Install it once with: sudo $REPO_ROOT/infra/host/install-gvisor.sh"
   fi
 fi
@@ -391,14 +399,23 @@ fi
 # copy ("could not extend file: No space left on device"). So before pulling, every image no
 # container uses goes -- except the Mode B build sandbox, which no container holds between builds
 # and whose loss breaks every Mode B publish. A rollback re-pulls its digests from the registry.
+# The function sandbox image (ADR 0041), by digest: sandbox-runner starts it per tenant environment,
+# and no container holds it while every sandbox is idle and gone.
+FN_SANDBOX_IMAGE=""
+if [ -n "$IMAGES_FILE" ]; then
+  FN_SANDBOX_IMAGE=$(awk '$1 == "DCMS_FN_SANDBOX_IMAGE:" {print $2; exit}' "$IMAGES_FILE")
+fi
+
 free_disk() {
-  local sandbox used id removed=0
+  local sandbox fn used id removed=0
   sandbox=$(docker image inspect --format '{{.Id}}' "${DCMS_BUILD_SANDBOX_IMAGE:-dcms/site-build-sandbox:latest}" 2>/dev/null || true)
+  fn=$( [ -n "$FN_SANDBOX_IMAGE" ] && docker image inspect --format '{{.Id}}' "$FN_SANDBOX_IMAGE" 2>/dev/null || true)
   used=$(docker ps -a --format '{{.Image}}' | sort -u | while read -r ref; do
     docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null
   done | sort -u)
   for id in $(docker images -q --no-trunc | sort -u); do
     [ -n "$sandbox" ] && [ "$id" = "$sandbox" ] && continue
+    [ -n "$fn" ] && [ "$id" = "$fn" ] && continue
     grep -qxF "$id" <<<"$used" && continue
     docker rmi -f "$id" >/dev/null 2>&1 && removed=$((removed + 1))
   done
@@ -439,6 +456,10 @@ if [ "$DO_PULL" = 1 ]; then
         sleep 15
       done
     done < <(awk '/^  [a-z0-9-]+:$/ {svc=$1; sub(":", "", svc)} $1 == "image:" && svc {print svc, $2; svc=""}' "$IMAGES_FILE")
+  fi
+  # Without it every function run fails ("its sandbox could not be started"), not the deploy.
+  if [ -n "$FN_SANDBOX_IMAGE" ] && ! docker image inspect "$FN_SANDBOX_IMAGE" >/dev/null 2>&1; then
+    die "the function sandbox image ($FN_SANDBOX_IMAGE) is not present after the pull; every function run would fail"
   fi
 fi
 

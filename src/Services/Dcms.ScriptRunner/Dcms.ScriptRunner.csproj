@@ -2,6 +2,10 @@
 
   <ItemGroup>
     <ProjectReference Include="$(DcmsSrcRoot)Shared\Dcms.Shared.Hosting\Dcms.Shared.Hosting.csproj" />
+    <!-- The sandbox agent (ADR 0041): in-process where there are no sandboxes, and Confined for builds. -->
+    <ProjectReference Include="$(DcmsSrcRoot)Functions\Dcms.Functions.Sandbox\Dcms.Functions.Sandbox.csproj" />
+    <!-- The C# worker the in-process agent starts, beside this service's own files. -->
+    <ProjectReference Include="$(DcmsSrcRoot)Functions\Dcms.Functions.Worker\Dcms.Functions.Worker.csproj" />
   </ItemGroup>
 
   <ItemGroup>

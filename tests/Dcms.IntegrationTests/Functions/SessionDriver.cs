@@ -18,9 +18,19 @@ internal sealed record SessionRun(JsonObject Done, List<string> Logs);
 /// </summary>
 internal static class SessionDriver
 {
+    /// <summary>The tenant environment a test's runs go to, unless its start names another.</summary>
+    public const string TestSandbox = "00000000000000000000000000000001-00000000000000000000000000000002";
+
+    /// <summary>A session whose sandboxes are agents in this process (ADR 0041): the runs that share it share their kept processes.</summary>
+    public static FunctionSession Session(ScriptRunnerOptions options)
+    {
+        var wrapped = Microsoft.Extensions.Options.Options.Create(options);
+        return new FunctionSession(wrapped, new LocalSandboxes(wrapped, NullLogger<LocalSandboxes>.Instance), NullLogger<FunctionSession>.Instance);
+    }
+
     public static Task<SessionRun> RunAsync(ScriptRunnerOptions options, JsonObject start,
         Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null) =>
-        RunAsync(new FunctionSession(Microsoft.Extensions.Options.Options.Create(options), NullLogger<FunctionSession>.Instance), start, broker);
+        RunAsync(Session(options), start, broker);
 
     /// <summary>One run on a given session: runs that share it may share a kept process.</summary>
     public static async Task<SessionRun> RunAsync(FunctionSession session, JsonObject start,
@@ -31,6 +41,7 @@ internal static class SessionDriver
         using (server)
         using (client)
         {
+            start["sandbox"] ??= TestSandbox;
             var serving = session.RunAsync(server, ct);
             await Send(client, start, ct);
 

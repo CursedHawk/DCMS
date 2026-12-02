@@ -390,10 +390,19 @@ services:
       Nats__Url: "nats://app:${NATS_APP_PASSWORD}@nats:4222"
 
   # Deliberately no *prod-env either (ADR 0025): the script runner holds no credential at all.
+  # Runs go to sandbox-runner's function sandboxes (ADR 0041), one gVisor container per tenant
+  # environment with no network, whose agents listen on this volume; script-runner asks the
+  # runner for one over `sandbox-api` and holds every run's budgets.
   script-runner:
     environment:
       ASPNETCORE_ENVIRONMENT: "Production"
       DOTNET_ENVIRONMENT: "Production"
+      ScriptRunner__Sandboxes: "sandbox-runner"
+      ScriptRunner__SandboxRunnerUrl: "http://sandbox-runner:8080"
+    volumes:
+      - fn-sockets:/run/dcms/fn
+    networks:
+      sandbox-api: {}
 
   # The site-builder deliberately does NOT inherit *prod-env (no root MinIO creds,
   # no Vault token, no broad DB user). It gets least-privilege scoped credentials
@@ -465,6 +474,12 @@ services:
       # sudo infra/host/install-gvisor.sh). Without it each step still runs in a scrubbed,
       # cap-dropped ephemeral container, on the host kernel.
       DCMS_BUILD_RUNTIME: "${DCMS_BUILD_RUNTIME:-}"
+      # The function sandboxes (ADR 0041). Their image comes by digest from the deploy's images
+      # overlay (scripts/ci/resolve-digests.sh); this volume, by name, holds their agents' sockets
+      # and is mounted by script-runner whole and by each sandbox one directory of it.
+      DCMS_FN_SOCKET_VOLUME: "dcms-fn-sockets"
+      # runsc-fn (gVisor with host sockets, infra/host/install-gvisor.sh) when the deploy finds it.
+      DCMS_FN_RUNTIME: "${DCMS_FN_RUNTIME:-}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     # Root inside (the socket is root:docker), but with nothing else: every capability dropped,
@@ -673,6 +688,10 @@ services:
 
 volumes:
   vault-data:
+  # The function sandboxes' agent sockets (ADR 0041). Named without the project prefix:
+  # sandbox-runner names it in each sandbox's `docker run`, outside compose.
+  fn-sockets:
+    name: dcms-fn-sockets
 
 networks:
   # sandbox-runner's only network (INF-01, SR3): site-builder, the runner and the two telemetry

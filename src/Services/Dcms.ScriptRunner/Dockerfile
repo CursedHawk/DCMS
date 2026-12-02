@@ -3,12 +3,8 @@ WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props global.json ./
 COPY src/ src/
 RUN dotnet publish src/Services/Dcms.ScriptRunner/Dcms.ScriptRunner.csproj -c Release -o /app
-# C# functions (ADR 0030): .NET's WebAssembly runtime, the curated BCL and dotnet-harness.js, run
-# by the same Deno as TypeScript. Only its wwwroot is needed; ScriptRunner__DotnetHarnessPath's
-# default points into it.
-RUN dotnet publish src/Functions/Dcms.Functions.WasmHost/Dcms.Functions.WasmHost.csproj -c Release -o /tmp/wasmhost \
-    && cp -r /tmp/wasmhost/wwwroot /app/dotnet
-# ...and dcms-csc, which compiles them at build time, with refs/: what tenant C# compiles against.
+# dcms-csc, which compiles C# functions at build time (ADR 0030), with refs/: what tenant C#
+# compiles against. They run in the functions-sandbox image (ADR 0041), not here.
 RUN dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release -o /app/csc
 
 # esbuild bundles each function at deploy time (ADR 0029); it never runs tenant code. The
@@ -77,6 +73,9 @@ ENV CORECLR_ENABLE_PROFILING=1 \
 WORKDIR /app
 COPY --from=build /app .
 COPY --from=typescript /typescript /app/typescript
+# The function sandboxes' sockets (ADR 0041), a volume: owned by this service's user, so the
+# volume starts out so, and each sandbox's directory in it is made by this service.
+RUN mkdir -p /run/dcms/fn && chown "$APP_UID" /run/dcms/fn
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 USER $APP_UID

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Installs gVisor's runsc and registers it with Docker as the runtime "runsc", so untrusted
-# Mode B site builds run on gVisor's user-space kernel instead of the host's (kanban #680, SR1).
+# Installs gVisor's runsc and registers it with Docker as the runtimes "runsc" and "runsc-fn", so
+# untrusted Mode B site builds and tenant function sandboxes run on gVisor's user-space kernel
+# instead of the host's (kanban #680, SR1; ADR 0041).
 #
 #   sudo infra/host/install-gvisor.sh
 #
@@ -34,7 +35,12 @@ python3 - "$daemon_json" <<'EOF'
 import json, os, sys
 path = sys.argv[1]
 config = json.load(open(path)) if os.path.exists(path) and os.path.getsize(path) else {}
-config.setdefault("runtimes", {})["runsc"] = {"path": "/usr/bin/runsc"}
+runtimes = config.setdefault("runtimes", {})
+runtimes["runsc"] = {"path": "/usr/bin/runsc"}
+# Function sandboxes (ADR 0041): their agent binds a unix socket on a volume script-runner reads.
+# gVisor keeps sockets in its own kernel unless told to make them on the host, so they get a
+# runtime of their own; site builds keep plain runsc.
+runtimes["runsc-fn"] = {"path": "/usr/bin/runsc", "runtimeArgs": ["--host-uds=create"]}
 tmp = path + ".tmp"
 with open(tmp, "w") as f:
     json.dump(config, f, indent=2)
@@ -44,11 +50,11 @@ EOF
 
 systemctl reload docker
 for _ in 1 2 3 4 5; do
-  docker info --format '{{json .Runtimes}}' | grep -q '"runsc"' && break
+  docker info --format '{{json .Runtimes}}' | grep -q '"runsc-fn"' && break
   sleep 1
 done
-docker info --format '{{json .Runtimes}}' | grep -q '"runsc"' \
-  || { echo "install-gvisor: dockerd did not pick up the runsc runtime -- see journalctl -u docker" >&2; exit 1; }
+docker info --format '{{json .Runtimes}}' | grep -q '"runsc-fn"' \
+  || { echo "install-gvisor: dockerd did not pick up the runsc runtimes -- see journalctl -u docker" >&2; exit 1; }
 
 # Proof it runs: gVisor answers uname with its own kernel version, not the host's. The build
 # sandbox image is already on a deployed host, so nothing is pulled from Docker Hub.
@@ -60,4 +66,4 @@ if [ -n "$image" ]; then
 else
   echo "install-gvisor: no site-build-sandbox image here yet; skipped the test run"
 fi
-echo "install-gvisor: done. The next deploy builds sites on gVisor."
+echo "install-gvisor: done. The next deploy builds sites and runs function sandboxes on gVisor."

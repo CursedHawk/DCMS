@@ -3,7 +3,7 @@
 A function runs in a sandbox with no permissions of its own: no files, no network, no
 environment, no other processes. It computes with its language's standard library, and it
 reaches everything else through the SDK (`ctx`), whose every call the platform checks against
-what the function declared in `uses`. This page is the list. ADRs 0029 and 0030 explain why.
+what the function declared in `uses`. This page is the list. ADRs 0029, 0030 and 0041 explain why.
 
 ## TypeScript
 
@@ -81,11 +81,14 @@ what the function declared in `uses`. This page is the list. ADRs 0029 and 0030 
     best build for .NET (newest .NET first, then .NET Standard).
   - A package that references an assembly outside the list above, or declares native code, fails
     the build and is named. Its assemblies go with the deployment, at most 16 MB in all.
-- **Not there**: files, threads of your own (`async`/`await` works; `Thread` and the thread pool
-  are present for what packages expect, but the sandbox runs one thread), native code
-  (`DllImport` is refused), JavaScript interop. A package that needs what .NET in the browser
-  lacks fails when it reaches it, with `PlatformNotSupportedException`: Stripe.net's built-in HTTP
-  client is one.
+- **Runs on**: .NET itself (ADR 0041), in your workspace environment's own sandbox: threads,
+  the thread pool, reflection and `System.Text.Json` work as anywhere, and an exception names
+  its file and line. Every `HttpClient` — yours, `ctx.Http.Client`, or a package's own (Stripe.net,
+  for one) — goes through the same egress rules as `ctx.Http.Fetch`; a host not declared answers
+  502 (or, through `ctx.Http.Client`, throws `HttpRequestException`) with the reason.
+- **Not there**: the network itself (sockets that connect anywhere fail), files beyond the
+  sandbox's own read-only ones and a scratch `/tmp`, native code (`DllImport` is refused at
+  build), anything of another workspace's.
 
 ## The SDK
 

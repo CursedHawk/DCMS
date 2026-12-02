@@ -20,6 +20,14 @@ namespace Dcms.SandboxRunner;
 ///   <item><c>DCMS_BUILD_MEM</c> / <c>DCMS_BUILD_CPUS</c> / <c>DCMS_BUILD_PIDS</c> —
 ///     per-step limits (defaults 2g / 2 / 512).</item>
 ///   <item><c>DCMS_BUILD_REGISTRY</c> — optional npm registry URL for installs.</item>
+///   <item><c>DCMS_FN_SANDBOX_IMAGE</c> — the functions-sandbox image (ADR 0041); without it no
+///     function sandbox starts.</item>
+///   <item><c>DCMS_FN_RUNTIME</c> — the function sandboxes' runtime, <c>runsc-fn</c> (gVisor making
+///     its agent's socket on the host); scripts/deploy.sh sets it when the host has it.</item>
+///   <item><c>DCMS_FN_SOCKET_VOLUME</c> — the volume of the sandboxes' agent sockets, shared with
+///     script-runner (default <c>dcms-fn-sockets</c>); a sandbox mounts only its own directory of it.</item>
+///   <item><c>DCMS_FN_MEM</c> / <c>DCMS_FN_CPUS</c> / <c>DCMS_FN_PIDS</c> — per-sandbox limits
+///     (defaults 768m / 1 / 256); <c>DCMS_FN_IDLE_SECONDS</c> — how long an unused sandbox lives (900).</item>
 /// </list>
 /// Each workspace is a docker volume at /work, filled and emptied with <c>docker cp</c>: no
 /// host path is shared with the sandbox (SR2, #682).
@@ -39,6 +47,13 @@ public sealed class SandboxOptions
     private string Memory { get; init; } = "2g";
     private string Cpus { get; init; } = "2";
     private string Pids { get; init; } = "512";
+    public string? FunctionImage { get; private init; }
+    private string? FunctionRuntime { get; init; }
+    private string FunctionSocketVolume { get; init; } = "dcms-fn-sockets";
+    private string FunctionMemory { get; init; } = "768m";
+    private string FunctionCpus { get; init; } = "1";
+    private string FunctionPids { get; init; } = "256";
+    private string FunctionIdleSeconds { get; init; } = "900";
 
     public static SandboxOptions FromEnvironment(Func<string, string?>? lookup = null)
     {
@@ -56,6 +71,13 @@ public sealed class SandboxOptions
             Memory = Env("DCMS_BUILD_MEM") ?? "2g",
             Cpus = Env("DCMS_BUILD_CPUS") ?? "2",
             Pids = Env("DCMS_BUILD_PIDS") ?? "512",
+            FunctionImage = Env("DCMS_FN_SANDBOX_IMAGE"),
+            FunctionRuntime = Env("DCMS_FN_RUNTIME"),
+            FunctionSocketVolume = Env("DCMS_FN_SOCKET_VOLUME") ?? "dcms-fn-sockets",
+            FunctionMemory = Env("DCMS_FN_MEM") ?? "768m",
+            FunctionCpus = Env("DCMS_FN_CPUS") ?? "1",
+            FunctionPids = Env("DCMS_FN_PIDS") ?? "256",
+            FunctionIdleSeconds = Env("DCMS_FN_IDLE_SECONDS") ?? "900",
         };
     }
 
@@ -141,6 +163,46 @@ public sealed class SandboxOptions
         }
         return null;
     }
+
+    /// <summary>
+    /// The <c>docker run …</c> argument vector of a tenant environment's function sandbox (ADR 0041):
+    /// long-lived, detached, no network at all, its agent's socket the one way in. The key is checked
+    /// by the caller (<see cref="IsFunctionKey"/>).
+    /// </summary>
+    public IReadOnlyList<string> FunctionArgv(string key)
+    {
+        var argv = new List<string>
+        {
+            "run", "-d", "--rm", "--init",
+            "--name", FunctionContainerName(key),
+            "--label", FunctionLabel,
+            "--network", "none",
+            "--read-only",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
+            "--memory", FunctionMemory,
+            "--cpus", FunctionCpus,
+            "--pids-limit", FunctionPids,
+            // Its own directory of the socket volume, and nothing else of the host's or other tenants'.
+            "--mount", $"type=volume,src={FunctionSocketVolume},dst=/run/dcms,volume-subpath={key}",
+            "-e", $"DCMS_IDLE_SECONDS={FunctionIdleSeconds}",
+        };
+        if (FunctionRuntime is not null)
+        {
+            argv.AddRange(["--runtime", FunctionRuntime]);
+        }
+        argv.Add(FunctionImage ?? throw new InvalidOperationException("DCMS_FN_SANDBOX_IMAGE is not set: there is no function sandbox to start."));
+        return argv;
+    }
+
+    /// <summary>A tenant environment, as script-runner names it: <c>{tenant:N}-{environment:N}</c>.</summary>
+    public static bool IsFunctionKey(string key) =>
+        key.Length == 65 && key[32] == '-' && Workspaces.IsId(key[..32]) && Workspaces.IsId(key[33..]);
+
+    public const string FunctionLabel = "dcms.functions=1";
+
+    public static string FunctionContainerName(string key) => "dcms-fn-" + key;
 
     public const string Label = "dcms.build=1";
 

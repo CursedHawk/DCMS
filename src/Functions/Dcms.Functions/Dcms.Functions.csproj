@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Dcms.Functions.WasmHost" />
+    <InternalsVisibleTo Include="Dcms.Functions.Worker" />
     <InternalsVisibleTo Include="Dcms.UnitTests" />
   </ItemGroup>
 

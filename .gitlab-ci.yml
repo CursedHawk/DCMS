@@ -446,7 +446,7 @@ build-image:
         DOCKERFILE: infra/log-janitor/Dockerfile
 
 # Every .NET service image, in one job: src/Services/publish.Dockerfile compiles the solution
-# once and publishes all twelve services, then each service Dockerfile runs with that output as
+# once and publishes all twelve services and the function sandbox, then each service Dockerfile runs with that output as
 # its `build` stage (a named build context of the same name replaces the stage). Before, each
 # of twelve jobs compiled the whole solution again in its own dind. Images build and push one
 # at a time, so this is one registry lane; the shared pyroscope and runtime stages build once in
@@ -468,6 +468,10 @@ build-dotnet-images:
         # Scan this image while the next one builds and pushes.
         sh scripts/ci/sbom-image.sh "${pair%%:*}" &
       done
+      # The function sandbox (ADR 0041): the agent and the C# worker, from the same compile.
+      sh scripts/ci/build-image.sh functions-sandbox src/Functions/Dcms.Functions.Sandbox/Dockerfile \
+        --build-context build=".ci-publish/FunctionsSandbox"
+      sh scripts/ci/sbom-image.sh functions-sandbox &
       wait
 
 # ---------------------------------------------------------------------------
@@ -497,7 +501,7 @@ promote-images:
       set -e
       for SERVICE in identity admin-api jobs-worker content-api media-worker email-worker script-runner \
                      site-builder site-build-sandbox site-host ai-gateway platform-api \
-                     edge admin-spa platform-spa landing-spa log-janitor sandbox-runner; do
+                     edge admin-spa platform-spa landing-spa log-janitor sandbox-runner functions-sandbox; do
         IMAGE="$CI_REGISTRY_IMAGE/$SERVICE"
         if ! docker buildx imagetools inspect "$IMAGE:$CI_COMMIT_SHORT_SHA" >/dev/null 2>&1; then
           echo "No image at $IMAGE:$CI_COMMIT_SHORT_SHA."

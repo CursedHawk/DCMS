@@ -613,19 +613,20 @@ services:
       <<: *otel-env
       Nats__Url: "nats://nats:4222"
 
-  # Dynamic Apps flow scripts (ADR 0025) and Functions (ADR 0029): tenant TypeScript, one
-  # zero-permission Deno process per run; a function's host calls go back over its caller's
+  # Functions (ADR 0029): builds them, and routes each run to its tenant environment's sandbox
+  # (ADR 0041). Here, with no sandbox-runner, that sandbox is an agent in this process: every run
+  # still a zero-permission process of its own. A function's host calls go back over its caller's
   # socket, never out of here. Telemetry and NOTHING else -- no *service-env, no Vault address, no broker or
-  # database -- and only the `scripts` network, which has no egress: a script that got out of
-  # Deno would find no credential to take and no route to send anything. Everything below
+  # database -- and only the `scripts` network, which has no egress: code that got out of a
+  # build would find no credential to take and no route to send anything. Everything below
   # the environment is that same argument applied to the container.
   script-runner:
     build:
       context: .
       dockerfile: src/Services/Dcms.ScriptRunner/Dockerfile
     <<: *service-defaults
-    # Four functions (ScriptRunner__MaxSessions) at ~100-300 MB each under their RLIMIT_DATA, one
-    # build (the type checker, up to ~900 MB), plus the host. Raise them together.
+    # One build (the type checker, up to ~900 MB) plus the host; here also four local function
+    # processes (ScriptRunner__MaxSessions) at ~100-300 MB each. Raise them together.
     mem_limit: "${SCRIPT_RUNNER_MEM_LIMIT:-1536m}"
     read_only: true
     tmpfs:
@@ -636,6 +637,7 @@ services:
     pids_limit: 256
     environment:
       <<: *otel-env
+      ScriptRunner__Sandboxes: "local"
     networks:
       - scripts
 
@@ -680,6 +682,17 @@ services:
     build:
       context: .
       dockerfile: src/Services/Dcms.SiteBuilder/sandbox.Dockerfile
+    entrypoint: ["true"]
+    restart: "no"
+
+  # Image-only build, like site-build-sandbox: a tenant environment's function sandbox (ADR 0041),
+  # which sandbox-runner starts by digest (scripts/ci/resolve-digests.sh). Compose never starts it.
+  functions-sandbox:
+    profiles: ["sandbox"]
+    image: dcms/functions-sandbox:latest
+    build:
+      context: .
+      dockerfile: src/Functions/Dcms.Functions.Sandbox/Dockerfile
     entrypoint: ["true"]
     restart: "no"
 

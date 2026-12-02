@@ -1,0 +1,261 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.Json.Nodes;
+using Dcms.Functions;
+
+// stdin:  {"type":"start","mode":"run","assembly":"<base64>","pdb":"<base64>","packages":["<base64>"],"class":"Ns.Class","input":…,"context":{…},"serve":bool}
+//         then {"type":"reply","id":n,"ok":true,"result":…} | {"type":"reply","id":n,"ok":false,"error":"…"}
+// stdout: {"type":"call","id":n,"op":"…","args":…} | {"type":"log","level":"…","message":"…"}
+//         and last {"type":"done","ok":true,"result":…} | {"type":"done","ok":false,"error":"…","limit":bool}
+// The protocol of dotnet-harness.js (ADR 0030), which this replaces: the agent cannot tell them apart.
+if (args is ["--egress-ca", var directory])
+{
+    EgressProxy.WriteAuthority(directory);
+    return;
+}
+var host = new Host(Console.OpenStandardOutput());
+Console.SetOut(new LogWriter(host, "log"));
+Console.SetError(new LogWriter(host, "error"));
+EgressProxy.Install();
+host.Serve(Console.OpenStandardInput());
+// The caller closed stdin: nothing more will come, and nothing a function left running may go on.
+Environment.Exit(0);
+
+/// <summary>
+/// One deployment's C# functions, run one at a time (#607: kept for the deployment's next runs,
+/// statics and all). Host calls go out as lines on stdout and come back on stdin; the agent and
+/// script-runner relay them to the caller's broker, which checks every one.
+/// </summary>
+internal sealed class Host(Stream stdout)
+{
+    private readonly Lock _write = new();
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<string>> _pending = new();
+    private int _nextId;
+    private volatile bool _running;
+    private Tenant? _tenant;
+
+    public void Write(JsonObject message)
+    {
+        var bytes = Encoding.UTF8.GetBytes(message.ToJsonString() + "\n");
+        lock (_write)
+        {
+            stdout.Write(bytes);
+            stdout.Flush();
+        }
+    }
+
+    /// <summary>Between runs a kept process has no run: what code left running gets no log and no host calls.</summary>
+    public void Log(string level, string message)
+    {
+        if (_running) Write(new JsonObject { ["type"] = "log", ["level"] = level, ["message"] = message });
+    }
+
+    /// <summary>
+    /// Read on this (the main) thread, blocking: never on the thread pool, which a sandbox with one
+    /// CPU starts with one thread of. A pool thread parked on stdin left each run waiting for the
+    /// pool's next thread, ~500 ms (SR4 spike on gVisor).
+    /// </summary>
+    public void Serve(Stream stdin)
+    {
+        using var reader = new StreamReader(stdin, Encoding.UTF8, false, 64 * 1024);
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || JsonNode.Parse(line) is not JsonObject message) continue;
+            switch (message["type"]?.GetValue<string>())
+            {
+                case "start":
+                    // On the pool: a function that blocks on a host call (.Result) must not block the
+                    // reading of the reply it waits for.
+                    _ = Task.Run(() => RunAsync(message));
+                    break;
+                case "reply" when message["id"]?.GetValue<int>() is { } id && _pending.TryRemove(id, out var waiting):
+                    if (message["ok"]?.GetValue<bool>() == true) waiting.TrySetResult(message["result"]?.ToJsonString() ?? "null");
+                    else waiting.TrySetException(new HostException(message["error"]?.GetValue<string>() ?? "The host refused the call."));
+                    break;
+            }
+        }
+    }
+
+    private Task<string> CallAsync(string op, string args)
+    {
+        if (!_running) return Task.FromException<string>(new HostException("The run is over."));
+        var id = Interlocked.Increment(ref _nextId);
+        var waiting = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = waiting;
+        Write(new JsonObject { ["type"] = "call", ["id"] = id, ["op"] = op, ["args"] = JsonNode.Parse(args) });
+        return waiting.Task;
+    }
+
+    private async Task RunAsync(JsonObject start)
+    {
+        _running = true;
+        JsonObject done;
+        try
+        {
+            if (start["mode"]?.GetValue<string>() is { } mode && mode != "run")
+            {
+                throw new InvalidOperationException("A C# function is described by its build, not by running it.");
+            }
+            // A kept process gets the assembly with its first run only: the rest reuse it.
+            if (start["assembly"]?.GetValue<string>() is { Length: > 0 } assembly)
+            {
+                _tenant = Tenant.Load(assembly, start["pdb"]?.GetValue<string>(), start["packages"] as JsonArray);
+            }
+            var tenant = _tenant ?? throw new InvalidOperationException("No assembly was loaded.");
+            done = await tenant.RunAsync(start["class"]?.GetValue<string>() ?? "", start["input"]?.DeepClone(),
+                start["context"]?.DeepClone() as JsonObject, CallAsync, Log);
+        }
+        catch (Exception e)
+        {
+            done = Tenant.Failed(e, _tenant);
+        }
+        _running = false;
+        // Calls still waiting belong to the run that ended: refuse them rather than answer them later.
+        foreach (var id in _pending.Keys)
+        {
+            if (_pending.TryRemove(id, out var waiting)) waiting.TrySetException(new HostException("The run is over."));
+        }
+        // "type" first: the agent knows a done line by its start.
+        Write(done);
+        if (start["serve"]?.GetValue<bool>() != true) Environment.Exit(0);
+    }
+}
+
+/// <summary>The tenant's assembly and its NuGet packages (ADR 0031), in a load context of their own.</summary>
+internal sealed class Tenant(Assembly assembly, byte[] pdb)
+{
+    public Assembly Assembly { get; } = assembly;
+
+    public static Tenant Load(string assembly, string? pdb, JsonArray? packages)
+    {
+        var context = new AssemblyLoadContext("tenant");
+        var found = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in packages ?? [])
+        {
+            var loaded = context.LoadFromStream(new MemoryStream(Convert.FromBase64String(package!.GetValue<string>())));
+            found[loaded.GetName().Name!] = loaded;
+        }
+        // A package is found by name when nothing of the runtime's is: the runtime's wins, as before.
+        context.Resolving += (_, name) => found.GetValueOrDefault(name.Name ?? "");
+        var symbols = pdb is { Length: > 0 } ? Convert.FromBase64String(pdb) : [];
+        return new Tenant(
+            context.LoadFromStream(new MemoryStream(Convert.FromBase64String(assembly)), symbols.Length == 0 ? null : new MemoryStream(symbols)),
+            symbols);
+    }
+
+    public async Task<JsonObject> RunAsync(string type, JsonNode? input, JsonObject? context,
+        Func<string, string, Task<string>> call, Action<string, string> log)
+    {
+        var runnable = Activator.CreateInstance(Assembly.GetType(type, throwOnError: true)!) as IRunnable
+            ?? throw new InvalidOperationException($"{type} is not a Function<TIn, TOut>.");
+        var result = await runnable.RunAsync(input, new Context(call, log, context));
+        return new JsonObject { ["type"] = "done", ["ok"] = true, ["result"] = result };
+    }
+
+    public static JsonObject Failed(Exception e, Tenant? tenant)
+    {
+        var error = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+        // Out of the process's heap limit: a limit the run hit, not a bug to retry.
+        var limit = error is OutOfMemoryException or InsufficientExecutionStackException;
+        string described;
+        try
+        {
+            described = limit && error is OutOfMemoryException
+                // Its heap limit (DOTNET_GCHeapHardLimit) is the run's heapMb.
+                ? $"The function used more than {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024)} MB of memory."
+                : Describe(error, tenant?.Assembly, tenant?._pdb ?? []);
+        }
+        catch (OutOfMemoryException)
+        {
+            // Describing allocates, and the heap can still be full: the report must not fail with it.
+            described = limit ? "OutOfMemoryException" : error.GetType().Name;
+        }
+        return new JsonObject { ["type"] = "done", ["ok"] = false, ["error"] = described, ["limit"] = limit };
+    }
+
+    private readonly byte[] _pdb = pdb;
+
+    /// <summary>
+    /// The exception and the tenant's frames as <c>file:line</c>, from each frame's IL offset
+    /// mapped through the PDB. Frames outside the tenant's code are left out: they would only show the SDK.
+    /// </summary>
+    internal static string Describe(Exception e, Assembly? tenant, byte[] pdb)
+    {
+        var text = new StringBuilder($"{e.GetType().Name}: {e.Message}");
+        if (tenant is null || pdb.Length == 0) return text.ToString();
+        try
+        {
+            using var provider = MetadataReaderProvider.FromPortablePdbImage(System.Collections.Immutable.ImmutableArray.Create(pdb));
+            var reader = provider.GetMetadataReader();
+            foreach (var frame in new System.Diagnostics.StackTrace(e).GetFrames())
+            {
+                if (frame.GetMethod() is not { } method || method.Module.Assembly != tenant) continue;
+                var line = Line(reader, method.MetadataToken, frame.GetILOffset());
+                text.Append($"\n   at {Name(method)}{(line is { } at ? $" in {at.File}:line {at.Line}" : "")}");
+            }
+        }
+        catch (BadImageFormatException)
+        {
+            // Not a portable PDB: the message alone.
+        }
+        return text.ToString();
+    }
+
+    private static (string File, int Line)? Line(MetadataReader pdb, int token, int ilOffset)
+    {
+        if (ilOffset < 0) return null;
+        var handle = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
+        (string, int)? best = null;
+        foreach (var point in pdb.GetMethodDebugInformation(handle).GetSequencePoints())
+        {
+            if (point.IsHidden) continue;
+            if (point.Offset > ilOffset) break;
+            best = (pdb.GetString(pdb.GetDocument(point.Document).Name), point.StartLine);
+        }
+        return best;
+    }
+
+    /// <summary><c>OrderTotal.Run</c>, also for the state machine an async method compiles to (<c>&lt;Run&gt;d__4.MoveNext</c>).</summary>
+    private static string Name(MethodBase method)
+    {
+        var type = method.DeclaringType;
+        if (type is { Name: ['<', ..] name, DeclaringType: { } outer } && name.IndexOf('>') is > 1 and var end)
+        {
+            return $"{outer.Name}.{name[1..end]}";
+        }
+        return $"{type?.Name}.{method.Name}";
+    }
+}
+
+/// <summary>Console.WriteLine in a function: a log line of the run, as on every runtime before.</summary>
+internal sealed class LogWriter(Host host, string level) : TextWriter
+{
+    private readonly StringBuilder _line = new();
+
+    public override Encoding Encoding => Encoding.UTF8;
+
+    public override void Write(char value)
+    {
+        lock (_line)
+        {
+            if (value == '\n')
+            {
+                host.Log(level, _line.ToString().TrimEnd('\r'));
+                _line.Clear();
+            }
+            else
+            {
+                _line.Append(value);
+            }
+        }
+    }
+
+    public override void Write(string? value)
+    {
+        foreach (var c in value ?? "") Write(c);
+    }
+}

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The agent inside a tenant's function sandbox (SR4, ADR 0041): it listens on a unix socket,
+    and runs each run it is sent in a process of its own (the C# worker, or Deno with the session
+    harness), kept warm per deployment. script-runner connects, relays and holds every budget;
+    it also hosts this same agent in-process where there are no sandboxes (tests, a dev box).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+</Project>

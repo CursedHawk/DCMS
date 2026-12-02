@@ -1,6 +1,6 @@
 # ADR 0030: C# functions — IL on .NET's WebAssembly runtime, inside the same sandbox
 
-**Status:** accepted (2026-11-04) · kanban epic #591 · extends [0029](0029-functions.md)
+**Status:** accepted (2026-11-04) · kanban epic #591 · extends [0029](0029-functions.md) · its runtime (Mono on WebAssembly inside Deno) superseded by [0041](0041-function-sandboxes.md) on 2026-12-02; the build, the SDK and the IDE stand
 
 ## Context
 

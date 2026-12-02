@@ -101,6 +101,8 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
             {
                 ["type"] = "start",
                 ["mode"] = "run",
+                // Every run of a tenant environment goes to its own sandbox (ADR 0041), drafts included.
+                ["sandbox"] = $"{target.Deployment.TenantId:N}-{target.Deployment.EnvironmentId:N}",
                 ["input"] = input?.DeepClone(),
                 ["context"] = new JsonObject
                 {

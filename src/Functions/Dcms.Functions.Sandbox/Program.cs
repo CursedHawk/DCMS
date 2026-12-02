@@ -1,0 +1,31 @@
+using Dcms.Functions.Sandbox;
+
+// A tenant environment's function sandbox (ADR 0041): its agent, until nothing has run for
+// DCMS_IDLE_SECONDS; then it exits and the container goes (--rm). The next run starts another.
+// Everything else comes from the image.
+var options = new AgentOptions
+{
+    DenoPath = "deno",
+    SessionHarnessPath = "/opt/dcms/session-harness.js",
+    DotnetPath = "dotnet",
+    WorkerPath = "/opt/dcms/worker/Dcms.Functions.Worker.dll",
+    EgressDirectory = "/tmp/egress",
+};
+if (int.TryParse(Environment.GetEnvironmentVariable("DCMS_MAX_SESSIONS"), out var sessions)) options.MaxSessions = sessions;
+var idle = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("DCMS_IDLE_SECONDS"), out var s) ? s : 900);
+
+using var agent = new Agent(options);
+using var stop = new CancellationTokenSource();
+_ = Task.Run(async () =>
+{
+    while (agent.Idle < idle) await Task.Delay(TimeSpan.FromSeconds(15));
+    await stop.CancelAsync();
+});
+try
+{
+    await agent.ListenAsync(args is [var socket] ? socket : "/run/dcms/agent.sock", stop.Token);
+}
+catch (OperationCanceledException)
+{
+    // Idle: the sandbox ends here.
+}

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The process a C# function runs in (SR4, ADR 0041): .NET itself (CoreCLR), started by the
+    sandbox agent inside a tenant's gVisor sandbox with no network. It speaks the JSON lines
+    dotnet-harness.js spoke for the Mono-on-Deno runtime it replaces, so the agent and
+    script-runner see no difference between the languages. Nothing here is a boundary: the
+    sandbox around it is.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Starts in the sandbox per deployment: compiled ahead (published with -r linux-musl-x64), so a cold start is mostly loading. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- One run at a time per process (the agent keeps more processes, not more runs per process). -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dcms.Functions\Dcms.Functions.csproj" />
+  </ItemGroup>
+
+</Project>

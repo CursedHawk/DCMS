@@ -13,9 +13,13 @@ public sealed class Context
 {
     private readonly Func<string, string, Task<string>> call;
 
+    /// <summary>The run going in this process: a host runs one at a time. What <see cref="BrokerHandler"/> sends through.</summary>
+    internal static Context? Current { get; private set; }
+
     internal Context(Func<string, string, Task<string>> call, Action<string, string> log, JsonObject? context)
     {
         this.call = call;
+        Current = this;
         Log = new Logger(log);
         Functions = new FunctionsApi(this);
         Jobs = new JobsApi(this);
@@ -217,7 +221,7 @@ public sealed record HttpResponse(int Status, IReadOnlyDictionary<string, string
 
 public sealed class HttpApi(Context ctx)
 {
-    private static readonly Lazy<HttpClient> SharedClient = new(() => new HttpClient());
+    private static readonly Lazy<HttpClient> SharedClient = new(() => new HttpClient(new BrokerHandler()));
 
     /// <summary>
     /// A ready <see cref="HttpClient"/>, for code and packages written against one (ADR 0031). It

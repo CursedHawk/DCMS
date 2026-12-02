@@ -17,6 +17,12 @@ public sealed class DenoBinary : IAsyncLifetime
         {
             return;
         }
+        // A machine whose user may not reach the Docker socket: a deno of the same version, given.
+        if (Environment.GetEnvironmentVariable("DCMS_TEST_DENO") is { } given && File.Exists(given))
+        {
+            Path = given;
+            return;
+        }
         await using var container = new ContainerBuilder(Image)
             .WithCommand("eval", "await new Promise(() => {})")
             .Build();
@@ -28,7 +34,8 @@ public sealed class DenoBinary : IAsyncLifetime
 
     public ValueTask DisposeAsync()
     {
-        if (File.Exists(Path))
+        // Only the copy taken out of the image is this fixture's to delete.
+        if (Environment.GetEnvironmentVariable("DCMS_TEST_DENO") != Path && File.Exists(Path))
         {
             File.Delete(Path);
         }

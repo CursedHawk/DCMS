@@ -4,7 +4,8 @@ using Dcms.Shared.Contracts.Sandbox;
 using Dcms.Shared.Hosting;
 
 // SR3 (#683): the only service that holds the container runtime. It runs untrusted site builds
-// in sandbox containers of one fixed profile (SandboxOptions); a caller names a step and a
+// in sandbox containers of one fixed profile (SandboxOptions), and each tenant environment's
+// function sandbox (ADR 0041) in another; a caller names a step and a
 // package-manager command, never an image, mount, network or docker option. It holds no
 // credentials -- no Vault, database, broker or storage -- and sits on `sandbox-api` with
 // site-builder and the telemetry receivers only: that membership is its whole access control.
@@ -14,6 +15,7 @@ builder.AddDcmsServiceDefaults("sandbox-runner", AuditProfile.Consumer);
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 512L * 1024 * 1024);
 builder.Services.AddSingleton(SandboxOptions.FromEnvironment());
 builder.Services.AddSingleton<IWorkspaceBackend, DockerBackend>();
+builder.Services.AddSingleton<FunctionSandboxes>();
 
 var app = builder.Build();
 app.UseDcmsProblemDetails();
@@ -52,6 +54,26 @@ workspaces.MapDelete("/{id}", (string id, IWorkspaceBackend w) => Guard(id, asyn
     return Results.NoContent();
 }));
 
+// A tenant environment's function sandbox (ADR 0041): started if it is not running on the current
+// image. script-runner, which made its socket directory, then connects to its agent.
+app.MapPut("/function-sandboxes/{key}", async (string key, SandboxOptions options, FunctionSandboxes sandboxes, CancellationToken ct) =>
+{
+    if (!SandboxOptions.IsFunctionKey(key))
+    {
+        return Results.NotFound();
+    }
+    if (options.FunctionImage is null)
+    {
+        return Results.Problem("There is no function sandbox image (DCMS_FN_SANDBOX_IMAGE).", statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    await sandboxes.EnsureAsync(key, ct);
+    return Results.NoContent();
+});
+
+if (app.Services.GetRequiredService<SandboxOptions>().FunctionImage is not null)
+{
+    _ = app.Services.GetRequiredService<FunctionSandboxes>().RemoveStaleAsync();
+}
 await app.RunAsync();
 
 static async Task<IResult> Guard(string id, Func<Task<IResult>> action)

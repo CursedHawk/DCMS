@@ -137,7 +137,7 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
 
     /// <summary>One `docker` CLI call with a bare environment, stdin/stdout optionally streamed.
     /// Returns the exit code, stdout when captured, and stderr.</summary>
-    private static async Task<(int Exit, string Output, string Error)> DockerAsync(string[] argv, CancellationToken ct,
+    internal static async Task<(int Exit, string Output, string Error)> DockerAsync(string[] argv, CancellationToken ct,
         Func<Stream, CancellationToken, Task>? stdin = null, Func<Stream, CancellationToken, Task>? stdout = null,
         bool captureOutput = false)
     {
