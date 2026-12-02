@@ -96,6 +96,7 @@ public sealed class LocalSandboxes(IOptions<ScriptRunnerOptions> options, ILogge
             WarmIdleSeconds = o.WarmIdleSeconds,
             MaxMessageBytes = o.MaxMessageBytes,
             MaxStartBytes = o.MaxStartBytes,
+            SandboxKey = key,
         }, message => logger.LogWarning("{Sandbox}: {Message}", key, message));
         var socket = Path.Combine(_root.FullName, $"{key}.sock");
         var listening = agent.ListenAsync(socket, _stop.Token);

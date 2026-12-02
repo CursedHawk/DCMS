@@ -45,6 +45,7 @@ public sealed class SandboxRunnerTests
             .Should().Equal($"type=volume,src=dcms-fn-sockets,dst=/run/dcms,volume-subpath={Key}");
         argv.Should().NotContain(a => a.StartsWith("--privileged", StringComparison.Ordinal)
             || a.StartsWith("--cap-add", StringComparison.Ordinal) || a.Contains("docker.sock", StringComparison.Ordinal));
+        argv.Should().ContainInConsecutiveOrder("-e", $"DCMS_SANDBOX_KEY={Key}");
         argv[^1].Should().Be("registry.example/functions-sandbox@sha256:abc");
     }
 

@@ -10,6 +10,9 @@ var options = new AgentOptions
     DotnetPath = "dotnet",
     WorkerPath = "/opt/dcms/worker/Dcms.Functions.Worker.dll",
     EgressDirectory = "/tmp/egress",
+    // Which sandbox this is, as sandbox-runner started it: what script-runner checks on connecting.
+    SandboxKey = Environment.GetEnvironmentVariable("DCMS_SANDBOX_KEY") is { Length: > 0 } key
+        ? key : throw new InvalidOperationException("DCMS_SANDBOX_KEY is not set."),
 };
 if (int.TryParse(Environment.GetEnvironmentVariable("DCMS_MAX_SESSIONS"), out var sessions)) options.MaxSessions = sessions;
 var idle = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("DCMS_IDLE_SECONDS"), out var s) ? s : 900);

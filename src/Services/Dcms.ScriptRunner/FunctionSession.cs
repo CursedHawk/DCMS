@@ -111,8 +111,17 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
         await using var _ = connection;
         var agent = new AgentLink(connection);
         var run = new Budget(agent);
+        var lines = new LineReader(connection, _o.MaxMessageBytes);
         try
         {
+            // The socket is in a directory the sandbox's own code can write, so it could point it at
+            // another sandbox's: an agent that is not this tenant environment's gets nothing.
+            if (Parse(await lines.ReadAsync(deadline.Token) ?? "") is not { } hello || Text(hello["type"]) != "hello"
+                || Text(hello["sandbox"]) != key)
+            {
+                logger.LogWarning("The socket of sandbox {Sandbox} answered as another sandbox; the run was refused.", key);
+                return Done("error", error: "The function's sandbox could not be reached. Try again in a moment.");
+            }
             await agent.WriteAsync(new JsonObject
             {
                 ["type"] = "start",
@@ -128,7 +137,7 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
             }.ToJsonString(), deadline.Token);
 
             relay.Task = RelayRepliesAsync(socket, agent, run, ct);
-            var done = await RelayCallsAsync(socket, new LineReader(connection, _o.MaxMessageBytes), agent, codeLine, run, deadline.Token);
+            var done = await RelayCallsAsync(socket, lines, agent, codeLine, run, deadline.Token);
             if (run.Failure is { } failure)
             {
                 return failure;

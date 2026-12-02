@@ -3,7 +3,7 @@
   <!--
     The static half of the C# SDK for tenant functions (ADR 0030), what sdk-runtime.js is for
     TypeScript. Tenant code compiles against it and runs with it inside the sandbox
-    (Dcms.Functions.WasmHost); the workspace-specific half, Sdk.g.cs, is generated per environment
+    (Dcms.Functions.Worker, ADR 0041); the workspace-specific half, Sdk.g.cs, is generated per environment
     and compiled together with the tenant's code. No dependencies beyond the curated BCL the
     sandbox ships: anything else would fail at run time.
   -->
@@ -15,7 +15,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Dcms.Functions.WasmHost" />
     <InternalsVisibleTo Include="Dcms.Functions.Worker" />
     <InternalsVisibleTo Include="Dcms.UnitTests" />
   </ItemGroup>

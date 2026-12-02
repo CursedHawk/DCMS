@@ -39,11 +39,18 @@ public sealed class AgentOptions
 
     /// <summary>Where the egress authority (the C# worker's HTTPS) is written; a fresh temp directory when empty.</summary>
     public string? EgressDirectory { get; set; }
+
+    /// <summary>
+    /// The tenant environment this sandbox is, said first on every connection. The socket's
+    /// directory is writable by the code inside, which could point it at another sandbox's
+    /// socket; script-runner refuses an agent that names any sandbox but the one it meant.
+    /// </summary>
+    public string SandboxKey { get; set; } = "";
 }
 
 /// <summary>
 /// Runs functions inside one tenant environment's sandbox (SR4, ADR 0041). Each connection is one
-/// run, in JSON lines:
+/// run, in JSON lines, after the agent's own first line, <c>{"type":"hello","sandbox"}</c>:
 /// <list type="bullet">
 /// <item>in: <c>{"type":"start","runtime","mode","class","input","context","heapMb","warm","codeHash"}</c>;
 /// out, when the code is not here yet: <c>{"type":"need"}</c>, answered by <c>{"type":"code",…}</c> holding the
@@ -126,6 +133,7 @@ public sealed partial class Agent : IDisposable
         Interlocked.Increment(ref _active);
         try
         {
+            await WriteAsync(stream, new JsonObject { ["type"] = "hello", ["sandbox"] = _o.SandboxKey }.ToJsonString());
             await RunAsync(stream);
         }
         catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException)

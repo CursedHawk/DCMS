@@ -21,7 +21,7 @@ public sealed class RuntimeReferenceTests
     public void The_page_lists_exactly_the_curated_assemblies()
     {
         var root = Root();
-        var curated = File.ReadAllLines(Path.Combine(root, "src/Functions/Dcms.Functions.WasmHost/CuratedAssemblies.txt"))
+        var curated = File.ReadAllLines(Path.Combine(root, "src/Functions/CuratedAssemblies.txt"))
             .Select(l => l.Split('#')[0].Trim())
             .Where(l => l.Length > 0)
             .ToList();

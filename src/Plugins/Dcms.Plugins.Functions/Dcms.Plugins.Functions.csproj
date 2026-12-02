@@ -11,7 +11,7 @@
     <!-- Dcms.Functions.Sdk, the package `dcms sdk` puts in a clone (Build/CSharpSdkPackage.cs). -->
     <EmbeddedResource Include="Sdk\Dcms.Functions.Sdk.props" LogicalName="Dcms.Functions.Sdk.props" />
     <EmbeddedResource Include="Sdk\Dcms.Functions.Sdk.targets" LogicalName="Dcms.Functions.Sdk.targets" />
-    <EmbeddedResource Include="$(DcmsSrcRoot)Functions\Dcms.Functions.WasmHost\CuratedAssemblies.txt" LogicalName="CuratedAssemblies.txt" />
+    <EmbeddedResource Include="$(DcmsSrcRoot)Functions\CuratedAssemblies.txt" LogicalName="CuratedAssemblies.txt" />
   </ItemGroup>
 
   <ItemGroup>

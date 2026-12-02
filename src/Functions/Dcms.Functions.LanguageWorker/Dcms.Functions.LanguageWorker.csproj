@@ -29,7 +29,7 @@
     CuratedAssemblies.txt, and Dcms.Functions with its XML docs (what hover shows).
   -->
   <Target Name="EmbedTenantReferences" AfterTargets="ResolveAssemblyReferences" BeforeTargets="PrepareResourceNames">
-    <ReadLinesFromFile File="$(DcmsSrcRoot)Functions\Dcms.Functions.WasmHost\CuratedAssemblies.txt">
+    <ReadLinesFromFile File="$(DcmsSrcRoot)Functions\CuratedAssemblies.txt">
       <Output TaskParameter="Lines" ItemName="_DcmsCuratedLine" />
     </ReadLinesFromFile>
     <ItemGroup>

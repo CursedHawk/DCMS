@@ -53,7 +53,7 @@ public static class FunctionCompilation
     public static CSharpCompilation Create(IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references) =>
         CSharpCompilation.Create("functions", trees, references, CompilationOptions);
 
-    /// <summary>The curated BCL's assembly names (Dcms.Functions.WasmHost's CuratedAssemblies.txt), plus the SDK's.</summary>
+    /// <summary>The curated BCL's assembly names (src/Functions/CuratedAssemblies.txt), plus the SDK's.</summary>
     public static IReadOnlySet<string> Curated(string list) =>
         list.Split('\n')
             .Select(line => line.Trim())

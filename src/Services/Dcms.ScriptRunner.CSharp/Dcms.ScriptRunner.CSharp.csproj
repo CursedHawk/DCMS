@@ -21,7 +21,7 @@
   <Target Name="CopyTenantReferences" AfterTargets="Build">
     <ItemGroup>
       <_DcmsTenantRef Include="@(ReferencePath)" Condition="'%(ReferencePath.FrameworkReferenceName)' == 'Microsoft.NETCore.App' Or '%(Filename)' == 'Dcms.Functions'" />
-      <_DcmsTenantRef Include="$(DcmsSrcRoot)Functions\Dcms.Functions.WasmHost\CuratedAssemblies.txt" />
+      <_DcmsTenantRef Include="$(DcmsSrcRoot)Functions\CuratedAssemblies.txt" />
     </ItemGroup>
     <Copy SourceFiles="@(_DcmsTenantRef)" DestinationFolder="$(OutDir)refs" SkipUnchangedFiles="true" />
   </Target>

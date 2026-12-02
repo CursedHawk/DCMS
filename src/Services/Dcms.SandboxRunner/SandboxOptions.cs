@@ -187,6 +187,8 @@ public sealed class SandboxOptions
             // Its own directory of the socket volume, and nothing else of the host's or other tenants'.
             "--mount", $"type=volume,src={FunctionSocketVolume},dst=/run/dcms,volume-subpath={key}",
             "-e", $"DCMS_IDLE_SECONDS={FunctionIdleSeconds}",
+            // What its agent names itself as: script-runner refuses any other answer on this socket.
+            "-e", $"DCMS_SANDBOX_KEY={key}",
         };
         if (FunctionRuntime is not null)
         {

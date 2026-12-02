@@ -53,6 +53,8 @@ If the socket answers nobody:
 2. It asks sandbox-runner (`PUT /function-sandboxes/{key}`).
 3. It retries the connect while the agent binds.
 
+**A socket is trusted only for who answers on it.** The sandbox's code can write its socket directory, so it could replace `agent.sock` with a link to another sandbox's, landing its own runs beside another tenant's warm processes. So every connection starts with the agent's `{"type":"hello","sandbox"}`. That key is given by sandbox-runner (`DCMS_SANDBOX_KEY`) and is the agent's only identity, and script-runner sends nothing to an agent that names another sandbox (`SandboxIdentityTests`). A sandbox cannot touch another's directory, so it cannot impersonate one.
+
 It keeps every budget: wall time, host calls, I/O bytes, log, result, line size. Breaking one closes the connection, and the agent kills the run. The sandbox decides only its own memory.
 
 The agent protocol is the old JSON lines plus one handshake:
@@ -104,7 +106,7 @@ Two traps were found on the way:
   The curated BCL is still the compile contract (`CuratedAssemblies.txt`); widening it is a separate decision.
 - **What a function can reach is its sandbox, not a permission flag.** That is no network, the image's read-only files and its tmpfs, its own tenant environment's processes, and nothing of another tenant's. The live probes (`/etc/passwd` is the image's, `169.254.169.254` is refused by the broker, no socket connects out) are run on vps1 under `runsc-fn`. CI asserts the container profile (`SandboxRunnerTests`), because the CI daemon has no gVisor.
 - **Warm state stays inside a tenant environment's sandbox.** Kept processes are still per deployment and per code hash.
-- **The Mono-in-Deno path is gone from images.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are no longer published; their deletion, ReadyToRun at deploy for tenant assemblies, warm TypeScript and the describe pass moving into the sandbox are SR4's remaining phases (#691–#693).
+- **The Mono-in-Deno path is gone.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are deleted; the curated list is `src/Functions/CuratedAssemblies.txt`. ReadyToRun at deploy for tenant assemblies, warm TypeScript and the describe pass moving into the sandbox are SR4's remaining phases (#691–#692).
 - **The Kubernetes mapping (ADR 0040's SR5):**
   - A sandbox is a Pod with `runtimeClassName: gvisor`, PSA `restricted`.
   - The socket becomes TCP with a NetworkPolicy: ingress from script-runner only, no egress.
