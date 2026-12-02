@@ -45,3 +45,4 @@ as their implementation phase lands.
 - [0037](0037-websockets-plugin.md) — WebSockets plugin: a site hub with its own backplane, channels with JSON-Schema payloads typing the site client, the Functions SDK and validation
 - [0038](0038-chat-plugin.md) — Chat: a community chat plugin (channels, direct messages, threads, files, moderation) apart from Live Chat; plugin-authorized WebSockets channels
 - [0039](0039-netvips-for-images.md) — libvips (NetVips) for raster images, replacing ImageSharp and its licence-gated fixes
+- [0040](0040-sandbox-runner.md) — sandbox-runner alone holds the container runtime: per-build volumes filled by tar, one fixed sandbox profile, gVisor where the host has it, a backend seam for Kubernetes

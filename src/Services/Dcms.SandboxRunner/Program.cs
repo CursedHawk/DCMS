@@ -13,7 +13,7 @@ builder.AddDcmsServiceDefaults("sandbox-runner", AuditProfile.Consumer);
 // A site tree carries its images and fonts.
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 512L * 1024 * 1024);
 builder.Services.AddSingleton(SandboxOptions.FromEnvironment());
-builder.Services.AddSingleton<Workspaces>();
+builder.Services.AddSingleton<IWorkspaceBackend, DockerBackend>();
 
 var app = builder.Build();
 app.UseDcmsProblemDetails();
@@ -21,8 +21,8 @@ app.MapDcmsDefaultEndpoints();
 app.MapGet("/", () => Results.Ok(new { service = "sandbox-runner" }));
 
 var workspaces = app.MapGroup("/workspaces");
-workspaces.MapPost("/", (Workspaces w, CancellationToken ct) => w.CreateAsync(ct));
-workspaces.MapPut("/{id}/tree", (string id, HttpRequest request, Workspaces w, CancellationToken ct) =>
+workspaces.MapPost("/", (IWorkspaceBackend w, CancellationToken ct) => w.CreateAsync(ct));
+workspaces.MapPut("/{id}/tree", (string id, HttpRequest request, IWorkspaceBackend w, CancellationToken ct) =>
     Guard(id, async () =>
     {
         try
@@ -35,18 +35,18 @@ workspaces.MapPut("/{id}/tree", (string id, HttpRequest request, Workspaces w, C
             return Results.Problem(e.Message, statusCode: StatusCodes.Status400BadRequest);
         }
     }));
-workspaces.MapPost("/{id}/run", (string id, SandboxRunRequest run, Workspaces w, CancellationToken ct) =>
+workspaces.MapPost("/{id}/run", (string id, SandboxRunRequest run, IWorkspaceBackend w, CancellationToken ct) =>
     Guard(id, async () => SandboxOptions.Invalid(run) is { } problem
         ? Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest)
         : Results.Ok(await w.RunAsync(id, run, ct))));
-workspaces.MapGet("/{id}/dist", (string id, HttpContext http, Workspaces w, CancellationToken ct) =>
+workspaces.MapGet("/{id}/dist", (string id, HttpContext http, IWorkspaceBackend w, CancellationToken ct) =>
     Guard(id, async () =>
     {
         // Streamed as docker makes it; a missing dist/ is known before the first byte.
         http.Response.ContentType = "application/x-tar";
         return await w.GetDistAsync(id, http.Response.Body, ct) ? Results.Empty : Results.NotFound();
     }));
-workspaces.MapDelete("/{id}", (string id, Workspaces w) => Guard(id, async () =>
+workspaces.MapDelete("/{id}", (string id, IWorkspaceBackend w) => Guard(id, async () =>
 {
     await w.DeleteAsync(id);
     return Results.NoContent();
