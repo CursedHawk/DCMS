@@ -215,9 +215,11 @@ tenants (see [[git-integration-progress]]):
 - **Isolation:** each build phase runs as `docker run --rm` on the host daemon via
   a `docker-socket-proxy` (the builder never mounts the raw socket), with
   `--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only`, per-build
-  cpu/memory/pids limits, and — for the build phase — `--network none`. Set
-  `DCMS_BUILD_RUNTIME=runsc` in `.env` after installing gVisor on the host
-  (`/etc/docker/daemon.json`) for kernel-level isolation.
+  cpu/memory/pids limits, and — for the build phase — `--network none`. On a host
+  where `sudo infra/host/install-gvisor.sh` has been run once, `scripts/deploy.sh`
+  finds the `runsc` runtime and every build runs on gVisor (kernel-level isolation);
+  without it the deploy warns and builds run on runc. Kanban epic #680 replaces the
+  socket proxy altogether.
 - **Env scrub:** the build process inherits *no* platform env — `ReactAppBuilder`
   clears `ProcessStartInfo.Environment` and passes only PATH/HOME/CI/npm_config_*.
 - **Least privilege:** site-builder no longer gets `*service-env`/`*prod-env`. It

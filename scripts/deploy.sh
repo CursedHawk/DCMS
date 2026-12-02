@@ -227,6 +227,20 @@ if [ "$ENVIRONMENT" != "local" ]; then
   ensure_env_secret EDGE_SITES_SECRET
 fi
 
+# Mode B site builds run untrusted code; on a host with gVisor they run it on gVisor's kernel
+# rather than the host's (kanban #680). Installing the runtime needs root, which this script
+# does not have, so it is infra/host/install-gvisor.sh, run once per host with sudo; from then
+# on every deploy finds it here. Exported, so it outranks the empty value in .env.
+if [ "$ENVIRONMENT" != "local" ]; then
+  if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
+    export DCMS_BUILD_RUNTIME=runsc
+    log "site builds run on gVisor (runsc)"
+  else
+    warn "gVisor is not installed on this host: site builds run on runc, sharing the host kernel.
+     Install it once with: sudo $REPO_ROOT/infra/host/install-gvisor.sh"
+  fi
+fi
+
 # `config` fully resolves the overlay set and every substitution. If the files
 # disagree or a required variable is unset, this is where it surfaces -- before
 # anything is torn down.
