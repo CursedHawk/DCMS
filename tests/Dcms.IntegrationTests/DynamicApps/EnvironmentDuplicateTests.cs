@@ -37,6 +37,21 @@ public sealed class EnvironmentDuplicateTests(ContentFlowFixture fixture)
         var big = (await app.JsonAsync(HttpMethod.Post, "/_records/deals", ct, new { title = "Big", contact = "ada@example.com", company = acme }, HttpStatusCode.Created)).GetProperty("id").GetGuid();
         var widget = (await app.JsonAsync(HttpMethod.Post, "/_records/products", ct, new { sku = "W-1" }, HttpStatusCode.Created)).GetProperty("id").GetGuid();
         await app.JsonAsync(HttpMethod.Post, $"/_records/deals/{big}/products", ct, new { targetId = widget }, HttpStatusCode.NoContent);
+        // Links hold no foreign key to their records, so one can outlive its target. That one is
+        // left behind: copied, it would point at a record the new environment does not have.
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TEMP TABLE dangling AS SELECT * FROM apps.relation_links WHERE "SourceId" = @big;
+                UPDATE dangling SET "Id" = gen_random_uuid(), "TargetId" = gen_random_uuid();
+                INSERT INTO apps.relation_links SELECT * FROM dangling;
+                SELECT count(*) FROM apps.relation_links WHERE "SourceId" = @big;
+                """;
+            cmd.Parameters.AddWithValue("big", big);
+            (await cmd.ExecuteScalarAsync(ct)).Should().Be(2L, "the real link and the dangling one");
+        }
 
         var created = await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/environments", app.Owner, app.Tenant,
             body: new { name = "staging", copy = new[] { "dynamic-apps-records" } }), ct);
@@ -64,7 +79,7 @@ public sealed class EnvironmentDuplicateTests(ContentFlowFixture fixture)
         stagingAcme.Should().NotBe(acme, "rows get ids of their own");
         deals[0].GetRawText().Should().Contain(stagingAcme.ToString(), "the lookup names the copy's company").And.NotContain(acme.ToString());
 
-        // The many-to-many link came along too, between the two copies.
+        // The many-to-many link came along too, between the two copies, and the dangling one did not.
         var stagingWidget = (await RecordsAsync(staging, "products")).Should().ContainSingle().Subject.GetProperty("id").GetGuid();
         stagingWidget.Should().NotBe(widget);
         var linked = await RecordsAsync(staging, $"deals/{deals[0].GetProperty("id").GetGuid()}/products");

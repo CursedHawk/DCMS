@@ -38,12 +38,9 @@ function gatedModel() {
   };
 }
 
-const flushAsync = () => new Promise((r) => setTimeout(r, 0));
-
-async function until(check: () => boolean) {
-  for (let i = 0; i < 200 && !check(); i++) await flushAsync();
-  expect(check()).toBe(true);
-}
+// Bounded by time, not by a count of ticks: on the coverage-instrumented CI runner a run took
+// longer than 200 ticks to reach the model, and the run left behind then fed the next test's model.
+const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true), { timeout: 10_000, interval: 5 });
 
 beforeEach(() => {
   vi.clearAllMocks();
