@@ -54,7 +54,7 @@ REPO_ROOT=$(pwd)
 # Built from this repo, in dependency-ish order. Serial builds follow this order.
 APP_SERVICES=(
   identity admin-api jobs-worker content-api ai-gateway platform-api
-  media-worker email-worker script-runner site-builder site-host edge admin-spa platform-spa landing-spa
+  media-worker email-worker script-runner sandbox-runner site-builder site-host edge admin-spa platform-spa landing-spa
 )
 
 # Configuration arrives as a bind-mounted file. These must be force-recreated
@@ -74,7 +74,7 @@ CONFIG_MOUNTED_SERVICES=(alloy prometheus loki tempo pyroscope grafana nats vaul
 # the line to be stuck on -- but it is a gap, not a decision.
 HEALTH_GATED_SERVICES=(
   vault identity admin-api jobs-worker content-api ai-gateway platform-api
-  media-worker email-worker script-runner site-builder site-host edge
+  media-worker email-worker script-runner sandbox-runner site-builder site-host edge
   admin-spa platform-spa landing-spa forgejo
 )
 
@@ -533,7 +533,7 @@ fi
 # Mode B build sandbox
 # ---------------------------------------------------------------------------
 
-# site-builder launches this image itself, with `docker run` against the shared daemon, under
+# sandbox-runner launches this image itself, with `docker run` against the shared daemon, under
 # the fixed name in DCMS_BUILD_SANDBOX_IMAGE. Compose never starts it -- it is profile-gated
 # with `entrypoint: true` purely so there is somewhere to build it -- so a `compose pull` does
 # not fetch it and the host would be left with whatever it built by hand months ago.
@@ -563,7 +563,7 @@ if [ -n "$IMAGES_FILE" ] && grep -q '^  site-build-sandbox:' "$IMAGES_FILE"; the
         die "could not pull the build sandbox image, and it is not present locally"
       fi
     fi
-    # Retagged to the stable local name so site-builder's configuration does not have to
+    # Retagged to the stable local name so sandbox-runner's configuration does not have to
     # carry a digest that changes on every release.
     docker tag "$sandbox_ref" "$SANDBOX_LOCAL_TAG"
     echo "  tagged as $SANDBOX_LOCAL_TAG"
@@ -573,7 +573,7 @@ fi
 # Post-condition, deliberately OUTSIDE the block above, because the interesting failure is
 # not the pull -- it is the image going missing between deploys.
 #
-# This image is the only one on the host that no container ever references: site-builder
+# This image is the only one on the host that no container ever references: sandbox-runner
 # starts it with `docker run` per build, so it is unreferenced whenever a build is not in
 # flight, which is almost always. `docker image prune -a` -- the obvious thing to reach for
 # on a host whose disk alert is firing, and which leaves every service image alone because a

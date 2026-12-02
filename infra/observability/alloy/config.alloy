@@ -388,6 +388,12 @@ prometheus.exporter.blackbox "probes" {
     address = "http://script-runner:8080/health"
     module  = "http_2xx"
   }
+  // Over `sandbox-api`, likewise. Prod overlay only: a dev stack has no sandbox-runner.
+  target {
+    name    = "sandbox-runner"
+    address = "http://sandbox-runner:8080/health"
+    module  = "http_2xx"
+  }
 
   // The public names, over the real internet path: out through the host's NAT, back in
   // through the edge, TLS and all. Everything above proves a service answers on the compose

@@ -21,27 +21,13 @@ FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-
 # No Kerberos on these images. Npgsql prefers GSS encryption by default, and probing for it
 # made .NET print a libgssapi_krb5 load error at the first connection; nothing here uses it.
 ENV PGGSSENCMODE=disable
-# Mode A prerender is pure C# (no Node). Mode B (untrusted React) builds no longer
-# run in this container at all — they run in an ephemeral, locked-down sandbox
-# container (see sandbox.Dockerfile) that this service launches over a restricted
-# Docker API (docker-socket-proxy). So the builder image only needs the `docker`
-# CLI to start those sandboxes — never a package manager or the untrusted code.
-ARG DOCKER_CLI_VERSION=29.10.1
+# Mode A prerender is pure C# (no Node). Mode B (untrusted React) builds do not run here at all:
+# sandbox-runner runs them (SR3), so this image has no package manager and no `docker` CLI.
 # curl is kept: the compose healthcheck (x-service-defaults) probes /health/live with it.
 # Alpine, not Ubuntu: its security database lists only CVEs that have a fix, and apk upgrade
 # takes every one published when the image is built, so the scanners see what is left to do.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache curl ca-certificates \
-    && arch="$(uname -m)" \
-    && case "$arch" in \
-         x86_64|aarch64) dl=$arch ;; \
-         *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
-       esac \
-    && curl -fsSL "https://download.docker.com/linux/static/stable/${dl}/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker.tgz \
-    && tar -xzf /tmp/docker.tgz -C /tmp \
-    && mv /tmp/docker/docker /usr/local/bin/docker \
-    && rm -rf /tmp/docker.tgz /tmp/docker
-
+    && apk add --no-cache curl ca-certificates
 # Loaded into the CLR at startup; pushes to PYROSCOPE_SERVER_ADDRESS (x-otel-env in compose).
 # Kill switch without a rebuild: CORECLR_ENABLE_PROFILING=0 in the service's environment.
 COPY --from=pyroscope /pyroscope/Pyroscope.Profiler.Native.so /pyroscope/Pyroscope.Linux.ApiWrapper.x64.so /opt/pyroscope/

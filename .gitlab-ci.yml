@@ -461,7 +461,7 @@ build-dotnet-images:
       for pair in identity:Identity admin-api:AdminApi jobs-worker:JobsWorker content-api:ContentApi \
                   media-worker:MediaWorker email-worker:EmailWorker script-runner:ScriptRunner \
                   site-builder:SiteBuilder site-host:SiteHost ai-gateway:AiGateway edge:Edge \
-                  platform-api:PlatformApi; do
+                  platform-api:PlatformApi sandbox-runner:SandboxRunner; do
         project=${pair#*:}
         sh scripts/ci/build-image.sh "${pair%%:*}" "src/Services/Dcms.$project/Dockerfile" \
           --build-context build=".ci-publish/$project"
@@ -497,7 +497,7 @@ promote-images:
       set -e
       for SERVICE in identity admin-api jobs-worker content-api media-worker email-worker script-runner \
                      site-builder site-build-sandbox site-host ai-gateway platform-api \
-                     edge admin-spa platform-spa landing-spa log-janitor; do
+                     edge admin-spa platform-spa landing-spa log-janitor sandbox-runner; do
         IMAGE="$CI_REGISTRY_IMAGE/$SERVICE"
         if ! docker buildx imagetools inspect "$IMAGE:$CI_COMMIT_SHORT_SHA" >/dev/null 2>&1; then
           echo "No image at $IMAGE:$CI_COMMIT_SHORT_SHA."

@@ -1,0 +1,151 @@
+extern alias SandboxRunnerApp;
+using System.Formats.Tar;
+using Dcms.Shared.Contracts.Sandbox;
+using SandboxRunnerApp::Dcms.SandboxRunner;
+
+namespace Dcms.IntegrationTests.Sites;
+
+/// <summary>
+/// sandbox-runner (SR3, #683) holds the container runtime so that site-builder does not. What it
+/// lets a caller decide is the whole of its attack surface: a step and a package-manager command.
+/// </summary>
+public sealed class SandboxRunnerTests
+{
+    private const string Id = "0123456789abcdef0123456789abcdef";
+
+    private static SandboxOptions Options(string? runtime = "runsc") => SandboxOptions.FromEnvironment(name => name switch
+    {
+        "DCMS_BUILD_SANDBOX_IMAGE" => "dcms/site-build-sandbox:latest",
+        "DCMS_BUILD_RUNTIME" => runtime,
+        "DCMS_BUILD_REGISTRY" => "https://registry.example/",
+        _ => null,
+    });
+
+    [Fact]
+    public void A_step_runs_in_the_fixed_profile_with_only_its_workspace_mounted()
+    {
+        var install = Options().RunArgv(SandboxStep.Install, Id, ["pnpm", "install", "--ignore-scripts"], TimeSpan.FromMinutes(10));
+        var build = Options().RunArgv(SandboxStep.Build, Id, ["pnpm", "run", "build"], TimeSpan.FromMinutes(8));
+
+        foreach (var argv in new[] { install, build })
+        {
+            argv.Should().ContainInConsecutiveOrder("--runtime", "runsc");
+            argv.Should().Contain(["--read-only", "--init", "--rm"]);
+            argv.Should().ContainInConsecutiveOrder("--cap-drop", "ALL");
+            argv.Should().ContainInConsecutiveOrder("--security-opt", "no-new-privileges");
+            // The one mount: the workspace's own volume, never a host path.
+            argv.Where((_, i) => i > 0 && argv[i - 1] is "-v" or "--volume" or "--mount")
+                .Should().Equal($"dcms-build-{Id}:/work");
+            argv.Should().NotContain(a => a.StartsWith("--privileged", StringComparison.Ordinal)
+                || a.StartsWith("--cap-add", StringComparison.Ordinal) || a == "--user");
+        }
+        install.Should().ContainInConsecutiveOrder("--network", "bridge");
+        build.Should().ContainInConsecutiveOrder("--network", "none");
+        install.Should().Contain("npm_config_registry=https://registry.example/");
+        build.Should().NotContain(a => a.StartsWith("npm_config_registry", StringComparison.Ordinal));
+        // The command comes after the image, under a time limit the container keeps by itself.
+        install.SkipWhile(a => a != "dcms/site-build-sandbox:latest").Should()
+            .Equal("dcms/site-build-sandbox:latest", "timeout", "-s", "KILL", "660", "pnpm", "install", "--ignore-scripts");
+    }
+
+    [Fact]
+    public void Without_gVisor_on_the_host_the_step_uses_the_default_runtime()
+    {
+        Options(runtime: null).RunArgv(SandboxStep.Build, Id, ["npm", "run", "build"], TimeSpan.FromMinutes(1))
+            .Should().NotContain("--runtime");
+    }
+
+    [Theory]
+    [InlineData("sh", "-c", "id")]
+    [InlineData("--privileged", "pnpm", "install")]
+    [InlineData("node", "build.js", "")]
+    public void A_step_runs_a_package_manager_and_nothing_else(string exe, string a1, string a2)
+    {
+        SandboxOptions.Invalid(new SandboxRunRequest(SandboxStep.Build, [exe, a1, a2], 60)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_step_cannot_ask_for_more_time_than_the_ceiling()
+    {
+        SandboxOptions.Invalid(new SandboxRunRequest(SandboxStep.Install, ["yarn", "install"], 60)).Should().BeNull();
+        SandboxOptions.Invalid(new SandboxRunRequest(SandboxStep.Install, ["yarn", "install"], 3600)).Should().NotBeNull();
+        SandboxOptions.Invalid(new SandboxRunRequest(SandboxStep.Install, [], 60)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task The_tree_is_rewritten_to_plain_files_owned_by_the_sandbox_user()
+    {
+        using var input = Tar(
+            new PaxTarEntry(TarEntryType.Directory, "./") { Uid = 0, Mode = (UnixFileMode)0b111_111_111 },
+            new PaxTarEntry(TarEntryType.RegularFile, "src/app.ts")
+            {
+                Uid = 0,
+                Mode = UnixFileMode.SetUser | (UnixFileMode)0b111_111_111,
+                DataStream = new MemoryStream("app"u8.ToArray()),
+            },
+            new PaxTarEntry(TarEntryType.SymbolicLink, "secrets") { LinkName = "/var/run/docker.sock" },
+            new PaxTarEntry(TarEntryType.CharacterDevice, "kmsg") { DeviceMajor = 1, DeviceMinor = 11 });
+        using var output = new MemoryStream();
+
+        await Workspaces.NormalizeTreeAsync(input, output, TestContext.Current.CancellationToken);
+
+        output.Position = 0;
+        using var reader = new TarReader(output);
+        var entries = new List<TarEntry>();
+        while (await reader.GetNextEntryAsync(copyData: true, TestContext.Current.CancellationToken) is { } entry)
+        {
+            entries.Add(entry);
+        }
+        entries.Select(e => e.Name).Should().Equal("./", "src/app.ts");
+        entries.Should().OnlyContain(e => e.Uid == Workspaces.SandboxUid && e.Gid == Workspaces.SandboxUid);
+        entries[1].Mode.Should().Be((UnixFileMode)0b110_100_100);
+        new StreamReader(entries[1].DataStream!).ReadToEnd().Should().Be("app");
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData("/etc/cron.d/job")]
+    [InlineData("src/../../outside.txt")]
+    public async Task A_tree_reaching_outside_work_is_refused(string name)
+    {
+        using var input = Tar(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream([1]) });
+
+        var copy = () => Workspaces.NormalizeTreeAsync(input, Stream.Null, TestContext.Current.CancellationToken);
+
+        await copy.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef", true)]
+    [InlineData("../../etc", false)]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF", false)]
+    [InlineData("abc --privileged", false)]
+    public void Only_a_runner_made_id_names_a_workspace(string id, bool valid) =>
+        Workspaces.IsId(id).Should().Be(valid);
+
+    [Fact]
+    public async Task A_step_that_prints_without_end_keeps_only_the_tail()
+    {
+        // 5 million characters, the last of them a marker: far past the 1 MB the runner keeps.
+        var flood = new string('x', 5_000_000) + "END";
+
+        var kept = await Workspaces.ReadTailAsync(new StringReader(flood), TestContext.Current.CancellationToken);
+
+        kept.Length.Should().BeLessThanOrEqualTo(1_000_001);
+        kept.Should().StartWith("…").And.EndWith("END");
+    }
+
+    private static MemoryStream Tar(params TarEntry[] entries)
+    {
+        var stream = new MemoryStream();
+        using (var writer = new TarWriter(stream, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            foreach (var entry in entries)
+            {
+                writer.WriteEntry(entry);
+            }
+        }
+        stream.Position = 0;
+        return stream;
+    }
+}

@@ -167,10 +167,6 @@ services:
     environment:
       VAULT_ROLE_ID: "${VAULT_ROLE_ID_SITE_BUILDER:-}"
       VAULT_SECRET_ID: "${VAULT_SECRET_ID_SITE_BUILDER:-}"
-      # scripts/deploy.sh exports runsc here when the host has gVisor (installed once with
-      # sudo infra/host/install-gvisor.sh). Without it each build still runs in a scrubbed,
-      # no-network, cap-dropped ephemeral container, on the host kernel.
-      DCMS_BUILD_RUNTIME: "${DCMS_BUILD_RUNTIME:-}"
 
   # ---------- Vault AppRole credentials ----------
   #

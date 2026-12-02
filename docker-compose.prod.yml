@@ -397,8 +397,7 @@ services:
 
   # The site-builder deliberately does NOT inherit *prod-env (no root MinIO creds,
   # no Vault token, no broad DB user). It gets least-privilege scoped credentials
-  # and runs every untrusted build in an isolated sandbox container launched over a
-  # restricted Docker API (docker-socket-proxy), never in this process.
+  # and has every untrusted build run by sandbox-runner, never in this process.
   site-builder:
     environment:
       ASPNETCORE_ENVIRONMENT: "Production"
@@ -423,50 +422,76 @@ services:
       # sitebuilder policy deliberately excludes, so the check answered AccessDenied and
       # /health was Unhealthy for as long as this service has existed.
       Storage__HealthBucket: "dcms-sites"
-      # Sandbox each untrusted build. Each build gets its own docker volume, filled and emptied
-      # with `docker cp`, so no host path is shared (SR2). Without the image the builder refuses
-      # to run (DCMS_BUILD_REQUIRE_SANDBOX) rather than run unsafely.
-      DOCKER_HOST: "tcp://docker-socket-proxy:2375"
-      DCMS_BUILD_SANDBOX_IMAGE: "dcms/site-build-sandbox:latest"
+      # Untrusted builds run in sandbox-runner (SR3): this service holds no Docker API at all.
+      # Without the runner it refuses to build (DCMS_BUILD_REQUIRE_SANDBOX) rather than run
+      # a build unsandboxed.
+      DCMS_SANDBOX_RUNNER_URL: "http://sandbox-runner:8080"
       DCMS_BUILD_REQUIRE_SANDBOX: "true"
-      DCMS_BUILD_NETWORK_BUILD: "none"
     depends_on:
-      docker-socket-proxy:
-        condition: service_started
+      sandbox-runner:
+        condition: service_healthy
     # `default` must stay listed: naming any network replaces the implicit one, and
     # site-builder still needs Postgres, NATS, MinIO and Vault there.
     networks:
       - default
-      - docker-api
+      - sandbox-api
 
-  # Least-privilege Docker API so the site-builder can launch per-build sandbox
-  # containers WITHOUT mounting the raw (root-equivalent) docker socket itself.
-  # Exposes only the container/image/volume operations a build needs; the real
-  # socket is mounted read-only here and nowhere else.
-  docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+  # SR3 (#683): the only container that holds the Docker socket, and it hands nothing of it on.
+  # It replaced tecnativa/docker-socket-proxy, whose CONTAINERS+POST let its client create any
+  # container -- a privileged one mounting the host's / included. This one runs builds of one
+  # fixed profile (Dcms.SandboxRunner/SandboxOptions.cs: image, runtime, read-only, no caps,
+  # network per step, limits, the workspace volume as the only mount); a caller names a step and
+  # a package-manager command. No credentials; reachable on `sandbox-api` only.
+  # Prod-only, like the proxy was: dev builds run unsandboxed (see docker-compose.yml).
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: src/Services/Dcms.SandboxRunner/Dockerfile
     restart: unless-stopped
-    privileged: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     environment:
-      CONTAINERS: "1"
-      IMAGES: "1"
-      NETWORKS: "1"
-      # Each build's /work volume: create, remove, and prune the label-swept leftovers.
-      VOLUMES: "1"
-      VERSION: "1"
-      POST: "1"
-      # Same reason as docker-socket-proxy-ro in the base file: `option httplog` narrates
-      # every proxied request at info, and site-builder polls this one while a build runs.
-      # `warning` keeps denials and backend failures and drops the narration.
-      LOG_LEVEL: "warning"
+      ASPNETCORE_ENVIRONMENT: "Production"
+      DOTNET_ENVIRONMENT: "Production"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://alloy:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      PYROSCOPE_SERVER_ADDRESS: "http://pyroscope:4040"
+      DCMS_BUILD_SANDBOX_IMAGE: "dcms/site-build-sandbox:latest"
+      DCMS_BUILD_NETWORK_BUILD: "none"
+      # scripts/deploy.sh exports runsc when the host has gVisor (installed once with
+      # sudo infra/host/install-gvisor.sh). Without it each step still runs in a scrubbed,
+      # cap-dropped ephemeral container, on the host kernel.
+      DCMS_BUILD_RUNTIME: "${DCMS_BUILD_RUNTIME:-}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # INF-01: this API can create and start containers — CONTAINERS=1 + POST=1 opens the whole
-    # /containers namespace, so any client can run a privileged container that mounts the host.
-    # On the shared network that was every container, including the internet-facing ones. It now
-    # sits alone on `docker-api` with its one client, site-builder, and is unreachable otherwise.
+    # Root inside (the socket is root:docker), but with nothing else: every capability dropped,
+    # no new privileges, a read-only root. The docker CLI writes only its config under /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks:
-      - docker-api
+      - sandbox-api
+
+  # sandbox-runner's OTLP export and profiles cross `sandbox-api`, its only network.
+  alloy:
+    networks:
+      sandbox-api: {}
+  pyroscope:
+    networks:
+      sandbox-api: {}
 
   site-host:
     environment:
@@ -650,8 +675,8 @@ volumes:
   vault-data:
 
 networks:
-  # The write-enabled Docker API's private network (INF-01): docker-socket-proxy and
-  # site-builder only. `internal` — the proxy talks to the daemon over the mounted socket and
-  # needs no route anywhere; image pulls are done by the daemon, not the proxy container.
-  docker-api:
+  # sandbox-runner's only network (INF-01, SR3): site-builder, the runner and the two telemetry
+  # receivers. `internal` -- the runner talks to the daemon over the mounted socket and needs no
+  # route anywhere; image pulls and the install step's network are the daemon's, not its own.
+  sandbox-api:
     internal: true

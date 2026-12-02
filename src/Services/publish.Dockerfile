@@ -18,7 +18,7 @@ COPY packages/site-runtime/src/ packages/site-runtime/src/
 # (WebAssembly SDK) keeps its own full publish.
 RUN set -e; \
     svcs="Identity AdminApi JobsWorker ContentApi MediaWorker EmailWorker ScriptRunner \
-          SiteBuilder SiteHost AiGateway Edge PlatformApi"; \
+          SiteBuilder SiteHost AiGateway Edge PlatformApi SandboxRunner"; \
     dotnet new sln -n services -o /tmp/sln; \
     sln=$(ls /tmp/sln/services.sln*); \
     for p in $svcs; do dotnet sln "$sln" add "src/Services/Dcms.$p/Dcms.$p.csproj"; done; \

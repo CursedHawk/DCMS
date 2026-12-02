@@ -1,0 +1,155 @@
+using System.Globalization;
+using Dcms.Shared.Contracts.Sandbox;
+
+namespace Dcms.SandboxRunner;
+
+/// <summary>
+/// The one sandbox profile, read once from the environment. Everything about the container is
+/// decided here, never by the caller: the caller picks a step and a package-manager command.
+///
+/// Environment variables:
+/// <list type="bullet">
+///   <item><c>DCMS_BUILD_SANDBOX_IMAGE</c> — image that runs the build (node + pnpm/yarn). Required.</item>
+///   <item><c>DCMS_BUILD_RUNTIME</c> — optional container runtime, e.g. <c>runsc</c> (gVisor);
+///     scripts/deploy.sh sets it when the host has gVisor.</item>
+///   <item><c>DCMS_BUILD_NETWORK_INSTALL</c> — docker network for the install step
+///     (default: the daemon default bridge). Install runs <c>--ignore-scripts</c> so no
+///     untrusted code executes even with network.</item>
+///   <item><c>DCMS_BUILD_NETWORK_BUILD</c> — docker network for the build step
+///     (default <c>none</c>): the build executes site code, so it gets no network.</item>
+///   <item><c>DCMS_BUILD_MEM</c> / <c>DCMS_BUILD_CPUS</c> / <c>DCMS_BUILD_PIDS</c> —
+///     per-step limits (defaults 2g / 2 / 512).</item>
+///   <item><c>DCMS_BUILD_REGISTRY</c> — optional npm registry URL for installs.</item>
+/// </list>
+/// Each workspace is a docker volume at /work, filled and emptied with <c>docker cp</c>: no
+/// host path is shared with the sandbox (SR2, #682).
+/// </summary>
+public sealed class SandboxOptions
+{
+    /// <summary>The package managers a step may run.</summary>
+    public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.Ordinal) { "npm", "pnpm", "yarn" };
+
+    public static readonly TimeSpan MaxStepTimeout = TimeSpan.FromMinutes(15);
+
+    public string Image { get; private init; } = "";
+    public string? Runtime { get; private init; }
+    private string? Registry { get; init; }
+    private string? InstallNetwork { get; init; }
+    private string BuildNetwork { get; init; } = "none";
+    private string Memory { get; init; } = "2g";
+    private string Cpus { get; init; } = "2";
+    private string Pids { get; init; } = "512";
+
+    public static SandboxOptions FromEnvironment(Func<string, string?>? lookup = null)
+    {
+        lookup ??= Environment.GetEnvironmentVariable;
+        string? Env(string k) => lookup(k) is { } v && !string.IsNullOrWhiteSpace(v) ? v : null;
+
+        return new SandboxOptions
+        {
+            Image = Env("DCMS_BUILD_SANDBOX_IMAGE")
+                ?? throw new InvalidOperationException("DCMS_BUILD_SANDBOX_IMAGE is not set: sandbox-runner has nothing to run builds in."),
+            Runtime = Env("DCMS_BUILD_RUNTIME"),
+            Registry = Env("DCMS_BUILD_REGISTRY"),
+            InstallNetwork = Env("DCMS_BUILD_NETWORK_INSTALL"),
+            BuildNetwork = Env("DCMS_BUILD_NETWORK_BUILD") ?? "none",
+            Memory = Env("DCMS_BUILD_MEM") ?? "2g",
+            Cpus = Env("DCMS_BUILD_CPUS") ?? "2",
+            Pids = Env("DCMS_BUILD_PIDS") ?? "512",
+        };
+    }
+
+    /// <summary>
+    /// The <c>docker run …</c> argument vector for one step: a locked-down, ephemeral container
+    /// with the workspace volume at /work. The command runs under <c>timeout</c> inside the
+    /// container too, so it ends even if this service dies mid-step.
+    /// </summary>
+    public IReadOnlyList<string> RunArgv(SandboxStep step, string id, IReadOnlyList<string> command, TimeSpan timeout)
+    {
+        var install = step == SandboxStep.Install;
+        var argv = new List<string>
+        {
+            "run", "--rm", "--init",
+            // REL-01: named and labelled, so a step that outlives its timeout can be removed by
+            // name and anything left behind is found by the workspace sweep.
+            "--name", ContainerName(id),
+            "--label", Label,
+            "--stop-timeout", "5",
+            "--network", install ? (InstallNetwork ?? "bridge") : BuildNetwork,
+            "--read-only",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
+            "--memory", Memory,
+            "--cpus", Cpus,
+            "--pids-limit", Pids,
+            "-v", $"{VolumeName(id)}:/work",
+            "-w", "/work",
+        };
+        if (Runtime is not null)
+        {
+            argv.AddRange(["--runtime", Runtime]);
+        }
+        // The only environment a build sees: no secret could be handed in even by mistake.
+        // HOME is the (discarded) workspace, where package managers keep cache and state.
+        foreach (var (k, v) in BuildEnv(install))
+        {
+            argv.AddRange(["-e", $"{k}={v}"]);
+        }
+        argv.Add(Image);
+        // A minute past the runner's own limit, which reports the timeout when it is alive.
+        argv.AddRange(["timeout", "-s", "KILL", ((int)timeout.TotalSeconds + 60).ToString(CultureInfo.InvariantCulture)]);
+        argv.AddRange(command);
+        return argv;
+    }
+
+    private IEnumerable<KeyValuePair<string, string>> BuildEnv(bool install)
+    {
+        yield return new("HOME", "/work");
+        yield return new("CI", "1");
+        yield return new("npm_config_audit", "false");
+        yield return new("npm_config_fund", "false");
+        yield return new("npm_config_update_notifier", "false");
+        yield return new("ADBLOCK", "1");
+        yield return new("DISABLE_OPENCOLLECTIVE", "1");
+        // The registry is only consulted while installing; the build runs offline.
+        if (install && Registry is not null)
+        {
+            yield return new("npm_config_registry", Registry);
+        }
+    }
+
+    /// <summary>Why a step request is refused, or null. The command is the only free input: it runs
+    /// inside the sandbox, after the image name, so it can name no docker option.</summary>
+    public static string? Invalid(SandboxRunRequest run)
+    {
+        if (!Enum.IsDefined(run.Step))
+        {
+            return "Unknown step.";
+        }
+        if (run.Command is not { Count: > 0 and <= 32 } || !Commands.Contains(run.Command[0]))
+        {
+            return $"A step runs one of: {string.Join(", ", Commands)}.";
+        }
+        if (run.Command.Any(a => a is null || a.Length > 512 || a.Contains('\0')))
+        {
+            return "A command argument is missing, too long or holds a NUL.";
+        }
+        if (run.TimeoutSeconds < 1 || run.TimeoutSeconds > MaxStepTimeout.TotalSeconds)
+        {
+            return $"timeoutSeconds must be 1 to {MaxStepTimeout.TotalSeconds}.";
+        }
+        return null;
+    }
+
+    public const string Label = "dcms.build=1";
+
+    /// <summary>A step's container. One step runs at a time per workspace.</summary>
+    public static string ContainerName(string id) => "dcms-build-" + id;
+
+    public static string VolumeName(string id) => ContainerName(id);
+
+    /// <summary>Created, never started: it holds the volume (so the sweep cannot prune it while the
+    /// workspace lives) and is what the tree is copied into and dist/ out of.</summary>
+    public static string HolderName(string id) => ContainerName(id) + "-io";
+}

@@ -3,8 +3,9 @@ using System.Formats.Tar;
 namespace Dcms.SiteBuilder;
 
 /// <summary>
-/// The work tree enters the sandbox as a tar stream and dist/ leaves it as one (both through
-/// <c>docker cp</c>), so the sandbox shares no host path with this service (SR2, #682).
+/// The work tree goes to sandbox-runner as a tar stream and dist/ comes back as one, so the
+/// sandbox shares no host path with this service (SR2, #682). The runner re-writes what it is
+/// given (ownership, modes, plain files only); this side reads back only plain files.
 /// </summary>
 public static class SandboxTar
 {

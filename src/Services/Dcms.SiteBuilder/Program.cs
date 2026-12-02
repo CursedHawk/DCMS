@@ -30,6 +30,12 @@ builder.Services.AddDcmsSitesData(builder.Configuration);
 builder.Services.AddNullTenantContext();
 builder.Services.AddSingleton<StaticSiteAssembler>();
 builder.Services.AddSingleton<ReactAppBuilder>();
+// No timeout of its own: a step may run for up to 10 minutes, bounded by the runner and per call.
+builder.Services.AddHttpClient(SandboxRunnerClient.Name, http =>
+{
+    http.BaseAddress = SandboxRunnerClient.BaseAddress;
+    http.Timeout = Timeout.InfiniteTimeSpan;
+});
 // One consumer per queue lane, so an expensive build can never be in front of a cheap one.
 // See SiteBuildLane: the lanes are the policy, and this loop is the whole of the wiring.
 foreach (var lane in SiteBuildLane.All())

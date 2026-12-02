@@ -166,8 +166,8 @@ public class ObservabilityConfigTests
     }
 
     [Theory]
+    // The prod file had the write-enabled proxy until sandbox-runner replaced it (SR3).
     [InlineData("docker-compose.yml")]
-    [InlineData("docker-compose.prod.yml")]
     public void The_docker_socket_proxy_does_not_narrate_every_request(string composeFile)
     {
         var compose = File.ReadAllText(Path.Combine(RepoRoot(), composeFile));

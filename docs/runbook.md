@@ -212,16 +212,19 @@ stub test; Transit and live model calls run against real infra/keys.
 Builds are isolated so a malicious site cannot reach platform secrets or other
 tenants (see [[git-integration-progress]]):
 
-- **Isolation:** each build phase runs as `docker run --rm` on the host daemon via
-  a `docker-socket-proxy` (the builder never mounts the raw socket), with
-  `--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only`, per-build
-  cpu/memory/pids limits, and — for the build phase — `--network none`. On a host
-  where `sudo infra/host/install-gvisor.sh` has been run once, `scripts/deploy.sh`
-  finds the `runsc` runtime and every build runs on gVisor (kernel-level isolation);
-  without it the deploy warns and builds run on runc. Kanban epic #680 replaces the
-  socket proxy altogether.
-- **Env scrub:** the build process inherits *no* platform env — `ReactAppBuilder`
-  clears `ProcessStartInfo.Environment` and passes only PATH/HOME/CI/npm_config_*.
+- **Isolation:** site-builder holds no Docker API. Each build is a workspace in
+  `sandbox-runner` (SR3, #683), the only container with the Docker socket: a docker volume at
+  `/work` (the tree goes in and `dist/` comes out by `docker cp`, so no host path is shared),
+  and each phase is a `docker run --rm` of one fixed profile -- `--cap-drop ALL`,
+  `--security-opt no-new-privileges`, `--read-only`, cpu/memory/pids limits, `--network none`
+  for the build phase. A caller names only the phase and a `npm`/`pnpm`/`yarn` command. On a
+  host where `sudo infra/host/install-gvisor.sh` has been run once, `scripts/deploy.sh` finds
+  the `runsc` runtime and every phase runs on gVisor; without it the deploy warns and phases
+  run on runc. Leftover workspaces (a runner that died mid-build) are swept by label at the
+  next build.
+- **Env scrub:** a build sees only the environment `SandboxOptions` sets (HOME, CI,
+  npm_config_*), never a platform variable; the dev (unsandboxed) path clears
+  `ProcessStartInfo.Environment` the same way.
 - **Least privilege:** site-builder no longer gets `*service-env`/`*prod-env`. It
   uses a Postgres role scoped to the `sites` schema (`dcms_sitebuilder`,
   `infra/postgres/init/02-service-roles.sh`) and a MinIO service account scoped to

@@ -660,10 +660,10 @@ services:
       Storage__Endpoint: "minio:9000"
       Storage__AccessKey: "dcms-sitebuilder"
       Storage__SecretKey: "dcms-sitebuilder-dev"
-      # Dev builds run unsandboxed (no gVisor/socket-proxy locally) but still with a
-      # fully scrubbed env and --ignore-scripts. Production (prod + vps overlays)
-      # sets DCMS_BUILD_SANDBOX_IMAGE + DCMS_BUILD_REQUIRE_SANDBOX so every build
-      # runs in an isolated, no-network, cap-dropped ephemeral container instead.
+      # Dev builds run unsandboxed (no sandbox-runner locally) but still with a
+      # fully scrubbed env and --ignore-scripts. Production (prod overlay) sets
+      # DCMS_SANDBOX_RUNNER_URL + DCMS_BUILD_REQUIRE_SANDBOX so every build runs in
+      # sandbox-runner's isolated, cap-dropped ephemeral containers instead.
     # Container-wide ceiling; per-build limits are applied to each sandbox container.
     mem_limit: 2g
     cpus: 2.0
@@ -672,7 +672,7 @@ services:
   # Image-only build: the ephemeral sandbox that untrusted Mode B builds run inside
   # (node + pnpm/yarn, non-root). It is never started as a long-running service (the
   # profile keeps it out of `up`); it exists so `docker compose` builds and tags the
-  # image the site-builder launches throwaway containers from. Build it during deploy:
+  # image sandbox-runner launches throwaway containers from. Build it during deploy:
   #   docker compose --profile sandbox build site-build-sandbox
   site-build-sandbox:
     profiles: ["sandbox"]

@@ -31,7 +31,7 @@ OUT="${3:-docker-compose.images.yml}"
 # the migration jobs run the admin-api and identity images with --migrate-only, so pinning
 # them to anything else would migrate with different code than the services run.
 #
-# site-build-sandbox is here even though compose never starts it: site-builder launches it
+# site-build-sandbox is here even though compose never starts it: sandbox-runner launches it
 # with `docker run` against the shared daemon, so it has to be present on the host. See the
 # sandbox step in scripts/deploy.sh.
 SERVICES="
@@ -45,6 +45,7 @@ media-worker:media-worker
 email-worker:email-worker
 script-runner:script-runner
 site-builder:site-builder
+sandbox-runner:sandbox-runner
 site-build-sandbox:site-build-sandbox
 site-host:site-host
 ai-gateway:ai-gateway
