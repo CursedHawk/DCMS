@@ -269,13 +269,13 @@ public static class DcmsHostingExtensions
         return app.Use(async (context, next) =>
         {
             var headers = context.Response.Headers;
-            headers["X-Content-Type-Options"] = "nosniff";
-            headers["X-Frame-Options"] = "DENY";
+            headers.XContentTypeOptions = "nosniff";
+            headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
             headers["X-Permitted-Cross-Domain-Policies"] = "none";
             if (!string.IsNullOrWhiteSpace(csp))
             {
-                headers["Content-Security-Policy"] = csp;
+                headers.ContentSecurityPolicy = csp;
             }
             await next();
         });

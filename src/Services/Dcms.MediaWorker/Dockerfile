@@ -17,10 +17,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends binutils && apt
     && mkdir /pyroscope && tar -xzf /tmp/pyroscope.tar.gz -C /pyroscope \
     && strip --strip-unneeded /pyroscope/Pyroscope.Profiler.Native.so
 
+# Static ffmpeg/ffprobe, pinned by digest: Ubuntu's ffmpeg (6.1.1) gets no security updates,
+# and this decodes untrusted uploads. A bump is a digest change here, in a commit.
+FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
+
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0 AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg curl \
+    && apt-get install -y --no-install-recommends curl \
     && apt-get clean
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 # Loaded into the CLR at startup; pushes to PYROSCOPE_SERVER_ADDRESS (x-otel-env in compose).
 # Kill switch without a rebuild: CORECLR_ENABLE_PROFILING=0 in the service's environment.
 COPY --from=pyroscope /pyroscope/Pyroscope.Profiler.Native.so /pyroscope/Pyroscope.Linux.ApiWrapper.x64.so /opt/pyroscope/

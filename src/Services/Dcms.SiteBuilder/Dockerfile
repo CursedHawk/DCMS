@@ -23,7 +23,7 @@ FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0 
 # container (see sandbox.Dockerfile) that this service launches over a restricted
 # Docker API (docker-socket-proxy). So the builder image only needs the `docker`
 # CLI to start those sandboxes — never a package manager or the untrusted code.
-ARG DOCKER_CLI_VERSION=27.5.1
+ARG DOCKER_CLI_VERSION=29.10.1
 # curl is kept: the compose healthcheck (x-service-defaults) probes /health/live with it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \

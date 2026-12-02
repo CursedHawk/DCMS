@@ -444,6 +444,4 @@ app.MapRealmSsoEndpoints();
 app.MapRealmAdminEndpoints();
 app.MapRealmDirectoryEndpoints();
 app.MapGet("/", () => Results.Ok(new { service = "identity" }));
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

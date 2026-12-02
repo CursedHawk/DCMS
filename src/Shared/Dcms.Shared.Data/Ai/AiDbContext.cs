@@ -176,7 +176,7 @@ public sealed class AiDbContextFactory : IDesignTimeDbContextFactory<AiDbContext
     {
         var options = new DbContextOptionsBuilder<AiDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", AiDbContext.Schema))
             .Options;
         return new AiDbContext(options);

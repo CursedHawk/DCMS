@@ -86,7 +86,7 @@ public sealed class SiteArtifactCache : IDisposable
 
     private async Task<Entry> BufferAsync(IObjectStorage storage, string bucket, string cacheKey, Entry entry, CancellationToken ct)
     {
-        if (!_fills.Wait(0))
+        if (!_fills.Wait(0, ct))
         {
             Store(cacheKey, entry);   // the resolution alone is still worth keeping
             return entry;

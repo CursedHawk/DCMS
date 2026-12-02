@@ -348,7 +348,7 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
                   type="button"
                   className="dcms-button dcms-button-ghost dcms-button-sm"
                   onClick={() => {
-                    if (window.confirm(`Delete the view “${current.name}”?`)) send('DELETE', `${base}/views/${tableName}/${current.id}`).then(() => loadViews(null));
+                    if (window.confirm(`Delete the view “${current.name}”?`)) send('DELETE', `${base}/views/${tableName}/${current.id}`).then(() => loadViews(null), () => {}); // send already told the visitor
                   }}
                 >
                   Delete

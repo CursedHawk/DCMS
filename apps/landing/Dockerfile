@@ -11,6 +11,8 @@ COPY samples/ samples/
 RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/landing build
 
 FROM nginx:alpine AS runtime
+# The tag trails Alpine security fixes (zlib, libxml2) by weeks; take them at build time.
+RUN apk upgrade --no-cache
 COPY apps/landing/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/landing/dist /usr/share/nginx/html
 EXPOSE 80

@@ -24,6 +24,4 @@ app.UseDcmsProblemDetails();
 
 app.MapDcmsDefaultEndpoints();
 app.MapGet("/", () => Results.Ok(new { service = "email-worker" }));
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

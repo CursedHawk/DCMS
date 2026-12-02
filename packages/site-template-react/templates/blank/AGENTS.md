@@ -17,7 +17,7 @@ Read this before changing anything. It is short on purpose.
 
 - **Show content**: `const posts = useApi(() => api.content(c.instance, c.contentType).list(), [])`
   with `c` from `collections` — or the typed accessor listed in API.md.
-- **Several pages**: add `react-router` 7.13.0 (already in the preview palette); put routes in
+- **Several pages**: add `react-router` 7.18.5 (already in the preview palette); put routes in
   `src/routes.tsx` and pages in `src/pages/`, so the project reads like the other DCMS templates.
 - **Split the page up**: components in `src/components/`, one per file.
 

@@ -100,7 +100,7 @@ export function useStoredWidth(
   const [width, setWidth] = useState<number>(() => {
     try {
       const raw = localStorage.getItem(key);
-      const n = raw != null ? Number(raw) : NaN;
+      const n = raw != null ? Number(raw) : Number.NaN;
       return Number.isFinite(n) ? clamp(n, min, max) : initial;
     } catch {
       return initial;

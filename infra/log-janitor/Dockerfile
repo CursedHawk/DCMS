@@ -5,6 +5,8 @@
 # always passes `.` as the context, so a Dockerfile expecting its own directory would work in
 # compose and fail in CI.
 FROM python:3.13-alpine
+# The tag trails Alpine security fixes (zlib) by weeks; take them at build time.
+RUN apk upgrade --no-cache
 COPY infra/log-janitor/janitor.py /janitor.py
 # Runs as root, unavoidably: the json log files are root-owned and truncating one needs write
 # permission on it. Every other privilege is dropped in compose (cap_drop: ALL, no-new-privileges,

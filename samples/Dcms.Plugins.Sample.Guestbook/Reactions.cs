@@ -67,7 +67,7 @@ internal static class BlockedWords
 
     public static string Mask(string text, IReadOnlyList<string> words) =>
         words.Aggregate(text, (current, word) =>
-            Regex.Replace(current, Regex.Escape(word), m => new string('*', m.Length), RegexOptions.IgnoreCase));
+            Regex.Replace(current, Regex.Escape(word), m => new string('*', m.Length), RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)));
 }
 
 /// <summary>Our own event: tells moderators when an entry waits for them (admin bell, by permission).</summary>

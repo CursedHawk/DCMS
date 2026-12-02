@@ -280,7 +280,7 @@ function itemsFor(rows: ContentRow[], binding: { propPath: string; query: Record
 /** The instant delivery sorts on, falling back to the last edit for a draft. */
 function when(row: ContentRow): number {
   const stamp = row.publishedAt ?? row.updatedAt;
-  const value = stamp ? Date.parse(stamp) : NaN;
+  const value = stamp ? Date.parse(stamp) : Number.NaN;
   return Number.isNaN(value) ? 0 : value;
 }
 

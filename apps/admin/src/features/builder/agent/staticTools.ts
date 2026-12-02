@@ -82,7 +82,7 @@ export function checkStaticSite(files: Readonly<Record<string, string>>): Static
   const manifest = result.data;
   const htmlSlugs = new Set(
     Object.keys(files)
-      .map(slugFromPageHtmlPath)
+      .map((p) => slugFromPageHtmlPath(p))
       .filter((slug): slug is string => slug !== null),
   );
 

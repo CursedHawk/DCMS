@@ -30,6 +30,8 @@ public sealed record GeneratedFiles(IReadOnlyDictionary<string, string> Files, s
 /// </summary>
 public static class GeneratedLayer
 {
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
     public const string ManifestPath = "src/api/manifest.json";
     public const string OpenApiPath = "openapi.json";
 
@@ -68,7 +70,7 @@ public static class GeneratedLayer
             fingerprint,
             files = files.Keys.Append(ManifestPath).Order(StringComparer.Ordinal).ToArray(),
         };
-        files[ManifestPath] = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        files[ManifestPath] = JsonSerializer.Serialize(manifest, Indented) + "\n";
 
         return new GeneratedFiles(files, fingerprint);
     }

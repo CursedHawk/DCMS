@@ -352,9 +352,7 @@ app.MapGet("/api/admin/ai/ping", async (
 }).RequireAuthorization()
           .NotForCli("A service-to-service self check of the AI gateway token.");
 
-app.Run();
-
-public partial class Program;
+await app.RunAsync();
 
 /// <summary>Scope names requested for outbound service calls.</summary>
 file static class DcmsScopes

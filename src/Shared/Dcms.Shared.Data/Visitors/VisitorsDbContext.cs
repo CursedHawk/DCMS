@@ -121,7 +121,7 @@ public sealed class VisitorsDbContextFactory : IDesignTimeDbContextFactory<Visit
     {
         var options = new DbContextOptionsBuilder<VisitorsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", VisitorsDbContext.Schema))
             .Options;
         return new VisitorsDbContext(options).WithTenant(new NullTenantContext());

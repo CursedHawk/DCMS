@@ -388,7 +388,7 @@ public sealed class SitePublishConsumer(
             {
                 continue;
             }
-            await using var es = entry.Open();
+            await using var es = await entry.OpenAsync(ct);
             using var buffer = new MemoryStream();
             await es.CopyToAsync(buffer, ct);
             buffer.Position = 0;

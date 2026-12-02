@@ -133,7 +133,7 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store)
             foreach (var entry in libs[best].Where(e => !framework.Contains(Path.GetFileNameWithoutExtension(e.Name))))
             {
                 if ((total += entry.Length) > 16L * 1024 * 1024) return assemblies;
-                await using var stream = entry.Open();
+                await using var stream = await entry.OpenAsync(ct);
                 using var copy = new MemoryStream();
                 await stream.CopyToAsync(copy, ct);
                 assemblies.Add(Convert.ToBase64String(copy.ToArray()));
@@ -152,7 +152,6 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store)
         var manifest = (files.TryGetValue(NpmLock.Manifest, out var text) ? Parse(text) as JsonObject : null)
                        ?? new JsonObject { ["name"] = "functions", ["private"] = true };
         var dependencies = manifest["dependencies"] as JsonObject ?? new JsonObject();
-        manifest["dependencies"] = dependencies;
         if (remove)
         {
             dependencies.Remove(name);

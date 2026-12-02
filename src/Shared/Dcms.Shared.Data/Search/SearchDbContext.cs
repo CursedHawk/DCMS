@@ -103,7 +103,7 @@ public sealed class SearchDbContextFactory : Microsoft.EntityFrameworkCore.Desig
     {
         var options = new DbContextOptionsBuilder<SearchDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", SearchDbContext.Schema))
             .Options;
         return new SearchDbContext(options).WithTenant(new NullTenantContext());

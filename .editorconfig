@@ -20,6 +20,8 @@ csharp_style_var_elsewhere = true:suggestion
 csharp_prefer_braces = true:warning
 dotnet_style_require_accessibility_modifiers = always:warning
 dotnet_diagnostic.CA2007.severity = none
+# Log arguments here are field reads and counts; an IsEnabled guard around each would cost more to read than it saves.
+dotnet_diagnostic.CA1873.severity = none
 
 [*.{csproj,props,targets}]
 indent_size = 2

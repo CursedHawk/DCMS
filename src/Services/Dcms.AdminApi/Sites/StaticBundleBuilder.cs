@@ -72,7 +72,7 @@ public static class StaticBundleBuilder
                     {
                         throw new StaticBundleException($"File '{entry.FullName}' exceeds the per-file limit.");
                     }
-                    await using var es = entry.Open();
+                    await using var es = await entry.OpenAsync(ct);
                     using var buffer = new MemoryStream();
                     await es.CopyToAsync(buffer, ct);
                     Add(entry.FullName, buffer.ToArray());

@@ -434,7 +434,7 @@ public sealed class AppsDbContextFactory : IDesignTimeDbContextFactory<AppsDbCon
     {
         var options = new DbContextOptionsBuilder<AppsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", AppsDbContext.Schema))
             .Options;
         return new AppsDbContext(options).WithTenant(new NullTenantContext());

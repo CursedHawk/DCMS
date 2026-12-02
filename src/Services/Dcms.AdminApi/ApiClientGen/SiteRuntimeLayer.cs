@@ -20,6 +20,8 @@ namespace Dcms.AdminApi.ApiClientGen;
 /// </summary>
 public static class SiteRuntimeLayer
 {
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
     public const string Root = "src/dcms/runtime/";
     public const string ManifestPath = Root + "manifest.json";
     private const string Prefix = "Dcms.AdminApi.SiteRuntime/";
@@ -48,7 +50,7 @@ public static class SiteRuntimeLayer
             fingerprint,
             files = files.Keys.Append(ManifestPath).Order(StringComparer.Ordinal).ToArray(),
         };
-        files[ManifestPath] = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        files[ManifestPath] = JsonSerializer.Serialize(manifest, Indented) + "\n";
         return new GeneratedFiles(files, fingerprint);
     }
 }

@@ -19,9 +19,9 @@
   },
   "devDependencies": {
     "@types/react": "^19",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "monaco-editor": "^0.52",
     "typescript": "^5",
-    "vitest": "^4"
+    "vitest": "^4.1.12"
   }
 }

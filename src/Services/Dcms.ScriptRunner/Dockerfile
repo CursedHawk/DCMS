@@ -14,7 +14,7 @@ RUN dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CShar
 # Deno runs the flow scripts (ADR 0025). Pinned by digest: a Deno upgrade is a security
 # upgrade -- its permission checks are the sandbox -- so it happens on purpose, in a commit,
 # with the escape probes in ScriptRunnerTests passing on the new version.
-FROM denoland/deno:bin-2.5.4@sha256:d47e6b0d14e183ff4d2d7eae113df77855ff019cdfac3f2873af0f0be927aa68 AS deno
+FROM denoland/deno:bin-2.9.8@sha256:b507583d3c68ba69f3ed2ce5969ae5b8b70f43421c781279c7aea06435263543 AS deno
 
 # esbuild bundles each function at deploy time (ADR 0029); it never runs tenant code. The
 # platform binary from npm, pinned by version and checksum and kept in step with the repo's

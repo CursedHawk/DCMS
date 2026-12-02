@@ -106,7 +106,7 @@ public sealed class FormsDbContextFactory : IDesignTimeDbContextFactory<FormsDbC
     {
         var options = new DbContextOptionsBuilder<FormsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", FormsDbContext.Schema))
             .Options;
         return new FormsDbContext(options).WithTenant(new NullTenantContext());

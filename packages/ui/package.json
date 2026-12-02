@@ -33,7 +33,7 @@
     "@radix-ui/react-tabs": "^1",
     "@radix-ui/react-tooltip": "^1",
     "clsx": "^2",
-    "i18next": "^25",
+    "i18next": "^26",
     "lucide-react": "^0.469",
     "react-i18next": "^15",
     "sonner": "^2",
@@ -51,9 +51,9 @@
     "@testing-library/user-event": "^14",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "jsdom": "^26",
     "typescript": "^5",
-    "vitest": "^4"
+    "vitest": "^4.1.12"
   }
 }

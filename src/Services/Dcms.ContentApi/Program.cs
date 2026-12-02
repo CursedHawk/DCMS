@@ -169,6 +169,4 @@ app.MapConnectionDelivery();
 app.MapMediaDelivery();
 app.MapOpenApi();
 app.MapGet("/", () => Results.Ok(new { service = "content-api" }));
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

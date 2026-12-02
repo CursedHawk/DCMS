@@ -55,7 +55,7 @@ public static class UserAgentFacts
 
     private static readonly Regex BotPattern = new(
         @"bot|crawler|spider|crawling|slurp|facebookexternalhit|preview|monitor|curl|wget|python-requests|headless",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     public static RequestFacts Parse(string? userAgent, string? country)
     {

@@ -116,7 +116,7 @@ public static class NavigationEndpoints
     /// <summary><c>galleryImage</c> → "Gallery Image", as the console names a content type.</summary>
     public static string Humanize(string name)
     {
-        var spaced = Regex.Replace(Regex.Replace(name, "[_-]+", " "), "([a-z0-9])([A-Z])", "$1 $2").Trim();
+        var spaced = Regex.Replace(Regex.Replace(name, "[_-]+", " ", RegexOptions.None, TimeSpan.FromSeconds(1)), "([a-z0-9])([A-Z])", "$1 $2", RegexOptions.None, TimeSpan.FromSeconds(1)).Trim();
         return spaced.Length == 0 ? spaced : char.ToUpperInvariant(spaced[0]) + spaced[1..];
     }
 

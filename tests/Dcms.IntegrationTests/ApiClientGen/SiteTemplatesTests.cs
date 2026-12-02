@@ -107,7 +107,7 @@ public partial class SiteTemplatesTests
         // Only what ships: the runtime's tests stay in the workspace.
         Assert.DoesNotContain(files.Keys, p => p.StartsWith(SiteRuntimeLayer.Root, StringComparison.Ordinal) && p.Contains(".test."));
         // The scaffold's own template typecheck lists react-router at the version the runtime is built against.
-        Assert.Contains("\"react-router\": \"7.18.2\"", files["package.json"]);
+        Assert.Contains("\"react-router\": \"7.18.5\"", files["package.json"]);
         Assert.Contains("dcmsRoutes", files["vite.config.ts"]);
         Assert.Contains("dcms/pages", files["AGENTS.md"]);
     }

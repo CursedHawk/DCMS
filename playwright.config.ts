@@ -36,9 +36,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   // One worker on CI: this box is 4 cores and two Vite dev servers already hold two of them.
   workers: process.env.CI ? 1 : 2,
-  reporter: process.env.CI
-    ? [['list'], ['html', { open: 'never' }]]
-    : [['list'], ['html', { open: 'never' }]],
+  reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     trace: 'on-first-retry',
     // Every fixture answers instantly, so a slow action means something is actually wrong.

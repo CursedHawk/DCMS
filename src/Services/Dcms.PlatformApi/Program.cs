@@ -183,6 +183,4 @@ app.MapHub<PlatformHub>("/api/platform/hub/console")
                + "tags, and every refetch they cause is an ordinary audited request.");
 app.MapGet("/", () => Results.Ok(new { service = "platform-api" }));
 
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

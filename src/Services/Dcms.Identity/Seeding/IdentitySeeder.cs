@@ -443,10 +443,14 @@ public sealed class IdentitySeeder(
         // `invalid_client`, on a sign-in that worked yesterday, for a value nobody can read back
         // to compare. Now the configured value is simply what is stored, every time.
         await manager.UpdateAsync(existing, secret, ct);
-        logger.LogInformation(
-            urisChanged || scopesChanged
-                ? "Updated edge OIDC client redirect URIs, scopes and secret from configuration."
-                : "Edge OIDC client secret converged from configuration.");
+        if (urisChanged || scopesChanged)
+        {
+            logger.LogInformation("Updated edge OIDC client redirect URIs, scopes and secret from configuration.");
+        }
+        else
+        {
+            logger.LogInformation("Edge OIDC client secret converged from configuration.");
+        }
     }
 
     /// <summary>

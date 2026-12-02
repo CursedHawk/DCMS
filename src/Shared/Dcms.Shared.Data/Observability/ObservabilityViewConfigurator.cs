@@ -162,7 +162,11 @@ public static class ObservabilityViewConfigurator
     {
         // rls: pg_roles is the catalogue, not a policed table; no tenant to tell it.
         await using var command = context.Database.GetDbConnection().CreateCommand();
-        command.CommandText = $"SELECT 1 FROM pg_roles WHERE rolname = '{role}'";
+        command.CommandText = "SELECT 1 FROM pg_roles WHERE rolname = @role";
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "role";
+        parameter.Value = role;
+        command.Parameters.Add(parameter);
 
         var opened = false;
         if (command.Connection!.State != System.Data.ConnectionState.Open)

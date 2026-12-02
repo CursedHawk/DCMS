@@ -25,7 +25,7 @@ function waitForJob(jobId: string, signal?: AbortSignal): Promise<void> {
     queryFn: () => api.get<JobDetail>(`/admin/jobs/${jobId}`),
   });
   return new Promise((resolve, reject) => {
-    const finish = (error?: unknown) => {
+    const finish = (error?: Error) => {
       unsubscribe();
       clearInterval(recheck);
       clearTimeout(limit);

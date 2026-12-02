@@ -55,7 +55,7 @@ public sealed class VideoTranscoder
         WriteMasterPlaylist(hlsDir, produced);
 
         var poster = Path.Combine(workDir, "poster.jpg");
-        await FFMpeg.SnapshotAsync(inputFile, poster, captureTime: TimeSpan.FromSeconds(1));
+        await FFMpeg.SnapshotAsync(inputFile, poster, captureTime: TimeSpan.FromSeconds(1), cancellationToken: ct);
 
         var files = Directory.GetFiles(hlsDir)
             .Select(p => new HlsFile(Path.GetFileName(p), p, ContentTypeFor(p)))

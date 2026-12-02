@@ -13,7 +13,7 @@
     "@dcms/plugin-ui": "workspace:*",
     "@dcms/ui": "workspace:*",
     "@tanstack/react-query": "^5",
-    "i18next": "^25",
+    "i18next": "^26",
     "lucide-react": "^0.469",
     "react": "^19",
     "react-i18next": "^15",
@@ -21,8 +21,8 @@
   },
   "devDependencies": {
     "@types/react": "^19",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "typescript": "^5",
-    "vitest": "^4"
+    "vitest": "^4.1.12"
   }
 }

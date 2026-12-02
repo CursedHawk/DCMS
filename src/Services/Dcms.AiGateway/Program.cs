@@ -63,6 +63,4 @@ app.MapGet("/", () => Results.Ok(new { service = "ai-gateway" }));
 app.MapGet("/internal/ping", () => Results.Ok(new { service = "ai-gateway", pong = true }))
     .RequireAuthorization();
 
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

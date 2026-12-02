@@ -247,7 +247,7 @@ public sealed class JobsDbContextFactory : IDesignTimeDbContextFactory<JobsDbCon
     {
         var options = new DbContextOptionsBuilder<JobsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", JobsDbContext.Schema))
             .Options;
         return new JobsDbContext(options).WithTenant(new NullTenantContext());

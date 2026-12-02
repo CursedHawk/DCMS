@@ -56,7 +56,7 @@ export function PagesPanel() {
   const [adding, setAdding] = useState(false);
 
   const pages = useMemo(
-    () => Object.keys(files).map(pageIdFromPath).filter((id): id is string => id !== null),
+    () => Object.keys(files).map((p) => pageIdFromPath(p)).filter((id): id is string => id !== null),
     [files],
   );
   const routed = new Set(app?.routes.map((r) => r.page));

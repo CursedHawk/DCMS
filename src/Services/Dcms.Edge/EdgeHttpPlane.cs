@@ -112,7 +112,7 @@ public static class EdgeHttpPlane
         {
             if (context.Request.IsHttps)
             {
-                context.Response.Headers["Strict-Transport-Security"] = $"max-age={maxAge}";
+                context.Response.Headers.StrictTransportSecurity = $"max-age={maxAge}";
             }
             await next();
         });

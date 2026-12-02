@@ -15,6 +15,8 @@ COPY samples/ samples/
 RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/platform build
 
 FROM nginx:alpine AS runtime
+# The tag trails Alpine security fixes (zlib, libxml2) by weeks; take them at build time.
+RUN apk upgrade --no-cache
 COPY apps/platform/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/platform/dist /usr/share/nginx/html
 COPY apps/platform/docker-entrypoint.sh /docker-entrypoint.d/00-dcms-runtime-config.sh

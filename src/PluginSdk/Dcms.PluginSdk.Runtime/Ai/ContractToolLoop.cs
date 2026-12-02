@@ -158,7 +158,7 @@ public static class ContractToolLoop
             }
             sb.Append(char.IsAsciiLetterOrDigit(c) || c == '-' ? char.ToLowerInvariant(c) : '_');
         }
-        var name = System.Text.RegularExpressions.Regex.Replace(sb.ToString(), "_+", "_").Trim('_');
+        var name = System.Text.RegularExpressions.Regex.Replace(sb.ToString(), "_+", "_", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)).Trim('_');
         return name.Length > 64 ? name[..64] : name;
     }
 }

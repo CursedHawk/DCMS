@@ -130,6 +130,6 @@ public sealed class UserApiAccess : IPluginRequestGate
         http.Response.StatusCode = status;
         http.Response.Headers.CacheControl = "no-store";
         return http.Response.WriteAsJsonAsync(new { type = "about:blank", title, status, error, signInUrl = SignInPath },
-            options: null, contentType: "application/problem+json");
+            options: null, contentType: "application/problem+json", cancellationToken: http.RequestAborted);
     }
 }

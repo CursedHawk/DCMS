@@ -27,7 +27,7 @@ function parseHex(hex: string): Rgb | null {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return null;
   const h = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join('') : m[1]!;
-  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as Rgb;
+  return [0, 2, 4].map((i) => Number.parseInt(h.slice(i, i + 2), 16)) as Rgb;
 }
 
 const toHex = (rgb: Rgb) => `#${rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
@@ -62,7 +62,7 @@ function family(hex: string): { base: string; strong: string; soft: string; cont
 
 /** Every length in a value, multiplied: "1rem 2.5rem" × 1.2 → "1.2rem 3rem". */
 function scaleLengths(value: string, by: number): string {
-  return value.replace(/(-?\d*\.?\d+)(rem|em|px)\b/g, (_, n: string, unit: string) => `${+(parseFloat(n) * by).toFixed(3)}${unit}`);
+  return value.replace(/(-?\d*\.?\d+)(rem|em|px)\b/g, (_, n: string, unit: string) => `${+(Number.parseFloat(n) * by).toFixed(3)}${unit}`);
 }
 
 /** Every alpha in a shadow, multiplied: how strong it is, not where it falls. */
@@ -70,7 +70,7 @@ function scaleAlpha(value: string, by: number): string {
   if (by === 0) return 'none';
   return value.replace(/\/\s*(\d*\.?\d+)(%?)\s*\)/g, (_, n: string, pct: string) => {
     const max = pct ? 100 : 1;
-    return `/ ${+Math.min(max, parseFloat(n) * by).toFixed(3)}${pct})`;
+    return `/ ${+Math.min(max, Number.parseFloat(n) * by).toFixed(3)}${pct})`;
   });
 }
 

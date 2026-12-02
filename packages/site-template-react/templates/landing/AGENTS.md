@@ -22,7 +22,7 @@ Read this before changing anything. It is short on purpose.
 - **The contact form** submits the tenant's first form in `forms` (`api.submitForm`) and shows
   the server's validation message on failure. Submissions appear in DCMS under Forms. With no form
   configured it shows `site.email`; add a Forms plugin instance in DCMS to switch it on.
-- **More pages**: this template has no router. For a multi-page site, add `react-router` 7.13.0
+- **More pages**: this template has no router. For a multi-page site, add `react-router` 7.18.5
   (already in the preview palette) and move sections into pages.
 
 ## Never edit these — DCMS rewrites them

@@ -167,7 +167,7 @@
     var text = String(value);
     if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text;
     var date = new Date(text);
-    if (isNaN(date.getTime())) return text;
+    if (Number.isNaN(date.getTime())) return text;
     try {
       return date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
     } catch (e) {
@@ -187,7 +187,7 @@
     var list = Array.isArray(value) ? value : String(value).split(/\s*[,;]\s*/);
     var out = [];
     for (var i = 0; i < list.length && out.length < 6; i++) {
-      var tag = String(list[i]).replace(/^\s+|\s+$/g, '');
+      var tag = String(list[i]).trim();
       if (tag) out.push(tag);
     }
     return out;
@@ -213,7 +213,7 @@
     }
     var missing = false;
     var url = pattern.replace(/\{([^}]*)\}/g, function (_, key) {
-      var resolved = value(String(key).replace(/^\s+|\s+$/g, ''));
+      var resolved = value(String(key).trim());
       if (!resolved) missing = true;
       return encodeURIComponent(resolved);
     });
@@ -555,12 +555,12 @@
   }
 
   function parseBind(value) {
-    var trimmed = String(value || '').replace(/^\s+|\s+$/g, '');
+    var trimmed = String(value || '').trim();
     if (!trimmed) return null;
     for (var i = 0; i < BIND_TARGETS.length; i++) {
       var target = BIND_TARGETS[i];
       if (trimmed.indexOf(target + ':') === 0) {
-        return { target: target, source: trimmed.slice(target.length + 1).replace(/^\s+|\s+$/g, '') };
+        return { target: target, source: trimmed.slice(target.length + 1).trim() };
       }
     }
     return trimmed.indexOf(':') === -1 ? { target: 'text', source: trimmed } : null;
@@ -758,7 +758,7 @@
       var parent = template.parentNode;
       if (!parent) continue;
 
-      var source = (template.getAttribute(REPEAT_ATTR) || '').replace(/^\s+|\s+$/g, '');
+      var source = (template.getAttribute(REPEAT_ATTR) || '').trim();
       var list = source ? asItems(resolveSource(source, ctx, props)) : (items || []);
       template.removeAttribute(REPEAT_ATTR);
 
@@ -1418,7 +1418,8 @@
           var want = list[j].getAttribute(VISITOR_GATE_ATTR);
           list[j].hidden = want === 'signed-out' ? !!visitor : !visitor;
           var names = list[j].querySelectorAll('[' + VISITOR_NAME_ATTR + ']');
-          for (var k = 0; k < names.length && visitor; k++) {
+          if (!visitor) continue;
+          for (var k = 0; k < names.length; k++) {
             names[k].textContent = visitor.displayName || visitor.email || '';
           }
         }
@@ -1469,7 +1470,7 @@
         var want = gates[j].getAttribute(USER_GATE_ATTR);
         gates[j].hidden = want === 'signed-out' ? !!user : !user;
       }
-      for (var k = 0; k < names.length && user; k++) names[k].textContent = user.name || user.email || '';
+      if (user) for (var k = 0; k < names.length; k++) names[k].textContent = user.name || user.email || '';
     });
   }
 

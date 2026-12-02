@@ -286,7 +286,7 @@ public static class SiteAuthentication
         context.Response.WriteAsJsonAsync(
             new { type = "about:blank", title = error == "forbidden" ? "You don't have access to this." : "Sign in to use this.",
                 status = context.Response.StatusCode, error, signInUrl = "/.edge/site/signin" },
-            options: null, contentType: "application/problem+json");
+            options: null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
 
     /// <summary>What a single-page app may ask about a path: the gate's own answer, so its route guard never disagrees with it.</summary>
     public static string AccessOf(SiteGateEntry? gate, string path, SiteSession? session, bool sitesEnabled)

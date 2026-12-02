@@ -768,7 +768,7 @@ public static class TypeScriptClientEmitter
     /// <summary>The candidates that appear in <paramref name="code"/> as whole words, sorted.</summary>
     private static List<string> UsedNames(string code, IEnumerable<string> candidates) =>
         candidates
-            .Where(name => System.Text.RegularExpressions.Regex.IsMatch(code, $@"\b{System.Text.RegularExpressions.Regex.Escape(name)}\b"))
+            .Where(name => System.Text.RegularExpressions.Regex.IsMatch(code, $@"\b{System.Text.RegularExpressions.Regex.Escape(name)}\b", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();

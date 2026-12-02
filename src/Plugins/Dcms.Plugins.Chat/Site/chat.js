@@ -216,7 +216,7 @@
     host.setAttribute('data-theme', theme);
     var accent = attr(host, 'data-accent', '');
     if (accent) host.style.setProperty('--dcms-chat-accent', accent);
-    var height = parseInt(attr(host, 'data-height', ''), 10);
+    var height = Number.parseInt(attr(host, 'data-height', ''), 10);
 
     var root = host.attachShadow({ mode: 'open' });
     var style = document.createElement('style');
@@ -571,7 +571,7 @@
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           call('PATCH', '/channels/' + c.id, {
-            name: name.value, topic: topic.value, slowModeSeconds: parseInt(slow.value, 10) || 0,
+            name: name.value, topic: topic.value, slowModeSeconds: Number.parseInt(slow.value, 10) || 0,
             postPolicy: only.checked ? 'moderators' : 'everyone', allowGuests: guests.checked,
           }).then(function (updated) {
             var keep = { joined: c.joined, role: c.role, unread: c.unread };

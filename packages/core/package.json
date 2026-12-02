@@ -22,8 +22,8 @@
     "oidc-client-ts": "^3"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "typescript": "^5",
-    "vitest": "^4"
+    "vitest": "^4.1.12"
   }
 }

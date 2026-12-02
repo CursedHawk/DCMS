@@ -178,7 +178,7 @@ function readValues(form: HTMLFormElement, fields: readonly ModelField[], editin
       if (editing) out[f.apiName] = null;
       continue;
     }
-    out[f.apiName] = f.type === 'integer' ? parseInt(raw, 10) : f.type === 'decimal' ? Number(raw) : f.type === 'dateTime' ? new Date(raw).toISOString() : raw;
+    out[f.apiName] = f.type === 'integer' ? Number.parseInt(raw, 10) : f.type === 'decimal' ? Number(raw) : f.type === 'dateTime' ? new Date(raw).toISOString() : raw;
   }
   return out;
 }

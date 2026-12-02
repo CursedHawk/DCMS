@@ -45,6 +45,8 @@ COPY src/ src/
 RUN dotnet publish src/Functions/Dcms.Functions.LanguageWorker/Dcms.Functions.LanguageWorker.csproj -c Release -o /out
 
 FROM nginx:alpine AS runtime
+# The tag trails Alpine security fixes (zlib, libxml2) by weeks; take them at build time.
+RUN apk upgrade --no-cache
 COPY apps/admin/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/admin/dist /usr/share/nginx/html
 COPY --from=csharp /out/wwwroot /usr/share/nginx/html/csharp

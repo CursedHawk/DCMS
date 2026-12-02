@@ -17,10 +17,10 @@
   },
   "devDependencies": {
     "@dcms/gjs-parse": "workspace:*",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "grapesjs": "^0.23",
     "jsdom": "^27",
     "typescript": "^5",
-    "vitest": "^4"
+    "vitest": "^4.1.12"
   }
 }

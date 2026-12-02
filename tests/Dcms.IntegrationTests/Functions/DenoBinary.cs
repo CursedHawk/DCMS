@@ -6,7 +6,7 @@ namespace Dcms.IntegrationTests.Functions;
 public sealed class DenoBinary : IAsyncLifetime
 {
     // Keep in step with src/Services/Dcms.ScriptRunner/Dockerfile (denoland/deno:bin-<same version>).
-    private const string Image = "denoland/deno:distroless-2.5.4";
+    private const string Image = "denoland/deno:distroless-2.9.8";
 
     public string Path { get; private set; } = "";
 

@@ -288,7 +288,7 @@ export const VISUAL_TOOLS: Tool[] = [
       const all = files(ctx);
       const app = readApp(files(ctx));
       const pages = Object.keys(all)
-        .map(pageIdFromPath)
+        .map((p) => pageIdFromPath(p))
         .filter((id): id is string => id !== null)
         .map((id) => {
           const p = pageSchema.safeParse(json(all[pagePath(id)]));
@@ -962,7 +962,7 @@ export const VISUAL_TOOLS: Tool[] = [
       if (!app) return err(`${APP_JSON} cannot be read.`);
       const title = str(input, 'title').trim();
       const path = str(input, 'path').trim();
-      const taken = new Set(Object.keys(files(ctx)).map(pageIdFromPath).filter((id): id is string => id !== null));
+      const taken = new Set(Object.keys(files(ctx)).map((p) => pageIdFromPath(p)).filter((id): id is string => id !== null));
       const id = pageIdFor(title, taken);
       let data: Page['data'];
       if (input.detail_of) {
@@ -1087,7 +1087,7 @@ export const VISUAL_TOOLS: Tool[] = [
     run: async (input, ctx) => {
       const parsed = nodeArg({ node: input.root });
       if (typeof parsed === 'string') return err(parsed.replace(/^node/, 'root'));
-      const taken = new Set(Object.keys(files(ctx)).map(componentFileOf).filter(Boolean).map((f) => f!.name));
+      const taken = new Set(Object.keys(files(ctx)).map((p) => componentFileOf(p)).filter(Boolean).map((f) => f!.name));
       const name = pageIdFor(str(input, 'label'), taken).slice(0, 48);
       const root = withIds(parsed, new Set());
       const placement = checkPlacement(root, registryFromFiles(files(ctx)));
@@ -1108,7 +1108,7 @@ export const VISUAL_TOOLS: Tool[] = [
     describe: (input) => `started a new version of ${str(input, 'name')}`,
     run: async (input, ctx) => {
       const name = str(input, 'name').replace(/^tenant\./, '');
-      const versions = Object.keys(files(ctx)).map(componentFileOf).filter((f) => f?.name === name).map((f) => f!.version);
+      const versions = Object.keys(files(ctx)).map((p) => componentFileOf(p)).filter((f) => f?.name === name).map((f) => f!.version);
       if (!versions.length) return err(`There is no component “${name}”.`);
       const latest = Math.max(...versions);
       const doc = tenantComponentSchema.safeParse(json(files(ctx)[componentPath(name, latest)]));
@@ -1205,7 +1205,7 @@ export const VISUAL_TOOLS: Tool[] = [
     describe: (input) => `updated uses of ${str(input, 'name')}`,
     run: async (input, ctx) => {
       const name = str(input, 'name').replace(/^tenant\./, '');
-      const versions = Object.keys(files(ctx)).map(componentFileOf).filter((f) => f?.name === name).map((f) => f!.version);
+      const versions = Object.keys(files(ctx)).map((p) => componentFileOf(p)).filter((f) => f?.name === name).map((f) => f!.version);
       if (!versions.length) return err(`There is no component “${name}”.`);
       const latest = tenantComponentSchema.safeParse(json(files(ctx)[componentPath(name, Math.max(...versions))]));
       if (!latest.success) return err('Its latest version cannot be read.');

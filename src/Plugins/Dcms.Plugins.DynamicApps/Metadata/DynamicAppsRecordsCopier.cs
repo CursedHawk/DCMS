@@ -45,15 +45,16 @@ internal sealed class DynamicAppsRecordsCopier(AppsDbContext apps) : IEnvironmen
         }, ct);
         count += await EnvironmentRows.CopyAsync(apps, Source(apps.RelationLinks), copy.InSource, copy.InTarget, l =>
         {
-            if (!copy.Instances.TryGetValue(l.InstanceId, out var instance) || !copy.Ids.ContainsKey(l.SourceId) || !copy.Ids.ContainsKey(l.TargetId)) return false;
+            if (!copy.Instances.TryGetValue(l.InstanceId, out var instance) || !copy.Ids.TryGetValue(l.SourceId, out var source)
+                || !copy.Ids.TryGetValue(l.TargetId, out var target)) return false;
             (l.Id, l.EnvironmentId, l.InstanceId, l.SourceId, l.TargetId) =
-                (Guid.NewGuid(), copy.TargetEnvironmentId, instance, copy.Ids[l.SourceId], copy.Ids[l.TargetId]);
+                (Guid.NewGuid(), copy.TargetEnvironmentId, instance, source, target);
             return true;
         }, ct);
         count += await EnvironmentRows.CopyAsync(apps, Source(apps.UniqueKeys), copy.InSource, copy.InTarget, k =>
         {
-            if (!copy.Instances.TryGetValue(k.InstanceId, out var instance) || !copy.Ids.ContainsKey(k.RecordId)) return false;
-            (k.Id, k.EnvironmentId, k.InstanceId, k.RecordId) = (Guid.NewGuid(), copy.TargetEnvironmentId, instance, copy.Ids[k.RecordId]);
+            if (!copy.Instances.TryGetValue(k.InstanceId, out var instance) || !copy.Ids.TryGetValue(k.RecordId, out var record)) return false;
+            (k.Id, k.EnvironmentId, k.InstanceId, k.RecordId) = (Guid.NewGuid(), copy.TargetEnvironmentId, instance, record);
             return true;
         }, ct);
         return count;

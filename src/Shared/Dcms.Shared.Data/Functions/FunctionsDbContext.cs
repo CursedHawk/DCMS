@@ -308,7 +308,7 @@ public sealed class FunctionsDbContextFactory : IDesignTimeDbContextFactory<Func
     {
         var options = new DbContextOptionsBuilder<FunctionsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", FunctionsDbContext.Schema))
             .Options;
         return new FunctionsDbContext(options).WithTenant(new NullTenantContext());

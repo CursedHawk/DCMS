@@ -95,7 +95,7 @@ public sealed class PlatformDbContextFactory : IDesignTimeDbContextFactory<Platf
     {
         var options = new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable(
                     "__ef_migrations_history", PlatformDbContext.Schema))
             .Options;

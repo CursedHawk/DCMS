@@ -48,7 +48,7 @@ export function MarketplacePage() {
   const items = marketplace.data?.items ?? [];
 
   const categories = useMemo(
-    () => [...new Set(items.map((i) => i.category))].sort(),
+    () => [...new Set(items.map((i) => i.category))].sort((a, b) => a.localeCompare(b)),
     [items],
   );
 

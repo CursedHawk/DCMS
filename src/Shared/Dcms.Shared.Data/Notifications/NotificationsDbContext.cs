@@ -236,7 +236,7 @@ public sealed class NotificationsDbContextFactory : IDesignTimeDbContextFactory<
     {
         var options = new DbContextOptionsBuilder<NotificationsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", NotificationsDbContext.Schema))
             .Options;
         return new NotificationsDbContext(options).WithTenant(new NullTenantContext());

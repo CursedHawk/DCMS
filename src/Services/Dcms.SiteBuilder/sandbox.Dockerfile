@@ -7,9 +7,11 @@
 FROM node:24-slim
 
 # Pre-activate the package managers so the build phase (which has NO network) never
-# needs corepack to fetch them. corepack ships with Node.
-RUN corepack enable \
-    && corepack prepare pnpm@11.6.0 --activate \
+# needs corepack to fetch them. corepack ships with Node. npm is replaced too: the copy
+# bundled with Node lags on tar fixes, and npm extracts the tenant's (untrusted) tarballs.
+RUN npm install -g npm@11.21.3 \
+    && corepack enable \
+    && corepack prepare pnpm@11.29.0 --activate \
     && corepack prepare yarn@1.22.22 --activate
 
 # umask 0 so files created under the bind-mounted /work by this (possibly

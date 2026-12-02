@@ -185,7 +185,7 @@ public sealed class UserAuthDbContextFactory : IDesignTimeDbContextFactory<UserA
     {
         var options = new DbContextOptionsBuilder<UserAuthDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", UserAuthDbContext.Schema))
             .Options;
         return new UserAuthDbContext(options).WithTenant(new NullTenantContext());

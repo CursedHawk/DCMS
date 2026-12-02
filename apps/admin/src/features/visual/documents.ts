@@ -512,7 +512,7 @@ export function registryOf(files: Readonly<Record<string, string>>): Registry {
 /** A developer component: its contract and a starter source the developer takes from there. */
 export function createCodeComponent(label: string): { name: string; contractPath: string; sourcePath: string } {
   const { files } = useVfs.getState();
-  const taken = new Set(Object.keys(files).map(codeContractOf).filter((n): n is string => n !== null));
+  const taken = new Set(Object.keys(files).map((p) => codeContractOf(p)).filter((n): n is string => n !== null));
   const name = pageIdFor(label, taken).slice(0, 48);
   const contractPath = codeContractPath(name);
   const sourcePath = codeSourcePath(name);

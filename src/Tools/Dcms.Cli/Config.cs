@@ -73,7 +73,7 @@ internal sealed class Config(string dir)
 
     public AgentLink ReadAgent(string id)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[0-9a-fA-F-]{36}$") || !File.Exists(AgentPath(id)))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[0-9a-fA-F-]{36}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)) || !File.Exists(AgentPath(id)))
         {
             throw new CliException($"No agent {id} is linked on this machine. `dcms agents` lists them.");
         }

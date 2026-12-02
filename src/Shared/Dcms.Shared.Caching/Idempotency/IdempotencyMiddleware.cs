@@ -291,7 +291,7 @@ public sealed class IdempotencyMiddleware(
     private static Task RefuseAsync(HttpContext context, int status, string error)
     {
         context.Response.StatusCode = status;
-        return context.Response.WriteAsJsonAsync(new { error });
+        return context.Response.WriteAsJsonAsync(new { error }, context.RequestAborted);
     }
 
     private const string InFlight = "inflight";

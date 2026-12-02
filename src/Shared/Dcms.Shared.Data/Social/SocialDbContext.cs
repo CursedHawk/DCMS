@@ -102,7 +102,7 @@ public sealed class SocialDbContextFactory : IDesignTimeDbContextFactory<SocialD
     {
         var options = new DbContextOptionsBuilder<SocialDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", SocialDbContext.Schema))
             .Options;
         return new SocialDbContext(options).WithTenant(new DesignTimeTenantContext());

@@ -227,6 +227,4 @@ app.MapReverseProxy(proxyPipeline =>
     proxyPipeline.UsePreviewSessionForwarding();
 });
 
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

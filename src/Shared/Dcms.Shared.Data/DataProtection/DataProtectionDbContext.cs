@@ -54,7 +54,7 @@ public sealed class DataProtectionDbContextFactory : IDesignTimeDbContextFactory
     {
         var options = new DbContextOptionsBuilder<DataProtectionDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", DataProtectionDbContext.Schema))
             .Options;
         return new DataProtectionDbContext(options);

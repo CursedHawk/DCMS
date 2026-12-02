@@ -56,7 +56,7 @@ const start = JSON.parse(first.value);
 
 const pending = new Map();
 let nextId = 0;
-(async () => {
+void (async () => {
   for await (const line of incoming) {
     const reply = JSON.parse(line);
     const waiting = pending.get(reply.id);

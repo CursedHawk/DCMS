@@ -32,6 +32,4 @@ app.Map("/session", async (HttpContext http, FunctionSession session) =>
     await session.RunAsync(socket, http.RequestAborted);
     return Results.Empty;
 });
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

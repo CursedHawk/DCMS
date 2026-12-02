@@ -92,11 +92,13 @@ public abstract class ScopedDbContext(DbContextOptions options) : DbContext(opti
     {
         Release();
         base.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     public override ValueTask DisposeAsync()
     {
         Release();
+        GC.SuppressFinalize(this);
         return base.DisposeAsync();
     }
 

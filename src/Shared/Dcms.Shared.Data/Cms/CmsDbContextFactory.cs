@@ -10,7 +10,7 @@ public sealed class CmsDbContextFactory : IDesignTimeDbContextFactory<CmsDbConte
     {
         var options = new DbContextOptionsBuilder<CmsDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", CmsDbContext.CmsSchema))
             .Options;
 

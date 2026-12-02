@@ -168,7 +168,7 @@ public sealed class EdgeDbContextFactory : IDesignTimeDbContextFactory<EdgeDbCon
     {
         var options = new DbContextOptionsBuilder<EdgeDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", EdgeDbContext.Schema))
             .Options;
         return new EdgeDbContext(options);

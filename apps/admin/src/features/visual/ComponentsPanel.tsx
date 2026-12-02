@@ -36,7 +36,7 @@ export function ComponentsPanel({ editor }: { editor: Editor | null }) {
   const selected = useSelected(editor);
   const [label, setLabel] = useState('');
   const components = listComponents(files);
-  const developer = Object.keys(files).map(codeContractOf).filter((n): n is string => n !== null).sort();
+  const developer = Object.keys(files).map((p) => codeContractOf(p)).filter((n): n is string => n !== null).sort((a, b) => a.localeCompare(b));
 
   // A developer component is code: it is edited in the code view, never on the canvas.
   const editSource = (name: string) => {

@@ -14,7 +14,7 @@ public sealed class TenancyDbContextFactory : IDesignTimeDbContextFactory<Tenanc
     {
         var options = new DbContextOptionsBuilder<TenancyDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", TenancyDbContext.Schema))
             .Options;
 

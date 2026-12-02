@@ -73,6 +73,4 @@ app.MapGet("/internal/tls-hostnames", async (DomainResolver resolver, Cancellati
 app.MapApiProxy(contentApi);   // /api, /hub → content-api, for any that reach here rather than the edge's direct route
 app.MapSitemap();              // /sitemap.xml, /robots.txt — the site's own, else made (#343)
 app.MapSiteHost();             // everything else → static artifacts
-app.Run();
-
-public partial class Program;
+await app.RunAsync();

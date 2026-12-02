@@ -303,7 +303,7 @@ public sealed class CommunityDbContextFactory : IDesignTimeDbContextFactory<Comm
     {
         var options = new DbContextOptionsBuilder<CommunityDbContext>()
             .UseNpgsql(
-                "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev",
+                DesignTimeConnection.String,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", CommunityDbContext.Schema))
             .Options;
         return new CommunityDbContext(options).WithTenant(new NullTenantContext());

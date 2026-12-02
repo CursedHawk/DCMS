@@ -104,7 +104,7 @@
     host.setAttribute('data-theme', theme);
     var accent = attr(host, 'data-accent', '');
     if (accent) host.style.setProperty('--dcms-live-chat-accent', accent);
-    var height = parseInt(attr(host, 'data-height', ''), 10);
+    var height = Number.parseInt(attr(host, 'data-height', ''), 10);
 
     var root = host.attachShadow({ mode: 'open' });
     var style = document.createElement('style');
