@@ -51,6 +51,22 @@ public sealed class RunTargetsTests
     }
 
     [Fact]
+    public void A_runs_code_is_encoded_once_unescaped_and_completes_its_start_message()
+    {
+        var deployment = Deployment(number: 8);
+        var target = RunTargets.Of(deployment, "orders/total", [])! with { Bundle = "a+b/c=" };
+
+        var code = target.Artifacts.CodeJson(target);
+        var head = JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["type"] = "start" });
+        var message = JsonNode.Parse(head[..^1].Concat(code).ToArray())!;
+
+        message["type"]!.GetValue<string>().Should().Be("start");
+        message["bundle"]!.GetValue<string>().Should().Be("a+b/c=");
+        System.Text.Encoding.UTF8.GetString(code).Should().NotContain("\\u002B");
+        target.Artifacts.CodeJson(target).Should().BeSameAs(code);
+    }
+
+    [Fact]
     public void A_draft_is_parsed_for_its_one_test_and_not_kept()
     {
         var draft = Deployment(number: 0);

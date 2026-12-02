@@ -120,14 +120,9 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
             if (target.Function.Runtime == FunctionManifest.Dotnet)
             {
                 // C# (ADR 0030): the deployment's one assembly, and which class of it this function is.
+                // Its assembly, PDB and packages follow from target.Artifacts.CodeJson.
                 start["runtime"] = FunctionManifest.Dotnet;
-                start["assembly"] = target.Assembly;
-                start["pdb"] = target.Pdb;
                 start["class"] = target.Bundle;
-                if (target.Packages is { Count: > 0 } packages)
-                {
-                    start["packages"] = new JsonArray(packages.Select(p => (JsonNode)p).ToArray());
-                }
                 // A deployed build may run in a process kept for it (#607): only ever its own runs.
                 // A draft (number 0) is built for one test and never kept.
                 if (target.Deployment.Number > 0)
@@ -135,11 +130,7 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
                     start["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}";
                 }
             }
-            else
-            {
-                start["bundle"] = target.Bundle;
-            }
-            await SendAsync(socket, start, deadline.Token);
+            await SendStartAsync(socket, start, target.Artifacts.CodeJson(target), deadline.Token);
 
             while (true)
             {
@@ -185,9 +176,16 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
         logs.Append(entry.Length <= MaxLogChars - logs.Length ? entry : entry[..(MaxLogChars - logs.Length)]);
     }
 
-    // Straight to UTF-8: a C# start message carries the deployment's assembly, megabytes of base64.
     private static Task SendAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
         socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, ct);
+
+    /// <summary>The start message: its small part, then the run's code already encoded, as one message in two frames.</summary>
+    private static async Task SendStartAsync(WebSocket socket, JsonObject start, byte[] code, CancellationToken ct)
+    {
+        var head = JsonSerializer.SerializeToUtf8Bytes(start);
+        await socket.SendAsync(head.AsMemory(0, head.Length - 1), WebSocketMessageType.Text, false, ct);
+        await socket.SendAsync(code, WebSocketMessageType.Text, true, ct);
+    }
 
     private static async Task<JsonObject?> ReceiveAsync(WebSocket socket, CancellationToken ct)
     {
@@ -324,6 +322,33 @@ public sealed class HostCallException(string message) : Exception(message);
 /// <summary>A deployment's build, parsed: its functions and its bundles by name.</summary>
 public sealed record DeploymentArtifacts(IReadOnlyList<FunctionSpec> Functions, IReadOnlyDictionary<string, string> Bundles)
 {
+    // Not escaped: the default encoder writes each '+' of base64 as \u002B, and to do so rents six
+    // times a 3 MB assembly from the large-object heap on every run, which ran admin-api out of
+    // memory under four parallel C# runs (hr-system, 2026-12-02).
+    private static readonly JsonSerializerOptions Unescaped = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private readonly ConcurrentDictionary<string, byte[]> _code = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The end of a run's start message, its code: <c>,"bundle":"…"}</c> for TypeScript, or
+    /// <c>,"assembly":"…","pdb":"…","packages":[…]}</c> for the deployment's C#. Encoded once.
+    /// </summary>
+    public byte[] CodeJson(RunTarget target) =>
+        _code.GetOrAdd(target.Function.Runtime == FunctionManifest.Dotnet ? BuildOutput.DotnetAssembly : target.Function.Name, _ =>
+        {
+            var code = target.Function.Runtime == FunctionManifest.Dotnet
+                ? new JsonObject
+                {
+                    ["assembly"] = target.Assembly,
+                    ["pdb"] = target.Pdb,
+                    ["packages"] = target.Packages is { Count: > 0 } packages ? new JsonArray(packages.Select(p => (JsonNode)p).ToArray()) : null,
+                }
+                : new JsonObject { ["bundle"] = target.Bundle };
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(code, Unescaped);
+            bytes[0] = (byte)',';
+            return bytes;
+        });
+
     public static DeploymentArtifacts Parse(string manifest, string bundles) =>
         new(FunctionManifest.Deserialize(manifest), JsonSerializer.Deserialize<Dictionary<string, string>>(bundles) ?? []);
 }
