@@ -45,6 +45,13 @@ public static class InvokeEndpoint
     /// <summary>HTTP runs one tenant may have going at once on this replica: the rest wait briefly, then get 503.</summary>
     public const int PerTenant = 4;
 
+    /// <summary>
+    /// How long a call waits for one of its tenant's slots before 503. A page calls a dozen
+    /// functions at once and a C# run takes about a second: with 2 s, most of an hr-system page's
+    /// calls were refused (2026-12-02). 10 s, plus a 30 s run, still fits content-api's 40 s.
+    /// </summary>
+    private static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(10);
+
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Running = new();
 
     /// <summary>Headers a function's answer may set; anything else (cookies, CORS, security headers) is the platform's.</summary>
@@ -126,7 +133,7 @@ public static class InvokeEndpoint
         }
 
         var gate = Running.GetOrAdd(body.TenantId, _ => new SemaphoreSlim(PerTenant));
-        if (!await gate.WaitAsync(TimeSpan.FromSeconds(2), ct))
+        if (!await gate.WaitAsync(QueueWait, ct))
         {
             return Results.Json(new { error = "Too many calls are running for this site right now; try again shortly." }, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
