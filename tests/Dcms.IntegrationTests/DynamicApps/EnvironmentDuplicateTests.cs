@@ -19,8 +19,12 @@ public sealed class EnvironmentDuplicateTests(ContentFlowFixture fixture)
           { "op": "create", "type": "table", "value": { "apiName": "deals", "displayName": "Deal", "primaryFieldId": "title",
               "fields": [ { "apiName": "title", "displayName": "Title", "required": true },
                           { "apiName": "contact", "displayName": "Contact", "type": "email", "unique": true } ] } },
+          { "op": "create", "type": "table", "value": { "apiName": "products", "displayName": "Product",
+              "fields": [ { "apiName": "sku", "displayName": "SKU", "required": true } ] } },
           { "op": "create", "type": "relationship", "value": { "apiName": "company", "sourceTableId": "deals",
-              "targetTableId": "companies", "inverseApiName": "deals", "onDelete": "restrict" } } ]
+              "targetTableId": "companies", "inverseApiName": "deals", "onDelete": "restrict" } },
+          { "op": "create", "type": "relationship", "value": { "apiName": "products", "kind": "manyToMany", "sourceTableId": "deals",
+              "targetTableId": "products", "inverseApiName": "deals" } } ]
         """;
 
     [DockerFact]
@@ -30,7 +34,9 @@ public sealed class EnvironmentDuplicateTests(ContentFlowFixture fixture)
         var app = await AppHarness.CreateAsync(fixture, ct);
         await app.PublishAsync(Crm, ct);
         var acme = (await app.JsonAsync(HttpMethod.Post, "/_records/companies", ct, new { name = "Acme" }, HttpStatusCode.Created)).GetProperty("id").GetGuid();
-        await app.JsonAsync(HttpMethod.Post, "/_records/deals", ct, new { title = "Big", contact = "ada@example.com", company = acme }, HttpStatusCode.Created);
+        var big = (await app.JsonAsync(HttpMethod.Post, "/_records/deals", ct, new { title = "Big", contact = "ada@example.com", company = acme }, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var widget = (await app.JsonAsync(HttpMethod.Post, "/_records/products", ct, new { sku = "W-1" }, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await app.JsonAsync(HttpMethod.Post, $"/_records/deals/{big}/products", ct, new { targetId = widget }, HttpStatusCode.NoContent);
 
         var created = await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/environments", app.Owner, app.Tenant,
             body: new { name = "staging", copy = new[] { "dynamic-apps-records" } }), ct);
@@ -57,6 +63,12 @@ public sealed class EnvironmentDuplicateTests(ContentFlowFixture fixture)
         var stagingAcme = copies[0].GetProperty("id").GetGuid();
         stagingAcme.Should().NotBe(acme, "rows get ids of their own");
         deals[0].GetRawText().Should().Contain(stagingAcme.ToString(), "the lookup names the copy's company").And.NotContain(acme.ToString());
+
+        // The many-to-many link came along too, between the two copies.
+        var stagingWidget = (await RecordsAsync(staging, "products")).Should().ContainSingle().Subject.GetProperty("id").GetGuid();
+        stagingWidget.Should().NotBe(widget);
+        var linked = await RecordsAsync(staging, $"deals/{deals[0].GetProperty("id").GetGuid()}/products");
+        linked.Select(l => l.GetProperty("id").GetGuid()).Should().Equal(stagingWidget);
 
         // The unique key came along: the copy refuses the same contact twice.
         (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/plugins/crm/_records/deals", app.Owner, staging,

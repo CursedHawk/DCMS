@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
 
 namespace Dcms.IntegrationTests.Identity;
@@ -91,6 +93,22 @@ public sealed class EdgeClientAuthorizationTests : IAsyncLifetime
         outcome.Location.Should().StartWith("/account/login");
         // Also the EDGE_BFF=false path, so this file fails if converging the client's scope
         // permissions ever took away something it already had.
+    }
+
+    /// <summary>
+    /// Every start re-seeds an edge client that already exists, writing its secret again (it
+    /// cannot be compared: OpenIddict keeps a hash). A run that changes nothing else must leave
+    /// sign-in exactly as it was.
+    /// </summary>
+    [DockerFact]
+    public async Task Seeding_again_converges_the_existing_edge_client()
+    {
+        var seeder = _factory.Services.GetServices<IHostedService>().OfType<IdentityApp::Dcms.Identity.Seeding.IdentitySeeder>().Single();
+        await seeder.ExecuteAsync(migrate: false, seed: true, TestContext.Current.CancellationToken);
+
+        var outcome = await AuthorizeAsync(BffScopes);
+        outcome.Error.Should().BeNull();
+        outcome.Location.Should().StartWith("/account/login");
     }
 
     /// <summary>

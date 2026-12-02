@@ -466,6 +466,57 @@ public class SitePublishTests(SitePublishFixture fixture)
         (await fresh.CreateClient().SendAsync(expired, ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    /// <summary>
+    /// An uploaded-files site (Mode C): a zip is staged at upload, and the build unpacks it into
+    /// the files site-host serves, each under its own path.
+    /// </summary>
+    [DockerFact]
+    public async Task An_uploaded_zip_is_published_file_by_file()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var admin = fixture.Admin.CreateClient();
+        var hostClient = fixture.Host.CreateClient();
+        var slug = "zip-" + Guid.NewGuid().ToString("N")[..8];
+        var hostname = $"{slug}.example.com";
+        await Id(admin, Admin(HttpMethod.Post, "/api/admin/tenants", slug,
+            new { slug, name = slug, ownerUserId = Owner, ownerEmail = "o@dcms.test" }, superAdmin: true), ct);
+        var siteId = await Id(admin, Admin(HttpMethod.Post, "/api/admin/sites", slug, new { name = "Files", renderMode = "StaticFiles" }), ct);
+        var domainId = await Id(admin, Admin(HttpMethod.Post, "/api/admin/domains", slug, new { hostname }), ct);
+        (await admin.SendAsync(Admin(HttpMethod.Post, $"/api/admin/domains/{domainId}/verify", slug, null), ct)).EnsureSuccessStatusCode();
+        (await admin.SendAsync(Admin(HttpMethod.Post, $"/api/admin/domains/{domainId}/site", slug, new { siteId }), ct)).EnsureSuccessStatusCode();
+
+        using var zip = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (path, text) in new[] { ("index.html", "<h1>Zipped Home</h1>"), ("css/", ""), ("css/site.css", "h1{color:teal}") })
+            {
+                var entry = archive.CreateEntry(path);
+                if (text.Length == 0) continue;
+                await using var w = new StreamWriter(await entry.OpenAsync(ct));
+                await w.WriteAsync(text);
+            }
+        }
+        var upload = Admin(HttpMethod.Post, $"/api/admin/sites/{siteId}/upload", slug, null);
+        upload.Content = new MultipartFormDataContent { { new ByteArrayContent(zip.ToArray()), "file", "site.zip" } };
+        var staged = await admin.SendAsync(upload, ct);
+        staged.EnsureSuccessStatusCode();
+        var bundle = await staged.Content.ReadFromJsonAsync<JsonElement>(ct);
+        bundle.GetProperty("fileCount").GetInt32().Should().Be(2, "the directory entry is not a file");
+        bundle.GetProperty("hasIndex").GetBoolean().Should().BeTrue();
+
+        (await admin.SendAsync(Admin(HttpMethod.Post, $"/api/admin/sites/{siteId}/publish", slug, null), ct)).EnsureSuccessStatusCode();
+
+        async Task<string?> GetAsync(string path)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, path);
+            req.Headers.Host = hostname;
+            var res = await hostClient.SendAsync(req, ct);
+            return res.StatusCode == HttpStatusCode.OK ? await res.Content.ReadAsStringAsync(ct) : null;
+        }
+        await PollUntil(async () => (await GetAsync("/"))?.Contains("Zipped Home") == true, TimeSpan.FromSeconds(30));
+        (await GetAsync("/css/site.css")).Should().Be("h1{color:teal}");
+    }
+
     private static HttpRequestMessage Admin(HttpMethod method, string url, string slug, object? body, bool superAdmin = false)
     {
         var req = new HttpRequestMessage(method, url);

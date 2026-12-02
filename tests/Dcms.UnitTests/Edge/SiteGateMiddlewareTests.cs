@@ -140,3 +140,43 @@ public class SiteAccessDecisionTests
     public void Rules_the_edge_cannot_sign_anyone_in_for_are_unavailable() =>
         SiteAuthentication.AccessOf(Corp, "/portal", null, sitesEnabled: false).Should().Be("unavailable");
 }
+
+/// <summary>
+/// An API call to a gated path without a session, with site sign-in configured: a problem
+/// document a single-page app can act on, never a redirect to a sign-in page it cannot follow.
+/// </summary>
+public class SiteGateRefusalTests
+{
+    [Fact]
+    public async Task An_api_call_without_a_session_is_told_to_sign_in()
+    {
+        var gates = new SiteGates();
+        gates.Replace(new Dictionary<string, SiteGateEntry> { ["corp.example"] = new(Guid.NewGuid(), "corp", [new SiteRule("/portal", SiteAccess.SignedIn)]) });
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(gates)
+            .AddSingleton(Options.Create(new EdgeAuthOptions { ClientSecret = "s", Authority = "https://id.example", SitesSecret = "x" }))
+            .AddAuthentication().AddCookie(SiteAuthentication.CookieScheme).Services
+            .BuildServiceProvider();
+        var app = new ApplicationBuilder(services);
+        app.UseSiteGates();
+        app.Run(_ => throw new InvalidOperationException("a gated call must not reach the site"));
+
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Request.Host = new HostString("corp.example");
+        context.Request.Path = "/portal/api/items";
+        context.Request.Headers.Accept = "application/json";
+        context.Response.Body = new MemoryStream();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new RouteModel(
+            new RouteConfig { RouteId = "tenant-sites", Metadata = new Dictionary<string, string> { [PlatformRoutes.PublicPlaneMetadataKey] = "true" } },
+            cluster: null, HttpTransformer.Default)), "tenant-sites"));
+        await app.Build()(context);
+
+        context.Response.StatusCode.Should().Be(401);
+        context.Response.ContentType.Should().StartWith("application/problem+json");
+        context.Response.Body.Position = 0;
+        var body = await System.Text.Json.JsonDocument.ParseAsync(context.Response.Body, cancellationToken: TestContext.Current.CancellationToken);
+        body.RootElement.GetProperty("error").GetString().Should().Be("signin_required");
+        body.RootElement.GetProperty("signInUrl").GetString().Should().Be("/.edge/site/signin");
+    }
+}
