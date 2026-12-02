@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dcms.Plugins.Functions.Packages;
+using Dcms.PluginSdk.Abstractions.Contracts;
 
 namespace Dcms.Plugins.Functions.Build;
 
@@ -29,7 +30,7 @@ public sealed record BuildOutput(
 /// and the assistant's checks ask for without making one. A repository's TypeScript and C#
 /// (ADR 0030) build together, each against its half of the SDK.
 /// </summary>
-public sealed class Builder(IHttpClientFactory http, SdkTypings sdk, PackageStore store)
+public sealed class Builder(IHttpClientFactory http, SdkTypings sdk, PackageStore store, IPluginContext context)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -47,7 +48,12 @@ public sealed class Builder(IHttpClientFactory http, SdkTypings sdk, PackageStor
         var model = await sdk.ModelAsync(ct);
         var csharp = files.Keys.Any(f => f.EndsWith(".cs", StringComparison.Ordinal)) ? SdkTypings.CSharp(model) : null;
         using var response = await http.CreateClient(BuildJob.HttpClientName)
-            .PostAsJsonAsync("/build", new { files, sdkTypes = SdkTypings.TypeScript(model), sdkCSharp = csharp, packages }, Json, ct);
+            .PostAsJsonAsync("/build", new
+            {
+                files, sdkTypes = SdkTypings.TypeScript(model), sdkCSharp = csharp, packages,
+                // Where the describe pass imports each TypeScript function: this environment's sandbox (ADR 0041).
+                sandbox = $"{context.TenantId:N}-{context.EnvironmentId:N}",
+            }, Json, ct);
         response.EnsureSuccessStatusCode();
         var built = await response.Content.ReadFromJsonAsync<Response>(Json, ct)
                     ?? throw new HttpRequestException("script-runner returned no build result.");

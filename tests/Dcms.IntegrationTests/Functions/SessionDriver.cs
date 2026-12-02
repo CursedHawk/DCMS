@@ -28,6 +28,10 @@ internal static class SessionDriver
         return new FunctionSession(wrapped, new LocalSandboxes(wrapped, NullLogger<LocalSandboxes>.Instance), NullLogger<FunctionSession>.Instance);
     }
 
+    /// <summary>A builder whose describe pass imports into an agent in this process (ADR 0041).</summary>
+    public static FunctionBuilder Builder(ScriptRunnerOptions options) =>
+        new(Microsoft.Extensions.Options.Options.Create(options), Session(options), NullLogger<FunctionBuilder>.Instance);
+
     public static Task<SessionRun> RunAsync(ScriptRunnerOptions options, JsonObject start,
         Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null) =>
         RunAsync(Session(options), start, broker);

@@ -171,8 +171,8 @@ public sealed partial class Agent : IDisposable
         }
         _code[hash] = code with { UsedAt = Environment.TickCount64 };
 
-        // A deployment's C# runs in a process kept for it (#607): only ever its own code.
-        var warmKey = dotnet && _o.MaxWarmRuns > 0 && Text(start["warm"]) is { Length: > 0 and <= 200 } owner ? $"{owner}:{hash}:{heap}" : null;
+        // A deployment's runs go to a process kept for it (#607, ADR 0041): only ever its own code.
+        var warmKey = _o.MaxWarmRuns > 0 && Text(start["warm"]) is { Length: > 0 and <= 200 } owner ? $"{owner}:{hash}:{heap}" : null;
         var worker = warmKey is null ? null : TakeIdle(warmKey);
         var reused = worker is not null;
         if (worker is null)

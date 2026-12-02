@@ -38,7 +38,9 @@ Each **tenant environment** gets one long-lived container started by sandbox-run
 
 Its one mount is its own directory of the volume `dcms-fn-sockets`, mounted with `volume-subpath`. Inside, the **sandbox agent** (`src/Functions/Dcms.Functions.Sandbox`) listens on `/run/dcms/agent.sock` and runs each run in a process of its own:
 - **C#:** the **C# worker** (`src/Functions/Dcms.Functions.Worker`), .NET itself (CoreCLR, ReadyToRun). It loads the deployment's assembly, PDB and packages into one `AssemblyLoadContext`, with full reflection, real threads, `file:line` stack traces, and `DOTNET_GCHeapHardLimit` set to the run's heap (past it, `OutOfMemoryException` is a `limit`).
-- **TypeScript:** Deno with `session-harness.js` and no `--allow-*` flag, as before.
+- **TypeScript:** Deno with `session-harness.js` and no `--allow-*` flag, as before, now kept warm per deployment too (module state survives between that deployment's runs).
+
+The build's **describe pass** (importing each TypeScript function to read its `defineFunction`, which runs the module's top-level code) goes to the same agent: the plugin's build request names the sandbox, and script-runner no longer runs tenant code in its own container. A host call at load time is refused at once.
 
 Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs.
 
@@ -106,7 +108,7 @@ Two traps were found on the way:
   The curated BCL is still the compile contract (`CuratedAssemblies.txt`); widening it is a separate decision.
 - **What a function can reach is its sandbox, not a permission flag.** That is no network, the image's read-only files and its tmpfs, its own tenant environment's processes, and nothing of another tenant's. The live probes (`/etc/passwd` is the image's, `169.254.169.254` is refused by the broker, no socket connects out) are run on vps1 under `runsc-fn`. CI asserts the container profile (`SandboxRunnerTests`), because the CI daemon has no gVisor.
 - **Warm state stays inside a tenant environment's sandbox.** Kept processes are still per deployment and per code hash.
-- **The Mono-in-Deno path is gone.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are deleted; the curated list is `src/Functions/CuratedAssemblies.txt`. ReadyToRun at deploy for tenant assemblies, warm TypeScript and the describe pass moving into the sandbox are SR4's remaining phases (#691–#692).
+- **The Mono-in-Deno path is gone.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are deleted; the curated list is `src/Functions/CuratedAssemblies.txt`. ReadyToRun at deploy for tenant assemblies is SR4's remaining phase (#691); the tenant's IL is JIT-compiled once per warm process today, so it shapes only a cold start.
 - **The Kubernetes mapping (ADR 0040's SR5):**
   - A sandbox is a Pod with `runtimeClassName: gvisor`, PSA `restricted`.
   - The socket becomes TCP with a NetworkPolicy: ingress from script-runner only, no egress.

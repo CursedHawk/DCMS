@@ -14,7 +14,9 @@ namespace Dcms.ScriptRunner;
 /// </param>
 /// <param name="SdkCSharp">The generated C# half of the SDK (Sdk.g.cs), for a repository's <c>.cs</c> files (ADR 0030).</param>
 /// <param name="Packages">The npm packages <c>package-lock.json</c> locks (ADR 0031), fetched and checked by admin-api.</param>
-public sealed record BuildRequest(Dictionary<string, string> Files, string SdkTypes, string? SdkCSharp = null, List<PackageArchive>? Packages = null);
+/// <param name="Sandbox">The tenant environment's sandbox (ADR 0041), where the describe pass imports each TypeScript function.</param>
+public sealed record BuildRequest(Dictionary<string, string> Files, string SdkTypes, string? SdkCSharp = null, List<PackageArchive>? Packages = null,
+    string? Sandbox = null);
 
 public sealed record BuildDiagnostic(string Message, string? File = null, int? Line = null, int? Column = null, string? Code = null);
 
@@ -51,7 +53,7 @@ public sealed record BuildResult(bool Ok, IReadOnlyList<BuildDiagnostic> Diagnos
 /// metafile is checked after, so a file outside the build directory never ends up in a bundle.
 /// This host holds nothing secret to begin with; these checks keep it that way for its files too.</para>
 /// </summary>
-public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> options, ILogger<FunctionBuilder> logger)
+public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> options, FunctionSession sessions, ILogger<FunctionBuilder> logger)
 {
     public const string FunctionsDirectory = "functions";
     public const string SdkModule = "@dcms/functions";
@@ -330,7 +332,8 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
                         diagnostics.AddRange(problems);
                         continue;
                     }
-                    var (definition, error) = await DescribeAsync(bundle, deadline.Token);
+                    // Code outside the handler runs on import: in the tenant's own sandbox, never here.
+                    var (definition, error) = await sessions.DescribeAsync(request.Sandbox ?? "", bundle, TimeSpan.FromSeconds(5), deadline.Token);
                     if (error is not null)
                     {
                         diagnostics.Add(new BuildDiagnostic(error, entry));
@@ -624,67 +627,6 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
         return bundle.Length + map.Length > _o.MaxBundleChars
             ? (null, null, [new BuildDiagnostic($"Bundled, the function is {bundle.Length + map.Length:N0} characters; at most {_o.MaxBundleChars:N0}.", entry)])
             : (bundle, map, []);
-    }
-
-    /// <summary>Imports the bundle in the sandbox, as a run would, and reads what <c>defineFunction</c> was given.</summary>
-    private async Task<(JsonNode? Definition, string? Error)> DescribeAsync(string bundle, CancellationToken ct)
-    {
-        var cache = Directory.CreateTempSubdirectory("deno-");
-        Process? process = null;
-        try
-        {
-            process = Confined.Start(_o.DenoPath,
-                ["run", "--no-prompt", "--no-remote", "--no-npm", "--no-config", "--no-lock",
-                 $"--v8-flags=--max-old-space-size={_o.HeapMegabytes}", _o.SessionHarnessPath],
-                (_o.DataLimitMegabytes + 2L * _o.HeapMegabytes) * 1024 * 1024,
-                new Dictionary<string, string> { ["DENO_DIR"] = cache.FullName });
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            var stdout = Confined.ReadBoundedAsync(process.StandardOutput, _o.MaxResultChars + 1_024, () => Confined.Kill(process));
-            _ = Confined.ReadBoundedAsync(process.StandardError, 4_000, onOverflow: null);
-            try
-            {
-                await process.StandardInput.WriteAsync(
-                    (new JsonObject { ["type"] = "start", ["mode"] = "describe", ["bundle"] = bundle }.ToJsonString() + "\n").AsMemory(), deadline.Token);
-                process.StandardInput.Close();
-                await process.WaitForExitAsync(deadline.Token);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                return (null, "Loading the function took longer than 5 s. Code outside its handler runs at load time and may not call the SDK.");
-            }
-            catch (IOException)
-            {
-                // Ended before taking its input; no done line follows.
-            }
-
-            var done = (await stdout).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => { try { return JsonNode.Parse(line) as JsonObject; } catch (JsonException) { return null; } })
-                .LastOrDefault(m => m?["type"]?.GetValue<string>() == "done");
-            if (done is null)
-            {
-                return (null, "The function could not be loaded.");
-            }
-            return done["ok"]?.GetValueKind() == JsonValueKind.True
-                ? (done["result"]?.DeepClone(), null)
-                : (null, done["error"]?.GetValue<string>() ?? "The function could not be loaded.");
-        }
-        finally
-        {
-            if (process is { HasExited: false })
-            {
-                Confined.Kill(process);
-            }
-            process?.Dispose();
-            try
-            {
-                cache.Delete(recursive: true);
-            }
-            catch (IOException)
-            {
-                // A temp directory; the next deploy of this host clears it.
-            }
-        }
     }
 
     private static async Task<(int Exit, string Output, string Stdout)> RunAsync(string program, IEnumerable<string> args, int dataLimitMegabytes,

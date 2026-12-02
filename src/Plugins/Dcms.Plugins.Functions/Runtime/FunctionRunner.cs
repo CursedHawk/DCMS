@@ -125,12 +125,12 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
                 // Its assembly, PDB and packages follow from target.Artifacts.CodeJson.
                 start["runtime"] = FunctionManifest.Dotnet;
                 start["class"] = target.Bundle;
-                // A deployed build may run in a process kept for it (#607): only ever its own runs.
-                // A draft (number 0) is built for one test and never kept.
-                if (target.Deployment.Number > 0)
-                {
-                    start["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}";
-                }
+            }
+            // A deployed build runs in a process kept for it (#607, ADR 0041), in either language:
+            // only ever its own runs. A draft (number 0) is built for one test and never kept.
+            if (target.Deployment.Number > 0)
+            {
+                start["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}";
             }
             await SendStartAsync(socket, start, target.Artifacts.CodeJson(target), deadline.Token);
 

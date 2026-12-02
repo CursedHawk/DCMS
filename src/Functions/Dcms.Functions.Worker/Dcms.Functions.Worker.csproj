@@ -9,8 +9,8 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Starts in the sandbox per deployment: compiled ahead (published with -r linux-musl-x64), so a cold start is mostly loading. -->
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- ReadyToRun is set on its own publish (-r linux-musl-x64 -p:PublishReadyToRun=true), not here: here it would
+         make every project that references this one publish for a RID the solution build never built. -->
     <!-- One run at a time per process (the agent keeps more processes, not more runs per process). -->
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

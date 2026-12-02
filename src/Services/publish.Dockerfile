@@ -29,8 +29,8 @@ RUN set -e; \
       dotnet publish "src/Services/Dcms.$p/Dcms.$p.csproj" -c Release --no-build -o "/out/$p/app"; \
     done; \
     dotnet publish src/Services/Dcms.ScriptRunner.CSharp/Dcms.ScriptRunner.CSharp.csproj -c Release --no-build -o /out/ScriptRunner/app/csc; \
-    dotnet publish src/Functions/Dcms.Functions.Sandbox/Dcms.Functions.Sandbox.csproj -c Release -r linux-musl-x64 --self-contained false -o /out/FunctionsSandbox/app/agent; \
-    dotnet publish src/Functions/Dcms.Functions.Worker/Dcms.Functions.Worker.csproj -c Release -r linux-musl-x64 --self-contained false -o /out/FunctionsSandbox/app/worker; \
+    dotnet publish src/Functions/Dcms.Functions.Sandbox/Dcms.Functions.Sandbox.csproj -c Release -r linux-musl-x64 --self-contained false -p:PublishReadyToRun=true -o /out/FunctionsSandbox/app/agent; \
+    dotnet publish src/Functions/Dcms.Functions.Worker/Dcms.Functions.Worker.csproj -c Release -r linux-musl-x64 --self-contained false -p:PublishReadyToRun=true -o /out/FunctionsSandbox/app/worker; \
     cp src/Services/Dcms.ScriptRunner/session-harness.js /out/FunctionsSandbox/app/
 
 FROM scratch

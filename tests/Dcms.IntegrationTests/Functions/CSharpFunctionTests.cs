@@ -40,8 +40,8 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
     }
 
     private Task<BuildResult> Build(Dictionary<string, string> files, string sdk = "", List<PackageArchive>? packages = null) =>
-        new FunctionBuilder(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionBuilder>.Instance)
-            .BuildAsync(new BuildRequest(files, SdkTypes, SdkCSharp: sdk, Packages: packages), TestContext.Current.CancellationToken);
+        SessionDriver.Builder(Options())
+            .BuildAsync(new BuildRequest(files, SdkTypes, SdkCSharp: sdk, Packages: packages, Sandbox: SessionDriver.TestSandbox), TestContext.Current.CancellationToken);
 
     /// <summary>A .nupkg holding one assembly compiled from <paramref name="source"/>, under lib/{framework}/.</summary>
     public static string Nupkg(string id, string source, string framework = "netstandard2.0", string? extra = null)
@@ -246,8 +246,8 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
                 export default defineFunction({ handler: (input) => respond(201, "made") });
                 """,
         }, Dcms.Plugins.Functions.Build.SdkTypings.TypeScript(new([], [])), Dcms.Plugins.Functions.Build.SdkTypings.CSharp(new([], [])));
-        var built = await new FunctionBuilder(Microsoft.Extensions.Options.Options.Create(Options()), NullLogger<FunctionBuilder>.Instance)
-            .BuildAsync(typings, TestContext.Current.CancellationToken);
+        var built = await SessionDriver.Builder(Options())
+            .BuildAsync(typings with { Sandbox = SessionDriver.TestSandbox }, TestContext.Current.CancellationToken);
         built.Diagnostics.Should().BeEmpty();
 
         var ts = built.Functions.Single(f => f.Name == "ts-total");

@@ -1,10 +1,11 @@
-// The only file a function's Deno process loads from disk (ADR 0029). Like harness.js (ADR 0025),
-// the code arrives on stdin and is imported from a data: URL, so every import it makes is
-// permission-checked and it can read no file, this one included. Unlike harness.js, stdin stays
-// open: the function reaches DCMS only by host calls, each a line on stdout that script-runner
-// relays to the caller's broker, answered by a line on stdin.
+// The only file a function's Deno process loads from disk (ADR 0029). The code arrives on stdin
+// and is imported from a data: URL, so every import it makes is permission-checked and it can
+// read no file, this one included. stdin stays open: the function reaches DCMS only by host
+// calls, each a line on stdout relayed to the caller's broker, answered by a line on stdin. A
+// start with "serve": true leaves the process up for the next start of the same deployment's
+// code (ADR 0041), which may leave the bundle out.
 //
-// stdin:  {"type":"start","mode":"run"|"describe","bundle":"...","input":...,"context":{...}}
+// stdin:  {"type":"start","mode":"run"|"describe","bundle":"...","input":...,"context":{...},"serve":bool}
 //         then {"type":"reply","id":n,"ok":true,"result":...} | {"type":"reply","id":n,"ok":false,"error":"..."}
 // stdout: {"type":"call","id":n,"op":"...","args":...} | {"type":"log","level":"...","message":"..."}
 //         and last {"type":"done","ok":true,"result":...} | {"type":"done","ok":false,"error":"..."}
@@ -28,13 +29,17 @@ const write = (message) => {
   }
 };
 
+// Between a run's done line and the next start, a kept process has no run (ADR 0041): what code
+// left running gets no log and no host calls (the agent also retires a process busy while idle).
+let running = false;
+
 const format = (args) =>
   args.map((a) => (typeof a === "string" ? a : (() => { try { return JSON.stringify(a); } catch { return String(a); } })())).join(" ");
 for (const level of ["log", "info", "debug", "warn", "error"]) {
-  console[level] = (...args) => write({ type: "log", level, message: format(args) });
+  console[level] = (...args) => running && write({ type: "log", level, message: format(args) });
 }
 for (const level of ["table", "dir", "trace"]) {
-  console[level] = (...args) => write({ type: "log", level: "log", message: format(args) });
+  console[level] = (...args) => running && write({ type: "log", level: "log", message: format(args) });
 }
 
 async function* lines(readable) {
@@ -50,26 +55,13 @@ async function* lines(readable) {
   }
 }
 
-const incoming = lines(stdin.readable);
-const first = await incoming.next();
-const start = JSON.parse(first.value);
-
 const pending = new Map();
 let nextId = 0;
-void (async () => {
-  for await (const line of incoming) {
-    const reply = JSON.parse(line);
-    const waiting = pending.get(reply.id);
-    if (reply.type !== "reply" || !waiting) continue;
-    pending.delete(reply.id);
-    if (reply.ok) waiting.resolve(reply.result === undefined ? null : reply.result);
-    else waiting.reject(new Error(reply.error ?? "The host refused the call."));
-  }
-})();
 
 // What @dcms/functions' runtime calls. Every op is checked by the host; nothing here is trusted.
 globalThis.__dcms = {
   call(op, args) {
+    if (!running) return Promise.reject(new Error("The run is over."));
     const id = ++nextId;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
@@ -116,22 +108,57 @@ const scrub = (e) => {
   return [first, ...rest.filter((line) => line.includes("function:")).slice(0, 10)].join("\n");
 };
 
-try {
-  // toBase64, not a binary string: with packages a bundle is megabytes (ADR 0031).
-  const module = await import("data:application/javascript;base64," + encoder.encode(start.bundle).toBase64());
-  const definition = module.default;
-  if (!definition || typeof definition[RUN] !== "function") {
-    throw new Error("A function's file must `export default defineFunction({ ... })` from \"@dcms/functions\". Every .ts in functions/ is a function: shared code goes outside it, in lib/ for example.");
+// A kept process (ADR 0041) gets the bundle with its first start only: later ones run the module
+// it imported, its state and all, which is the point of keeping it warm.
+let loaded;
+
+async function run(start) {
+  running = true;
+  try {
+    // toBase64, not a binary string: with packages a bundle is megabytes (ADR 0031).
+    if (typeof start.bundle === "string") {
+      loaded = import("data:application/javascript;base64," + encoder.encode(start.bundle).toBase64());
+    }
+    if (!loaded) throw new Error("No bundle was loaded.");
+    const definition = (await loaded).default;
+    if (!definition || typeof definition[RUN] !== "function") {
+      throw new Error("A function's file must `export default defineFunction({ ... })` from \"@dcms/functions\". Every .ts in functions/ is a function: shared code goes outside it, in lib/ for example.");
+    }
+    if (start.mode === "describe") {
+      // Everything but the handler: what it is triggered by, who may call it, what it uses.
+      write({ type: "done", ok: true, result: JSON.parse(JSON.stringify(definition)) });
+    } else {
+      const result = await definition[RUN](start.input ?? null, start.context ?? {});
+      write({ type: "done", ok: true, result: result === undefined ? null : result });
+    }
+  } catch (e) {
+    write({ type: "done", ok: false, error: scrub(e) });
   }
-  if (start.mode === "describe") {
-    // Everything but the handler: what it is triggered by, who may call it, what it uses.
-    write({ type: "done", ok: true, result: JSON.parse(JSON.stringify(definition)) });
-  } else {
-    const result = await definition[RUN](start.input ?? null, start.context ?? {});
-    write({ type: "done", ok: true, result: result === undefined ? null : result });
+  running = false;
+  // Calls still waiting belong to the run that ended: refuse them rather than answer them later.
+  for (const [id, waiting] of pending) {
+    pending.delete(id);
+    waiting.reject(new Error("The run is over."));
   }
-} catch (e) {
-  write({ type: "done", ok: false, error: scrub(e) });
+  // Pending host calls and timers must not keep a finished function alive.
+  if (!start.serve) exit(0);
 }
-// Pending host calls and timers must not keep a finished function alive.
+
+let current = Promise.resolve();
+for await (const line of lines(stdin.readable)) {
+  const message = JSON.parse(line);
+  if (message.type === "start") {
+    // Not awaited: its host calls' replies arrive on this same stream.
+    current = run(message);
+    continue;
+  }
+  const waiting = pending.get(message.id);
+  if (message.type !== "reply" || !waiting) continue;
+  pending.delete(message.id);
+  if (message.ok) waiting.resolve(message.result === undefined ? null : message.result);
+  else waiting.reject(new Error(message.error ?? "The host refused the call."));
+}
+// The caller closed stdin: nothing more will come, but a run that needs no replies (describe,
+// the build's one-shot start) still finishes.
+await current;
 exit(0);

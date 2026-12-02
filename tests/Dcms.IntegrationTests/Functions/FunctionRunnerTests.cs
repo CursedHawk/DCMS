@@ -164,8 +164,8 @@ public sealed class FunctionRunnerTests(DenoBinary deno, FunctionRunnerTests.Esb
 
     private Task<BuildResult> Build(Dictionary<string, string> files, Action<ScriptRunnerOptions>? configure = null,
         List<PackageArchive>? packages = null) =>
-        new FunctionBuilder(Microsoft.Extensions.Options.Options.Create(Options(configure)), NullLogger<FunctionBuilder>.Instance)
-            .BuildAsync(new BuildRequest(files, SdkTypes, Packages: packages), TestContext.Current.CancellationToken);
+        SessionDriver.Builder(Options(configure))
+            .BuildAsync(new BuildRequest(files, SdkTypes, Packages: packages, Sandbox: SessionDriver.TestSandbox), TestContext.Current.CancellationToken);
 
     /// <summary>An npm tarball, as `npm pack` makes one: every file under "package/".</summary>
     public static string Tarball(Dictionary<string, string> files)
@@ -511,6 +511,31 @@ public sealed class FunctionRunnerTests(DenoBinary deno, FunctionRunnerTests.Esb
         logged.Done["status"]!.GetValue<string>().Should().Be("ok");
         string.Concat(logged.Logs).Length.Should().BeLessThan(1_200);
         logged.Logs.Last().Should().Contain("the log is cut");
+    }
+
+    /// <summary>
+    /// A deployment's TypeScript runs in a process kept for it (ADR 0041), as C#'s does (#607):
+    /// module state survives between its runs, and no other deployment's run ever gets it.
+    /// </summary>
+    [DockerFact]
+    public async Task A_deployment_keeps_its_typescript_process_warm_and_only_for_itself()
+    {
+        var bundle = await BundleOf("""
+            import { defineFunction } from "@dcms/functions";
+            let runs = 0;
+            export default defineFunction({ handler: () => ++runs });
+            """);
+        var session = SessionDriver.Session(Options());
+        Task<SessionRun> Run(string? warm) => SessionDriver.RunAsync(session, new JsonObject
+        {
+            ["type"] = "start", ["mode"] = "run", ["bundle"] = bundle, ["warm"] = warm,
+            ["input"] = null, ["context"] = new JsonObject(), ["limits"] = new JsonObject(),
+        });
+
+        (await Run("tenant-a:deployment-1")).Done["result"]!.GetValue<int>().Should().Be(1);
+        (await Run("tenant-a:deployment-1")).Done["result"]!.GetValue<int>().Should().Be(2, "the deployment's kept process ran it");
+        (await Run("tenant-b:deployment-9")).Done["result"]!.GetValue<int>().Should().Be(1, "another deployment never gets that process");
+        (await Run(null)).Done["result"]!.GetValue<int>().Should().Be(1, "a run without a key is never kept");
     }
 
     private Task<SessionRun> Session(string bundle, string input = "null", string context = "{}",

@@ -7,8 +7,8 @@ FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-sdk:10.0 AS 
 WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props global.json ./
 COPY src/ src/
-RUN dotnet publish src/Functions/Dcms.Functions.Sandbox/Dcms.Functions.Sandbox.csproj -c Release -r linux-musl-x64 --self-contained false -o /app/agent \
-    && dotnet publish src/Functions/Dcms.Functions.Worker/Dcms.Functions.Worker.csproj -c Release -r linux-musl-x64 --self-contained false -o /app/worker \
+RUN dotnet publish src/Functions/Dcms.Functions.Sandbox/Dcms.Functions.Sandbox.csproj -c Release -r linux-musl-x64 --self-contained false -p:PublishReadyToRun=true -o /app/agent \
+    && dotnet publish src/Functions/Dcms.Functions.Worker/Dcms.Functions.Worker.csproj -c Release -r linux-musl-x64 --self-contained false -p:PublishReadyToRun=true -o /app/worker \
     && cp src/Services/Dcms.ScriptRunner/session-harness.js /app/
 
 FROM registry-gitlab.highgeek.eu/cursedhawk/baas-dcms/mirror/dotnet-aspnet:10.0-alpine-extra AS runtime

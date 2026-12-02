@@ -98,30 +98,16 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
-        Stream connection;
-        try
+        var (connection, lines, refused) = await OpenAsync(key, deadline.Token, ct);
+        if (connection is null || lines is null)
         {
-            connection = await sandboxes.ConnectAsync(key, deadline.Token);
-        }
-        catch (Exception e) when (e is SocketException or IOException or HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
-        {
-            logger.LogWarning(e, "The function sandbox {Sandbox} could not be reached.", key);
-            return Done("error", error: "The function's sandbox could not be started. Try again in a moment.");
+            return Done("error", error: refused);
         }
         await using var _ = connection;
         var agent = new AgentLink(connection);
         var run = new Budget(agent);
-        var lines = new LineReader(connection, _o.MaxMessageBytes);
         try
         {
-            // The socket is in a directory the sandbox's own code can write, so it could point it at
-            // another sandbox's: an agent that is not this tenant environment's gets nothing.
-            if (Parse(await lines.ReadAsync(deadline.Token) ?? "") is not { } hello || Text(hello["type"]) != "hello"
-                || Text(hello["sandbox"]) != key)
-            {
-                logger.LogWarning("The socket of sandbox {Sandbox} answered as another sandbox; the run was refused.", key);
-                return Done("error", error: "The function's sandbox could not be reached. Try again in a moment.");
-            }
             await agent.WriteAsync(new JsonObject
             {
                 ["type"] = "start",
@@ -131,7 +117,7 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
                 ["input"] = start["input"]?.DeepClone(),
                 ["context"] = start["context"]?.DeepClone(),
                 ["heapMb"] = heap,
-                // A deployed C# function's process is kept for its next run (#607): the caller names the deployment.
+                // A deployed function's process is kept for its next run (#607): the caller names the deployment.
                 ["warm"] = Text(start["warm"]),
                 ["codeHash"] = hash,
             }.ToJsonString(), deadline.Token);
@@ -157,6 +143,102 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
         catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
         {
             return run.Failure ?? Done("error", error: "The function's sandbox went away during the run.");
+        }
+    }
+
+    /// <summary>
+    /// Connects to the tenant environment's agent and checks it is that sandbox's. The socket is in a
+    /// directory the sandbox's own code can write, so it could point it at another sandbox's: an
+    /// agent that is not this tenant environment's gets nothing.
+    /// </summary>
+    private async Task<(Stream? Connection, LineReader? Lines, string? Refused)> OpenAsync(string key, CancellationToken deadline, CancellationToken ct)
+    {
+        Stream connection;
+        try
+        {
+            connection = await sandboxes.ConnectAsync(key, deadline);
+        }
+        catch (Exception e) when (e is SocketException or IOException or HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(e, "The function sandbox {Sandbox} could not be reached.", key);
+            return (null, null, "The function's sandbox could not be started. Try again in a moment.");
+        }
+        try
+        {
+            var lines = new LineReader(connection, _o.MaxMessageBytes);
+            if (Parse(await lines.ReadAsync(deadline) ?? "") is { } hello && Text(hello["type"]) == "hello" && Text(hello["sandbox"]) == key)
+            {
+                return (connection, lines, null);
+            }
+            logger.LogWarning("The socket of sandbox {Sandbox} answered as another sandbox; the run was refused.", key);
+        }
+        catch (Exception e) when (e is IOException or SocketException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(e, "The function sandbox {Sandbox} did not say who it is.", key);
+        }
+        await connection.DisposeAsync();
+        return (null, null, "The function's sandbox could not be reached. Try again in a moment.");
+    }
+
+    /// <summary>
+    /// The build's describe pass (ADR 0041): imports a TypeScript bundle in its tenant environment's
+    /// sandbox, as a run would, and returns what <c>defineFunction</c> was given. Code outside the
+    /// handler runs here, so it runs where the tenant's runs do, never in script-runner.
+    /// </summary>
+    public async Task<(JsonNode? Definition, string? Error)> DescribeAsync(string key, string bundle, TimeSpan timeout, CancellationToken ct)
+    {
+        if (!SandboxKey().IsMatch(key))
+        {
+            return (null, "The build must name its tenant environment's sandbox.");
+        }
+        var codeLine = JsonSerializer.Serialize(new JsonObject { ["type"] = "code", ["bundle"] = bundle }, Relaxed);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(codeLine)))[..32];
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(timeout);
+        var (connection, lines, refused) = await OpenAsync(key, deadline.Token, ct);
+        if (connection is null || lines is null)
+        {
+            return (null, refused);
+        }
+        await using var _ = connection;
+        var agent = new AgentLink(connection);
+        try
+        {
+            await agent.WriteAsync(new JsonObject
+            {
+                ["type"] = "start", ["runtime"] = "deno-ts", ["mode"] = "describe",
+                ["heapMb"] = _o.DefaultSessionHeapMegabytes, ["codeHash"] = hash,
+            }.ToJsonString(), deadline.Token);
+            while (await lines.ReadAsync(deadline.Token) is { } line)
+            {
+                if (Parse(line) is not { } message)
+                {
+                    continue;
+                }
+                switch (Text(message["type"]))
+                {
+                    case "need":
+                        await agent.WriteAsync(codeLine, deadline.Token);
+                        break;
+                    case "call":
+                        return (null, "Code outside the function's handler runs when it is loaded, and may not call the SDK.");
+                    case "done" when message["ok"]?.GetValueKind() == JsonValueKind.True:
+                        return message["result"]?.ToJsonString().Length > _o.MaxResultChars
+                            ? (null, "The function's definition is too large.")
+                            : (message["result"]?.DeepClone(), null);
+                    case "done":
+                        return (null, Text(message["error"]) ?? "The function could not be loaded.");
+                }
+            }
+            return (null, "The function could not be loaded.");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return (null, $"Loading the function took longer than {timeout.TotalSeconds:0} s. Code outside its handler runs at load time and may not call the SDK.");
+        }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
+        {
+            return (null, "The function's sandbox went away while loading it.");
         }
     }
 
