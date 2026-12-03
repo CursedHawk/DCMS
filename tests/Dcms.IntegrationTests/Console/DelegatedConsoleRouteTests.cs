@@ -213,7 +213,8 @@ public sealed class DelegatedConsoleRouteTests : IDisposable
         var source = ReadRepoFile("src/Services/Dcms.PlatformApi/Delegation/DelegatedConsoleEndpoints.cs");
 
         return [.. Regex.Matches(source, @"""(/api/admin/[^""]*)""")
-            .Select(m => m.Groups[1].Value.Replace("{0}", "{}", StringComparison.Ordinal))
+            // {0} is the tenant, {1} an item of it (a domain): each is one route parameter.
+            .Select(m => Regex.Replace(m.Groups[1].Value, @"\{\d+\}", "{}"))
             .Distinct(StringComparer.Ordinal)];
     }
 
