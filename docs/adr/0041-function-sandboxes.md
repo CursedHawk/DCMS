@@ -44,7 +44,7 @@ The build's **describe pass** (importing each TypeScript function to read its `d
 
 Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs.
 
-An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image, so a deploy replaces them.
+An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image or runtime, so a deploy (or a host given `runsc-fn`) replaces them.
 
 ### script-runner routes and holds every budget
 
@@ -108,6 +108,27 @@ gVisor keeps a socket bound inside the sandbox in its own kernel, so script-runn
 | Memory: agent + one warm worker | ~66 MB (worker alone) | 90 MB |
 
 The baseline was 0.6–1.2 s per run.
+
+### Measured on dev end to end (2026-12-03, through content-api, `runsc-fn`)
+
+hr-system's `sec/whistle-status` over HTTP, before and after code-by-hash (same deployment, IL):
+
+| | before | after |
+| --- | --- | --- |
+| Serial warm call | 82–124 ms | 48–102 ms |
+| 40 parallel calls, first burst | median 2.13 s, p95 3.98 s | median 0.65 s, p95 4.26 s |
+| 40 parallel calls, second burst | median 0.68 s | median 0.31 s |
+| Sandbox memory | 292 MB | 286 MB |
+
+The function itself takes 9–26 ms of that inside the sandbox (`functions.runs`). A warm call of an
+empty function takes ~40 ms end to end, which is the platform's path to the sandbox, not the runtime.
+The first burst's tail is the sandbox starting four workers at once on one CPU.
+
+ReadyToRun at deploy, test1 (a probe of 150 tenant methods): 0 methods JIT-compiled on the cold
+call, 0.15 ms for all 150, 0.008 ms warm. The deployment's assembly grows from 637 KB (IL) to
+1.38 MB. The live probes return no `Deno` or `process` in TypeScript, a 502 refusal for
+`169.254.169.254` from both languages, the image's own `/etc/passwd`, and only the variables the
+sandbox sets. An idle sandbox exits after 15 minutes.
 
 Two traps were found on the way:
 - **The thread pool.** A worker that read stdin on the thread pool stalled ~500 ms every ~85 runs in a 1-CPU sandbox, because the pool starts with one thread. It now reads on the main thread.
