@@ -79,7 +79,7 @@ what the function declared in `uses`. This page is the list. ADRs 0029, 0030 and
   then `dotnet restore`).
   - The build fetches each locked version from nuget.org, checks its content hash, and uses its
     best build for .NET (newest .NET first, then .NET Standard).
-  - A package that references an assembly outside the list above, or declares native code, fails
+  - A package that references an assembly outside the list above, declares native code, or ships assemblies already compiled to native code (ReadyToRun, mixed-mode), fails
     the build and is named. Its assemblies go with the deployment, at most 16 MB in all.
 - **Runs on**: .NET itself (ADR 0041), in your workspace environment's own sandbox: threads,
   the thread pool, reflection and `System.Text.Json` work as anywhere, and an exception names

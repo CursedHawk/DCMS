@@ -72,7 +72,9 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
             .BuildAsync(new BuildRequest(files, SdkTypes, SdkCSharp: sdk, Packages: packages, Sandbox: SessionDriver.TestSandbox), TestContext.Current.CancellationToken);
 
     /// <summary>A .nupkg holding one assembly compiled from <paramref name="source"/>, under lib/{framework}/.</summary>
-    public static string Nupkg(string id, string source, string framework = "netstandard2.0", string? extra = null)
+    /// <param name="transform">What becomes of the compiled assembly before it is packed: crossgen2, for one.</param>
+    public static string Nupkg(string id, string source, string framework = "netstandard2.0", string? extra = null,
+        Func<byte[], byte[]>? transform = null)
     {
         var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(source);
         // Reference assemblies, as a real package is built against: the targeting pack beside the runtime.
@@ -89,7 +91,7 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         using var buffer = new MemoryStream();
         using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
         {
-            using (var entry = zip.CreateEntry($"lib/{framework}/{id}.dll").Open()) entry.Write(dll.ToArray());
+            using (var entry = zip.CreateEntry($"lib/{framework}/{id}.dll").Open()) entry.Write((transform ?? (b => b))(dll.ToArray()));
             using (var nuspec = new StreamWriter(zip.CreateEntry($"{id}.nuspec").Open())) nuspec.Write($"<package><metadata><id>{id}</id><version>1.0.0</version></metadata></package>");
             if (extra is not null) using (var e = zip.CreateEntry(extra).Open()) e.Write([0]);
         }
@@ -142,6 +144,33 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         unsafeOnes.Diagnostics.Select(d => d.Message).Should()
             .Contain(m => m.Contains("Tiny.Net.dll needs System.Net.Sockets"))
             .And.Contain(m => m.Contains("Tiny.Native.dll calls native code"));
+
+        // Precompiled by its author: native code the worker would run, as it loads from a file (ADR 0041).
+        var precompiled = Nupkg("Tiny.Fast", "namespace Tiny.Fast; public static class F { public static int One() => 1; }", transform: Precompile);
+        var fast = await Build(new() { ["functions/F.cs"] = Function("uses", "return Tiny.Fast.F.One();") },
+            packages: [new("nuget/tiny.fast/1.0.0", precompiled)]);
+        fast.Ok.Should().BeFalse();
+        fast.Diagnostics.Select(d => d.Message).Should().Contain(m => m.Contains("Tiny.Fast.dll carries native code"));
+    }
+
+    /// <summary>An assembly as crossgen2 leaves it: ReadyToRun, native code beside its IL.</summary>
+    private static byte[] Precompile(byte[] assembly)
+    {
+        var dir = Directory.CreateTempSubdirectory("precompile-");
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir.FullName, "in.dll"), assembly);
+            using var crossgen = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Crossgen2Path,
+                [Path.Combine(dir.FullName, "in.dll"), "-o", Path.Combine(dir.FullName, "out.dll"), "--targetos:linux", "--targetarch:x64",
+                 "-r", Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "*.dll")]) { RedirectStandardOutput = true })!;
+            crossgen.StandardOutput.ReadToEnd();
+            crossgen.WaitForExit();
+            return File.ReadAllBytes(Path.Combine(dir.FullName, "out.dll"));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
     }
 
     private static string Function(string name, string body, string attributes = "", string input = "JsonNode", string output = "object") => $$"""

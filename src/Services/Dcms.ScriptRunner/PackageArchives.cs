@@ -151,6 +151,13 @@ public static partial class PackageArchives
                         problems.Add($"{package} brings {file}, which another package brings too.");
                         continue;
                     }
+                    if (!IsIlOnly(copy.ToArray()))
+                    {
+                        // Precompiled (ReadyToRun) or mixed-mode: native code the worker would run as
+                        // it loads it from a file (ADR 0041). The build compiles packages ahead itself.
+                        problems.Add($"{package}: {file} carries native code, which a function cannot run.");
+                        continue;
+                    }
                     assemblies.Add((package, file, copy.ToArray()));
                 }
             }
@@ -160,6 +167,23 @@ public static partial class PackageArchives
             }
         }
         return (assemblies, problems);
+    }
+
+    /// <summary>A managed assembly of IL alone: no native code compiled into it ahead of time.</summary>
+    internal static bool IsIlOnly(byte[] assembly)
+    {
+        try
+        {
+            using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(assembly, writable: false));
+            var cor = pe.PEHeaders.CorHeader;
+            return cor is not null
+                   && (cor.Flags & System.Reflection.PortableExecutable.CorFlags.ILOnly) != 0
+                   && cor.ManagedNativeHeaderDirectory.Size == 0;
+        }
+        catch (BadImageFormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The package a bare specifier names: <c>zod</c>, <c>@scope/name</c>; null for anything else.</summary>
