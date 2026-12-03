@@ -48,7 +48,7 @@ public sealed class SandboxOptions
     private string Cpus { get; init; } = "2";
     private string Pids { get; init; } = "512";
     public string? FunctionImage { get; private init; }
-    private string? FunctionRuntime { get; init; }
+    internal string? FunctionRuntime { get; init; }
     private string FunctionSocketVolume { get; init; } = "dcms-fn-sockets";
     private string FunctionMemory { get; init; } = "768m";
     private string FunctionCpus { get; init; } = "1";

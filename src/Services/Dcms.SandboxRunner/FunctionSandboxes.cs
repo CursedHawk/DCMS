@@ -10,7 +10,12 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _starting = new(StringComparer.Ordinal);
 
-    /// <summary>Running on the current image when this returns; its agent may still be binding its socket.</summary>
+    // What a current sandbox looks like to `docker inspect`: its image and its runtime (runc when
+    // none is named). A host given runsc-fn after the deploy keeps its image, so the runtime counts too.
+    private const string Shape = "{{.Config.Image}} {{.HostConfig.Runtime}}";
+    private string Current => $"{options.FunctionImage} {(string.IsNullOrEmpty(options.FunctionRuntime) ? "runc" : options.FunctionRuntime)}";
+
+    /// <summary>Running on the current image and runtime when this returns; its agent may still be binding its socket.</summary>
     public async Task EnsureAsync(string key, CancellationToken ct)
     {
         var name = SandboxOptions.FunctionContainerName(key);
@@ -19,8 +24,8 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
         try
         {
             var (exit, state, _) = await DockerBackend.DockerAsync(
-                ["container", "inspect", "--format", "{{.State.Running}} {{.Config.Image}}", name], ct, captureOutput: true);
-            if (exit == 0 && state.Trim() == $"true {options.FunctionImage}")
+                ["container", "inspect", "--format", "{{.State.Running}} " + Shape, name], ct, captureOutput: true);
+            if (exit == 0 && state.Trim() == $"true {Current}")
             {
                 return;
             }
@@ -38,22 +43,28 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
         }
     }
 
-    /// <summary>At start-up: sandboxes still on another image (the deploy before this one) are removed; the next run starts a current one.</summary>
+    /// <summary>
+    /// At start-up: sandboxes on another image or runtime (the deploy before this one, or a host
+    /// given gVisor since) are removed; the next run starts a current one.
+    /// </summary>
     public async Task RemoveStaleAsync()
     {
-        var (exit, list, error) = await DockerBackend.DockerAsync(
-            ["ps", "-a", "--filter", "label=" + SandboxOptions.FunctionLabel, "--format", "{{.Names}} {{.Image}}"], CancellationToken.None, captureOutput: true);
-        if (exit != 0)
+        var (exit, ids, error) = await DockerBackend.DockerAsync(
+            ["ps", "-aq", "--filter", "label=" + SandboxOptions.FunctionLabel], CancellationToken.None, captureOutput: true);
+        var names = ids.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (exit != 0 || names.Length == 0)
         {
-            logger.LogWarning("Listing function sandboxes failed: {Error}", error);
+            if (exit != 0) logger.LogWarning("Listing function sandboxes failed: {Error}", error);
             return;
         }
-        foreach (var line in list.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        (exit, var shapes, error) = await DockerBackend.DockerAsync(
+            ["container", "inspect", "--format", "{{.Name}} " + Shape, .. names], CancellationToken.None, captureOutput: true);
+        foreach (var line in shapes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var parts = line.Split(' ', 2);
-            if (parts.Length == 2 && parts[1] != options.FunctionImage)
+            if (parts.Length == 2 && parts[1] != Current)
             {
-                await DockerBackend.DockerAsync(["rm", "-f", parts[0]], CancellationToken.None);
+                await DockerBackend.DockerAsync(["rm", "-f", parts[0].TrimStart('/')], CancellationToken.None);
             }
         }
     }
