@@ -42,17 +42,43 @@ for (const level of ["table", "dir", "trace"]) {
   console[level] = (...args) => running && write({ type: "log", level: "log", message: format(args) });
 }
 
-async function* lines(readable) {
-  let buffered = "";
-  for await (const chunk of readable.pipeThrough(new TextDecoderStream())) {
-    buffered += chunk;
-    let newline;
-    while ((newline = buffered.indexOf("\n")) >= 0) {
-      const line = buffered.slice(0, newline);
-      buffered = buffered.slice(newline + 1);
-      if (line.trim() !== "") yield line;
+// stdin as lines and raw bytes: a start line can be followed by its bundle's bytes (ADR 0041).
+const input = stdin.readable.getReader();
+const textDecoder = new TextDecoder();
+let unread = new Uint8Array(0);
+
+async function readLine() {
+  while (true) {
+    const newline = unread.indexOf(10);
+    if (newline >= 0) {
+      const line = textDecoder.decode(unread.subarray(0, newline));
+      unread = unread.subarray(newline + 1);
+      return line;
     }
+    const { value, done } = await input.read();
+    if (done) return null;
+    const joined = new Uint8Array(unread.length + value.length);
+    joined.set(unread);
+    joined.set(value, unread.length);
+    unread = joined;
   }
+}
+
+// Into one buffer as the chunks come: a bundle with packages is megabytes.
+async function readBytes(count) {
+  const bytes = new Uint8Array(count);
+  let filled = Math.min(count, unread.length);
+  bytes.set(unread.subarray(0, filled));
+  unread = unread.subarray(filled);
+  while (filled < count) {
+    const { value, done } = await input.read();
+    if (done) return null;
+    const take = Math.min(value.length, count - filled);
+    bytes.set(value.subarray(0, take), filled);
+    filled += take;
+    if (take < value.length) unread = value.subarray(take);
+  }
+  return bytes;
 }
 
 const pending = new Map();
@@ -116,7 +142,9 @@ async function run(start) {
   running = true;
   try {
     // toBase64, not a binary string: with packages a bundle is megabytes (ADR 0031).
-    if (typeof start.bundle === "string") {
+    if (start.bundleBytes) {
+      loaded = import("data:application/javascript;base64," + start.bundleBytes.toBase64());
+    } else if (typeof start.bundle === "string") {
       loaded = import("data:application/javascript;base64," + encoder.encode(start.bundle).toBase64());
     }
     if (!loaded) throw new Error("No bundle was loaded.");
@@ -127,6 +155,9 @@ async function run(start) {
     if (start.mode === "describe") {
       // Everything but the handler: what it is triggered by, who may call it, what it uses.
       write({ type: "done", ok: true, result: JSON.parse(JSON.stringify(definition)) });
+    } else if (start.mode === "load") {
+      // Loaded ahead of its first call (ADR 0041): imported, and the handler not run.
+      write({ type: "done", ok: true, result: null });
     } else {
       const result = await definition[RUN](start.input ?? null, start.context ?? {});
       write({ type: "done", ok: true, result: result === undefined ? null : result });
@@ -145,9 +176,15 @@ async function run(start) {
 }
 
 let current = Promise.resolve();
-for await (const line of lines(stdin.readable)) {
+for (let line; (line = await readLine()) !== null;) {
+  if (line.trim() === "") continue;
   const message = JSON.parse(line);
   if (message.type === "start") {
+    // Its bundle's bytes follow its line, when it names their size.
+    if (message.code && Number.isInteger(message.code.bundle)) {
+      message.bundleBytes = await readBytes(message.code.bundle);
+      if (!message.bundleBytes) break;
+    }
     // Not awaited: its host calls' replies arrive on this same stream.
     current = run(message);
     continue;

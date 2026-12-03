@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -61,9 +63,10 @@ public sealed class AgentOptions
 /// Runs functions inside one tenant environment's sandbox (SR4, ADR 0041). Each connection is one
 /// run, in JSON lines, after the agent's own first line, <c>{"type":"hello","sandbox"}</c>:
 /// <list type="bullet">
-/// <item>in: <c>{"type":"start","runtime","mode","class","input","context","heapMb","warm","codeHash"}</c>;
-/// out, when the code is not here yet: <c>{"type":"need"}</c>, answered by <c>{"type":"code",…}</c> holding the
-/// code's fields (<c>assembly</c>, <c>pdb</c>, <c>packages</c>, or <c>bundle</c>), which is kept by its hash;</item>
+/// <item>in: <c>{"type":"start","runtime","mode","class","input","context","heapMb","warm","keepSeconds","codeHash"}</c>,
+/// <c>mode</c> being <c>run</c>, <c>describe</c> or <c>load</c> (code loaded, nothing run, the process kept);
+/// out, when the code is not here yet: <c>{"type":"need"}</c>, answered by the code as <see cref="CodeParts"/>
+/// (a line naming its parts' sizes, then their bytes), which is kept by its hash;</item>
 /// <item>then the run's own lines, both ways, as its process speaks them: <c>call</c> and <c>log</c> out, <c>reply</c> in,
 /// and last <c>done</c>, which this writes itself when the process dies without one.</item>
 /// </list>
@@ -75,7 +78,6 @@ public sealed partial class Agent : IDisposable
     [GeneratedRegex(@"\b(?:[A-Z][A-Za-z]*Error|Error|Uncaught|ExitStatus|Aborted|OutOfMemoryException|Fatal|Check failed)\b")]
     private static partial Regex ErrorName();
 
-    private const string CodePrefix = "{\"type\":\"code\"";
     private const string DonePrefix = "{\"type\":\"done\"";
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -85,8 +87,19 @@ public sealed partial class Agent : IDisposable
     private readonly Timer _sweeper;
     private readonly Dictionary<string, Stack<Worker>> _idle = new(StringComparer.Ordinal);
 
-    /// <summary>Each deployment's code as the tail of a start line (<c>,"assembly":…}</c>), by hash.</summary>
-    private readonly ConcurrentDictionary<string, (byte[] Fields, long UsedAt)> _code = new(StringComparer.Ordinal);
+    /// <summary>Each deployment's code as it came (<see cref="CodeParts"/>): its parts' sizes, and their bytes.</summary>
+    private readonly ConcurrentDictionary<string, (string Parts, byte[] Bytes, long UsedAt, long KeepMs)> _code = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// How long each deployment wants its last kept process (its app instance's "keep warm", sent as
+    /// <c>keepSeconds</c>), and when it last ran: what the sweep and the sandbox's own exit go by.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, (long KeepMs, long UsedAt)> _keep = new(StringComparer.Ordinal);
+
+    /// <summary>The longest an app instance may keep warm: 24 hours.</summary>
+    private const int MaxKeepSeconds = 24 * 60 * 60;
+
+    private long DefaultKeepMs => (_o.KeepLastSeconds > 0 ? _o.KeepLastSeconds : _o.WarmIdleSeconds) * 1000L;
 
     /// <summary>Code came in since the last full collection (see <see cref="Sweep"/>).</summary>
     private int _newCode;
@@ -96,14 +109,16 @@ public sealed partial class Agent : IDisposable
 
     /// <summary>The heap a spare is started with: a run's default (FunctionRunner), which most runs ask for.</summary>
     private const int SpareHeap = 128;
-    private readonly Lazy<string> _egress;
+    /// <summary>Where the egress authority is written, in the background from the start (see <see cref="WriteEgressAuthority"/>).</summary>
+    private readonly string _egress;
 
     public Agent(AgentOptions options, Action<string>? warn = null)
     {
         _o = options;
         _warn = warn ?? (message => Console.Error.WriteLine(message));
         _gate = new SemaphoreSlim(_o.MaxSessions);
-        _egress = new Lazy<string>(WriteEgressAuthority);
+        _egress = string.IsNullOrEmpty(_o.EgressDirectory) ? Directory.CreateTempSubdirectory("egress-").FullName : _o.EgressDirectory;
+        _ = Task.Run(WriteEgressAuthority);
         // Often: a kept process found busy while idle is retired by this (#607).
         _sweeper = new Timer(_ => Sweep(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         if (_o.Spare) _ = Task.Run(StartSpare);
@@ -144,6 +159,17 @@ public sealed partial class Agent : IDisposable
         ? TimeSpan.Zero
         : TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastRun));
 
+    /// <summary>
+    /// Whether the sandbox may end: nothing has run for <paramref name="idle"/>, and no app instance
+    /// asked to be kept warm for longer than it has been unused.
+    /// </summary>
+    public bool Expired(TimeSpan idle)
+    {
+        if (Idle < idle) return false;
+        var now = Environment.TickCount64;
+        return _keep.Values.All(k => k.UsedAt + k.KeepMs <= now);
+    }
+
     private async Task ServeAsync(Socket socket)
     {
         await using var stream = new NetworkStream(socket, ownsSocket: true);
@@ -179,20 +205,28 @@ public sealed partial class Agent : IDisposable
         if (!_code.TryGetValue(hash, out var code))
         {
             await WriteAsync(connection, "{\"type\":\"need\"}");
-            var line = await caller.ReadAsync(CancellationToken.None);
-            if (line is null || !line.StartsWith(CodePrefix, StringComparison.Ordinal))
+            // A header naming its parts' sizes, then their bytes (CodeParts).
+            if (Parse(await caller.ReadAsync(CancellationToken.None)) is not { } header || Text(header["type"]) != "code"
+                || header["parts"] is not JsonObject parts || CodeParts.Size(parts) is not (>= 0 and var size) || size > _o.MaxStartBytes
+                || await caller.ReadBytesAsync((int)size, CancellationToken.None) is not { } bytes)
             {
                 return;
             }
-            code = (Encoding.UTF8.GetBytes(line[CodePrefix.Length..]), 0);
+            code = (parts.ToJsonString(), bytes, 0, 0);
             Volatile.Write(ref _newCode, 1);
         }
-        _code[hash] = code with { UsedAt = Environment.TickCount64 };
+        var now = Environment.TickCount64;
+        var keepMs = start["keepSeconds"] is JsonValue k && k.TryGetValue<int>(out var keep)
+            ? Math.Clamp(keep, _o.WarmIdleSeconds, MaxKeepSeconds) * 1000L
+            : DefaultKeepMs;
+        _code[hash] = code with { UsedAt = now, KeepMs = Math.Max(code.KeepMs, keepMs) };
 
         // A deployment's runs go to a process kept for it (#607, ADR 0041): only ever its own code.
         var warmKey = _o.MaxWarmRuns > 0 && Text(start["warm"]) is { Length: > 0 and <= 200 } owner ? $"{owner}:{hash}:{heap}" : null;
+        if (warmKey is not null) _keep[warmKey] = (keepMs, now);
         var worker = warmKey is null ? null : TakeIdle(warmKey);
         var reused = worker is not null;
+        var tookSpare = false;
         if (worker is null)
         {
             worker = dotnet && heap == SpareHeap ? TakeSpare() : null;
@@ -203,7 +237,7 @@ public sealed partial class Agent : IDisposable
             }
             else
             {
-                _ = Task.Run(StartSpare);
+                tookSpare = true;
             }
         }
         var returned = false;
@@ -214,27 +248,23 @@ public sealed partial class Agent : IDisposable
             var head = new JsonObject
             {
                 ["type"] = "start",
-                ["mode"] = Text(start["mode"]) == "describe" ? "describe" : "run",
+                ["mode"] = Text(start["mode"]) is "describe" or "load" ? Text(start["mode"]) : "run",
                 ["class"] = Text(start["class"]),
                 ["input"] = start["input"]?.DeepClone(),
                 ["context"] = start["context"]?.DeepClone(),
                 ["serve"] = warmKey is not null,
             };
+            if (!reused)
+            {
+                // A new process gets the code after its start line: the parts' sizes here, their bytes next.
+                head["code"] = JsonNode.Parse(code.Parts);
+            }
             try
             {
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(head, Relaxed);
                 var stdin = worker.Process.StandardInput.BaseStream;
-                if (reused)
-                {
-                    // Its code is loaded already.
-                    await stdin.WriteAsync(bytes);
-                }
-                else
-                {
-                    await stdin.WriteAsync(bytes.AsMemory(0, bytes.Length - 1));
-                    await stdin.WriteAsync(code.Fields);
-                }
+                await stdin.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(head, Relaxed));
                 await stdin.WriteAsync("\n"u8.ToArray());
+                if (!reused) await stdin.WriteAsync(code.Bytes);
                 await stdin.FlushAsync();
             }
             catch (IOException)
@@ -287,6 +317,9 @@ public sealed partial class Agent : IDisposable
                 if (warmKey is not null) _warn($"A kept function process was retired after {worker.Runs} runs: {why}.");
                 Retire(worker);
             }
+            // Replaced once this run is over, not while it starts: on a cold sandbox the new spare's
+            // start took CPU from the very run that needed it (~0.7 s on dev).
+            if (tookSpare) _ = Task.Run(StartSpare);
         }
     }
 
@@ -412,8 +445,8 @@ public sealed partial class Agent : IDisposable
                         ["DOTNET_TieredCompilation"] = "0",
                         ["HOME"] = home.FullName,
                         ["TMPDIR"] = home.FullName,
-                        ["SSL_CERT_FILE"] = Path.Combine(_egress.Value, "ca.pem"),
-                        ["DCMS_EGRESS_CA_KEY"] = Path.Combine(_egress.Value, "ca.key"),
+                        ["SSL_CERT_FILE"] = Path.Combine(_egress, "ca.pem"),
+                        ["DCMS_EGRESS_CA_KEY"] = Path.Combine(_egress, "ca.key"),
                     })
                 : Confined.Start(_o.DenoPath,
                     ["run", "--no-prompt", "--no-remote", "--no-npm", "--no-config", "--no-lock",
@@ -432,15 +465,36 @@ public sealed partial class Agent : IDisposable
         }
     }
 
-    /// <summary>The sandbox's egress authority, which every C# worker trusts and mints its HTTPS certificates under.</summary>
-    private string WriteEgressAuthority()
+    /// <summary>
+    /// The sandbox's HTTPS authority (ADR 0041), made here and in the background: it was a .NET
+    /// process of its own run before the first worker, ~0.5 s of every cold start under gVisor.
+    /// Workers wait for it only when they first need it. Each file appears whole (moved into place).
+    /// </summary>
+    private void WriteEgressAuthority()
     {
-        var directory = string.IsNullOrEmpty(_o.EgressDirectory) ? Directory.CreateTempSubdirectory("egress-").FullName : _o.EgressDirectory;
-        using var process = Confined.Start(_o.DotnetPath, [_o.WorkerPath, "--egress-ca", directory], 1024L * 1024 * 1024,
-            new Dictionary<string, string> { ["DOTNET_EnableDiagnostics"] = "0", ["HOME"] = directory });
-        process.WaitForExit();
-        if (process.ExitCode != 0) throw new InvalidOperationException($"The egress authority was not written (exit {process.ExitCode}).");
-        return directory;
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new CertificateRequest("CN=DCMS function egress", key, HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+            using var authority = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+            Directory.CreateDirectory(_egress);
+            Place("ca.key", key.ExportPkcs8PrivateKeyPem());
+            Place("ca.pem", authority.ExportCertificatePem());
+        }
+        catch (Exception e)
+        {
+            _warn($"The egress authority was not written: {e.Message}");
+        }
+
+        void Place(string name, string text)
+        {
+            var temporary = Path.Combine(_egress, $".{name}.tmp");
+            File.WriteAllText(temporary, text);
+            File.Move(temporary, Path.Combine(_egress, name), overwrite: true);
+        }
     }
 
     /// <summary>
@@ -576,17 +630,22 @@ public sealed partial class Agent : IDisposable
     {
         var now = Environment.TickCount64;
         var limit = now - _o.WarmIdleSeconds * 1000L;
-        var keepLimit = now - (_o.KeepLastSeconds > 0 ? _o.KeepLastSeconds : _o.WarmIdleSeconds) * 1000L;
         List<Worker> stale = [];
         lock (_idle)
         {
-            foreach (var stack in _idle.Values)
+            foreach (var (key, stack) in _idle)
             {
-                // The one used last stays as long as the sandbox: the next page after a pause finds it warm.
+                // The one used last stays as long as its app instance keeps warm (the sandbox's own
+                // lifetime unless set): the next page after a pause finds it warm.
+                var keepLimit = now - (_keep.TryGetValue(key, out var keep) ? keep.KeepMs : DefaultKeepMs);
                 var last = stack.MaxBy(w => w.IdleSince);
                 stale.AddRange(stack.Where(w => w.IdleSince < (w == last ? keepLimit : limit) || w.BusyWhileIdle()));
             }
             Remove(stale.Contains);
+            foreach (var (key, keep) in _keep)
+            {
+                if (keep.UsedAt + keep.KeepMs < now && !_idle.ContainsKey(key)) _keep.TryRemove(key, out _);
+            }
         }
         foreach (var worker in stale)
         {
@@ -598,10 +657,10 @@ public sealed partial class Agent : IDisposable
         foreach (var (hash, code) in _code)
         {
             // As long as a process that has it may be kept: reusing it needs no code sent again.
-            if (code.UsedAt < keepLimit) _code.TryRemove(hash, out _);
+            if (code.UsedAt + Math.Max(code.KeepMs, DefaultKeepMs) < now && _code.TryRemove(hash, out _)) Volatile.Write(ref _newCode, 1);
         }
-        // A code message leaves ~2-3x the code (its line, as text) on the large-object heap until a
-        // full collection, which an idle agent never runs: 62 MB instead of 20 for a 5 MB deployment.
+        // Code comes and goes as megabyte arrays on the large-object heap, freed only by a full
+        // collection, which an idle agent never runs (as JSON text: 62 MB held for a 5 MB deployment).
         // Collected once no run is going, when nothing holds them and no run is paused.
         if (Volatile.Read(ref _active) == 0 && Interlocked.Exchange(ref _newCode, 0) == 1)
         {

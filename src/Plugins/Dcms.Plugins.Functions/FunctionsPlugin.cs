@@ -45,6 +45,14 @@ public sealed class FunctionsPlugin : IPlugin
               "title": "Functions may use packages",
               "description": "Install the npm and NuGet packages the repository's lockfiles name. Off, a build that installs any fails.",
               "default": true
+            },
+            "keepWarmMinutes": {
+              "type": "integer",
+              "title": "Keep warm (minutes)",
+              "description": "How long after the last call the functions stay loaded and ready. The first call after that starts them again, which takes a few seconds. Longer keeps them ready through quieter hours but holds their memory.",
+              "minimum": 5,
+              "maximum": 1440,
+              "default": 15
             }
           },
           "additionalProperties": false
@@ -55,6 +63,13 @@ public sealed class FunctionsPlugin : IPlugin
     public static bool PackagesAllowed(PluginInstanceContext? instance) =>
         !(instance?.Config.RootElement is { ValueKind: System.Text.Json.JsonValueKind.Object } config
           && config.TryGetProperty("packages", out var packages) && packages.ValueKind == System.Text.Json.JsonValueKind.False);
+
+    /// <summary>The instance's "Keep warm", in seconds; null when not set (the sandbox's own 15 minutes).</summary>
+    public static int? KeepWarmSeconds(PluginInstanceContext? instance) =>
+        instance?.Config.RootElement is { ValueKind: System.Text.Json.JsonValueKind.Object } config
+        && config.TryGetProperty("keepWarmMinutes", out var minutes) && minutes.TryGetInt32(out var value)
+            ? Math.Clamp(value, 5, 1440) * 60
+            : null;
 
     public PluginManifest Manifest { get; } = PluginManifest.Create(
         id: PluginId,
@@ -211,6 +226,8 @@ public sealed class FunctionsPlugin : IPlugin
         {
             // Queued runs and schedules: jobs-worker's work.
             services.AddHostedService<RunWorker>();
+            // Sandboxes started before their first call: after a deploy and on activation (ADR 0041).
+            services.AddHostedService<SandboxWarmer>();
         }
         // http.fetch: public addresses only, checked at connect time (redirects and DNS
         // rebinding included), and no redirects followed: the function sees the 3xx and decides.

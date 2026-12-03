@@ -69,7 +69,16 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
     {
         // deno-ts: an esbuild bundle (ADR 0029). dotnet: a compiled assembly and the class to run (ADR 0030).
         var dotnet = Text(start["runtime"]) == "dotnet";
-        var code = dotnet ? Text(start["assembly"]) : Text(start["bundle"]);
+        // The code given in the start, as the sandbox takes it (CodeParts): tests and one-off runs.
+        byte[]? code;
+        try
+        {
+            code = CodeParts.FromJson(start);
+        }
+        catch (FormatException)
+        {
+            return Done("error", error: "The function's code is not valid base64.");
+        }
         // A caller that names its code by hash sends it only when the sandbox asks (ADR 0041): a
         // warm run of a deployment carries no code at all.
         var namedHash = Text(start["codeHash"]) is { } h && CodeHash().IsMatch(h) ? h : null;
@@ -81,26 +90,16 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
         {
             return Done("error", error: "The session must name its tenant environment's sandbox.");
         }
-        if ((code?.Length ?? 0) + (Text(start["pdb"])?.Length ?? 0) > _o.MaxBundleChars)
+        if ((code?.Length ?? 0) > _o.MaxBundleChars)
         {
-            return Done("limit", error: $"A function's code is at most {_o.MaxBundleChars:N0} characters.");
+            return Done("limit", error: $"A function's code is at most {_o.MaxBundleChars:N0} bytes.");
         }
         var limits = start["limits"] as JsonObject;
         var timeout = TimeSpan.FromMilliseconds(Clamp(limits?["timeoutMs"], 100, _o.MaxSessionTimeoutMs, 30_000));
         var heap = Clamp(limits?["heapMb"], 32, _o.MaxSessionHeapMegabytes, _o.DefaultSessionHeapMegabytes);
 
-        // The code, as the agent keeps it: sent once per sandbox, when it says it has not got it.
-        var codeLine = code is null ? null : JsonSerializer.Serialize(dotnet
-            ? new JsonObject
-            {
-                ["type"] = "code",
-                ["assembly"] = code,
-                ["pdb"] = Text(start["pdb"]),
-                // Its NuGet packages' assemblies (ADR 0031), loaded before it.
-                ["packages"] = start["packages"]?.DeepClone(),
-            }
-            : new JsonObject { ["type"] = "code", ["bundle"] = code }, Relaxed);
-        var hash = codeLine is null ? namedHash! : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(codeLine)))[..32];
+        // Sent once per sandbox, when it says it has not got it.
+        var hash = code is null ? namedHash! : Convert.ToHexStringLower(SHA256.HashData(code))[..32];
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
@@ -118,18 +117,20 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
             {
                 ["type"] = "start",
                 ["runtime"] = dotnet ? "dotnet" : "deno-ts",
-                ["mode"] = Text(start["mode"]) == "describe" ? "describe" : "run",
+                ["mode"] = Text(start["mode"]) is "describe" or "load" ? Text(start["mode"]) : "run",
                 ["class"] = Text(start["class"]),
                 ["input"] = start["input"]?.DeepClone(),
                 ["context"] = start["context"]?.DeepClone(),
                 ["heapMb"] = heap,
                 // A deployed function's process is kept for its next run (#607): the caller names the deployment.
                 ["warm"] = Text(start["warm"]),
+                // How long that process stays after this run: its app instance's "keep warm" (the agent clamps it).
+                ["keepSeconds"] = start["keepSeconds"] is JsonValue keep && keep.TryGetValue<int>(out var seconds) ? seconds : null,
                 ["codeHash"] = hash,
             }.ToJsonString(), deadline.Token);
 
             relay.Task = RelayRepliesAsync(socket, agent, run, ct);
-            var done = await RelayCallsAsync(socket, lines, agent, codeLine, run, deadline.Token);
+            var done = await RelayCallsAsync(socket, lines, agent, code, run, deadline.Token);
             if (run.Failure is { } failure)
             {
                 return failure;
@@ -197,8 +198,8 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
         {
             return (null, "The build must name its tenant environment's sandbox.");
         }
-        var codeLine = JsonSerializer.Serialize(new JsonObject { ["type"] = "code", ["bundle"] = bundle }, Relaxed);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(codeLine)))[..32];
+        var code = CodeParts.FromJson(new JsonObject { ["bundle"] = bundle })!;
+        var hash = Convert.ToHexStringLower(SHA256.HashData(code))[..32];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
         var (connection, lines, refused) = await OpenAsync(key, deadline.Token, ct);
@@ -224,7 +225,7 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
                 switch (Text(message["type"]))
                 {
                     case "need":
-                        await agent.WriteAsync(codeLine, deadline.Token);
+                        await agent.WriteAsync(code, deadline.Token);
                         break;
                     case "call":
                         return (null, "Code outside the function's handler runs when it is loaded, and may not call the SDK.");
@@ -249,7 +250,7 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
     }
 
     /// <summary>The sandbox to the caller: host calls and log lines, until the function's done line or the end of the connection.</summary>
-    private async Task<JsonObject?> RelayCallsAsync(WebSocket socket, LineReader lines, AgentLink agent, string? codeLine, Budget run, CancellationToken ct)
+    private async Task<JsonObject?> RelayCallsAsync(WebSocket socket, LineReader lines, AgentLink agent, byte[]? code, Budget run, CancellationToken ct)
     {
         // The agent asks for code once, before anything of the run: a later need is the function
         // writing to its own stdout, and would have megabytes of code sent again for each line.
@@ -273,12 +274,12 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
             first = false;
             switch (type)
             {
-                case "need" when codeLine is not null:
-                    await agent.WriteAsync(codeLine, ct);
+                case "need" when code is not null:
+                    await agent.WriteAsync(code, ct);
                     break;
 
                 case "need":
-                    // The caller named its code by hash: it sends the code line, relayed below.
+                    // The caller named its code by hash: it sends the code, relayed below.
                     await SendAsync(socket, new JsonObject { ["type"] = "need" }, ct);
                     break;
 
@@ -350,6 +351,17 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
                     run.Fail($"A host call's reply is at most {_o.MaxMessageBytes:N0} bytes.");
                     return;
                 }
+                if (received.Code is { } code)
+                {
+                    // Not the function's I/O: what the sandbox caches under the start's codeHash, passed on as it came.
+                    if (!CodeParts.Valid(code))
+                    {
+                        run.Fail("The function's code was not sent whole.");
+                        return;
+                    }
+                    await agent.WriteAsync(code, ct);
+                    continue;
+                }
                 if (received.Message is not { } reply)
                 {
                     // A caller gone mid-run ends the run; one that closes after the answer leaves a
@@ -359,13 +371,8 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
                 }
                 if (Text(reply["type"]) == "code")
                 {
-                    // Not the function's I/O: what the sandbox caches under the start's codeHash.
-                    var code = new JsonObject { ["type"] = "code" };
-                    foreach (var field in (string[])["assembly", "pdb", "packages", "bundle"])
-                    {
-                        if (reply[field] is { } value) code[field] = value.DeepClone();
-                    }
-                    await agent.WriteAsync(JsonSerializer.Serialize(code, Relaxed), ct);
+                    // In JSON, from a caller not yet sending it as bytes (a deploy rolling them one by one).
+                    await agent.WriteAsync(CodeParts.FromJson(reply) ?? [], ct);
                     continue;
                 }
                 if (Text(reply["type"]) != "reply")
@@ -405,6 +412,21 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
     {
         private readonly SemaphoreSlim _write = new(1);
 
+        /// <summary>Bytes as they are: a code message carries its own header line.</summary>
+        public async Task WriteAsync(byte[] bytes, CancellationToken ct)
+        {
+            await _write.WaitAsync(ct);
+            try
+            {
+                await connection.WriteAsync(bytes, ct);
+                await connection.FlushAsync(ct);
+            }
+            finally
+            {
+                _write.Release();
+            }
+        }
+
         public async Task WriteAsync(string line, CancellationToken ct)
         {
             await _write.WaitAsync(ct);
@@ -425,7 +447,8 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
     private static Task SendAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
         socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, endOfMessage: true, ct);
 
-    private readonly record struct Received(JsonObject? Message, bool Oversized = false);
+    /// <summary>A JSON message, or a binary one (a deployment's code, <see cref="CodeParts"/>).</summary>
+    private readonly record struct Received(JsonObject? Message, bool Oversized = false, byte[]? Code = null);
 
     private async Task<Received> ReceiveAsync(WebSocket socket, CancellationToken ct, long? max = null)
     {
@@ -445,7 +468,9 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
             buffer.Write(chunk, 0, read.Count);
             if (read.EndOfMessage)
             {
-                return new Received(Parse(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)));
+                return read.MessageType == WebSocketMessageType.Binary
+                    ? new Received(null, Code: buffer.ToArray())
+                    : new Received(Parse(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)));
             }
         }
     }

@@ -9,7 +9,9 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Dcms.Functions;
 
-// stdin:  {"type":"start","mode":"run","assembly":"<base64>","pdb":"<base64>","packages":["<base64>"],"class":"Ns.Class","input":…,"context":{…},"serve":bool}
+// stdin:  {"type":"start","mode":"run"|"load","code":{"assembly":n,"pdb":n,"packages":[n]},"codeHash":"…","class":"Ns.Class","input":…,"context":{…},"serve":bool}
+//         followed by the code's bytes when it names them (a kept process gets them with its first start only);
+//         or, as the tests send it, "assembly"/"pdb"/"packages" in base64
 //         then {"type":"reply","id":n,"ok":true,"result":…} | {"type":"reply","id":n,"ok":false,"error":"…"}
 // stdout: {"type":"call","id":n,"op":"…","args":…} | {"type":"log","level":"…","message":"…"}
 //         and last {"type":"done","ok":true,"result":…} | {"type":"done","ok":false,"error":"…","limit":bool}
@@ -63,7 +65,7 @@ internal sealed class Host(Stream stdout)
     /// </summary>
     public void Serve(Stream stdin)
     {
-        using var reader = new StreamReader(stdin, Encoding.UTF8, false, 64 * 1024);
+        var reader = new Input(stdin);
         while (Next(reader))
         {
         }
@@ -74,16 +76,18 @@ internal sealed class Host(Stream stdout)
     /// which a frame kept across the loop would hold on to.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool Next(StreamReader reader)
+    private bool Next(Input reader)
     {
         if (reader.ReadLine() is not { } line) return false;
         if (line.Length == 0 || JsonNode.Parse(line) is not JsonObject message) return true;
         switch (message["type"]?.GetValue<string>())
         {
             case "start":
+                // Its code's bytes follow its line, read here before anything else on the stream.
+                var code = message["code"] is JsonObject parts ? Code.Read(parts, reader) : null;
                 // On the pool: a function that blocks on a host call (.Result) must not block the
                 // reading of the reply it waits for.
-                _ = Task.Run(() => RunAsync(message));
+                _ = Task.Run(() => RunAsync(message, code));
                 break;
             case "reply" when message["id"]?.GetValue<int>() is { } id && _pending.TryRemove(id, out var waiting):
                 if (message["ok"]?.GetValue<bool>() == true) waiting.TrySetResult(message["result"]?.ToJsonString() ?? "null");
@@ -103,26 +107,28 @@ internal sealed class Host(Stream stdout)
         return waiting.Task;
     }
 
-    private async Task RunAsync(JsonObject start)
+    private async Task RunAsync(JsonObject start, Code? code)
     {
         _running = true;
         var loaded = false;
         JsonObject done;
         try
         {
-            if (start["mode"]?.GetValue<string>() is { } mode && mode != "run")
+            var mode = start["mode"]?.GetValue<string>() ?? "run";
+            if (mode is not ("run" or "load"))
             {
                 throw new InvalidOperationException("A C# function is described by its build, not by running it.");
             }
             // A kept process gets the assembly with its first run only: the rest reuse it.
-            if (start["assembly"]?.GetValue<string>() is { Length: > 0 } assembly)
+            code ??= Code.FromBase64(start);
+            if (code is not null)
             {
                 loaded = true;
-                _tenant = Tenant.Load(assembly, start["pdb"]?.GetValue<string>(), start["packages"] as JsonArray,
-                    start["codeHash"]?.GetValue<string>());
+                _tenant = Tenant.Load(code, start["codeHash"]?.GetValue<string>());
             }
             var tenant = _tenant ?? throw new InvalidOperationException("No assembly was loaded.");
-            done = await tenant.RunAsync(start["class"]?.GetValue<string>() ?? "", start["input"]?.DeepClone(),
+            // Loaded ahead of its first call (ADR 0041): ready, and nothing of the tenant's has run.
+            done = mode == "load" ? new JsonObject { ["type"] = "done", ["ok"] = true, ["result"] = null } : await tenant.RunAsync(start["class"]?.GetValue<string>() ?? "", start["input"]?.DeepClone(),
                 start["context"]?.DeepClone() as JsonObject, CallAsync, Log);
         }
         catch (Exception e)
@@ -159,29 +165,29 @@ internal sealed class Tenant(Assembly assembly, byte[] pdb)
     /// loaded from a path (from a stream, every method is JIT-compiled again). The files are
     /// written once per code, under its hash, for every warm process of that deployment.
     /// </summary>
-    public static Tenant Load(string assembly, string? pdb, JsonArray? packages, string? codeHash)
+    public static Tenant Load(Code code, string? codeHash)
     {
         var hash = codeHash is { Length: >= 32 } h && h.All(char.IsAsciiHexDigit)
             ? h
-            : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(assembly)));
+            : Convert.ToHexStringLower(SHA256.HashData(code.Assembly));
         var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "dcms-code", hash)).FullName;
         var context = new AssemblyLoadContext("tenant");
         var found = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
         var index = 0;
-        foreach (var package in packages ?? [])
+        foreach (var package in code.Packages)
         {
-            var loaded = context.LoadFromAssemblyPath(Write(directory, $"package{index++}.dll", Convert.FromBase64String(package!.GetValue<string>())));
+            var loaded = context.LoadFromAssemblyPath(Write(directory, $"package{index++}.dll", package));
             found[loaded.GetName().Name!] = loaded;
         }
         // A package is found by name when nothing of the runtime's is: the runtime's wins, as before.
         context.Resolving += (_, name) => found.GetValueOrDefault(name.Name ?? "");
-        var symbols = pdb is { Length: > 0 } ? Convert.FromBase64String(pdb) : [];
+        var symbols = code.Pdb;
         if (symbols.Length > 0)
         {
             // Beside it, by its name: the runtime's stack traces read lines from it.
             Write(directory, "tenant.pdb", symbols);
         }
-        return new Tenant(context.LoadFromAssemblyPath(Write(directory, "tenant.dll", Convert.FromBase64String(assembly))), symbols);
+        return new Tenant(context.LoadFromAssemblyPath(Write(directory, "tenant.dll", code.Assembly)), symbols);
     }
 
     /// <summary>Written whole or not at all: another warm process of the same code may be writing it too.</summary>
@@ -315,5 +321,71 @@ internal sealed class LogWriter(Host host, string level) : TextWriter
     public override void Write(string? value)
     {
         foreach (var c in value ?? "") Write(c);
+    }
+}
+
+/// <summary>A deployment's code (ADR 0041): its assembly, PDB and NuGet packages' assemblies.</summary>
+internal sealed record Code(byte[] Assembly, byte[] Pdb, IReadOnlyList<byte[]> Packages)
+{
+    /// <summary>The bytes after a start line, in the order its <c>code</c> names their sizes (CodeParts).</summary>
+    public static Code? Read(JsonObject parts, Input input)
+    {
+        byte[] Next(JsonNode? size) => size is JsonValue n && n.TryGetValue<int>(out var length) && length >= 0
+            ? input.ReadBytes(length) ?? throw new EndOfStreamException("The code ended early.")
+            : [];
+        var assembly = Next(parts["assembly"]);
+        var pdb = Next(parts["pdb"]);
+        var packages = (parts["packages"] as JsonArray ?? []).Select(Next).ToList();
+        return assembly.Length > 0 ? new Code(assembly, pdb, packages) : null;
+    }
+
+    /// <summary>The code given in the start itself, in base64: how the tests send it.</summary>
+    public static Code? FromBase64(JsonObject start) =>
+        start["assembly"]?.GetValue<string>() is { Length: > 0 } assembly
+            ? new Code(Convert.FromBase64String(assembly),
+                start["pdb"]?.GetValue<string>() is { Length: > 0 } pdb ? Convert.FromBase64String(pdb) : [],
+                (start["packages"] as JsonArray ?? []).Select(p => Convert.FromBase64String(p!.GetValue<string>())).ToList())
+            : null;
+}
+
+/// <summary>stdin as lines and raw bytes, read on the main thread (see <see cref="Host.Serve"/>).</summary>
+internal sealed class Input(Stream stream)
+{
+    private readonly byte[] _buffer = new byte[64 * 1024];
+    private int _start;
+    private int _end;
+
+    public string? ReadLine()
+    {
+        using var line = new MemoryStream();
+        while (true)
+        {
+            if (_start == _end)
+            {
+                _start = 0;
+                _end = stream.Read(_buffer);
+                if (_end == 0) return line.Length > 0 ? Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length) : null;
+            }
+            var newline = Array.IndexOf(_buffer, (byte)'\n', _start, _end - _start);
+            var stop = newline < 0 ? _end : newline;
+            line.Write(_buffer, _start, stop - _start);
+            _start = newline < 0 ? _end : newline + 1;
+            if (newline >= 0) return Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length);
+        }
+    }
+
+    public byte[]? ReadBytes(int count)
+    {
+        var bytes = new byte[count];
+        var filled = Math.Min(count, _end - _start);
+        Array.Copy(_buffer, _start, bytes, 0, filled);
+        _start += filled;
+        while (filled < count)
+        {
+            var read = stream.Read(bytes, filled, count - filled);
+            if (read == 0) return null;
+            filled += read;
+        }
+        return bytes;
     }
 }

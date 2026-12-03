@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dcms.Plugins.Functions.Build;
 using Dcms.PluginSdk.Abstractions.Contracts;
+using Dcms.PluginSdk.Runtime.Contracts;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Telemetry;
@@ -54,6 +55,14 @@ public sealed record RunOutcome(string Status, JsonNode? Result, string? Error, 
 /// </summary>
 public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvider services)
 {
+    /// <summary>The instance's keep-warm setting; read from the instance list cached per environment.</summary>
+    private async Task<int?> KeepWarmSecondsAsync(RunTarget target, CancellationToken ct)
+    {
+        if (services.GetService<IPluginInstanceStore>() is not { } store) return null;
+        var instances = await store.ListEnabledAsync(target.Deployment.TenantId, ct);
+        return FunctionsPlugin.KeepWarmSeconds(instances.FirstOrDefault(i => i.InstanceId == target.Deployment.InstanceId));
+    }
+
     public const int MaxLogChars = 64 * 1024;
     public const int MaxDepth = 5;
     private const int MaxMessageBytes = 8 * 1024 * 1024;
@@ -122,7 +131,7 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
             if (target.Function.Runtime == FunctionManifest.Dotnet)
             {
                 // C# (ADR 0030): the deployment's one assembly, and which class of it this function is.
-                // Its assembly, PDB and packages follow from target.Artifacts.CodeJson.
+                // Its assembly, PDB and packages follow from target.Artifacts.Code.
                 start["runtime"] = FunctionManifest.Dotnet;
                 start["class"] = target.Bundle;
             }
@@ -131,9 +140,11 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
             if (target.Deployment.Number > 0)
             {
                 start["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}";
+                // How long its last kept process stays after this run: the app instance's "Keep warm".
+                if (await KeepWarmSecondsAsync(target, deadline.Token) is { } keep) start["keepSeconds"] = keep;
             }
             // The code by hash only: a sandbox that has it runs at once, one that has not asks (need).
-            var code = target.Artifacts.CodeJson(target);
+            var code = target.Artifacts.Code(target);
             start["codeHash"] = target.Artifacts.CodeHash(target);
             await SendAsync(socket, start, deadline.Token);
             var sentCode = false;
@@ -183,6 +194,70 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
         }
     }
 
+    /// <summary>
+    /// Loads a deployment's code into a kept process of its tenant environment's sandbox, starting
+    /// the sandbox if none runs (ADR 0041): the next call finds it warm. The function does not run;
+    /// a TypeScript module's top-level code does, as on any first call, and gets no host calls.
+    /// </summary>
+    public async Task<bool> WarmAsync(RunTarget target, CancellationToken ct)
+    {
+        if (target.Deployment.Number <= 0) return false;
+        using var rls = RlsScope.Environment(target.Deployment.TenantId, target.Deployment.EnvironmentId);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        try
+        {
+            using var socket = await sockets(deadline.Token);
+            var start = new JsonObject
+            {
+                ["type"] = "start",
+                ["mode"] = "load",
+                ["sandbox"] = $"{target.Deployment.TenantId:N}-{target.Deployment.EnvironmentId:N}",
+                ["input"] = null,
+                ["context"] = new JsonObject(),
+                ["limits"] = new JsonObject { ["timeoutMs"] = 30_000, ["heapMb"] = target.Function.HeapMb ?? 128 },
+                ["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}",
+                ["codeHash"] = target.Artifacts.CodeHash(target),
+            };
+            if (target.Function.Runtime == FunctionManifest.Dotnet)
+            {
+                start["runtime"] = FunctionManifest.Dotnet;
+                start["class"] = target.Bundle;
+            }
+            if (await KeepWarmSecondsAsync(target, deadline.Token) is { } keep) start["keepSeconds"] = keep;
+            await SendAsync(socket, start, deadline.Token);
+            var sentCode = false;
+            while (await ReceiveAsync(socket, deadline.Token) is { } message)
+            {
+                switch (message["type"]?.GetValue<string>())
+                {
+                    case "need" when !sentCode:
+                        sentCode = true;
+                        await SendCodeAsync(socket, target.Artifacts.Code(target), deadline.Token);
+                        break;
+                    case "call":
+                        await SendAsync(socket, new JsonObject
+                        {
+                            ["type"] = "reply", ["id"] = message["id"]?.DeepClone(), ["ok"] = false,
+                            ["error"] = "A function makes no host calls while it is only being loaded.",
+                        }, deadline.Token);
+                        break;
+                    case "done":
+                        await CloseAsync(socket);
+                        return message["status"]?.GetValue<string>() == "ok";
+                    case "need":
+                        await CloseAsync(socket);
+                        return false;
+                }
+            }
+            return false;
+        }
+        catch (Exception e) when (e is WebSocketException or HttpRequestException or IOException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
     private static void Append(StringBuilder logs, string level, string line)
     {
         if (logs.Length >= MaxLogChars) return;
@@ -193,14 +268,9 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
     private static Task SendAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
         socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, ct);
 
-    private static readonly byte[] CodeHead = System.Text.Encoding.UTF8.GetBytes("{\"type\":\"code\"");
-
-    /// <summary>The run's code, already encoded, when the sandbox has not got it: one message in two frames.</summary>
-    private static async Task SendCodeAsync(WebSocket socket, byte[] code, CancellationToken ct)
-    {
-        await socket.SendAsync(CodeHead, WebSocketMessageType.Text, false, ct);
-        await socket.SendAsync(code, WebSocketMessageType.Text, true, ct);
-    }
+    /// <summary>The run's code, when the sandbox has not got it: one binary message, raw bytes and no base64.</summary>
+    private static Task SendCodeAsync(WebSocket socket, byte[] code, CancellationToken ct) =>
+        socket.SendAsync(code, WebSocketMessageType.Binary, true, ct);
 
     private static async Task<JsonObject?> ReceiveAsync(WebSocket socket, CancellationToken ct)
     {
@@ -337,39 +407,55 @@ public sealed class HostCallException(string message) : Exception(message);
 /// <summary>A deployment's build, parsed: its functions and its bundles by name.</summary>
 public sealed record DeploymentArtifacts(IReadOnlyList<FunctionSpec> Functions, IReadOnlyDictionary<string, string> Bundles)
 {
-    // Not escaped: the default encoder writes each '+' of base64 as \u002B, and to do so rents six
-    // times a 3 MB assembly from the large-object heap on every run, which ran admin-api out of
-    // memory under four parallel C# runs (hr-system, 2026-12-02).
-    private static readonly JsonSerializerOptions Unescaped = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     private readonly ConcurrentDictionary<string, byte[]> _code = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The end of a run's start message, its code: <c>,"bundle":"…"}</c> for TypeScript, or
-    /// <c>,"assembly":"…","pdb":"…","packages":[…]}</c> for the deployment's C#. Encoded once.
+    /// A run's code as the sandbox takes it (ADR 0041): a line naming each part's size,
+    /// <c>{"type":"code","parts":{"bundle":n}}</c> for TypeScript or <c>{"assembly":n,"pdb":n,"packages":[n]}</c>
+    /// for the deployment's C#, then the parts' raw bytes in that order. Built once per deployment.
     /// </summary>
-    public byte[] CodeJson(RunTarget target) =>
+    public byte[] Code(RunTarget target) =>
         _code.GetOrAdd(target.Function.Runtime == FunctionManifest.Dotnet ? BuildOutput.DotnetAssembly : target.Function.Name, _ =>
         {
-            var code = target.Function.Runtime == FunctionManifest.Dotnet
-                ? new JsonObject
+            var parts = new JsonObject();
+            var chunks = new List<byte[]>();
+            if (target.Function.Runtime == FunctionManifest.Dotnet)
+            {
+                chunks.Add(Convert.FromBase64String(target.Assembly ?? ""));
+                parts["assembly"] = chunks[^1].Length;
+                chunks.Add(target.Pdb is { Length: > 0 } pdb ? Convert.FromBase64String(pdb) : []);
+                parts["pdb"] = chunks[^1].Length;
+                var packages = new JsonArray();
+                foreach (var package in target.Packages ?? [])
                 {
-                    ["assembly"] = target.Assembly,
-                    ["pdb"] = target.Pdb,
-                    ["packages"] = target.Packages is { Count: > 0 } packages ? new JsonArray(packages.Select(p => (JsonNode)p).ToArray()) : null,
+                    chunks.Add(Convert.FromBase64String(package));
+                    packages.Add(chunks[^1].Length);
                 }
-                : new JsonObject { ["bundle"] = target.Bundle };
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(code, Unescaped);
-            bytes[0] = (byte)',';
-            return bytes;
+                parts["packages"] = packages;
+            }
+            else
+            {
+                chunks.Add(Encoding.UTF8.GetBytes(target.Bundle));
+                parts["bundle"] = chunks[^1].Length;
+            }
+            var header = Encoding.UTF8.GetBytes(new JsonObject { ["type"] = "code", ["parts"] = parts }.ToJsonString() + "\n");
+            var message = new byte[header.Length + chunks.Sum(c => c.Length)];
+            header.CopyTo(message, 0);
+            var at = header.Length;
+            foreach (var chunk in chunks)
+            {
+                chunk.CopyTo(message, at);
+                at += chunk.Length;
+            }
+            return message;
         });
 
     private readonly ConcurrentDictionary<string, string> _hash = new(StringComparer.Ordinal);
 
-    /// <summary>What a sandbox caches the code under (ADR 0041): hashed once, like <see cref="CodeJson"/>.</summary>
+    /// <summary>What a sandbox caches the code under (ADR 0041): hashed once, like <see cref="Code"/>.</summary>
     public string CodeHash(RunTarget target) =>
         _hash.GetOrAdd(target.Function.Runtime == FunctionManifest.Dotnet ? BuildOutput.DotnetAssembly : target.Function.Name, _ =>
-            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(CodeJson(target))));
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Code(target))));
 
     public static DeploymentArtifacts Parse(string manifest, string bundles) =>
         new(FunctionManifest.Deserialize(manifest), JsonSerializer.Deserialize<Dictionary<string, string>>(bundles) ?? []);

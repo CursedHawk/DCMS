@@ -44,7 +44,11 @@ The build's **describe pass** (importing each TypeScript function to read its `d
 
 Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs. "Busy while idle" is a rate: more than half a CPU over a second or more. ADR 0030's 200 ms in total retired every few runs on dev, because the runtime itself recompiles hot code in a burst of ~200 ms a couple of seconds after a run; each retirement cost the next calls a cold start of seconds.
 
-A deployment's extra warm processes end after 5 idle minutes, but the one used last, and its code, stay as long as the sandbox, so a page after a pause finds it warm. The agent also keeps one C# process started and waiting for code (the spare): a cold run takes it, and another starts if a slot is free. The spare gives its slot to any run that needs one. An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image or runtime, so a deploy (or a host given `runsc-fn`) replaces them.
+A deployment's extra warm processes end after 5 idle minutes, but the one used last, and its code, stay for the app instance's **Keep warm** (`keepWarmMinutes` in the Functions app's settings: 5–1440, default 15), so a page after a pause finds it warm. FunctionRunner sends it with each run as `keepSeconds`; the agent clamps it and exits only when every deployment's keep has run out and it has been idle 15 minutes. `--rm` removes its container; the next run starts another. At start-up sandbox-runner removes sandboxes still on an older image or runtime, so a deploy (or a host given `runsc-fn`) replaces them.
+
+The agent also keeps one C# process started and waiting for code (the spare): a cold run takes it, and another starts once that run ends (started at once, it competed with the run for the CPU). The spare gives its slot to any run that needs one.
+
+**Started before the first call.** A cold sandbox answered its first call in ~3 s. jobs-worker's `SandboxWarmer` sends a `load` start (code loaded, nothing run, the process kept) for the live deployment of every app instance called in the last 6 hours when it starts (a platform deploy restarts it and replaces every sandbox), and for every deployment activated since its last look (30 s). C# loads the deployment's one assembly; TypeScript, one bundle (its first HTTP function), whose module top level runs as on any first call and may make no host calls. Warming twice is harmless, so replicas need no coordination. The agent creates the sandbox's egress authority in-process in the background, not as a second .NET process before the first worker; a worker waits for it only on its first HTTPS request.
 
 ### script-runner routes and holds every budget
 
@@ -61,8 +65,8 @@ It keeps every budget: wall time, host calls, I/O bytes, log, result, line size.
 
 The agent protocol is the old JSON lines plus one handshake:
 - `start` carries a `codeHash`. FunctionRunner computes it once per deployment and sends **no code**.
-- An agent without that code answers `need`. script-runner passes it on to FunctionRunner, which answers once with a `code` message (the encoded code it already caches), relayed to the agent.
-- The agent keeps code as a ready-made start-line tail, never re-parsed per spawn.
+- An agent without that code answers `need`. script-runner passes it on to FunctionRunner, which answers once with the code it already caches, relayed to the agent.
+- **Code is bytes, not base64 in JSON** (`CodeParts`): one line `{"type":"code","parts":{"assembly":n,"pdb":n,"packages":[n]}}` (TypeScript: `{"bundle":n}`), then the parts' raw bytes, as one binary WebSocket message. script-runner checks the sizes add up and passes it on untouched; the agent keeps the bytes and gives each new process its start line with the sizes, then the bytes. hr-system's 7.4 MB of JSON is 5.6 MB, and no hop parses or base64-decodes megabytes. script-runner still takes code in JSON (tests, and a caller not yet updated while a deploy rolls).
 - `need` is honoured only as the run's first message, and only once: a C# function can write raw lines to its own stdout, and a forged `need` would otherwise have megabytes of code sent again per line.
 
 Before this, every call carried the whole deployment (hr-system: a multi-megabyte base64 assembly), which admin-api framed and script-runner parsed and hashed per call; a warm run with no host calls took 52–126 ms end to end on dev.
@@ -87,7 +91,7 @@ The sandbox has no network, so every request must become the run's `http.fetch` 
 - **`ctx.Http.Client`:** uses `BrokerHandler`, which sends that call directly.
 - **Every other `HttpClient`** (tenant code and NuGet packages alike): goes through `HttpClient.DefaultProxy`, a forward proxy on loopback in the worker (`EgressProxy`).
   - Plain HTTP is forwarded.
-  - HTTPS `CONNECT` is TLS-terminated with a certificate minted per host, under an authority the agent writes once per sandbox and the worker trusts (`SSL_CERT_FILE`).
+  - HTTPS `CONNECT` is TLS-terminated with a certificate minted per host, under an authority the agent writes once per sandbox, in the background at start-up, and the worker trusts (`SSL_CERT_FILE`).
   - A refusal answers 502 with the reason.
   - A raw socket fails, as there is no network.
 

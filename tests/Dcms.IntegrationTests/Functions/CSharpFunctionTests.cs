@@ -702,6 +702,40 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
     }
 
     [DockerFact]
+    public async Task A_deployment_loaded_ahead_runs_warm_without_its_code_sent_again()
+    {
+        // Started before its first call (ADR 0041): its assembly loaded, no function run, the process kept.
+        var built = await Build(new()
+        {
+            ["functions/F.cs"] = """
+                namespace Tests;
+                [Function("count")]
+                public sealed class F : Function<JsonNode, int>
+                {
+                    static int s_runs;
+                    public override Task<int> Run(JsonNode input, Context ctx) => Task.FromResult(++s_runs);
+                }
+                """,
+        });
+        built.Diagnostics.Should().BeEmpty();
+        var session = SessionDriver.Session(Options());
+        var hash = new string('e', 64);
+        Task<SessionRun> Start(string mode) => SessionDriver.RunAsync(session, new JsonObject
+        {
+            ["type"] = "start", ["mode"] = mode, ["runtime"] = "dotnet", ["class"] = built.Functions.Single().Class,
+            ["codeHash"] = hash, ["warm"] = "t:loaded", ["input"] = null, ["context"] = new JsonObject(), ["limits"] = new JsonObject(),
+        }, code: new JsonObject { ["type"] = "code", ["assembly"] = built.Assembly, ["pdb"] = built.Pdb });
+
+        var load = await Start("load");
+        var run = await Start("run");
+
+        load.Done["status"]!.GetValue<string>().Should().Be("ok", "{0}", load.Done["error"]);
+        load.Needs.Should().Be(1);
+        run.Needs.Should().Be(0, "the sandbox has the code");
+        run.Done["result"]!.GetValue<int>().Should().Be(1, "the load ran no function, and the run went to the kept process");
+    }
+
+    [DockerFact]
     public async Task A_kept_process_busy_after_its_run_is_not_reused()
     {
         // Work left running after the answer would escape the run's time limit: it costs the process.

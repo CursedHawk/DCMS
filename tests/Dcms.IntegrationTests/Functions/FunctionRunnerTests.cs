@@ -566,6 +566,49 @@ public sealed class FunctionRunnerTests(DenoBinary deno, FunctionRunnerTests.Esb
         second.Needs.Should().Be(0, "the sandbox keeps code by its hash");
     }
 
+    [DockerFact]
+    public async Task Code_sent_as_json_by_a_caller_not_yet_updated_still_runs()
+    {
+        // During a deploy, admin-api may still send code in JSON to a script-runner that takes bytes.
+        var bundle = await BundleOf("""
+            import { defineFunction } from "@dcms/functions";
+            export default defineFunction({ handler: (input: { n: number }) => input.n + 1 });
+            """);
+        var run = await SessionDriver.RunAsync(SessionDriver.Session(Options()), new JsonObject
+        {
+            ["type"] = "start", ["mode"] = "run", ["codeHash"] = new string('f', 64),
+            ["input"] = new JsonObject { ["n"] = 1 }, ["context"] = new JsonObject(), ["limits"] = new JsonObject(),
+        }, code: new JsonObject { ["type"] = "code", ["bundle"] = bundle }, codeAsJson: true);
+
+        run.Done["result"]!.GetValue<int>().Should().Be(2);
+    }
+
+    [DockerFact]
+    public async Task A_deployment_loaded_ahead_runs_warm_without_its_code_sent_again()
+    {
+        // Started before its first call (ADR 0041): loaded, its handler not run, and kept.
+        var bundle = await BundleOf("""
+            import { defineFunction } from "@dcms/functions";
+            let runs = 0;
+            export default defineFunction({ handler: () => ++runs });
+            """);
+        var session = SessionDriver.Session(Options());
+        var hash = new string('d', 64);
+        Task<SessionRun> Start(string mode) => SessionDriver.RunAsync(session, new JsonObject
+        {
+            ["type"] = "start", ["mode"] = mode, ["codeHash"] = hash, ["warm"] = "t:loaded",
+            ["input"] = null, ["context"] = new JsonObject(), ["limits"] = new JsonObject(),
+        }, code: new JsonObject { ["type"] = "code", ["bundle"] = bundle });
+
+        var load = await Start("load");
+        var run = await Start("run");
+
+        load.Done["status"]!.GetValue<string>().Should().Be("ok");
+        load.Needs.Should().Be(1);
+        run.Needs.Should().Be(0, "the sandbox has the code");
+        run.Done["result"]!.GetValue<int>().Should().Be(1, "the load ran no handler, and the run went to the kept process");
+    }
+
     private Task<SessionRun> Session(string bundle, string input = "null", string context = "{}",
         Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null,
         string limits = "{}", Action<ScriptRunnerOptions>? configure = null) =>

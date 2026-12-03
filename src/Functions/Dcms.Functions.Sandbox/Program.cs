@@ -24,7 +24,7 @@ using var agent = new Agent(options);
 using var stop = new CancellationTokenSource();
 _ = Task.Run(async () =>
 {
-    while (agent.Idle < idle) await Task.Delay(TimeSpan.FromSeconds(15));
+    while (!agent.Expired(idle)) await Task.Delay(TimeSpan.FromSeconds(15));
     await stop.CancelAsync();
 });
 try

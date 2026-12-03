@@ -25,7 +25,7 @@ public class ServiceBoundaryTests(AdminApiFixture fixture)
     private static readonly string[] Background =
     [
         nameof(JobConsumerHost), nameof(JobMaintenanceWorker), nameof(JobStateIngestConsumer),
-        "PluginJobConsumer", "PluginEventConsumer", "PluginJobScheduler", "AutomationWorker", "RunWorker", "SiteGateReconciler",
+        "PluginJobConsumer", "PluginEventConsumer", "PluginJobScheduler", "AutomationWorker", "RunWorker", "SandboxWarmer", "SiteGateReconciler",
         "MembershipChangedConsumer", "OutboxDispatcher", "ScheduledPublishWorker",
         "SitePublishedNotificationConsumer", "SiteBuildFailedNotificationConsumer", "MediaProcessedNotificationConsumer",
         "MediaFailedNotificationConsumer", "ContentPublishedNotificationConsumer", "ContentUnpublishedNotificationConsumer",

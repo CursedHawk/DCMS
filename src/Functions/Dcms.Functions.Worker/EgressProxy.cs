@@ -24,7 +24,7 @@ internal static class EgressProxy
 
     private static readonly HttpMessageInvoker Broker = new(new BrokerHandler());
     private static readonly ConcurrentDictionary<string, X509Certificate2> Leaves = new(StringComparer.OrdinalIgnoreCase);
-    private static X509Certificate2? s_authority;
+    private static readonly Lazy<X509Certificate2?> Authority = new(LoadAuthority);
 
     /// <summary>Not forwarded: they describe this hop, not the request.</summary>
     private static readonly HashSet<string> HopHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -34,18 +34,33 @@ internal static class EgressProxy
 
     public static void Install()
     {
-        if (Environment.GetEnvironmentVariable("SSL_CERT_FILE") is { } cert && Environment.GetEnvironmentVariable("DCMS_EGRESS_CA_KEY") is { } key
-            && File.Exists(cert) && File.Exists(key))
-        {
-            s_authority = X509Certificate2.CreateFromPemFile(cert, key);
-        }
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         HttpClient.DefaultProxy = new WebProxy($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}");
         _ = AcceptAsync(listener);
     }
 
-    /// <summary>The sandbox's authority: run once by the agent, which then starts every worker with it trusted.</summary>
+    /// <summary>
+    /// The sandbox's authority, read when the first HTTPS connection needs a certificate. The agent
+    /// writes it in the background as the sandbox starts (ADR 0041), so a run reaching HTTPS in the
+    /// sandbox's first moments waits for it; the client checks the certificate after it is minted,
+    /// so by then the file it trusts (SSL_CERT_FILE) is there too.
+    /// </summary>
+    private static X509Certificate2? LoadAuthority()
+    {
+        if (Environment.GetEnvironmentVariable("SSL_CERT_FILE") is not { } cert || Environment.GetEnvironmentVariable("DCMS_EGRESS_CA_KEY") is not { } key)
+        {
+            return null;
+        }
+        var until = Environment.TickCount64 + 10_000;
+        while (!(File.Exists(cert) && File.Exists(key)) && Environment.TickCount64 < until)
+        {
+            Thread.Sleep(25);
+        }
+        return File.Exists(cert) && File.Exists(key) ? X509Certificate2.CreateFromPemFile(cert, key) : null;
+    }
+
+    /// <summary>A sandbox's authority, written as one file each: the tests' (the agent writes its own, the same way).</summary>
     public static void WriteAuthority(string directory)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -147,7 +162,7 @@ internal static class EgressProxy
 
     private static X509Certificate2 Leaf(string host) => Leaves.GetOrAdd(host, name =>
     {
-        var authority = s_authority ?? throw new AuthenticationException("This sandbox has no egress authority: HTTPS through HttpClient needs one.");
+        var authority = Authority.Value ?? throw new AuthenticationException("This sandbox has no egress authority: HTTPS through HttpClient needs one.");
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         var names = new SubjectAlternativeNameBuilder();

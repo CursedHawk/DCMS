@@ -38,9 +38,11 @@ internal static class SessionDriver
         RunAsync(Session(options), start, broker);
 
     /// <summary>One run on a given session: runs that share it may share a kept process.</summary>
-    /// <param name="code">What to answer the sandbox's <c>need</c> with, for a start that names its code by hash.</param>
+    /// <param name="code">What to answer the sandbox's <c>need</c> with, for a start that names its code by hash:
+    /// sent as FunctionRunner sends it, one binary message (<see cref="Dcms.Functions.Sandbox.CodeParts"/>).</param>
+    /// <param name="codeAsJson">Sent as JSON instead, as callers did before (a deploy that rolls services one by one).</param>
     public static async Task<SessionRun> RunAsync(FunctionSession session, JsonObject start,
-        Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null, JsonObject? code = null)
+        Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null, JsonObject? code = null, bool codeAsJson = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var (server, client) = await PairAsync();
@@ -70,7 +72,9 @@ internal static class SessionDriver
                         break;
                     case "need":
                         needs++;
-                        await Send(client, code ?? throw new InvalidOperationException("The sandbox asked for code the test did not give."), ct);
+                        if (code is null) throw new InvalidOperationException("The sandbox asked for code the test did not give.");
+                        if (codeAsJson) await Send(client, code, ct);
+                        else await client.SendAsync(Dcms.Functions.Sandbox.CodeParts.FromJson(code)!, WebSocketMessageType.Binary, true, ct);
                         break;
                     case "done":
                         done = message;

@@ -51,19 +51,20 @@ public sealed class RunTargetsTests
     }
 
     [Fact]
-    public void A_runs_code_is_encoded_once_unescaped_and_completes_its_start_message()
+    public void A_runs_code_is_built_once_as_a_header_line_and_its_raw_bytes()
     {
         var deployment = Deployment(number: 8);
         var target = RunTargets.Of(deployment, "orders/total", [])! with { Bundle = "a+b/c=" };
 
-        var code = target.Artifacts.CodeJson(target);
-        var head = JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["type"] = "start" });
-        var message = JsonNode.Parse(head[..^1].Concat(code).ToArray())!;
+        var code = target.Artifacts.Code(target);
+        var newline = Array.IndexOf(code, (byte)'\n');
+        var header = JsonNode.Parse(code.AsSpan(0, newline))!;
 
-        message["type"]!.GetValue<string>().Should().Be("start");
-        message["bundle"]!.GetValue<string>().Should().Be("a+b/c=");
-        System.Text.Encoding.UTF8.GetString(code).Should().NotContain("\\u002B");
-        target.Artifacts.CodeJson(target).Should().BeSameAs(code);
+        header["type"]!.GetValue<string>().Should().Be("code");
+        header["parts"]!["bundle"]!.GetValue<int>().Should().Be(6);
+        System.Text.Encoding.UTF8.GetString(code, newline + 1, code.Length - newline - 1).Should().Be("a+b/c=");
+        Dcms.Functions.Sandbox.CodeParts.Valid(code).Should().BeTrue("script-runner passes on only a whole message");
+        target.Artifacts.Code(target).Should().BeSameAs(code);
     }
 
     [Fact]
