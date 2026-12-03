@@ -182,6 +182,7 @@ public sealed partial class Agent : IDisposable
             worker = Spawn(dotnet, heap);
         }
         var returned = false;
+        var why = "it ended without an answer";
         try
         {
             worker.Runs++;
@@ -238,8 +239,10 @@ public sealed partial class Agent : IDisposable
                 run.Answered = true;
                 await ended.CancelAsync();
                 // Kept only while healthy: a limit hit, a run budget spent or a crash retires it.
-                if (warmKey is not null && !callerGone && !worker.Process.HasExited && worker.Runs < _o.MaxWarmRuns
-                    && Parse(done)?["limit"]?.GetValueKind() != JsonValueKind.True)
+                var limit = Parse(done)?["limit"]?.GetValueKind() == JsonValueKind.True;
+                why = callerGone ? "its caller left before the answer" : worker.Process.HasExited ? "it exited"
+                    : worker.Runs >= _o.MaxWarmRuns ? $"it served {_o.MaxWarmRuns} runs" : limit ? "its run hit a limit" : why;
+                if (warmKey is not null && !callerGone && !worker.Process.HasExited && worker.Runs < _o.MaxWarmRuns && !limit)
                 {
                     ReturnIdle(warmKey, worker);
                     returned = true;
@@ -255,6 +258,8 @@ public sealed partial class Agent : IDisposable
         {
             if (!returned)
             {
+                // Each of these costs the deployment's next run a cold start: worth a line.
+                if (warmKey is not null) _warn($"A kept function process was retired after {worker.Runs} runs: {why}.");
                 Retire(worker);
             }
         }
@@ -327,6 +332,9 @@ public sealed partial class Agent : IDisposable
         public TimeSpan SampleCpu { get; set; }
         public long SampleAt { get; set; }
 
+        /// <summary>Why <see cref="BusyWhileIdle"/> last said so, for the log.</summary>
+        public string? Busy { get; private set; }
+
         /// <summary>
         /// A kept process must be quiet between runs: work it left running (a timer, a background
         /// task) would escape the run's wall-time limit, so it retires the process. The runtime's
@@ -344,7 +352,9 @@ public sealed partial class Agent : IDisposable
                 var elapsed = now - SampleAt;
                 if (elapsed < 1000) return false;
                 var cpu = Process.TotalProcessorTime;
-                var busy = (cpu - SampleCpu).TotalMilliseconds > elapsed / 2.0;
+                var spent = (cpu - SampleCpu).TotalMilliseconds;
+                var busy = spent > elapsed / 2.0;
+                if (busy) Busy = $"{spent:F0} ms of CPU in {elapsed} ms";
                 (SampleCpu, SampleAt) = (cpu, now);
                 return busy;
             }
@@ -370,6 +380,11 @@ public sealed partial class Agent : IDisposable
                         // No diagnostics IPC: no socket a function could reach the runtime through.
                         ["DOTNET_EnableDiagnostics"] = "0",
                         ["DOTNET_gcServer"] = "0",
+                        // Precompiled (ReadyToRun) code is used as it is, and what has none is compiled once,
+                        // fully, in the run that needs it. With tiering on, .NET recompiled hot code in bursts
+                        // after a run (up to ~1 s on dev, hr-system), slow on one CPU and taken for work the
+                        // function left running: the warm process was retired and the next page cold.
+                        ["DOTNET_TieredCompilation"] = "0",
                         ["HOME"] = home.FullName,
                         ["TMPDIR"] = home.FullName,
                         ["SSL_CERT_FILE"] = Path.Combine(_egress.Value, "ca.pem"),
@@ -427,7 +442,7 @@ public sealed partial class Agent : IDisposable
             {
                 if (stack.Count == 0) _idle.Remove(key);
                 if (!worker.BusyWhileIdle()) return worker;
-                _warn("A kept function process was busy while idle; retired.");
+                _warn($"A kept function process was busy while idle ({worker.Busy ?? "it had exited"}); retired.");
                 Retire(worker);
             }
             return null;
@@ -469,6 +484,7 @@ public sealed partial class Agent : IDisposable
             if (oldest is null) return false;
             Remove(w => w == oldest);
         }
+        _warn($"Every process slot was taken: the longest-idle kept process ({oldest.Runs} runs) was retired.");
         Retire(oldest);
         return true;
     }
@@ -483,7 +499,11 @@ public sealed partial class Agent : IDisposable
             stale = [.. _idle.Values.SelectMany(s => s).Where(w => w.IdleSince < limit || w.BusyWhileIdle())];
             Remove(stale.Contains);
         }
-        foreach (var worker in stale) Retire(worker);
+        foreach (var worker in stale)
+        {
+            if (worker.Busy is { } busy) _warn($"A kept function process was busy while idle ({busy}); retired.");
+            Retire(worker);
+        }
         foreach (var (hash, code) in _code)
         {
             if (code.UsedAt < limit) _code.TryRemove(hash, out _);
