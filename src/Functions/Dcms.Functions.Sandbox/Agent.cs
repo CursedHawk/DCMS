@@ -593,6 +593,8 @@ public sealed partial class Agent : IDisposable
             if (worker.Busy is { } busy) _warn($"A kept function process was busy while idle ({busy}); retired.");
             Retire(worker);
         }
+        // After a pause the extra warm processes go: a spare in a freed slot serves the next page's cold calls.
+        if (_o.Spare && stale.Count > 0) StartSpare();
         foreach (var (hash, code) in _code)
         {
             // As long as a process that has it may be kept: reusing it needs no code sent again.
