@@ -108,6 +108,7 @@ public sealed class DomainResolver(IServiceProvider services, IMemoryCache cache
         // invalidation is keyed by host, handled by Invalidate where the host is known.
     }
 
+    // The conditions below, in this order, are DomainServing.NotServingBecause's: keep the two in step.
     private async Task<SiteRoute?> LoadAsync(string hostname, CancellationToken ct)
     {
         using var scope = services.CreateScope();

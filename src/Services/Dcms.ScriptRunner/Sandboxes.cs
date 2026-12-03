@@ -10,8 +10,12 @@ namespace Dcms.ScriptRunner;
 public interface ISandboxes
 {
     /// <param name="key"><c>{tenant:N}-{environment:N}</c>, checked by the caller.</param>
-    Task<Stream> ConnectAsync(string key, CancellationToken ct);
+    /// <param name="size">The workspace's sandbox memory and CPUs (ADR 0042); null keeps what runs.</param>
+    Task<Stream> ConnectAsync(string key, SandboxSize? size, CancellationToken ct);
 }
+
+/// <summary>A sandbox's memory and CPUs as admin-api asks for them; sandbox-runner holds them to the host.</summary>
+public sealed record SandboxSize(int MemoryMb, int Cpus);
 
 /// <summary>
 /// The sandboxes sandbox-runner keeps, one gVisor container per tenant environment. Their agents'
@@ -22,20 +26,34 @@ public sealed class SandboxRunnerSandboxes(HttpClient http, IOptions<ScriptRunne
 {
     public const string HttpClientName = "sandbox-runner";
 
-    public async Task<Stream> ConnectAsync(string key, CancellationToken ct)
+    /// <summary>The size each sandbox was last asked for by this process.</summary>
+    private readonly ConcurrentDictionary<string, SandboxSize> _sized = new(StringComparer.Ordinal);
+
+    public async Task<Stream> ConnectAsync(string key, SandboxSize? size, CancellationToken ct)
     {
         var socket = Path.Combine(options.Value.SandboxSocketRoot, key, "agent.sock");
-        try
+        // A size this process has not asked for yet (a changed limit, or a restart) is asked for:
+        // sandbox-runner starts the sandbox again only if it runs at another one.
+        var resize = size is not null && (!_sized.TryGetValue(key, out var was) || was != size);
+        if (!resize)
         {
-            return await ConnectUnixAsync(socket, ct);
+            try
+            {
+                return await ConnectUnixAsync(socket, ct);
+            }
+            catch (SocketException)
+            {
+                // Not running (never started, or stopped while idle): started below, then reached.
+            }
         }
-        catch (SocketException)
         {
-            // Not running (never started, or stopped while idle): started, then reached. Its socket
-            // directory is made here, where the whole volume is, and is all the sandbox mounts.
+            // Its socket directory is made here, where the whole volume is, and is all the sandbox mounts.
             Directory.CreateDirectory(Path.GetDirectoryName(socket)!);
-            using var response = await http.PutAsync($"/function-sandboxes/{key}", null, ct);
+            var asked = size ?? _sized.GetValueOrDefault(key);
+            var query = asked is null ? "" : $"?memoryMb={asked.MemoryMb}&cpus={asked.Cpus}";
+            using var response = await http.PutAsync($"/function-sandboxes/{key}{query}", null, ct);
             response.EnsureSuccessStatusCode();
+            if (asked is not null) _sized[key] = asked;
             // Its agent binds the socket a moment after the container starts.
             for (var attempt = 0; ; attempt++)
             {
@@ -78,7 +96,8 @@ public sealed class LocalSandboxes(IOptions<ScriptRunnerOptions> options, ILogge
     private readonly CancellationTokenSource _stop = new();
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("dcms-sandboxes-");
 
-    public Task<Stream> ConnectAsync(string key, CancellationToken ct) =>
+    // shortcut: no container here, so no size to apply; the agent runs in this process.
+    public Task<Stream> ConnectAsync(string key, SandboxSize? size, CancellationToken ct) =>
         SandboxRunnerSandboxes.ConnectUnixAsync(_agents.GetOrAdd(key, k => new(() => Start(k))).Value.Socket, ct);
 
     private (Agent, string) Start(string key)

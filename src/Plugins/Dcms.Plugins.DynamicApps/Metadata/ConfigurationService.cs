@@ -769,8 +769,12 @@ public sealed class ConfigurationService(
     public const int MaxRecordsForDryUnique = 20_000;
 
     /// <summary>The issues; nothing in a configuration needs vouching since flows are functions (ADR 0029).</summary>
-    private static Task<(List<ConfigIssue> Issues, List<string> Permissions)> CheckAsync(AppConfig config, AppConfig? published, CancellationToken ct) =>
-        Task.FromResult((ConfigValidator.Validate(config, published).ToList(), new List<string>()));
+    private async Task<(List<ConfigIssue> Issues, List<string> Permissions)> CheckAsync(AppConfig config, AppConfig? published, CancellationToken ct)
+    {
+        var maxTables = await services.GetRequiredService<Dcms.Shared.Data.Tenancy.ITenantLimits>()
+            .GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.DataTables, ct);
+        return (ConfigValidator.Validate(config, published, (int?)maxTables).ToList(), new List<string>());
+    }
 
     /// <summary>
     /// Whether the member behind this request holds a permission; false outside a request, and on

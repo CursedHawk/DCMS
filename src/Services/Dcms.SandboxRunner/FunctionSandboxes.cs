@@ -15,8 +15,11 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
     private const string Shape = "{{.Config.Image}} {{.HostConfig.Runtime}}";
     private string Current => $"{options.FunctionImage} {(string.IsNullOrEmpty(options.FunctionRuntime) ? "runc" : options.FunctionRuntime)}";
 
-    /// <summary>Running on the current image and runtime when this returns; its agent may still be binding its socket.</summary>
-    public async Task EnsureAsync(string key, CancellationToken ct)
+    /// <summary>
+    /// Running on the current image and runtime, at <paramref name="size"/>, when this returns; its
+    /// agent may still be binding its socket. A sandbox of another size is started again at this one.
+    /// </summary>
+    public async Task EnsureAsync(string key, SandboxOptions.FunctionSize size, CancellationToken ct)
     {
         var name = SandboxOptions.FunctionContainerName(key);
         var gate = _starting.GetOrAdd(key, _ => new SemaphoreSlim(1));
@@ -24,8 +27,8 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
         try
         {
             var (exit, state, _) = await DockerBackend.DockerAsync(
-                ["container", "inspect", "--format", "{{.State.Running}} " + Shape, name], ct, captureOutput: true);
-            if (exit == 0 && state.Trim() == $"true {Current}")
+                ["container", "inspect", "--format", "{{.State.Running}} " + Shape + " {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}", name], ct, captureOutput: true);
+            if (exit == 0 && state.Trim() == $"true {Current} {size.Inspected}")
             {
                 return;
             }
@@ -35,7 +38,7 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
             for (var attempt = 1; ; attempt++)
             {
                 await DockerBackend.DockerAsync(["rm", "-f", name], ct);
-                var (started, _, error) = await DockerBackend.DockerAsync([.. options.FunctionArgv(key)], ct);
+                var (started, _, error) = await DockerBackend.DockerAsync([.. options.FunctionArgv(key, size)], ct);
                 if (started == 0)
                 {
                     break;

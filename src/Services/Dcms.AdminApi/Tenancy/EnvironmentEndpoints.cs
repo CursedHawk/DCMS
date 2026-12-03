@@ -61,6 +61,52 @@ public static class EnvironmentEndpoints
             + "can open; the handler checks workspace membership itself.")
             .Cli("environments.list", "The workspace's environments: which promote to which, whether each is ready.", CliRisk.Read);
 
+        // The platform console's tenant page: every environment of a tenant named in the route, with
+        // what each holds, for its environment switch and table. No member of the workspace is asking.
+        app.MapGet("/api/admin/tenants/{tenantId:guid}/environments", async (
+            Guid tenantId, ConsoleCaller console, EnvironmentStore environments, TenancyDbContext db,
+            Dcms.Shared.Data.Sites.SitesDbContext sites, Dcms.Shared.Data.Cms.CmsDbContext cms,
+            Dcms.Shared.Data.Functions.FunctionsDbContext functions, CancellationToken ct) =>
+        {
+            if (!console.Allowed) return Results.Forbid();
+            if (!await db.Tenants.AnyAsync(t => t.Id == tenantId.ToString(), ct)) return Results.NotFound();
+            environments.Evict(tenantId);
+            var all = await environments.ListAsync(tenantId, ct);
+
+            // rls: platform -- one tenant's rows in every environment, named by tenant.
+            using var rls = RlsScope.Platform();
+            var siteCounts = await Count(sites.Sites.IgnoreTenantFilter().Where(x => x.TenantId == tenantId).Select(x => x.EnvironmentId), ct);
+            var domainCounts = await Count(db.Domains.IgnoreTenantFilter().Where(x => x.TenantId == tenantId).Select(x => x.EnvironmentId), ct);
+            var appCounts = await Count(cms.PluginInstances.IgnoreTenantFilter().Where(x => x.TenantId == tenantId).Select(x => x.EnvironmentId), ct);
+            var liveFunctions = await Count(functions.Deployments.IgnoreTenantFilter()
+                .Where(x => x.TenantId == tenantId && x.Status == Dcms.Shared.Data.Functions.FunctionDeploymentStatus.Active && x.Number > 0)
+                .Select(x => x.EnvironmentId), ct);
+            return Results.Ok(all.Select(e => new
+            {
+                id = e.Id,
+                name = e.Name,
+                order = e.Order,
+                purpose = e.Purpose.ToString().ToLowerInvariant(),
+                isProduction = e.IsProduction,
+                ready = e.IsReady,
+                forkedFrom = all.FirstOrDefault(f => f.Id == e.ForkedFrom)?.Name,
+                promotesFrom = all.Where(f => e.PromotesFrom.Contains(f.Id)).Select(f => f.Name),
+                createdAt = e.CreatedAt,
+                sites = siteCounts.GetValueOrDefault(e.Id),
+                domains = domainCounts.GetValueOrDefault(e.Id),
+                apps = appCounts.GetValueOrDefault(e.Id),
+                liveFunctionApps = liveFunctions.GetValueOrDefault(e.Id),
+            }));
+
+            static async Task<Dictionary<Guid, int>> Count(IQueryable<Guid> environmentIds, CancellationToken ct) =>
+                await environmentIds.GroupBy(x => x).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n, ct);
+        })
+            .RequireAuthorization()
+            .AllowConsoleService(
+                "the platform console's tenant page lists the tenant's environments; its API holds dcms.console and "
+                + "has already checked the operator holds platform:tenants:read.")
+            .NotForCli("A platform operator route, for the platform console: not a workspace operation.");
+
         // What duplicating can copy besides configuration; the personal ones are offered with a warning.
         app.MapGet("/api/admin/environments/copy-scopes", (EnvironmentDuplicator duplicator) =>
             Results.Ok(duplicator.Scopes.Select(x => new { scope = x.Scope, personalData = x.PersonalData })))
@@ -73,7 +119,7 @@ public static class EnvironmentEndpoints
         app.MapPost("/api/admin/environments", async (
             CreateEnvironmentRequest body, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments,
             CurrentUser me, IPermissionResolver permissions, WorkspaceMembers members, EnvironmentDuplicator duplicator,
-            IJobQueue jobs, IAuditRecorder audit, CancellationToken ct) =>
+            IJobQueue jobs, IAuditRecorder audit, ITenantLimits limits, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
             if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
@@ -84,9 +130,10 @@ public static class EnvironmentEndpoints
                 return Results.BadRequest(new { error = "The name must be 1-32 lowercase letters, digits or dashes." });
             }
             var all = await environments.ListAsync(tenantId, ct);
-            if (all.Count >= MaxEnvironments)
+            // The workspace's limit (ADR 0042), production included.
+            if (await limits.GetAsync(tenantId, TenantLimits.Environments, ct) is { } max && all.Count >= max)
             {
-                return Results.Conflict(new { error = $"A workspace can have at most {MaxEnvironments} environments." });
+                return Results.Conflict(new { error = TenantLimits.Refusal(TenantLimits.Environments, max) });
             }
             if (all.Any(e => e.Name == name))
             {
@@ -481,8 +528,6 @@ public static class EnvironmentEndpoints
     // environment the request names.
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (CanManageAsync).";
 
-    // ponytail: a fixed cap; per-plan limits if environments are ever sold by the count.
-    private const int MaxEnvironments = 10;
 
     private static bool IsEnvironmentName(string value) =>
         value.Length is > 0 and <= 32

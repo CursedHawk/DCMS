@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.WebSockets;
@@ -63,6 +64,25 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
         return FunctionsPlugin.KeepWarmSeconds(instances.FirstOrDefault(i => i.InstanceId == target.Deployment.InstanceId));
     }
 
+    /// <summary>The workspace's Functions limits (ADR 0042) a start message carries.</summary>
+    private sealed record Limits(long TimeoutMs, int HeapMb, long KeepSeconds, JsonObject SandboxSize);
+
+    private async Task<Limits> LimitsAsync(RunTarget target, CancellationToken ct)
+    {
+        var limits = services.GetRequiredService<ITenantLimits>();
+        // Each has a default; the catalogue's maximum stands in should one ever be unlimited.
+        async Task<long> Get(string key) => await limits.GetAsync(target.Deployment.TenantId, key, ct) ?? TenantLimits.Get(key).Max;
+        return new Limits(
+            await Get(TenantLimits.FunctionsTimeoutSeconds) * 1000,
+            (int)Math.Min(await Get(TenantLimits.FunctionsMemoryMb), int.MaxValue),
+            await Get(TenantLimits.FunctionsKeepWarmMinutes) * 60,
+            new JsonObject
+            {
+                ["memoryMb"] = await Get(TenantLimits.FunctionsSandboxMemoryMb),
+                ["cpus"] = await Get(TenantLimits.FunctionsSandboxCpus),
+            });
+    }
+
     public const int MaxLogChars = 64 * 1024;
     public const int MaxDepth = 5;
     private const int MaxMessageBytes = 8 * 1024 * 1024;
@@ -95,7 +115,8 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
         // Every call the run makes resolves in the deployment's own environment, however it was started.
         using var rls = RlsScope.Environment(target.Deployment.TenantId, target.Deployment.EnvironmentId);
         var clock = Stopwatch.StartNew();
-        var timeout = Math.Min(target.Function.TimeoutMs ?? trigger.MaxTimeoutMs, trigger.MaxTimeoutMs);
+        var tenant = await LimitsAsync(target, ct);
+        var timeout = (int)Math.Min(Math.Min(target.Function.TimeoutMs ?? trigger.MaxTimeoutMs, trigger.MaxTimeoutMs), tenant.TimeoutMs);
         var calls = ActivatorUtilities.CreateInstance<HostCalls>(services, target, trigger, depth, budget ?? new RunBudget());
         var logs = new StringBuilder();
         var trace = new RunTrace();
@@ -126,7 +147,8 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
                     ["request"] = request?.DeepClone(),
                     ["user"] = user?.DeepClone(),
                 },
-                ["limits"] = new JsonObject { ["timeoutMs"] = timeout, ["heapMb"] = target.Function.HeapMb ?? 128 },
+                ["limits"] = new JsonObject { ["timeoutMs"] = timeout, ["heapMb"] = Math.Min(target.Function.HeapMb ?? 128, tenant.HeapMb) },
+                ["sandboxSize"] = tenant.SandboxSize,
             };
             if (target.Function.Runtime == FunctionManifest.Dotnet)
             {
@@ -141,7 +163,7 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
             {
                 start["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}";
                 // How long its last kept process stays after this run: the app instance's "Keep warm".
-                if (await KeepWarmSecondsAsync(target, deadline.Token) is { } keep) start["keepSeconds"] = keep;
+                if (await KeepWarmSecondsAsync(target, deadline.Token) is { } keep) start["keepSeconds"] = Math.Min(keep, tenant.KeepSeconds);
             }
             // The code by hash only: a sandbox that has it runs at once, one that has not asks (need).
             var code = target.Artifacts.Code(target);
@@ -205,6 +227,7 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
         using var rls = RlsScope.Environment(target.Deployment.TenantId, target.Deployment.EnvironmentId);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var tenant = await LimitsAsync(target, ct);
         try
         {
             using var socket = await sockets(deadline.Token);
@@ -215,7 +238,8 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
                 ["sandbox"] = $"{target.Deployment.TenantId:N}-{target.Deployment.EnvironmentId:N}",
                 ["input"] = null,
                 ["context"] = new JsonObject(),
-                ["limits"] = new JsonObject { ["timeoutMs"] = 30_000, ["heapMb"] = target.Function.HeapMb ?? 128 },
+                ["limits"] = new JsonObject { ["timeoutMs"] = 30_000, ["heapMb"] = Math.Min(target.Function.HeapMb ?? 128, tenant.HeapMb) },
+                ["sandboxSize"] = tenant.SandboxSize,
                 ["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}",
                 ["codeHash"] = target.Artifacts.CodeHash(target),
             };
@@ -224,7 +248,7 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
                 start["runtime"] = FunctionManifest.Dotnet;
                 start["class"] = target.Bundle;
             }
-            if (await KeepWarmSecondsAsync(target, deadline.Token) is { } keep) start["keepSeconds"] = keep;
+            if (await KeepWarmSecondsAsync(target, deadline.Token) is { } keep) start["keepSeconds"] = Math.Min(keep, tenant.KeepSeconds);
             await SendAsync(socket, start, deadline.Token);
             var sentCode = false;
             while (await ReceiveAsync(socket, deadline.Token) is { } message)

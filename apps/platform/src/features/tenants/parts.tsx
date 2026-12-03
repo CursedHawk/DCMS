@@ -107,10 +107,12 @@ export function StorageLimitDialog({ row, onClose }: { row: TenantRow; onClose: 
  * against a cross-tenant API, the console hands the operator a link that opens the admin SPA
  * already pointed at this tenant.
  */
-export function OpenInAdmin({ slug }: { slug: string }) {
+/** The tenant admin, in the environment named (the admin SPA adopts `?environment=`), else as it was left. */
+export function OpenInAdmin({ slug, environment }: { slug: string; environment?: string }) {
+  const env = environment ? `&environment=${encodeURIComponent(environment)}` : '';
   return (
     <a
-      href={`${runtimeConfig.adminBase}/media?tenant=${encodeURIComponent(slug)}`}
+      href={`${runtimeConfig.adminBase}/media?tenant=${encodeURIComponent(slug)}${env}`}
       target="_blank"
       rel="noreferrer"
       className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"

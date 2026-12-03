@@ -33,7 +33,7 @@ public sealed class SandboxRunnerTests
     [Fact]
     public void A_function_sandbox_has_no_network_and_only_its_own_socket_directory()
     {
-        var argv = Options().FunctionArgv(Key);
+        var argv = Options().FunctionArgv(Key, SandboxOptions.FunctionSize.Of(null, null));
 
         argv.Should().ContainInConsecutiveOrder("--network", "none");
         argv.Should().ContainInConsecutiveOrder("--runtime", "runsc-fn");
@@ -47,6 +47,21 @@ public sealed class SandboxRunnerTests
             || a.StartsWith("--cap-add", StringComparison.Ordinal) || a.Contains("docker.sock", StringComparison.Ordinal));
         argv.Should().ContainInConsecutiveOrder("-e", $"DCMS_SANDBOX_KEY={Key}");
         argv[^1].Should().Be("registry.example/functions-sandbox@sha256:abc");
+    }
+
+    /// <summary>The workspace's size (ADR 0042), held to what this host gives one sandbox.</summary>
+    [Fact]
+    public void A_function_sandbox_is_sized_by_its_workspace_within_the_host()
+    {
+        var argv = Options().FunctionArgv(Key, SandboxOptions.FunctionSize.Of(1024, 1));
+        argv.Should().ContainInConsecutiveOrder("--memory", "1024m");
+        argv.Should().ContainInConsecutiveOrder("--cpus", "1");
+
+        SandboxOptions.FunctionSize.Of(null, null).Should().Be(new SandboxOptions.FunctionSize(768, Math.Min(2, Environment.ProcessorCount)));
+        SandboxOptions.FunctionSize.Of(1_000_000, 64).MemoryMb.Should().Be(SandboxOptions.FunctionSize.MaxMemoryMb);
+        SandboxOptions.FunctionSize.Of(1_000_000, 64).Cpus.Should().BeLessThanOrEqualTo(Environment.ProcessorCount);
+        SandboxOptions.FunctionSize.Of(1, 0).Should().Be(new SandboxOptions.FunctionSize(256, 1));
+        SandboxOptions.FunctionSize.Of(1024, 1).Inspected.Should().Be("1073741824 1000000000");
     }
 
     [Theory]

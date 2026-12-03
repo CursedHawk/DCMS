@@ -77,7 +77,7 @@ public IPluginHooks Hooks => throw new NotSupportedException();
     public async Task Email_is_stamped_and_rate_limited()
     {
         var queue = new RecordingQueue();
-        var email = new PluginEmail(new Ctx("forms"), queue, new MemoryCache());
+        var email = new PluginEmail(new Ctx("forms"), queue, new MemoryCache(), new FixedLimits(null));
         var ct = TestContext.Current.CancellationToken;
 
         await email.SendAsync(new EmailSend(["a@x.test"], "Hi", "<p>hi</p>", DedupeKey: "sub-1"), ct);
@@ -96,12 +96,31 @@ public IPluginHooks Hooks => throw new NotSupportedException();
         await over.Should().ThrowAsync<ContractLimitException>();
     }
 
+    [Fact]
+    public async Task Email_follows_the_workspace_override()
+    {
+        var email = new PluginEmail(new Ctx("forms"), new RecordingQueue(), new MemoryCache(), new FixedLimits(60));
+        var ct = TestContext.Current.CancellationToken;
+        var many = Enumerable.Range(0, 50).Select(i => $"r{i}@x.test").ToList();
+
+        await email.SendAsync(new EmailSend(many, "Bulk", "<p/>"), ct);
+        var over = () => email.SendAsync(new EmailSend(many, "Bulk", "<p/>"), ct);
+        (await over.Should().ThrowAsync<ContractLimitException>()).WithMessage("*60 emails an hour*");
+    }
+
+    /// <summary>One value for the limit asked about; null is the platform default.</summary>
+    private sealed class FixedLimits(long? value) : Dcms.Shared.Data.Tenancy.ITenantLimits
+    {
+        public Task<long?> GetAsync(Guid tenantId, string key, CancellationToken ct) =>
+            Task.FromResult(value ?? Dcms.Shared.Data.Tenancy.TenantLimits.Get(key).Default);
+    }
+
     [Theory]
     [InlineData("not-an-address")]
     [InlineData("a b@x.test")]
     public async Task Email_refuses_bad_recipients(string address)
     {
-        var email = new PluginEmail(new Ctx("forms"), new RecordingQueue(), new MemoryCache());
+        var email = new PluginEmail(new Ctx("forms"), new RecordingQueue(), new MemoryCache(), new FixedLimits(null));
 
         var act = () => email.SendAsync(new EmailSend([address], "Hi", "<p/>"), TestContext.Current.CancellationToken);
 
@@ -111,7 +130,7 @@ public IPluginHooks Hooks => throw new NotSupportedException();
     [Fact]
     public async Task Email_subject_cannot_inject_headers()
     {
-        var email = new PluginEmail(new Ctx("forms"), new RecordingQueue(), new MemoryCache());
+        var email = new PluginEmail(new Ctx("forms"), new RecordingQueue(), new MemoryCache(), new FixedLimits(null));
 
         var act = () => email.SendAsync(new EmailSend(["a@x.test"], "Hi\r\nBcc: evil@x.test", "<p/>"), TestContext.Current.CancellationToken);
 

@@ -102,7 +102,21 @@ public static class DelegatedConsoleEndpoints
         // The tenant page: who and what the tenant has (emails live in admin-api, not in obs), and
         // a fresh usage snapshot. The snapshot itself is read from obs.v_tenant_usage.
         Delegate(tenants, HttpMethod.Get, "/{id:guid}/directory", "/api/admin/tenants/{0}/directory",
+            PlatformConsolePermissions.TenantsRead, forwardQuery: true);
+        Delegate(tenants, HttpMethod.Get, "/{id:guid}/environments", "/api/admin/tenants/{0}/environments",
             PlatformConsolePermissions.TenantsRead);
+        // Limits (ADR 0042): every limit with its default and the tenant's override; the overrides replaced whole.
+        Delegate(tenants, HttpMethod.Get, "/{id:guid}/limits", "/api/admin/tenants/{0}/limits",
+            PlatformConsolePermissions.TenantsRead);
+        Delegate(tenants, HttpMethod.Put, "/{id:guid}/limits", "/api/admin/tenants/{0}/limits",
+            PlatformConsolePermissions.TenantsWrite);
+        // Domains: what each serves and why not, its certificate; DNS looked at now; a certificate asked for again.
+        Delegate(tenants, HttpMethod.Get, "/{id:guid}/domains", "/api/admin/tenants/{0}/domains",
+            PlatformConsolePermissions.TenantsRead, forwardQuery: true);
+        Delegate(tenants, HttpMethod.Post, "/{id:guid}/domains/{itemId:guid}/dns-check", "/api/admin/tenants/{0}/domains/{1}/dns-check",
+            PlatformConsolePermissions.TenantsRead);
+        Delegate(tenants, HttpMethod.Post, "/{id:guid}/domains/{itemId:guid}/certificate/reissue",
+            "/api/admin/tenants/{0}/domains/{1}/certificate/reissue", PlatformConsolePermissions.CertificatesManage);
         Delegate(tenants, HttpMethod.Post, "/{id:guid}/usage/recalculate", "/api/admin/tenants/{0}/usage/recalculate",
             PlatformConsolePermissions.TenantsWrite);
         // The tenant's AI agent policy: the site agents' turn limit and the system prompt overrides.
@@ -130,7 +144,8 @@ public static class DelegatedConsoleEndpoints
     /// </param>
     /// <param name="forwardQuery">
     /// Carry the query string across. Only the two lists have one (notifications: cursor, limit,
-    /// unreadOnly; jobs: status, tenantId, platformOnly, cursor, limit); everywhere else forwarding it would pass parameters this console never
+    /// unreadOnly; jobs: status, tenantId, platformOnly, cursor, limit), and a tenant's directory and
+    /// domains (environment); everywhere else forwarding it would pass parameters this console never
     /// documented straight into another service.
     /// </param>
     private static void Delegate(
@@ -145,10 +160,11 @@ public static class DelegatedConsoleEndpoints
         var builder = group.MapMethods(
             pattern.Length == 0 ? "/" : pattern,
             [method.Method],
-            async (HttpContext context, AdminApiProxy proxy, Guid? id, CancellationToken ct) =>
+            async (HttpContext context, AdminApiProxy proxy, Guid? id, Guid? itemId, CancellationToken ct) =>
             {
+                // {1}: a second id in the route ({itemId:guid}), a row of the tenant {0} names.
                 var path = upstream.Contains("{0}", StringComparison.Ordinal)
-                    ? string.Format(System.Globalization.CultureInfo.InvariantCulture, upstream, id)
+                    ? string.Format(System.Globalization.CultureInfo.InvariantCulture, upstream, id, itemId)
                     : upstream;
 
                 if (forwardQuery && context.Request.QueryString.HasValue)

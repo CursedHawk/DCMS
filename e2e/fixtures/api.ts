@@ -397,6 +397,17 @@ export function platformApi(options: { permissions?: string[]; isSuperAdmin?: bo
       return undefined;
     })
     .on('GET', '/api/platform/tenants/:id/directory', data.PLATFORM_TENANT_DIRECTORY)
+    .on('GET', '/api/platform/tenants/:id/environments', ({ params }) => data.platformTenantEnvironments(params.id))
+    .on('GET', '/api/platform/tenants/:id/domains', ({ params, query }) =>
+      data.platformTenantDomains(params.id).filter((d) => !query.get('environment') || d.environment.id === query.get('environment')))
+    .on('POST', '/api/platform/tenants/:id/domains/:domainId/dns-check', {
+      checkedAt: '2026-12-03T10:00:00Z',
+      txt: { name: '_dcms-verify.www.acme.example', expected: 'dcms-verify=0f1e2d3c', found: [], matches: false },
+      cnames: [], addresses: ['203.0.113.9'], platformAddresses: ['57.128.239.132'], pointsHere: false,
+    })
+    .on('POST', '/api/platform/tenants/:id/domains/:domainId/certificate/reissue', {})
+    .on('GET', '/api/platform/tenants/:id/limits', data.PLATFORM_TENANT_LIMITS)
+    .on('PUT', '/api/platform/tenants/:id/limits', {})
     .on('POST', '/api/platform/tenants/:id/usage/recalculate', {})
     .on('PUT', '/api/platform/tenants/:id/storage-quota', {})
     .on('GET', '/api/platform/tenants/:id/ai-agent-policy', {

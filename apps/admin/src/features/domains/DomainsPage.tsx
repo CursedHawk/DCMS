@@ -71,7 +71,9 @@ interface Domain {
  */
 interface Certificate {
   hostname: string;
-  source: 'dcms' | 'custom';
+  /** `platform`: not the domain's own, but the platform certificate that covers it (`coveredBy`). */
+  source: 'dcms' | 'custom' | 'platform';
+  coveredBy?: string | null;
   issuer: string;
   notBefore: string;
   notAfter: string;
@@ -479,7 +481,11 @@ function CertificateRow({
         <Lock className="h-4 w-4 text-muted-foreground" />
         <Badge tone={state.tone}>{state.label}</Badge>
         <Badge tone="secondary">
-          {certificate.source === 'custom' ? t('domains.certCustom') : t('domains.certManaged')}
+          {certificate.source === 'platform'
+            ? t('domains.certCovered', { name: certificate.coveredBy })
+            : certificate.source === 'custom'
+              ? t('domains.certCustom')
+              : t('domains.certManaged')}
         </Badge>
         {certificate.reissueRequested ? (
           <Badge tone="default">{t('domains.certReissuePending')}</Badge>
@@ -492,15 +498,16 @@ function CertificateRow({
           Offered only where it can succeed. The platform holds no authority to reissue somebody
           else's certificate, and the server refuses — so an uploaded one gets "replace" instead.
         */}
+        {/* A covering platform certificate is the platform's to renew, and not this domain's to remove. */}
         {certificate.source === 'dcms' ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={onReissue}>
             <RefreshCw className="h-4 w-4" /> {t('domains.certReissue')}
           </Button>
-        ) : (
+        ) : certificate.source === 'custom' ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={onRemove}>
             <Trash2 className="h-4 w-4" /> {t('domains.certRemove')}
           </Button>
-        )}
+        ) : null}
         <Button size="sm" variant="outline" onClick={onUpload}>
           <Upload className="h-4 w-4" /> {t('domains.certUpload')}
         </Button>

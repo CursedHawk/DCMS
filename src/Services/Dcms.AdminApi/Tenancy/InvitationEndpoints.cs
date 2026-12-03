@@ -60,7 +60,7 @@ public static class InvitationEndpoints
         // the inviter can copy the link, and is also emailed to the invitee.
         app.MapPost("/api/admin/invitations", async (
             CreateInvitationRequest body, HttpContext http, TenancyDbContext db, ITenantContext tenant,
-            CurrentUser me, TenancyPermissionResolver permissions,
+            CurrentUser me, TenancyPermissionResolver permissions, ITenantLimits limits,
             IEmailQueue emailQueue, ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
             var email = body.Email?.Trim().ToLowerInvariant();
@@ -70,6 +70,8 @@ public static class InvitationEndpoints
             }
 
             var tenantId = tenant.TenantId!.Value;
+            // Said to the inviter now; accepting checks again, which is what holds (ADR 0042).
+            if (await MembersFullAsync(db, limits, tenantId, ct) is { } full) return full;
 
             // SEC-06: inviting with a set of roles is a deferred grant, so it is held to the same
             // rule — the caller may only pre-assign roles whose permissions they hold themselves.
@@ -202,7 +204,7 @@ public static class InvitationEndpoints
         app.MapPost("/api/admin/invitations/accept", async (
             AcceptInvitationRequest body, CurrentUser me, TenancyDbContext db,
             NotificationPublisher notifications,
-            TenancyPermissionResolver permissions, IEventPublisher events, CancellationToken ct) =>
+            TenancyPermissionResolver permissions, IEventPublisher events, ITenantLimits limits, CancellationToken ct) =>
         {
             var userId = me.RequireUserId();
             var hash = HashToken(body.Token);
@@ -227,6 +229,7 @@ public static class InvitationEndpoints
 
             if (membership is null)
             {
+                if (await MembersFullAsync(db, limits, tenantId, ct) is { } full) return full;
                 membership = new TenantMembership
                 {
                     Id = Guid.NewGuid(),
@@ -396,4 +399,12 @@ public static class InvitationEndpoints
 
     private sealed record CreateInvitationRequest(string Email, string[]? RoleIds);
     private sealed record AcceptInvitationRequest(string Token);
+
+    /// <summary>The refusal when the workspace has as many members as its limit allows (ADR 0042), else null.</summary>
+    private static async Task<IResult?> MembersFullAsync(TenancyDbContext db, ITenantLimits limits, Guid tenantId, CancellationToken ct)
+    {
+        if (await limits.GetAsync(tenantId, TenantLimits.Members, ct) is not { } max) return null;
+        var members = await db.Memberships.IgnoreTenantFilter().CountAsync(m => m.TenantId == tenantId, ct);
+        return members >= max ? Results.Conflict(new { error = TenantLimits.Refusal(TenantLimits.Members, max) }) : null;
+    }
 }

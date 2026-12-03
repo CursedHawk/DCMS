@@ -112,6 +112,70 @@ public sealed class TenantUsageTests(ContentFlowFixture fixture)
             .Should().Contain($"{app.Owner:N}@dcms.test");
         directory.GetProperty("plugins").EnumerateArray().Select(p => p.GetProperty("slug").GetString()).Should().Contain("crm");
 
+        // The console's environment switch: every environment with what it holds; production's id is the tenant's.
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{tenantId}/environments", app.Owner, app.Tenant), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var environments = await (await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{tenantId}/environments", SuperAdmin, "", "SuperAdmin"), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct);
+        var production = environments.EnumerateArray().Single(e => e.GetProperty("isProduction").GetBoolean());
+        production.GetProperty("id").GetGuid().Should().Be(tenantId);
+        production.GetProperty("apps").GetInt32().Should().BeGreaterThan(0, "crm is installed there");
+        (await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{tenantId}/directory?environment={Guid.NewGuid()}", SuperAdmin, "", "SuperAdmin"), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound, "an environment of no such tenant");
+
+        // Domains: a provided address, made and verified for the tenant, that serves nothing until linked.
+        var provisioned = await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/domains/provisioned", app.Owner, app.Tenant), ct);
+        provisioned.EnsureSuccessStatusCode();
+        var domainId = (await provisioned.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{tenantId}/domains", app.Owner, app.Tenant), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var listed = await (await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{tenantId}/domains", SuperAdmin, "", "SuperAdmin"), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct);
+        var domain = listed.EnumerateArray().Single(d => d.GetProperty("id").GetGuid() == domainId);
+        domain.GetProperty("kind").GetString().Should().Be("provided");
+        domain.GetProperty("environment").GetProperty("name").GetString().Should().Be("production");
+        domain.GetProperty("notServing").GetString().Should().Be("unlinked");
+        domain.GetProperty("txt").ValueKind.Should().Be(JsonValueKind.Null, "a provided address is verified when it is made");
+        domain.GetProperty("certificate").GetProperty("state").GetString().Should().Be("none", "no certificate here covers it");
+        (await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Post, $"/api/admin/tenants/{Guid.NewGuid()}/domains/{domainId}/certificate/reissue", SuperAdmin, "", "SuperAdmin"), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound, "the domain is another tenant's");
+
+        // Limits (ADR 0042): defaults until an override; the console replaces the overrides whole.
+        var limitsUrl = $"/api/admin/tenants/{tenantId}/limits";
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, limitsUrl, app.Owner, app.Tenant), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        async Task<JsonElement> Limit(string key) =>
+            (await (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, limitsUrl, SuperAdmin, "", "SuperAdmin"), ct))
+                .Content.ReadFromJsonAsync<JsonElement>(ct)).EnumerateArray().Single(l => l.GetProperty("key").GetString() == key);
+        var environmentsLimit = await Limit("workspace.environments");
+        environmentsLimit.GetProperty("default").GetInt64().Should().Be(10);
+        environmentsLimit.GetProperty("value").ValueKind.Should().Be(JsonValueKind.Null);
+        environmentsLimit.GetProperty("used").GetInt64().Should().Be(1);
+
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, limitsUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, long?> { ["workspace.environments"] = 0 } }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, limitsUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, long?> { ["workspace.environments"] = 3 } }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Limit("workspace.environments")).GetProperty("value").GetInt64().Should().Be(3);
+
+        // Enforced: with production alone allowed, the workspace cannot add another environment.
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, limitsUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, long?> { ["workspace.environments"] = 1 } }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var refused = await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/environments", app.Owner, app.Tenant,
+            body: new { name = "over-limit", empty = true }), ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("Ask the platform");
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, limitsUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, long?>() }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
         (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, $"/api/admin/tenants/{Guid.NewGuid()}/usage/recalculate", SuperAdmin, "", "SuperAdmin"), ct))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

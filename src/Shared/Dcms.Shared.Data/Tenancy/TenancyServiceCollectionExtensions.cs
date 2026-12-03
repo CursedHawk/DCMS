@@ -28,6 +28,8 @@ public static class TenancyServiceCollectionExtensions
         services.AddMemoryCache();
         services.AddScoped<TenantStore>();
         services.AddScoped<EnvironmentStore>();
+        services.AddSingleton<TenantLimitsReader>();
+        services.AddSingleton<ITenantLimits>(sp => sp.GetRequiredService<TenantLimitsReader>());
         return services;
     }
 

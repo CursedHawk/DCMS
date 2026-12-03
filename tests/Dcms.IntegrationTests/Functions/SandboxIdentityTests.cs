@@ -19,7 +19,7 @@ public sealed class SandboxIdentityTests
     /// <summary>Every connection for any tenant reaches B's agent: what a swapped socket would do.</summary>
     private sealed class Redirected(LocalSandboxes local) : ISandboxes
     {
-        public Task<Stream> ConnectAsync(string key, CancellationToken ct) => local.ConnectAsync(B, ct);
+        public Task<Stream> ConnectAsync(string key, SandboxSize? size, CancellationToken ct) => local.ConnectAsync(B, size, ct);
     }
 
     [Fact]

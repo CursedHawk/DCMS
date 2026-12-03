@@ -60,12 +60,16 @@ public static class TenantUsageEndpoints
                 .NotForCli("A platform operator route, for the platform console: not a workspace operation.");
 
         // Who and what a tenant has, for the console's tenant page. Here rather than an obs view
-        // because the views deliberately carry no email address.
+        // because the views deliberately carry no email address. Members are the workspace's; their
+        // roles, the domains and the apps belong to one environment: ?environment=, else production.
         app.MapGet("/api/admin/tenants/{tenantId:guid}/directory", async (
-            Guid tenantId, ConsoleCaller console, TenancyDbContext db, CmsDbContext cms, CancellationToken ct) =>
+            Guid tenantId, Guid? environment, ConsoleCaller console, TenancyDbContext db, CmsDbContext cms,
+            EnvironmentStore environments, CancellationToken ct) =>
         {
             if (!console.Allowed) return Results.Forbid();
-            using var rls = RlsScope.Tenant(tenantId);
+            var environmentId = environment ?? tenantId;
+            if (await environments.GetAsync(tenantId, environmentId, ct) is null) return Results.NotFound();
+            using var rls = RlsScope.Environment(tenantId, environmentId);
 
             var domains = await db.Domains.IgnoreTenantFilter().AsNoTracking()
                 .Where(d => d.TenantId == tenantId)

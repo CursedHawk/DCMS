@@ -539,6 +539,10 @@ namespace Dcms.Shared.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("LimitsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("Limits");
+
                     b.Property<string>("Name")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");

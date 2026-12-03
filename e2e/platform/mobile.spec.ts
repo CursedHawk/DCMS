@@ -113,6 +113,9 @@ const PAGES = [
   '/',
   '/tenants',
   `/tenants/${data.TENANT.tenantId}`,
+  `/tenants/${data.TENANT.tenantId}?tab=domains`,
+  `/tenants/${data.TENANT.tenantId}?tab=limits`,
+  `/tenants/${data.TENANT.tenantId}?tab=people&env=staging`,
   '/users',
   '/audit',
   '/monitoring',
@@ -138,7 +141,7 @@ test('the dialogs fit the phone they open on', async ({ page }) => {
   const opens = [
     { path: '/rate-limits', button: 'Add exemption' },
     { path: '/certificates', button: 'Add' },
-    { path: `/tenants/${data.TENANT.tenantId}`, button: 'Change limit' },
+    { path: `/tenants/${data.TENANT.tenantId}?tab=limits`, button: 'Change limit' },
   ];
   for (const { path, button } of opens) {
     await page.goto(path);

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dcms.Plugins.DynamicApps.Api.Model;
@@ -154,12 +155,15 @@ internal static class PublicEndpoints
             var holder = records.Members.Count > 0 && context.Contracts.TryGet<IUserIdentity>() is { } identity
                 ? (await identity.GetCurrentAsync(ct)).User?.Id
                 : null;
+            // The workspace's limit (ADR 0042); role holders together at one address get ten times it.
+            var perHour = await http.RequestServices.GetRequiredService<Dcms.Shared.Data.Tenancy.ITenantLimits>()
+                .GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.DataPublicWritesPerHour, ct) ?? long.MaxValue;
             bool over;
             if (holder is { } user)
             {
                 var mine = await Count($"writes:{app}:member:{user:N}");
                 var atAddress = await Count($"writes:{app}:members-ip:{address}");
-                over = mine > PublicEndpointsLimits.MaxWritesPerHour || atAddress > PublicEndpointsLimits.MaxMemberWritesPerAddressPerHour;
+                over = mine > perHour || atAddress > 10 * perHour;
             }
             else
             {
@@ -168,7 +172,7 @@ internal static class PublicEndpoints
                 {
                     used = Math.Max(used, await Count($"writes:{app}:visitor:{visitor:N}"));
                 }
-                over = used > PublicEndpointsLimits.MaxWritesPerHour;
+                over = used > perHour;
             }
             return over
                 ? Results.Json(new { error = "Too many changes from here for now; try again within the hour." }, statusCode: 429)
@@ -202,9 +206,11 @@ internal static class PublicEndpoints
 
 public static class PublicEndpointsLimits
 {
-    /// <summary>Writes from the public site, per app and per client (a visitor, else an address), in an hour.</summary>
-    public const int MaxWritesPerHour = 120;
-
-    /// <summary>Writes from the public site by users holding a role on the app, together, per address in an hour.</summary>
-    public const int MaxMemberWritesPerAddressPerHour = 10 * MaxWritesPerHour;
+    /// <summary>
+    /// Writes from the public site, per app and per client (a visitor, else an address), in an hour: the
+    /// platform default of <see cref="Dcms.Shared.Data.Tenancy.TenantLimits.DataPublicWritesPerHour"/>.
+    /// Users holding a role on the app get ten times it together, per address.
+    /// </summary>
+    public static readonly int MaxWritesPerHour =
+        (int)Dcms.Shared.Data.Tenancy.TenantLimits.Get(Dcms.Shared.Data.Tenancy.TenantLimits.DataPublicWritesPerHour).Default!.Value;
 }

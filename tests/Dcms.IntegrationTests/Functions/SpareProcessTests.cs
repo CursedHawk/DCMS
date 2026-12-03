@@ -16,7 +16,7 @@ public sealed class SpareProcessTests(DenoBinary deno) : IClassFixture<DenoBinar
 {
     private sealed class OneAgent(string socket) : ISandboxes
     {
-        public async Task<Stream> ConnectAsync(string key, CancellationToken ct)
+        public async Task<Stream> ConnectAsync(string key, SandboxSize? size, CancellationToken ct)
         {
             var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             await client.ConnectAsync(new UnixDomainSocketEndPoint(socket), ct);

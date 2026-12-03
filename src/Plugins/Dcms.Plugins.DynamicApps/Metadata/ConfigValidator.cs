@@ -13,7 +13,8 @@ namespace Dcms.Plugins.DynamicApps.Metadata;
 /// </summary>
 public static partial class ConfigValidator
 {
-    public const int MaxTables = 100;
+    /// <summary>The platform default; a tenant's own limit (ADR 0042) is passed to <see cref="Validate"/>.</summary>
+    public static readonly int MaxTables = (int)Dcms.Shared.Data.Tenancy.TenantLimits.Get(Dcms.Shared.Data.Tenancy.TenantLimits.DataTables).Default!.Value;
     public const int MaxFieldsPerTable = 200;
     public const int MaxRelationships = 300;
     public const int MaxViews = 300;
@@ -53,7 +54,7 @@ public static partial class ConfigValidator
     private static partial Regex ApiNamePattern();
 
     /// <remarks>Flows are not checked: they are functions now (ADR 0029), and old ones stay in revisions as data until moved.</remarks>
-    public static IReadOnlyList<ConfigIssue> Validate(AppConfig config, AppConfig? published = null)
+    public static IReadOnlyList<ConfigIssue> Validate(AppConfig config, AppConfig? published = null, int? maxTables = null)
     {
         var issues = new List<ConfigIssue>();
         void Error(string code, string path, string message) => issues.Add(new(IssueSeverity.Error, code, path, message));
@@ -64,7 +65,7 @@ public static partial class ConfigValidator
         string TableName(Guid id) => tables.TryGetValue(id, out var t) ? t.ApiName : id.ToString();
 
         CheckIds(config, Error);
-        Limit(config.Tables.Count, MaxTables, "tables", Error);
+        Limit(config.Tables.Count, maxTables ?? MaxTables, "tables", Error);
         Limit(config.Relationships.Count, MaxRelationships, "relationships", Error);
         Limit(config.Views.Count, MaxViews, "views", Error);
         Limit(config.ChoiceSets.Count, MaxChoiceSets, "choiceSets", Error);

@@ -6,7 +6,7 @@ import { platformTest as test, expect, data } from '../fixtures/test';
  * proves what the console sends.
  */
 test('an operator raises the turn limit and rewrites one prompt for a tenant', async ({ page, api }) => {
-  await page.goto(`/tenants/${data.TENANT.tenantId}`);
+  await page.goto(`/tenants/${data.TENANT.tenantId}?tab=ai`);
 
   const limit = page.getByLabel('Turn limit per site agent run');
   await expect(limit).toHaveAttribute('placeholder', '100 (default)');
@@ -31,13 +31,13 @@ test('an operator raises the turn limit and rewrites one prompt for a tenant', a
 });
 
 test('a turn limit out of bounds cannot be saved', async ({ page }) => {
-  await page.goto(`/tenants/${data.TENANT.tenantId}`);
+  await page.goto(`/tenants/${data.TENANT.tenantId}?tab=ai`);
   await page.getByLabel('Turn limit per site agent run').fill('501');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 });
 
 test("the site chatbot's prompt and the assistant's limits are set here too", async ({ page, api }) => {
-  await page.goto(`/tenants/${data.TENANT.tenantId}`);
+  await page.goto(`/tenants/${data.TENANT.tenantId}?tab=ai`);
 
   await page.getByLabel('Turn limit per assistant question').fill('25');
   await page.getByLabel('Compact conversations at (tokens)').fill('60000');

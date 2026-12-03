@@ -24,6 +24,12 @@ public sealed class Tenant : ITenantInfo
 
     public const long DefaultStorageQuotaBytes = 5L * 1024 * 1024 * 1024;
 
+    /// <summary>
+    /// The platform console's overrides of <see cref="TenantLimits"/> (ADR 0042), as a JSON object
+    /// of limit key to number; null, or a key absent, is the platform default.
+    /// </summary>
+    public string? LimitsJson { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

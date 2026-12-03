@@ -378,6 +378,60 @@ export const PLATFORM_TENANT_DIRECTORY = {
   ],
 };
 
+/** Production (the tenant's own id) and a staging copy of it. */
+export const PLATFORM_TENANT_STAGING_ID = 'eeeeeeee-0000-0000-0000-000000000002';
+export const platformTenantEnvironments = (tenantId: string) => [
+  {
+    id: tenantId, name: 'production', order: 0, purpose: 'stage', isProduction: true, ready: true,
+    forkedFrom: null, promotesFrom: ['staging'], createdAt: '2026-01-04T09:00:00Z',
+    sites: 2, domains: 2, apps: 1, liveFunctionApps: 1,
+  },
+  {
+    id: PLATFORM_TENANT_STAGING_ID, name: 'staging', order: 1, purpose: 'stage', isProduction: false, ready: true,
+    forkedFrom: 'production', promotesFrom: [], createdAt: '2026-06-01T09:00:00Z',
+    sites: 1, domains: 1, apps: 1, liveFunctionApps: 0,
+  },
+];
+
+const noCertificate = { state: 'none', coveredBy: null, source: null, issuer: null, notAfter: null, lastError: null, failures: 0, reissueRequested: false };
+/** One domain in each state the console tells apart: serving under the wildcard, pending, failing, unlinked. */
+export const platformTenantDomains = (tenantId: string) => [
+  {
+    id: 'dddddddd-0000-0000-0000-000000000001', hostname: 'acme.dcms.highgeek.eu',
+    environment: { id: tenantId, name: 'production' }, kind: 'provided', primary: true, branch: null,
+    createdAt: '2026-01-04T09:00:00Z', verifiedAt: '2026-01-04T09:00:00Z', txt: null,
+    site: { id: 'ssssssss-0000-0000-0000-000000000001', name: 'Acme website' }, notServing: null,
+    certificate: { ...noCertificate, state: 'wildcard', coveredBy: '*.dcms.highgeek.eu', source: 'DcmsManaged' },
+  },
+  {
+    id: 'dddddddd-0000-0000-0000-000000000002', hostname: 'www.acme.example',
+    environment: { id: tenantId, name: 'production' }, kind: 'custom', primary: false, branch: null,
+    createdAt: '2026-03-01T09:00:00Z', verifiedAt: null,
+    txt: { name: '_dcms-verify.www.acme.example', value: 'dcms-verify=0f1e2d3c' },
+    site: null, notServing: 'unverified', certificate: noCertificate,
+  },
+  {
+    id: 'dddddddd-0000-0000-0000-000000000003', hostname: 'shop.acme.example',
+    environment: { id: tenantId, name: 'production' }, kind: 'custom', primary: false, branch: null,
+    createdAt: '2026-03-02T09:00:00Z', verifiedAt: '2026-03-02T10:00:00Z', txt: null,
+    site: { id: 'ssssssss-0000-0000-0000-000000000001', name: 'Acme website' }, notServing: null,
+    certificate: { ...noCertificate, failures: 3, lastError: 'ACME challenge failed: connection refused' },
+  },
+  {
+    id: 'dddddddd-0000-0000-0000-000000000004', hostname: 'staging.acme.example',
+    environment: { id: PLATFORM_TENANT_STAGING_ID, name: 'staging' }, kind: 'custom', primary: false, branch: null,
+    createdAt: '2026-06-02T09:00:00Z', verifiedAt: '2026-06-02T10:00:00Z', txt: null,
+    site: null, notServing: 'unlinked', certificate: noCertificate,
+  },
+];
+
+/** A few limits as admin-api lists them: one overridden, one unlimited by default, one with use. */
+export const PLATFORM_TENANT_LIMITS = [
+  { key: 'ai.tokensPerDay', group: 'AI usage', title: 'Tokens per day', description: 'AI tokens the whole workspace may use in a day.', unit: 'tokens', default: 5_000_000, min: 0, max: 1_000_000_000, value: null, used: null },
+  { key: 'workspace.environments', group: 'Workspace size', title: 'Environments', description: 'Production included.', unit: 'environments', default: 10, min: 1, max: 50, value: 3, used: 2 },
+  { key: 'workspace.sites', group: 'Workspace size', title: 'Sites', description: 'Sites in each environment.', unit: 'sites', default: null, min: 0, max: 10_000, value: null, used: 2 },
+];
+
 export const PLATFORM_OVERVIEW = {
   tenants: 2,
   activeTenants: 1,

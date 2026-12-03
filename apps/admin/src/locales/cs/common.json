@@ -211,6 +211,7 @@
     "primarySet": "Hlavní doména aktualizována",
     "certificate": "Certifikát",
     "certNone": "Zatím bez certifikátu",
+    "certCovered": "Pokrývá {{name}}",
     "certNoneHint": "Vystaví se automaticky, jakmile sem míří DNS. Spustí ho i první návštěvník.",
     "certValid": "Platný",
     "certExpiring": "Brzy vyprší",

@@ -64,6 +64,14 @@ export function adoptTenantFromUrl(): void {
 
   setCurrentTenantSlug(slug);
   url.searchParams.delete('tenant');
+  // `&environment=<name>` (the platform console opens a given one): a request like the slug,
+  // which the server refuses for an environment the user holds no role in.
+  const environment = url.searchParams.get('environment');
+  if (environment !== null) {
+    if (environment && environment !== 'production') localStorage.setItem(environmentKey(slug), environment);
+    else localStorage.removeItem(environmentKey(slug));
+    url.searchParams.delete('environment');
+  }
   window.history.replaceState({}, '', url.toString());
 }
 

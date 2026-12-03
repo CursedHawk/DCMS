@@ -1,28 +1,49 @@
 import { useState } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, HardDrive, RefreshCw } from 'lucide-react';
 import {
-  Button, CenteredSpinner, ConfirmDeleteDialog, EmptyState, Meter, UsageBreakdown, toastApiError,
+  Button, CenteredSpinner, ConfirmDeleteDialog, DataTable, EmptyState, Meter, Tabs, TabsList, TabsTrigger,
+  UsageBreakdown, toastApiError, type Column,
 } from '@dcms/ui';
 import { ApiError } from '@dcms/core';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { bytes, count, date, ofLimit, since } from '../../lib/format';
 import { can, useMe, Perm } from '../../lib/permissions';
-import { useRecalculateUsage, useSetTenantStatus, useTenant, useTenantDirectory, type TenantDetail, type TenantRow } from './api';
+import {
+  useRecalculateUsage, useSetTenantStatus, useTenant, useTenantDirectory, useTenantEnvironments,
+  type TenantDetail, type TenantEnvironment, type TenantRow,
+} from './api';
 import { OpenInAdmin, StatusPill, StorageLimitDialog } from './parts';
 import { AgentPolicySection } from './AgentPolicySection';
+import { EnvironmentPicker } from './EnvironmentPicker';
+import { DomainsSection } from './DomainsSection';
+import { LimitsSection } from './LimitsSection';
 
 /**
- * Everything about one tenant, and everything that can be done to it.
+ * Everything about one tenant, and everything that can be done to it, in tabs (`?tab=`). The
+ * parts that belong to one environment (ADR 0028) follow the switch in the header (`?env=`).
  *
  * <p>The list answers "which tenant"; this page answers "what is it": what it holds, what it
  * stores and where, who is in it, and its limit and status. Every number here comes from the
  * obs views or from admin-api by delegation, like the rest of the console.</p>
  */
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'domains', label: 'Domains' },
+  { id: 'limits', label: 'Limits' },
+  { id: 'ai', label: 'AI' },
+  { id: 'people', label: 'Members & apps' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+
 export function TenantDetailPage() {
   const { tenantId } = useParams({ strict: false }) as { tenantId: string };
+  // The tab and the environment are in the URL, so a link shows what its sender saw.
+  const search = useSearch({ strict: false }) as { tab?: string; env?: string };
+  const navigate = useNavigate();
   const detail = useTenant(tenantId);
+  const environments = useTenantEnvironments(tenantId);
 
   if (detail.isLoading) return <CenteredSpinner />;
   if (!detail.data) {
@@ -34,29 +55,82 @@ export function TenantDetailPage() {
     );
   }
 
+  const tab: Tab = TABS.find((t) => t.id === search.tab)?.id ?? 'overview';
+  const envs = environments.data ?? [];
+  const environment = envs.find((e) => e.name === search.env) ?? envs.find((e) => e.isProduction);
+  const setSearch = (next: { tab?: Tab; env?: string }) =>
+    void navigate({
+      to: `/tenants/${tenantId}` as string,
+      search: ((prev: Record<string, unknown>) => ({ ...prev, ...next })) as never,
+      replace: true,
+    });
+
   const { tenant, originalBytes, variantBytes, usage } = detail.data;
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
       <BackLink />
-      <Header tenant={tenant} />
+      <Header
+        tenant={tenant}
+        environment={environment}
+        picker={
+          environment && (
+            <EnvironmentPicker
+              environments={envs}
+              selected={environment}
+              // Production is the default: the URL names only another.
+              onSelect={(e) => setSearch({ env: e.isProduction ? undefined : e.name })}
+            />
+          )
+        }
+      />
 
-      <Section title="Overview">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-          <Fact label="Sites" value={count(tenant.sites)} />
-          <Fact label="Content" value={`${count(tenant.publishedItems)} / ${count(tenant.contentItems)}`} hint="published / total" />
-          <Fact label="Members" value={count(tenant.members)} />
-          <Fact label="Domains" value={`${count(tenant.verifiedDomains)} / ${count(tenant.domains)}`} hint="verified / total" />
-          <Fact label="Media files" value={count(tenant.mediaAssets)} />
-          <Fact label="Plugins enabled" value={count(tenant.enabledPlugins)} />
-          <Fact label="Site visitors" value={count(tenant.visitorAccounts)} hint="registered accounts" />
-          <Fact label="Form submissions" value={count(tenant.formSubmissions)} />
-        </dl>
-      </Section>
+      <Tabs value={tab} onValueChange={(v) => setSearch({ tab: v === 'overview' ? undefined : (v as Tab) })} className="mb-6">
+        <TabsList className="flex h-auto flex-wrap justify-start">
+          {TABS.map((t) => (
+            <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
-      <StorageLimit tenant={tenant} originalBytes={originalBytes} variantBytes={variantBytes} />
-      <DataUsage tenantId={tenant.tenantId} usage={usage} />
-      <AgentPolicySection tenantId={tenant.tenantId} />
-      <Directory tenantId={tenant.tenantId} />
+      {tab === 'overview' && (
+        <>
+          <Section title="Overview" scope="Whole workspace, every environment">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+              <Fact label="Sites" value={count(tenant.sites)} />
+              <Fact label="Content" value={`${count(tenant.publishedItems)} / ${count(tenant.contentItems)}`} hint="published / total" />
+              <Fact label="Members" value={count(tenant.members)} />
+              <Fact label="Domains" value={`${count(tenant.verifiedDomains)} / ${count(tenant.domains)}`} hint="verified / total" />
+              <Fact label="Media files" value={count(tenant.mediaAssets)} />
+              <Fact label="Plugins enabled" value={count(tenant.enabledPlugins)} />
+              <Fact label="Site visitors" value={count(tenant.visitorAccounts)} hint="registered accounts" />
+              <Fact label="Form submissions" value={count(tenant.formSubmissions)} />
+            </dl>
+            <div className="mt-6">
+              {/* Read here; changed on the Limits tab. */}
+              <Meter
+                label="Media files"
+                value={ofLimit(tenant.storageBytes, tenant.quotaBytes)}
+                fraction={tenant.quotaBytes > 0 ? tenant.storageBytes / tenant.quotaBytes : 0}
+              />
+            </div>
+          </Section>
+          <Environments
+            environments={envs}
+            isLoading={environments.isLoading}
+            onOpen={(e) => setSearch({ env: e.isProduction ? undefined : e.name, tab: 'domains' })}
+          />
+          <DataUsage tenantId={tenant.tenantId} usage={usage} />
+        </>
+      )}
+      {tab === 'domains' && environment && <DomainsSection tenantId={tenant.tenantId} environment={environment} />}
+      {tab === 'limits' && (
+        <>
+          <StorageLimit tenant={tenant} originalBytes={originalBytes} variantBytes={variantBytes} />
+          <LimitsSection tenantId={tenant.tenantId} />
+        </>
+      )}
+      {tab === 'ai' && <AgentPolicySection tenantId={tenant.tenantId} />}
+      {tab === 'people' && environment && <People tenantId={tenant.tenantId} environment={environment} />}
     </div>
   );
 }
@@ -73,7 +147,7 @@ function BackLink() {
   );
 }
 
-function Header({ tenant }: { tenant: TenantRow }) {
+function Header({ tenant, environment, picker }: { tenant: TenantRow; environment?: TenantEnvironment; picker?: React.ReactNode }) {
   const { t } = useTranslation();
   const me = useMe(true);
   const setStatus = useSetTenantStatus();
@@ -98,7 +172,8 @@ function Header({ tenant }: { tenant: TenantRow }) {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <OpenInAdmin slug={tenant.slug} />
+        {picker}
+        <OpenInAdmin slug={tenant.slug} environment={environment?.name} />
         {mayChange &&
           (suspended ? (
             <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={resume}>Resume</Button>
@@ -152,6 +227,7 @@ function StorageLimit({ tenant, originalBytes, variantBytes }: { tenant: TenantR
   return (
     <Section
       title="Storage limit"
+      scope="Whole workspace, every environment"
       action={maySetLimits && <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Change limit</Button>}
     >
       <Meter
@@ -191,7 +267,7 @@ function DataUsage({ tenantId, usage }: { tenantId: string; usage: TenantDetail[
   );
 
   return (
-    <Section title="Data usage" action={button}>
+    <Section title="Data usage" scope="Whole workspace, every environment" action={button}>
       {usage?.measuredAt ? (
         <>
           <p className="mb-4 text-sm text-muted-foreground">
@@ -211,38 +287,74 @@ function DataUsage({ tenantId, usage }: { tenantId: string; usage: TenantDetail[
   );
 }
 
-function Directory({ tenantId }: { tenantId: string }) {
-  const directory = useTenantDirectory(tenantId);
-  const d = directory.data;
+function Environments({
+  environments,
+  isLoading,
+  onOpen,
+}: {
+  environments: TenantEnvironment[];
+  isLoading: boolean;
+  onOpen: (environment: TenantEnvironment) => void;
+}) {
+  const columns: Column<TenantEnvironment>[] = [
+    {
+      id: 'name',
+      header: 'Environment',
+      primary: true,
+      cell: (e) => (
+        <span className="inline-flex items-center gap-2">
+          <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${e.isProduction ? 'bg-destructive' : 'bg-primary'}`} />
+          <span className="font-medium">{e.name}</span>
+          {!e.ready && <span className="text-xs text-muted-foreground">setting up</span>}
+        </span>
+      ),
+    },
+    {
+      id: 'from',
+      header: 'Comes from',
+      cell: (e) =>
+        e.isProduction ? 'Production' : [e.forkedFrom && `copy of ${e.forkedFrom}`, e.purpose].filter(Boolean).join(', '),
+    },
+    { id: 'sites', header: 'Sites', align: 'right', cell: (e) => count(e.sites) },
+    { id: 'domains', header: 'Domains', align: 'right', cell: (e) => count(e.domains) },
+    { id: 'apps', header: 'Apps', align: 'right', cell: (e) => count(e.apps) },
+    { id: 'functions', header: 'Live functions', align: 'right', cell: (e) => count(e.liveFunctionApps) },
+  ];
+  return (
+    <Section title="Environments" scope="Choose one to see its domains, apps and roles">
+      <DataTable
+        rows={environments}
+        columns={columns}
+        rowKey={(e) => e.id}
+        isLoading={isLoading}
+        caption="The workspace's environments"
+        onRowClick={(e) => e.ready && onOpen(e)}
+        empty={<EmptyState title="No environments" description="Every workspace has production; it could not be read." />}
+      />
+    </Section>
+  );
+}
 
+function People({ tenantId, environment }: { tenantId: string; environment: TenantEnvironment }) {
+  const directory = useTenantDirectory(tenantId, environment.id);
+  const d = directory.data;
   return (
     <>
-      <Section title="Domains">
-        <List
-          isLoading={directory.isLoading}
-          empty="No domains yet."
-          rows={d?.domains.map((x) => ({
-            key: x.hostname,
-            primary: <span className="font-mono [overflow-wrap:anywhere]">{x.hostname}</span>,
-            secondary: [x.primary && 'Primary', x.verified ? 'Verified' : 'Not verified'].filter(Boolean).join(', '),
-          }))}
-        />
-      </Section>
-      <Section title="Members">
+      <Section title="Members" scope={`Whole workspace; roles in ${environment.name}`}>
         <List
           isLoading={directory.isLoading}
           empty="Nobody is in this workspace."
           rows={d?.members.map((x) => ({
             key: x.userId,
             primary: <span className="[overflow-wrap:anywhere]">{x.email}</span>,
-            secondary: x.roles.length > 0 ? x.roles.join(', ') : 'No role',
+            secondary: x.roles.length > 0 ? x.roles.join(', ') : `No role in ${environment.name}`,
           }))}
         />
       </Section>
-      <Section title="Plugins">
+      <Section title="Apps" scope={`In ${environment.name}`}>
         <List
           isLoading={directory.isLoading}
-          empty="No plugins installed."
+          empty={`No apps installed in ${environment.name}.`}
           rows={d?.plugins.map((x) => ({
             key: x.id,
             primary: (
@@ -281,11 +393,15 @@ function List({
   );
 }
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+/** `scope` says what the section covers: the whole workspace, or the environment picked. */
+function Section({ title, scope, action, children }: { title: string; scope?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="mb-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold">{title}</h2>
+          {scope && <p className="text-xs text-muted-foreground">{scope}</p>}
+        </div>
         {action}
       </div>
       {children}

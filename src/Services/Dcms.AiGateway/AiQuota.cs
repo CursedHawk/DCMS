@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Caching;
 
 namespace Dcms.AiGateway;
@@ -33,14 +34,9 @@ namespace Dcms.AiGateway;
 /// </summary>
 public sealed class AiQuota(
     ICacheService cache,
-    IConfiguration configuration,
+    ITenantLimits limits,
     ILogger<AiQuota> logger)
 {
-    /// <summary>Model calls one user may make in a minute. 0 disables the check.</summary>
-    private readonly int _callsPerMinute = configuration.GetValue("Ai:Limits:CallsPerMinute", 60);
-
-    /// <summary>Tokens (prompt + completion) one tenant may spend in a day. 0 disables it.</summary>
-    private readonly long _tokensPerDay = configuration.GetValue("Ai:Limits:TokensPerDay", 5_000_000L);
 
     /// <summary>
     /// Per-replica counters, used only while Redis is unreachable.
@@ -51,33 +47,40 @@ public sealed class AiQuota(
     /// </summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Count, DateTimeOffset Expires)> Local = new();
 
+    /// <remarks>
+    /// The workspace's limits (ADR 0042): model calls one user may make in a minute, and tokens
+    /// (prompt + completion, cost-weighted) the workspace may spend in a day. Null is unlimited; a
+    /// day's budget of 0 turns AI off for the workspace.
+    /// </remarks>
     public async Task<QuotaVerdict> CheckAsync(Guid tenantId, Guid? userId, CancellationToken ct)
     {
-        if (_callsPerMinute > 0)
+        var callsPerMinute = await limits.GetAsync(tenantId, TenantLimits.AiCallsPerMinute, ct);
+        var tokensPerDay = await limits.GetAsync(tenantId, TenantLimits.AiTokensPerDay, ct);
+        if (callsPerMinute is not null)
         {
             var key = CallKey(tenantId, userId);
             var calls = await BumpAsync(key, 1, TimeSpan.FromMinutes(2), ct);
-            if (calls > _callsPerMinute)
+            if (calls > callsPerMinute)
             {
                 logger.LogWarning(
                     "AI call limit reached: tenant {TenantId} user {UserId} made {Calls} calls this minute (limit {Limit}).",
-                    tenantId, userId, calls, _callsPerMinute);
+                    tenantId, userId, calls, callsPerMinute);
                 return QuotaVerdict.Denied(
                     "rate_limited",
-                    $"Too many AI requests. The limit is {_callsPerMinute} per minute; try again shortly.",
+                    $"Too many AI requests. The limit is {callsPerMinute} per minute; try again shortly.",
                     retryAfterSeconds: 60);
             }
         }
 
-        if (_tokensPerDay > 0)
+        if (tokensPerDay is not null)
         {
             // Read, not incremented: tokens are added after a call, by RecordAsync.
             var spent = await ReadAsync(TokenKey(tenantId), ct);
-            if (spent >= _tokensPerDay)
+            if (spent >= tokensPerDay)
             {
                 logger.LogWarning(
                     "AI token budget exhausted: tenant {TenantId} has spent {Spent} of {Limit} today.",
-                    tenantId, spent, _tokensPerDay);
+                    tenantId, spent, tokensPerDay);
                 return QuotaVerdict.Denied(
                     "budget_exhausted",
                     "This workspace has reached its AI usage limit for today.",
@@ -98,7 +101,7 @@ public sealed class AiQuota(
     /// </summary>
     public async Task RecordAsync(Guid tenantId, long tokens, CancellationToken ct)
     {
-        if (_tokensPerDay <= 0 || tokens <= 0) return;
+        if (tokens <= 0) return;
 
         // Two days, not one: the key is the UTC date, so a counter created at 23:59 must
         // outlive its own day long enough to be read by anything still finishing that minute.

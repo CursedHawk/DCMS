@@ -62,10 +62,42 @@ export function useTenant(tenantId: string) {
   });
 }
 
-export function useTenantDirectory(tenantId: string) {
+/**
+ * Domains, apps and member roles belong to one environment (ADR 0028): the directory of the one
+ * named, production when none. Members themselves are the workspace's.
+ */
+export function useTenantDirectory(tenantId: string, environmentId?: string) {
   return useQuery({
-    queryKey: ['platform-tenants', 'directory', tenantId],
-    queryFn: () => platformApi.get<TenantDirectory>(`/tenants/${tenantId}/directory`),
+    queryKey: ['platform-tenants', 'directory', tenantId, environmentId ?? 'production'],
+    queryFn: () =>
+      platformApi.get<TenantDirectory>(
+        `/tenants/${tenantId}/directory${environmentId ? `?environment=${environmentId}` : ''}`,
+      ),
+  });
+}
+
+/** One of a workspace's environments (ADR 0028), with what it holds. Production's id is the tenant's. */
+export interface TenantEnvironment {
+  id: string;
+  name: string;
+  order: number;
+  purpose: 'stage' | 'feature' | 'service';
+  isProduction: boolean;
+  /** False while its copy is being made: nothing there can be opened yet. */
+  ready: boolean;
+  forkedFrom: string | null;
+  promotesFrom: string[];
+  createdAt: string;
+  sites: number;
+  domains: number;
+  apps: number;
+  liveFunctionApps: number;
+}
+
+export function useTenantEnvironments(tenantId: string) {
+  return useQuery({
+    queryKey: ['platform-tenants', 'environments', tenantId],
+    queryFn: () => platformApi.get<TenantEnvironment[]>(`/tenants/${tenantId}/environments`),
   });
 }
 
@@ -145,5 +177,107 @@ export function useSetAgentPolicy(tenantId: string) {
     mutationFn: (policy: AgentPolicyUpdate) =>
       platformApi.put<void>(`/tenants/${tenantId}/ai-agent-policy`, policy),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['platform-tenants', 'ai-agent-policy', tenantId] }),
+  });
+}
+
+/** Why a domain serves nothing; the delivery plane's own conditions, in its order. */
+export type NotServing = 'unverified' | 'unlinked' | 'site-deleted' | 'unpublished' | 'suspended';
+
+/** One of a tenant's domains as the console sees it (#696). */
+export interface TenantDomain {
+  id: string;
+  hostname: string;
+  environment: { id: string; name: string };
+  /** `provided`: an address under the platform's zone, made and verified for the tenant. */
+  kind: 'provided' | 'custom';
+  primary: boolean;
+  /** The publishing branch it serves; null for release. */
+  branch: string | null;
+  createdAt: string;
+  verifiedAt: string | null;
+  /** The record the tenant still has to publish; null once verified. */
+  txt: { name: string; value: string } | null;
+  /** Null when not linked; `name` null when the site was deleted. */
+  site: { id: string; name: string | null } | null;
+  notServing: NotServing | null;
+  certificate: {
+    /** `own`: issued for it; `wildcard`: a platform certificate covers it; `none`: neither yet. */
+    state: 'own' | 'wildcard' | 'none';
+    coveredBy: string | null;
+    source: string | null;
+    issuer: string | null;
+    notAfter: string | null;
+    lastError: string | null;
+    failures: number;
+    reissueRequested: boolean;
+  };
+}
+
+/** What DNS answered just now; nothing of it is stored. */
+export interface DnsCheck {
+  checkedAt: string;
+  error?: string;
+  txt?: { name: string; expected: string; found: string[]; matches: boolean };
+  cnames?: string[];
+  addresses?: string[];
+  platformAddresses?: string[];
+  pointsHere?: boolean;
+}
+
+/** The domains of one environment, or of every one when none is named. */
+export function useTenantDomains(tenantId: string, environmentId?: string) {
+  return useQuery({
+    queryKey: ['platform-tenants', 'domains', tenantId, environmentId ?? 'all'],
+    queryFn: () =>
+      platformApi.get<TenantDomain[]>(
+        `/tenants/${tenantId}/domains${environmentId ? `?environment=${environmentId}` : ''}`,
+      ),
+  });
+}
+
+export function useDnsCheck(tenantId: string) {
+  return useMutation({
+    mutationFn: (domainId: string) => platformApi.post<DnsCheck>(`/tenants/${tenantId}/domains/${domainId}/dns-check`),
+  });
+}
+
+/** Asks the edge for a fresh certificate. Checked here against platform:certificates:manage. */
+export function useReissueCertificate(tenantId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (domainId: string) => platformApi.post<void>(`/tenants/${tenantId}/domains/${domainId}/certificate/reissue`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['platform-tenants', 'domains', tenantId] }),
+  });
+}
+
+/** One per-tenant limit (ADR 0042): the platform default, the tenant's override, and use where exact. */
+export interface TenantLimit {
+  key: string;
+  group: string;
+  title: string;
+  description: string;
+  unit: string;
+  /** Null: no limit unless one is set. */
+  default: number | null;
+  min: number;
+  max: number;
+  /** The override; null is the default. */
+  value: number | null;
+  used: number | null;
+}
+
+export function useTenantLimits(tenantId: string) {
+  return useQuery({
+    queryKey: ['platform-tenants', 'limits', tenantId],
+    queryFn: () => platformApi.get<TenantLimit[]>(`/tenants/${tenantId}/limits`),
+  });
+}
+
+/** The whole set of overrides; null resets one to the default. Checked here against platform:tenants:write. */
+export function useSetTenantLimits(tenantId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (overrides: Record<string, number | null>) => platformApi.put<void>(`/tenants/${tenantId}/limits`, { overrides }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['platform-tenants', 'limits', tenantId] }),
   });
 }

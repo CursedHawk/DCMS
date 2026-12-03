@@ -44,7 +44,8 @@ public sealed class MediaIngestService(
     IEventPublisher events,
     ITenantContext tenant,
     IJobQueue jobs,
-    JobLedger ledger)
+    JobLedger ledger,
+    ITenantLimits limits)
 {
     /// <summary>
     /// The largest file the library takes. Never held in memory on this side: a form upload is
@@ -101,6 +102,12 @@ public sealed class MediaIngestService(
     {
         if (length <= 0) return Result.Failed("Empty file.");
         if (length > MaxUploadBytes) return Result.Failed(TooLarge);
+        // The workspace's own limit (ADR 0042), under the platform's hard cap above.
+        if ((tenantId ?? tenant.TenantId) is { } owner
+            && await limits.GetAsync(owner, TenantLimits.UploadMb, ct) is { } maxMb && length > maxMb * 1024 * 1024)
+        {
+            return Result.Failed($"File exceeds this workspace's {maxMb:N0} MB upload limit.");
+        }
 
         MemoryStream? buffered = null;
         MemoryStream? sanitizedSvg = null;

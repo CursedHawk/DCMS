@@ -56,7 +56,7 @@ workspaces.MapDelete("/{id}", (string id, IWorkspaceBackend w) => Guard(id, asyn
 
 // A tenant environment's function sandbox (ADR 0041): started if it is not running on the current
 // image. script-runner, which made its socket directory, then connects to its agent.
-app.MapPut("/function-sandboxes/{key}", async (string key, SandboxOptions options, FunctionSandboxes sandboxes, CancellationToken ct) =>
+app.MapPut("/function-sandboxes/{key}", async (string key, int? memoryMb, int? cpus, SandboxOptions options, FunctionSandboxes sandboxes, CancellationToken ct) =>
 {
     if (!SandboxOptions.IsFunctionKey(key))
     {
@@ -66,7 +66,7 @@ app.MapPut("/function-sandboxes/{key}", async (string key, SandboxOptions option
     {
         return Results.Problem("There is no function sandbox image (DCMS_FN_SANDBOX_IMAGE).", statusCode: StatusCodes.Status503ServiceUnavailable);
     }
-    await sandboxes.EnsureAsync(key, ct);
+    await sandboxes.EnsureAsync(key, SandboxOptions.FunctionSize.Of(memoryMb, cpus), ct);
     return Results.NoContent();
 });
 

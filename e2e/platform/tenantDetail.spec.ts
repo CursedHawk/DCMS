@@ -27,10 +27,40 @@ test('shows what the tenant stores and who and what it has', async ({ page }) =>
   await usage.getByRole('button', { name: /Dynamic Apps/ }).click();
   await expect(usage.getByText('12,400 rows')).toBeVisible();
 
+  await page.getByRole('tab', { name: 'Domains' }).click();
+  await expect(page).toHaveURL(/tab=domains/);
   await expect(page.getByText('www.acme.example')).toBeVisible();
-  await expect(page.getByText('Not verified')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Members & apps' }).click();
   await expect(page.getByText('owner@acme.example')).toBeVisible();
   await expect(page.getByText('Press room')).toBeVisible();
+});
+
+test('the environment switch scopes domains and apps, and opens the admin there', async ({ page, api }) => {
+  await page.goto(`/tenants/${data.TENANT.tenantId}?tab=domains`);
+  await expect(page.getByText('In production')).toBeVisible();
+
+  await page.getByRole('button', { name: /Workspace environment: production/ }).click();
+  await page.getByRole('button', { name: 'staging' }).click();
+
+  await expect(page).toHaveURL(/env=staging/);
+  await expect(page.getByText('In staging')).toBeVisible();
+  await expect
+    .poll(() => api.requestsTo('GET', `/api/platform/tenants/${data.TENANT.tenantId}/domains`).map((r) => r.query.get('environment')))
+    .toContain(data.PLATFORM_TENANT_STAGING_ID);
+  await expect(page.getByText('staging.acme.example')).toBeVisible();
+  await expect(page.getByText('www.acme.example')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Open in admin' })).toHaveAttribute('href', /environment=staging/);
+});
+
+test('the overview lists every environment, and a row opens its domains', async ({ page }) => {
+  await page.goto(`/tenants/${data.TENANT.tenantId}`);
+  const environments = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Environments' }) });
+  await expect(environments).toContainText('copy of production');
+
+  await environments.getByRole('row', { name: /staging/ }).click();
+  await expect(page).toHaveURL(/tab=domains/);
+  await expect(page).toHaveURL(/env=staging/);
 });
 
 test('Measure now asks admin-api for this tenant', async ({ page, api }) => {
@@ -60,8 +90,11 @@ test.describe('an operator who may only read tenants', () => {
   test('sees the page, and no control that would change the tenant', async ({ page }) => {
     await page.goto(`/tenants/${data.TENANT.tenantId}`);
     await expect(page.getByRole('heading', { name: 'Data usage' })).toBeVisible();
-    await expect(page.getByText('owner@acme.example')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Measure now' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Members & apps' }).click();
+    await expect(page.getByText('owner@acme.example')).toBeVisible();
+    await page.getByRole('tab', { name: 'Limits' }).click();
+    await expect(page.getByRole('heading', { name: 'Storage limit' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Change limit' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Suspend' })).toHaveCount(0);
   });

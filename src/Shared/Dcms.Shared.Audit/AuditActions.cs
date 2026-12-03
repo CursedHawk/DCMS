@@ -464,6 +464,10 @@ public static class AuditActions
     public const string PlatformTenantStorageQuotaChanged = "platform.tenant.storage_quota.changed";
     /// <summary>A tenant's AI agent policy: the site agents' turn limit and the system prompt overrides.</summary>
     public const string PlatformTenantAiAgentPolicyChanged = "platform.tenant.ai_agent_policy.changed";
+    /// <summary>A tenant's limit overrides (ADR 0042): the whole set, as it was and as it became.</summary>
+    public const string PlatformTenantLimitsChanged = "platform.tenant.limits.changed";
+    /// <summary>An operator asked for a tenant domain's certificate to be issued again.</summary>
+    public const string PlatformTenantDomainCertificateReissued = "platform.tenant.domain.certificate_reissued";
 
     /// <summary>
     /// Irreversible deletion from a telemetry store. Recorded BEFORE the delete runs, not

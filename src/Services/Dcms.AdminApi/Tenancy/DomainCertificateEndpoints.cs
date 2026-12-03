@@ -47,22 +47,33 @@ public static class DomainCertificateEndpoints
                 .ToListAsync(ct);
 
             var now = DateTimeOffset.UtcNow;
-            return Results.Ok(rows.Select(c => new
+            // A domain with no certificate of its own may be served by a platform one (the wildcard
+            // over provided addresses): that one is listed for it, with its own dates.
+            var managed = await edge.Certificates.AsNoTracking().UsableManaged(now).ToListAsync(ct);
+            var coveredBy = CertificateCoverage.Matcher(managed.Select(m => m.SubjectAlternativeNames));
+            var covered = hostnames.Where(h => rows.All(r => r.Hostname != h))
+                .Select(h => (Hostname: h, Name: coveredBy(h)))
+                .Where(x => x.Name is not null)
+                .Select(x => (x.Hostname, x.Name, c: managed.First(m => m.SubjectAlternativeNames.Contains(x.Name!))));
+            var listed = rows.Select(c => (c.Hostname, Name: (string?)null, c)).Concat(covered);
+            return Results.Ok(listed.Select(x => new
             {
-                hostname = c.Hostname,
-                source = c.Source == CertificateSource.Custom ? "custom" : "dcms",
-                issuer = c.Issuer,
-                notBefore = c.NotBefore,
-                notAfter = c.NotAfter,
-                renewedAt = c.RenewedAt,
-                reissueRequested = c.ReissueRequestedAt != null,
+                hostname = x.Hostname,
+                // "platform": not the domain's own, but a platform certificate that covers it (coveredBy).
+                source = x.Name is not null ? "platform" : x.c.Source == CertificateSource.Custom ? "custom" : "dcms",
+                coveredBy = x.Name,
+                issuer = x.c.Issuer,
+                notBefore = x.c.NotBefore,
+                notAfter = x.c.NotAfter,
+                renewedAt = x.c.RenewedAt,
+                reissueRequested = x.Name is null && x.c.ReissueRequestedAt != null,
                 // The CA's own sentence, kept rather than logged once and discarded. It
                 // is usually the only thing that says which DNS record is wrong.
-                lastError = c.LastError,
-                lastAttemptAt = c.LastAttemptAt,
-                consecutiveFailures = c.ConsecutiveFailures,
-                expired = c.NotAfter <= now,
-                daysRemaining = (int)Math.Floor((c.NotAfter - now).TotalDays),
+                lastError = x.Name is null ? x.c.LastError : null,
+                lastAttemptAt = x.c.LastAttemptAt,
+                consecutiveFailures = x.Name is null ? x.c.ConsecutiveFailures : 0,
+                expired = x.c.NotAfter <= now,
+                daysRemaining = (int)Math.Floor((x.c.NotAfter - now).TotalDays),
             }));
         }).RequirePermission(PlatformPermissions.DomainsManage)
           .Cli("domains.certificates", "The domains' TLS certificates and when they expire.", CliRisk.Read);
@@ -81,37 +92,7 @@ public static class DomainCertificateEndpoints
             {
                 return Results.NotFound();
             }
-            if (!domain.IsVerified)
-            {
-                return Results.BadRequest(new { error = "Verify the domain before requesting a certificate." });
-            }
-
-            var row = await edge.Certificates.FirstOrDefaultAsync(c => c.Hostname == domain.Hostname, ct);
-            if (row is { Source: CertificateSource.Custom })
-            {
-                // The platform holds no authority to reissue somebody else's certificate, and
-                // quietly replacing it with a Let's Encrypt one would undo a deliberate choice.
-                return Results.BadRequest(new
-                {
-                    error = "This domain uses an uploaded certificate. Upload a replacement, or remove it to return to DCMS-managed certificates.",
-                });
-            }
-
-            if (row is not null)
-            {
-                row.ReissueRequestedAt = DateTimeOffset.UtcNow;
-                // Cleared so a domain that has been failing is retried now rather than sitting
-                // out the backoff the failures earned it. The operator asking IS the new
-                // information -- usually that they have just fixed the DNS record.
-                row.ConsecutiveFailures = 0;
-                row.LastError = null;
-                await edge.SaveChangesAsync(ct);
-            }
-
-            await events.PublishAsync(Subjects.TenantDomainVerified,
-                new TenantDomainVerified(Guid.NewGuid(), DateTimeOffset.UtcNow, tenant.TenantId!.Value, domain.Id, domain.Hostname), ct);
-
-            return Results.Accepted();
+            return await ReissueAsync(domain, edge, events, ct);
         }).RequirePermission(PlatformPermissions.DomainsManage)
           .WithAudit(AuditActions.DomainCertificateReissued, "domain")
           .Cli("domains.reissue-certificate", "Asks for a domain's TLS certificate to be issued again.", CliRisk.Safe);
@@ -215,4 +196,42 @@ public static class DomainCertificateEndpoints
         return app;
     }
 
+
+    /// <summary>
+    /// Asks for a fresh certificate for a verified domain, unless it holds an uploaded one: the
+    /// workspace's own route and the platform console's both come here.
+    /// </summary>
+    internal static async Task<IResult> ReissueAsync(Domain domain, EdgeDbContext edge, IEventPublisher events, CancellationToken ct)
+    {
+        if (!domain.IsVerified)
+        {
+            return Results.BadRequest(new { error = "Verify the domain before requesting a certificate." });
+        }
+
+        var row = await edge.Certificates.FirstOrDefaultAsync(c => c.Hostname == domain.Hostname, ct);
+        if (row is { Source: CertificateSource.Custom })
+        {
+            // The platform holds no authority to reissue somebody else's certificate, and
+            // quietly replacing it with a Let's Encrypt one would undo a deliberate choice.
+            return Results.BadRequest(new
+            {
+                error = "This domain uses an uploaded certificate. Upload a replacement, or remove it to return to DCMS-managed certificates.",
+            });
+        }
+
+        if (row is not null)
+        {
+            row.ReissueRequestedAt = DateTimeOffset.UtcNow;
+            // Cleared so a domain that has been failing is retried now rather than sitting
+            // out the backoff the failures earned it. The operator asking IS the new
+            // information -- usually that they have just fixed the DNS record.
+            row.ConsecutiveFailures = 0;
+            row.LastError = null;
+            await edge.SaveChangesAsync(ct);
+        }
+
+        await events.PublishAsync(Subjects.TenantDomainVerified,
+            new TenantDomainVerified(Guid.NewGuid(), DateTimeOffset.UtcNow, domain.TenantId, domain.Id, domain.Hostname), ct);
+        return Results.Accepted();
+    }
 }

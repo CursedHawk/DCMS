@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Text.Json;
 using Dcms.Plugins.DynamicApps.Api;
 using Dcms.Plugins.DynamicApps.Data;
@@ -118,7 +119,14 @@ public sealed class AutomationWorker(
                           orderby r.TenantId, a.CreatedAt, a.Id
                           select new { r.Id, r.Hash, r.TenantId, a.InstanceId })
             .ToListAsync(ct);
-        var state = string.Join(",", live.Select(r => $"{r.Id:N}:{r.Hash}"));
+        // Each tenant's index limit (ADR 0042) is part of the state: raising one builds the rest.
+        var tenantLimits = scope.ServiceProvider.GetRequiredService<ITenantLimits>();
+        var caps = new Dictionary<Guid, int>();
+        foreach (var tenantId in live.Select(r => r.TenantId).Distinct())
+        {
+            caps[tenantId] = (int)(await tenantLimits.GetAsync(tenantId, TenantLimits.DataIndexes, ct) ?? int.MaxValue);
+        }
+        var state = string.Join(",", live.Select(r => $"{r.Id:N}:{r.Hash}")) + "|" + string.Join(",", caps.Select(c => $"{c.Key:N}:{c.Value}"));
         if (state == _indexedRevisions)
         {
             return false;
@@ -133,7 +141,7 @@ public sealed class AutomationWorker(
                     .Where(r => r.Id == revision.Id).Select(r => r.Snapshot).SingleAsync(ct);
                 mine.AddRange(RecordIndexes.For(ConfigJson.Parse(snapshot), revision.TenantId, revision.InstanceId));
             }
-            perTenant.Add(mine.Take(RecordIndexes.MaxPerTenant).ToList());
+            perTenant.Add(mine.Take(caps[tenant.Key]).ToList());
         }
         // Round robin over tenants: the function builds in this order, so each tenant gets a turn.
         var wanted = Enumerable.Range(0, perTenant.Count == 0 ? 0 : perTenant.Max(t => t.Count))

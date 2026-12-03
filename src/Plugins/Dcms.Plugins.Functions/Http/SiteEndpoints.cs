@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Dcms.Shared.Data.Tenancy;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -27,7 +29,6 @@ public static partial class SiteEndpoints
     public const string HttpClientName = "functions-admin-api";
     public const int MaxBodyBytes = 1024 * 1024;
     public const int PerAddressPerMinute = 120;
-    public const int PerAppPerMinute = 3000;
 
     /// <summary>Request headers a function sees; credentials, cookies and the platform's own never.</summary>
     private static readonly HashSet<string> RequestHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -67,7 +68,10 @@ public static partial class SiteEndpoints
         var minute = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
         var address = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         async Task<long> Count(string key) => (await cache.IncrementAsync(new CacheIncrement($"fn:{instance.InstanceId:N}:{key}:{minute}", 1, 120), ct)).Value;
-        if (await Count($"ip:{address}") > PerAddressPerMinute || await Count("all") > PerAppPerMinute)
+        // Per app: the workspace's limit (ADR 0042).
+        var perApp = await http.RequestServices.GetRequiredService<ITenantLimits>()
+            .GetAsync(context.TenantId, TenantLimits.FunctionsPublicCallsPerMinute, ct) ?? long.MaxValue;
+        if (await Count($"ip:{address}") > PerAddressPerMinute || await Count("all") > perApp)
         {
             return Results.Json(new { error = "Too many calls from here; try again in a minute." }, statusCode: StatusCodes.Status429TooManyRequests);
         }

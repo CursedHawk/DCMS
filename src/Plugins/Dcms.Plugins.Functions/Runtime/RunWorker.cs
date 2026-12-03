@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Dcms.PluginSdk.Runtime.Hosting;
@@ -26,7 +27,8 @@ public sealed partial class RunWorker(
     ILogger<RunWorker> logger) : BackgroundService
 {
     public const int Slots = 4;
-    public const int PerTenant = 2;
+    /// <summary>The platform default; a workspace's own (ADR 0042) is read in <see cref="ClaimSql"/>.</summary>
+    public static readonly int PerTenant = (int)TenantLimits.Get(TenantLimits.FunctionsQueuedRuns).Default!.Value;
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan ScheduleEvery = TimeSpan.FromSeconds(30);
 
@@ -36,7 +38,7 @@ public sealed partial class RunWorker(
     private DateTimeOffset _nextSchedule = DateTimeOffset.UtcNow;
     private DateTimeOffset _nextCleanup = DateTimeOffset.UtcNow.AddMinutes(5);
 
-    // Only this class's own constants are formatted into the statement.
+    // Only this class's own constants and the catalogue's key are formatted into the statement.
     private static readonly string ClaimSql = $"""
         UPDATE functions.runs r
         SET "Status" = 'Running', "Attempts" = r."Attempts" + 1, "LeaseUntil" = now() + make_interval(secs => {(int)Lease.TotalSeconds}),
@@ -45,7 +47,9 @@ public sealed partial class RunWorker(
             SELECT c."Id" FROM functions.runs c
             WHERE ((c."Status" = 'Pending' AND c."NextAttemptAt" <= now()) OR (c."Status" = 'Running' AND c."LeaseUntil" < now()))
               AND (SELECT count(*) FROM functions.runs x
-                   WHERE x."TenantId" = c."TenantId" AND x."Status" = 'Running' AND x."LeaseUntil" >= now()) < {PerTenant}
+                   WHERE x."TenantId" = c."TenantId" AND x."Status" = 'Running' AND x."LeaseUntil" >= now())
+                  < COALESCE((SELECT (t."Limits" ->> '{TenantLimits.FunctionsQueuedRuns}')::int FROM tenancy.tenants t
+                              WHERE t."Id" = c."TenantId"::text), {PerTenant})
             ORDER BY c."NextAttemptAt" FOR UPDATE SKIP LOCKED LIMIT 1)
         RETURNING r."Id", r."TenantId", r."EnvironmentId", r."InstanceId"
         """;

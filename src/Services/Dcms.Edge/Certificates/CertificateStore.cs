@@ -379,8 +379,7 @@ public sealed class CertificateStore(
         return (collection[0], [.. collection.Cast<X509Certificate2>().Skip(1)]);
     }
 
-    public static string Normalize(string host)
-        => host.Split(':')[0].Trim().TrimEnd('.').ToLowerInvariant();
+    public static string Normalize(string host) => CertificateCoverage.Normalize(host);
 
     /// <summary>
     /// The one wildcard that could cover this hostname: <c>a.b.c</c> → <c>*.b.c</c>, or null for
@@ -391,13 +390,7 @@ public sealed class CertificateStore(
     /// <c>*.dcms.highgeek.eu</c> as well as <c>*.highgeek.eu</c> — and why this walks up one
     /// level rather than looping.</para>
     /// </summary>
-    public static string? WildcardParent(string hostname)
-    {
-        var dot = hostname.IndexOf('.', StringComparison.Ordinal);
-        return dot <= 0 || dot == hostname.Length - 1
-            ? null
-            : string.Concat("*.", hostname.AsSpan(dot + 1));
-    }
+    public static string? WildcardParent(string hostname) => CertificateCoverage.WildcardParent(hostname);
 
     /// <summary>
     /// Every DNS name in the leaf's subjectAltName extension.

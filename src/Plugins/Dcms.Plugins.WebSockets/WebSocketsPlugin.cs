@@ -237,7 +237,6 @@ public sealed class WebSocketsPlugin : IPlugin
 
     public void ConfigureServices(IServiceCollection services, PluginHost host)
     {
-        services.Configure<WebSocketsOptions>(host.SettingsFor(PluginId));
         // Every plane: the site plane serves the hub, the admin plane sends through IHubContext.
         WebSocketsBackplane.Register(services, host.Configuration);
         services.AddSingleton<IWebSocketPush, ChannelPush>();

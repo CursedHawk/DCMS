@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.AiGateway;
 using Dcms.Shared.Caching;
 using Microsoft.Extensions.Configuration;
@@ -18,10 +19,20 @@ public class AiQuotaTests
     private static AiQuota Build(ICacheService cache, params (string Key, string Value)[] settings)
     {
         AiQuota.ResetLocal();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
-            .Build();
-        return new AiQuota(cache, config, NullLogger<AiQuota>.Instance);
+        // The settings these tests were written against, as workspace limits: 0 was "off", now unlimited.
+        var keys = new Dictionary<string, string>
+        {
+            ["Ai:Limits:CallsPerMinute"] = TenantLimits.AiCallsPerMinute,
+            ["Ai:Limits:TokensPerDay"] = TenantLimits.AiTokensPerDay,
+        };
+        var set = settings.ToDictionary(s => keys[s.Key], s => long.Parse(s.Value) is var v && v == 0 ? (long?)null : v);
+        return new AiQuota(cache, new FixedLimits(set), NullLogger<AiQuota>.Instance);
+    }
+
+    private sealed class FixedLimits(Dictionary<string, long?> set) : ITenantLimits
+    {
+        public Task<long?> GetAsync(Guid tenantId, string key, CancellationToken ct) =>
+            Task.FromResult(set.TryGetValue(key, out var v) ? v : TenantLimits.Get(key).Default);
     }
 
     private static readonly Guid Tenant = Guid.Parse("11111111-1111-1111-1111-111111111111");

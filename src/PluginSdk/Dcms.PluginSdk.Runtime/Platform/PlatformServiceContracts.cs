@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Text.Json;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.PluginSdk.Abstractions.Contracts;
@@ -135,10 +136,8 @@ public sealed class PluginCache(IPluginContext caller, ICacheService cache) : IP
 }
 
 /// <summary><see cref="IPluginEmail"/> over the EMAIL work queue, rate-limited per tenant and plugin.</summary>
-public sealed class PluginEmail(IPluginContext caller, IEmailQueue queue, ICacheService cache) : IPluginEmail
+public sealed class PluginEmail(IPluginContext caller, IEmailQueue queue, ICacheService cache, ITenantLimits limits) : IPluginEmail
 {
-    /// <summary>Recipient-messages per tenant, per plugin, per hour.</summary>
-    public const int HourlyLimit = 1000;
     private const int MaxRecipients = 50;
 
     public async Task<EmailQueued> SendAsync(EmailSend input, CancellationToken ct)
@@ -161,11 +160,13 @@ public sealed class PluginEmail(IPluginContext caller, IEmailQueue queue, ICache
             throw new ContractValidationException("ReplyTo is not an email address.");
         }
 
+        // Recipient-messages per tenant, per plugin, per hour: the workspace's limit (ADR 0042).
+        var hourly = await limits.GetAsync(caller.TenantId, TenantLimits.EmailsPerHour, ct);
         var sent = await cache.IncrementAsync(
             $"t:{caller.TenantId}:p:{caller.PluginId}:_email-sent", to.Count, TimeSpan.FromHours(1), ct);
-        if (sent > HourlyLimit)
+        if (sent > hourly)
         {
-            throw new ContractLimitException($"Plugin '{caller.PluginId}' may send {HourlyLimit} emails an hour for this workspace.");
+            throw new ContractLimitException($"Plugin '{caller.PluginId}' may send {hourly:N0} emails an hour for this workspace.");
         }
 
         await queue.EnqueueAsync(new EmailMessage(

@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Dcms.Plugins.UserAuth.Api;
@@ -31,7 +32,7 @@ namespace Dcms.Plugins.WebSockets;
 /// </summary>
 public sealed class WebSocketsHub(
     IServiceScopeFactory scopes,
-    IOptions<WebSocketsOptions> options,
+    ITenantLimits limits,
     IEnumerable<WebSocketChannelSet> sets,
     ILogger<WebSocketsHub> logger) : Hub
 {
@@ -73,7 +74,8 @@ public sealed class WebSocketsHub(
             return;
         }
 
-        var cap = options.Value.MaxConnectionsPerTenant;
+        // Per replica: the workspace's limit (ADR 0042).
+        var cap = await limits.GetAsync(tenantId, TenantLimits.WebSocketConnections, ct) ?? long.MaxValue;
         if (ConnectionsPerTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1) > cap)
         {
             ConnectionsPerTenant.AddOrUpdate(tenantId, 0, (_, n) => n - 1);
@@ -343,9 +345,3 @@ public static class ChannelPermissions
     public static string Publish(string slug, string channel) => $"{Prefix(slug)}{channel}:publish";
 }
 
-/// <summary>Operator settings, <c>Plugins:websockets:*</c>.</summary>
-public sealed class WebSocketsOptions
-{
-    /// <summary>Open connections one tenant may hold on one content-api replica.</summary>
-    public int MaxConnectionsPerTenant { get; set; } = 2000;
-}

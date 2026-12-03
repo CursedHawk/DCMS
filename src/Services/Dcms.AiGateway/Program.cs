@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Caching.Idempotency;
 using Dcms.AiGateway;
 using Dcms.AiGateway.Providers;
@@ -18,6 +19,8 @@ builder.Services.AddDcmsResourceAuthentication(builder.Configuration);
 
 // Reads tenant AI settings; decrypts tenant keys via Vault Transit at call time.
 builder.Services.AddDcmsAiData(builder.Configuration);
+// Each workspace's AI limits (ADR 0042), read from tenancy.tenants.
+builder.Services.AddDcmsTenancyData(builder.Configuration);
 builder.Services.AddDcmsAuditData(builder.Configuration);
 // ADR 0015: sets app.tenant_id / app.scope per unit of work when Rls:Enforce is on; absent otherwise.
 builder.Services.AddDcmsRlsEnforcement(builder.Configuration);

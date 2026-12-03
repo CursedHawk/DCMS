@@ -47,11 +47,17 @@ public static class SiteEndpoints
           .Cli("sites.list", "The workspace's sites, with render mode and deployment state.", CliRisk.Read);
 
         app.MapPost("/api/admin/sites", async (
-            CreateSiteRequest body, SitesDbContext db, ITenantContext tenant, CancellationToken ct) =>
+            CreateSiteRequest body, SitesDbContext db, ITenantContext tenant, ITenantLimits limits, CancellationToken ct) =>
         {
             if (!tenant.HasTenant)
             {
                 return Results.BadRequest(new { error = "Select a tenant first (X-Dcms-Tenant header required)." });
+            }
+            // Per environment: the context's filter counts this environment's sites only (ADR 0042).
+            if (await limits.GetAsync(tenant.TenantId!.Value, TenantLimits.Sites, ct) is { } max
+                && await db.Sites.CountAsync(ct) >= max)
+            {
+                return Results.Conflict(new { error = TenantLimits.Refusal(TenantLimits.Sites, max) });
             }
             var mode = Enum.TryParse<SiteRenderMode>(body.RenderMode, ignoreCase: true, out var m)
                 ? m : SiteRenderMode.StaticPrerender;

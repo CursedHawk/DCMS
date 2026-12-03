@@ -95,6 +95,9 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
             return Done("limit", error: $"A function's code is at most {_o.MaxBundleChars:N0} bytes.");
         }
         var limits = start["limits"] as JsonObject;
+        var size = start["sandboxSize"] is JsonObject s
+            ? new SandboxSize(Clamp(s["memoryMb"], 256, 65_536, 768), Clamp(s["cpus"], 1, 64, 2))
+            : null;
         var timeout = TimeSpan.FromMilliseconds(Clamp(limits?["timeoutMs"], 100, _o.MaxSessionTimeoutMs, 30_000));
         var heap = Clamp(limits?["heapMb"], 32, _o.MaxSessionHeapMegabytes, _o.DefaultSessionHeapMegabytes);
 
@@ -103,7 +106,7 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
-        var (connection, lines, refused) = await OpenAsync(key, deadline.Token, ct);
+        var (connection, lines, refused) = await OpenAsync(key, size, deadline.Token, ct);
         if (connection is null || lines is null)
         {
             return Done("error", error: refused);
@@ -158,12 +161,12 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
     /// directory the sandbox's own code can write, so it could point it at another sandbox's: an
     /// agent that is not this tenant environment's gets nothing.
     /// </summary>
-    private async Task<(Stream? Connection, LineReader? Lines, string? Refused)> OpenAsync(string key, CancellationToken deadline, CancellationToken ct)
+    private async Task<(Stream? Connection, LineReader? Lines, string? Refused)> OpenAsync(string key, SandboxSize? size, CancellationToken deadline, CancellationToken ct)
     {
         Stream connection;
         try
         {
-            connection = await sandboxes.ConnectAsync(key, deadline);
+            connection = await sandboxes.ConnectAsync(key, size, deadline);
         }
         catch (Exception e) when (e is SocketException or IOException or HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -202,7 +205,7 @@ public sealed partial class FunctionSession(IOptions<ScriptRunnerOptions> option
         var hash = Convert.ToHexStringLower(SHA256.HashData(code))[..32];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
-        var (connection, lines, refused) = await OpenAsync(key, deadline.Token, ct);
+        var (connection, lines, refused) = await OpenAsync(key, null, deadline.Token, ct);
         if (connection is null || lines is null)
         {
             return (null, refused);

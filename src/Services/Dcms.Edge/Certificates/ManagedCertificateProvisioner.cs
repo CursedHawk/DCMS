@@ -287,25 +287,12 @@ public sealed class ManagedCertificateProvisioner(
         var db = scope.ServiceProvider.GetRequiredService<EdgeDbContext>();
         var now = clock.GetUtcNow();
 
-        var covered = await db.Certificates.AsNoTracking()
-            .Where(c => c.ManagedCertificateId != null
-                        && c.EncryptedPrivateKey != ""
-                        && c.NotAfter > now
-                        && c.NotBefore <= now)
-            .Select(c => c.SubjectAlternativeNames)
-            .ToListAsync(ct);
-
-        var names = covered.SelectMany(s => s).ToHashSet(StringComparer.Ordinal);
-        if (names.Count == 0)
+        var covered = await db.Certificates.AsNoTracking().ManagedNames(now).ToListAsync(ct);
+        if (covered.Count == 0)
         {
             return _ => false;
         }
-
-        return hostname =>
-        {
-            var normalized = CertificateStore.Normalize(hostname);
-            return names.Contains(normalized)
-                   || (CertificateStore.WildcardParent(normalized) is { } parent && names.Contains(parent));
-        };
+        var match = CertificateCoverage.Matcher(covered);
+        return hostname => match(hostname) is not null;
     }
 }

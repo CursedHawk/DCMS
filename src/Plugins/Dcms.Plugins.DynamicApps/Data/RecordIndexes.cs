@@ -25,11 +25,8 @@ public static class RecordIndexes
 
     public const int MaxPerApp = 64;
 
-    /// <summary>
-    /// All of a tenant's apps together, oldest app first: every index on the shared table costs every
-    /// tenant's queries some planning, so one tenant's many apps must not add without bound.
-    /// </summary>
-    public const int MaxPerTenant = 128;
+    // All of a tenant's apps together, oldest app first, are capped by TenantLimits.DataIndexes:
+    // every index on the shared table costs every tenant's queries some planning.
 
     /// <summary>Text and Number are btree keys for sorting and filtering; Search is a trigram index for free-text search.</summary>
     public enum KeyKind { Text, Number, Search }

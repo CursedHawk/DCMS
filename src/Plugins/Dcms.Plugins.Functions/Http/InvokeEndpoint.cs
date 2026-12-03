@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Dcms.Plugins.Functions.Build;
@@ -42,8 +43,8 @@ public static class InvokeEndpoint
     public const string Route = "/api/internal/functions/invoke";
     public const string Scope = "dcms.functions";
 
-    /// <summary>HTTP runs one tenant may have going at once on this replica: the rest wait briefly, then get 503.</summary>
-    public const int PerTenant = 4;
+    // HTTP runs one tenant may have going at once on this replica (TenantLimits.FunctionsHttpRuns):
+    // the rest wait briefly, then get 503.
 
     /// <summary>
     /// How long a call waits for one of its tenant's slots before 503. A page calls a dozen
@@ -52,7 +53,8 @@ public static class InvokeEndpoint
     /// </summary>
     private static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(10);
 
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Running = new();
+    /// <summary>By tenant and its limit: a changed limit starts a new gate, and runs going on the old one release it.</summary>
+    private static readonly ConcurrentDictionary<(Guid Tenant, long Limit), SemaphoreSlim> Running = new();
 
     /// <summary>Headers a function's answer may set; anything else (cookies, CORS, security headers) is the platform's.</summary>
     public static readonly HashSet<string> ResponseHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -132,7 +134,8 @@ public static class InvokeEndpoint
             return Results.Json(new { jobId = ticket.JobId }, statusCode: StatusCodes.Status202Accepted);
         }
 
-        var gate = Running.GetOrAdd(body.TenantId, _ => new SemaphoreSlim(PerTenant));
+        var limit = await sp.GetRequiredService<ITenantLimits>().GetAsync(body.TenantId, TenantLimits.FunctionsHttpRuns, ct) ?? int.MaxValue;
+        var gate = Running.GetOrAdd((body.TenantId, limit), key => new SemaphoreSlim((int)Math.Min(key.Limit, int.MaxValue)));
         if (!await gate.WaitAsync(QueueWait, ct))
         {
             return Results.Json(new { error = "Too many calls are running for this site right now; try again shortly." }, statusCode: StatusCodes.Status503ServiceUnavailable);

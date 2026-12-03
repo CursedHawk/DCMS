@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -49,7 +50,6 @@ public sealed partial class HostCalls(
     ILogger<HostCalls> logger)
 {
     public const string EgressClientName = "functions-egress";
-    public const int MaxFetches = 50;
     public const int MaxFetchBytes = 5 * 1024 * 1024;
     public const int MaxFetchBodyBytes = 5 * 1024 * 1024;
     public const int MaxRedirects = 5;
@@ -59,7 +59,6 @@ public sealed partial class HostCalls(
     public const int MaxInvokes = 50;
     public const int MaxEmits = 100;
     public const int MaxMessageChars = 256 * 1024;
-    public const int MaxEmails = 20;
     public const int MaxNotifications = 20;
     // Contract calls are each bounded by their owners, but not their number: a loop of
     // websockets sends was capped only by the runner's call limit.
@@ -72,6 +71,10 @@ public sealed partial class HostCalls(
 
 
     private FunctionUses Uses => target.Function.Uses;
+
+    /// <summary>A per-run budget of the workspace's (ADR 0042); each has a default.</summary>
+    private async Task<long> LimitAsync(string key, CancellationToken ct) =>
+        await services.GetRequiredService<ITenantLimits>().GetAsync(target.Deployment.TenantId, key, ct) ?? TenantLimits.Get(key).Max;
 
     public int Count { get; private set; }
 
@@ -301,9 +304,11 @@ public sealed partial class HostCalls(
         for (var hop = 0; ; hop++)
         {
             Egress(url);
-            if (++budget.Fetches > MaxFetches)
+            // The workspace's limit (ADR 0042).
+            var maxFetches = await LimitAsync(TenantLimits.FunctionsFetchesPerRun, ct);
+            if (++budget.Fetches > maxFetches)
             {
-                throw new HostCallException($"A run, with the functions it invokes, makes at most {MaxFetches} requests.");
+                throw new HostCallException($"A run, with the functions it invokes, makes at most {maxFetches} requests.");
             }
             using var request = new HttpRequestMessage(new HttpMethod(method), url);
             if (body is not null) request.Content = new ByteArrayContent(body);
@@ -547,9 +552,10 @@ public sealed partial class HostCalls(
         {
             throw new HostCallException("This function does not declare uses.email: true.");
         }
-        if (++budget.Emails > MaxEmails)
+        var maxEmails = await LimitAsync(TenantLimits.FunctionsEmailsPerRun, ct);
+        if (++budget.Emails > maxEmails)
         {
-            throw new HostCallException($"A run, with the functions it invokes, sends at most {MaxEmails} emails.");
+            throw new HostCallException($"A run, with the functions it invokes, sends at most {maxEmails} emails.");
         }
         var to = (args?["to"] switch
             {
