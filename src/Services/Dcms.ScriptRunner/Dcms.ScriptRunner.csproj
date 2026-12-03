@@ -40,6 +40,7 @@
     </ItemGroup>
     <Error Condition="!Exists('$(_DcmsTools)crossgen2')" Text="crossgen2 is not in $(_DcmsTools): restore first." />
     <Copy SourceFiles="@(_DcmsCrossgen2Paths)" DestinationFolder="$(TargetDir)crossgen2" SkipUnchangedFiles="true" />
+    <Exec Command="chmod 0755 &quot;$(TargetDir)crossgen2/&quot;*" />
   </Target>
 
   <Target Name="DcmsPublishCrossgen2" AfterTargets="Publish">
@@ -52,6 +53,8 @@
     </ItemGroup>
     <Error Condition="!Exists('$(_DcmsTools)crossgen2')" Text="crossgen2 is not in $(_DcmsTools): restore first." />
     <Copy SourceFiles="@(_DcmsMuslPaths)" DestinationFolder="$([MSBuild]::NormalizeDirectory($(PublishDir)))crossgen2" />
+    <!-- The pack's files are 0744 (only their owner may run them): the service runs as another user. -->
+    <Exec Command="chmod 0755 &quot;$([MSBuild]::NormalizeDirectory($(PublishDir)))crossgen2/&quot;*" />
   </Target>
 
 </Project>

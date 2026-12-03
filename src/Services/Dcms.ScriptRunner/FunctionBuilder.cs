@@ -277,8 +277,10 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
                     }
                     else
                     {
-                        // Not a build failure: the IL runs as it is. The first line only; the rest can quote code.
-                        logger.LogInformation("crossgen2 left {Assembly} as IL ({Exit}): {Reason}",
+                        // Not a build failure: the IL runs as it is, only slower to start. A fault of this
+                        // host, not the tenant's (packages that are not IL are refused before), so a warning.
+                        // The first line only; the rest can quote code.
+                        logger.LogWarning("crossgen2 left {Assembly} as IL ({Exit}): {Reason}",
                             i == 0 ? "the deployment" : libraries[i - 1].Name, exit, text.Trim().Split('\n')[0]);
                     }
                 }
