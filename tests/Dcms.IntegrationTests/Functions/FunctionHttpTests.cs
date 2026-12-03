@@ -288,7 +288,7 @@ public sealed class FunctionHttpTests(ContentFlowFixture fixture, DenoBinary den
     private async Task DeployAsync(WebApplicationFactory<AdminApiApp::Program> admin, Guid tenantId, Guid instanceId,
         Dictionary<string, string> files, CancellationToken ct)
     {
-        var res = await _runner!.CreateClient().PostAsJsonAsync("/build", new { files, sdkTypes = FunctionTypings.Generate() }, ct);
+        var res = await _runner!.CreateClient().PostAsJsonAsync("/build", new { files, sdkTypes = FunctionTypings.Generate(), sandbox = $"{tenantId:N}-{tenantId:N}" }, ct);
         var built = await res.Content.ReadFromJsonAsync<JsonObject>(ct);
         built!["ok"]!.GetValue<bool>().Should().BeTrue(built.ToJsonString());
         var functions = built["functions"]!.AsArray();
