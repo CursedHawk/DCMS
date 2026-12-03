@@ -233,8 +233,64 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
                 f["file"]?.GetValue<string>(), f["class"]?.GetValue<string>(),
                 Input: f["input"]?.DeepClone(), Output: f["output"]?.DeepClone()))
             .ToList();
-        return new BuildResult(true, [], functions, assembly, pdb,
-            libraries.Count > 0 ? libraries.ToDictionary(l => l.Name, l => Convert.ToBase64String(l.Bytes), StringComparer.OrdinalIgnoreCase) : null);
+        var (ready, packages) = await ReadyToRunAsync(Convert.FromBase64String(assembly!), libraries, deadline.Token);
+        return new BuildResult(true, [], functions,
+            ready.Length + (pdb?.Length ?? 0) <= _o.MaxBundleChars ? ready : assembly, pdb, packages);
+    }
+
+    /// <summary>
+    /// The deployment's assemblies compiled ahead of time by crossgen2 for the sandbox's runtime (ADR
+    /// 0041): its first call runs native code instead of JIT-compiling every method it reaches. They
+    /// keep their IL and metadata, and the runtime falls back to the JIT where the native code does
+    /// not fit, so an assembly crossgen2 cannot compile (or a package that already is) stays as it was.
+    /// crossgen2 reads IL and runs none of it; it is confined like dcms-csc.
+    /// </summary>
+    private async Task<(string Assembly, Dictionary<string, string>? Packages)> ReadyToRunAsync(
+        byte[] assembly, List<(string Package, string Name, byte[] Bytes)> libraries, CancellationToken ct)
+    {
+        var compiled = new byte[libraries.Count + 1][];
+        compiled[0] = assembly;
+        for (var i = 0; i < libraries.Count; i++) compiled[i + 1] = libraries[i].Bytes;
+        if (File.Exists(_o.Crossgen2Path))
+        {
+            var root = Directory.CreateTempSubdirectory("r2r-");
+            try
+            {
+                var inputs = Directory.CreateDirectory(Path.Combine(root.FullName, "in")).FullName;
+                var outputs = Directory.CreateDirectory(Path.Combine(root.FullName, "out")).FullName;
+                var paths = compiled.Select((bytes, i) => Path.Combine(inputs, i == 0 ? "tenant.dll" : $"package{i}.dll")).ToArray();
+                for (var i = 0; i < paths.Length; i++) await File.WriteAllBytesAsync(paths[i], compiled[i], ct);
+                var framework = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+                for (var i = 0; i < paths.Length; i++)
+                {
+                    var output = Path.Combine(outputs, Path.GetFileName(paths[i]));
+                    var args = new List<string>
+                    {
+                        paths[i], "-o", output, "--targetos:linux", "--targetarch:x64", "-O",
+                        "-r", Path.Combine(framework, "*.dll"), "-r", Path.Combine(AppContext.BaseDirectory, "Dcms.Functions.dll"),
+                    };
+                    args.AddRange(paths.Where((_, j) => j != i).SelectMany(other => new[] { "-r", other }));
+                    var (exit, text, _) = await RunAsync(_o.Crossgen2Path, args, _o.CSharpDataLimitMegabytes, root.FullName, null, ct);
+                    if (exit == 0 && File.Exists(output))
+                    {
+                        compiled[i] = await File.ReadAllBytesAsync(output, ct);
+                    }
+                    else
+                    {
+                        // Not a build failure: the IL runs as it is. The first line only; the rest can quote code.
+                        logger.LogInformation("crossgen2 left {Assembly} as IL ({Exit}): {Reason}",
+                            i == 0 ? "the deployment" : libraries[i - 1].Name, exit, text.Trim().Split('\n')[0]);
+                    }
+                }
+            }
+            finally
+            {
+                try { root.Delete(recursive: true); } catch (IOException) { /* a temp directory */ }
+            }
+        }
+        return (Convert.ToBase64String(compiled[0]),
+            libraries.Count > 0 ? libraries.Select((l, i) => (l.Name, Bytes: compiled[i + 1]))
+                .ToDictionary(l => l.Name, l => Convert.ToBase64String(l.Bytes), StringComparer.OrdinalIgnoreCase) : null);
     }
 
     /// <summary>The repository's TypeScript; nothing at all when it has no <c>functions/*.ts</c>.</summary>

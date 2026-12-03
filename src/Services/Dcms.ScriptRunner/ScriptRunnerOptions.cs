@@ -45,6 +45,12 @@ public sealed class ScriptRunnerOptions
     public string DotnetPath { get; set; } = "dotnet";
     public string CSharpCompilerPath { get; set; } = Path.Combine(AppContext.BaseDirectory, "csc", "dcms-csc.dll");
 
+    /// <summary>
+    /// crossgen2, which compiles a built C# deployment ahead of time for the sandbox's runtime (ADR
+    /// 0041); copied beside this service by its project file. Absent, deployments stay IL.
+    /// </summary>
+    public string Crossgen2Path { get; set; } = Path.Combine(AppContext.BaseDirectory, "crossgen2", "crossgen2");
+
     /// <summary>RLIMIT_DATA for dcms-csc; its GC is capped 256 MB below. A typical build peaks at ~230 MB.</summary>
     public int CSharpDataLimitMegabytes { get; set; } = 1_024;
 

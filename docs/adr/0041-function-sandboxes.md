@@ -60,11 +60,26 @@ If the socket answers nobody:
 It keeps every budget: wall time, host calls, I/O bytes, log, result, line size. Breaking one closes the connection, and the agent kills the run. The sandbox decides only its own memory.
 
 The agent protocol is the old JSON lines plus one handshake:
-- `start` carries a `codeHash`.
-- An agent without that code answers `need`, and script-runner sends a `code` line once.
+- `start` carries a `codeHash`. FunctionRunner computes it once per deployment and sends **no code**.
+- An agent without that code answers `need`. script-runner passes it on to FunctionRunner, which answers once with a `code` message (the encoded code it already caches), relayed to the agent.
 - The agent keeps code as a ready-made start-line tail, never re-parsed per spawn.
+- `need` is honoured only as the run's first message, and only once: a C# function can write raw lines to its own stdout, and a forged `need` would otherwise have megabytes of code sent again per line.
+
+Before this, every call carried the whole deployment (hr-system: a multi-megabyte base64 assembly), which admin-api framed and script-runner parsed and hashed per call; a warm run with no host calls took 52–126 ms end to end on dev.
 
 Where there is no sandbox-runner (the integration tests, a dev box: `ScriptRunner:Sandboxes=local`), script-runner hosts the same agent in-process on a temp socket. Only the container around it is missing.
+
+### C# is compiled ahead of time at deploy
+
+After dcms-csc, the build runs **crossgen2** (ReadyToRun) over the deployment's assembly and each NuGet package, for the sandbox's runtime. It is confined like dcms-csc, and reads IL without running any of it.
+- The image keeps its IL and metadata. The runtime JIT-compiles only what the native code does not cover (generic instantiations over other assemblies' types, mostly), and falls back to the JIT entirely if the runtime has moved on.
+- An assembly crossgen2 cannot compile, or one over the size cap, stays IL. That is never a build failure.
+- crossgen2 comes from NuGet restore of script-runner (`PackageDownload`, the SDK's own runtime version): the build output gets the build machine's (tests), a publish gets musl's (the image). Only the x64 JIT is copied, about 14.5 MB.
+- **Native code is used only when an assembly is loaded from a path.** From a stream (as the worker did before), every method is JIT-compiled again. So the worker writes each assembly once under `/tmp/dcms-code/<codeHash>/` and loads it from there, with its PDB beside it for line numbers. The tmpfs is `noexec`, which ReadyToRun does not need (tested in the sandbox image).
+
+Measured on a 300-method assembly in the sandbox image: 307 methods JIT-compiled and 33 ms for the first call as IL, 6 and 8 ms as ReadyToRun.
+
+The planned `functions.artifacts` table was dropped. It was meant to keep large rows off the per-call path, which the per-deployment cache (`RunTargets`) and code-by-hash already do: a deployment row is read once per admin-api process.
 
 ### Egress for any HttpClient
 
@@ -108,7 +123,7 @@ Two traps were found on the way:
   The curated BCL is still the compile contract (`CuratedAssemblies.txt`); widening it is a separate decision.
 - **What a function can reach is its sandbox, not a permission flag.** That is no network, the image's read-only files and its tmpfs, its own tenant environment's processes, and nothing of another tenant's. The live probes (`/etc/passwd` is the image's, `169.254.169.254` is refused by the broker, no socket connects out) are run on vps1 under `runsc-fn`. CI asserts the container profile (`SandboxRunnerTests`), because the CI daemon has no gVisor.
 - **Warm state stays inside a tenant environment's sandbox.** Kept processes are still per deployment and per code hash.
-- **The Mono-in-Deno path is gone.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are deleted; the curated list is `src/Functions/CuratedAssemblies.txt`. ReadyToRun at deploy for tenant assemblies is SR4's remaining phase (#691); the tenant's IL is JIT-compiled once per warm process today, so it shapes only a cold start.
+- **The Mono-in-Deno path is gone.** `Dcms.Functions.WasmHost` and `dotnet-harness.js` are deleted; the curated list is `src/Functions/CuratedAssemblies.txt`. Tenant assemblies are compiled ahead of time at deploy (above).
 - **The Kubernetes mapping (ADR 0040's SR5):**
   - A sandbox is a Pod with `runtimeClassName: gvisor`, PSA `restricted`.
   - The socket becomes TCP with a NetworkPolicy: ingress from script-runner only, no egress.

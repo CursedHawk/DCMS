@@ -34,9 +34,37 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
             EsbuildPath = esbuild.Path,
             CSharpCompilerPath = dotnet.CompilerPath,
             TypeScriptPath = typescript.Path,
+            Crossgen2Path = Crossgen2Path,
         };
         configure?.Invoke(options);
         return options;
+    }
+
+    /// <summary>crossgen2 from the NuGet cache (the test project's metadata says where).</summary>
+    private static readonly string Crossgen2Path = typeof(CSharpFunctionTests).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false).Cast<System.Reflection.AssemblyMetadataAttribute>()
+        .Single(a => a.Key == "Crossgen2Path").Value!;
+
+    /// <summary>
+    /// A deployment's C# is compiled ahead of time for the sandbox's runtime (ADR 0041), and still
+    /// runs and fails as IL did: the other tests here run these images.
+    /// </summary>
+    [DockerFact]
+    public async Task A_build_compiles_the_deployment_ahead_of_time()
+    {
+        File.Exists(Crossgen2Path).Should().BeTrue(Crossgen2Path);
+        var built = await Build(new() { ["functions/Hello.cs"] = """
+            namespace Tests;
+            [Function("hello")]
+            public sealed class F : Function<JsonNode, string>
+            {
+                public override Task<string> Run(JsonNode input, Context ctx) => Task.FromResult("hi");
+            }
+            """ });
+
+        built.Diagnostics.Should().BeEmpty();
+        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(Convert.FromBase64String(built.Assembly!)));
+        pe.PEHeaders.CorHeader!.ManagedNativeHeaderDirectory.Size.Should().BeGreaterThan(0, "a ReadyToRun image has a native header");
     }
 
     private Task<BuildResult> Build(Dictionary<string, string> files, string sdk = "", List<PackageArchive>? packages = null) =>

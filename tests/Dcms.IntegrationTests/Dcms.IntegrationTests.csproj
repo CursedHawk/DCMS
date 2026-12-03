@@ -65,4 +65,9 @@
     <Copy SourceFiles="@(SamplePluginFiles)" DestinationFiles="@(SamplePluginFiles->'$(OutDir)installed-plugins\Dcms.Plugins.Sample.Guestbook\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
+  <!-- crossgen2 as script-runner downloads it (its PackageDownload): C# builds here are compiled ahead too (ADR 0041). -->
+  <ItemGroup>
+    <AssemblyMetadata Include="Crossgen2Path" Value="$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.$(NETCoreSdkPortableRuntimeIdentifier)/$(BundledNETCoreAppPackageVersion)/tools/crossgen2" />
+  </ItemGroup>
+
 </Project>

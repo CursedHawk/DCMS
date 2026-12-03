@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Dcms.Functions;
@@ -103,7 +104,8 @@ internal sealed class Host(Stream stdout)
             // A kept process gets the assembly with its first run only: the rest reuse it.
             if (start["assembly"]?.GetValue<string>() is { Length: > 0 } assembly)
             {
-                _tenant = Tenant.Load(assembly, start["pdb"]?.GetValue<string>(), start["packages"] as JsonArray);
+                _tenant = Tenant.Load(assembly, start["pdb"]?.GetValue<string>(), start["packages"] as JsonArray,
+                    start["codeHash"]?.GetValue<string>());
             }
             var tenant = _tenant ?? throw new InvalidOperationException("No assembly was loaded.");
             done = await tenant.RunAsync(start["class"]?.GetValue<string>() ?? "", start["input"]?.DeepClone(),
@@ -130,21 +132,55 @@ internal sealed class Tenant(Assembly assembly, byte[] pdb)
 {
     public Assembly Assembly { get; } = assembly;
 
-    public static Tenant Load(string assembly, string? pdb, JsonArray? packages)
+    /// <summary>
+    /// Loads the deployment from files: a ReadyToRun image's native code is used only when it is
+    /// loaded from a path (from a stream, every method is JIT-compiled again). The files are
+    /// written once per code, under its hash, for every warm process of that deployment.
+    /// </summary>
+    public static Tenant Load(string assembly, string? pdb, JsonArray? packages, string? codeHash)
     {
+        var hash = codeHash is { Length: >= 32 } h && h.All(char.IsAsciiHexDigit)
+            ? h
+            : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(assembly)));
+        var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "dcms-code", hash)).FullName;
         var context = new AssemblyLoadContext("tenant");
         var found = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
         foreach (var package in packages ?? [])
         {
-            var loaded = context.LoadFromStream(new MemoryStream(Convert.FromBase64String(package!.GetValue<string>())));
+            var loaded = context.LoadFromAssemblyPath(Write(directory, $"package{index++}.dll", Convert.FromBase64String(package!.GetValue<string>())));
             found[loaded.GetName().Name!] = loaded;
         }
         // A package is found by name when nothing of the runtime's is: the runtime's wins, as before.
         context.Resolving += (_, name) => found.GetValueOrDefault(name.Name ?? "");
         var symbols = pdb is { Length: > 0 } ? Convert.FromBase64String(pdb) : [];
-        return new Tenant(
-            context.LoadFromStream(new MemoryStream(Convert.FromBase64String(assembly)), symbols.Length == 0 ? null : new MemoryStream(symbols)),
-            symbols);
+        if (symbols.Length > 0)
+        {
+            // Beside it, by its name: the runtime's stack traces read lines from it.
+            Write(directory, "tenant.pdb", symbols);
+        }
+        return new Tenant(context.LoadFromAssemblyPath(Write(directory, "tenant.dll", Convert.FromBase64String(assembly))), symbols);
+    }
+
+    /// <summary>Written whole or not at all: another warm process of the same code may be writing it too.</summary>
+    private static string Write(string directory, string name, byte[] bytes)
+    {
+        var path = Path.Combine(directory, name);
+        if (File.Exists(path))
+        {
+            return path;
+        }
+        var partial = path + "." + Environment.ProcessId;
+        File.WriteAllBytes(partial, bytes);
+        try
+        {
+            File.Move(partial, path);
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            File.Delete(partial);
+        }
+        return path;
     }
 
     public async Task<JsonObject> RunAsync(string type, JsonNode? input, JsonObject? context,

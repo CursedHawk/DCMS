@@ -14,4 +14,44 @@
     <None Include="type-schemas.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    crossgen2 compiles a C# deployment ahead of time when it is built (ADR 0041), so its first
+    call in a sandbox runs native code instead of JIT-compiling it. The pack of the runtime this
+    SDK ships, for both C libraries: a build (local runs, tests) gets the build machine's, a
+    publish the image's (Alpine, musl). Only the x64 JIT is kept.
+  -->
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Crossgen2.linux-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Crossgen2.linux-musl-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <_DcmsCrossgen2Packs>$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.</_DcmsCrossgen2Packs>
+    <_DcmsCrossgen2Files>crossgen2;libjitinterface_x64.so;libclrjit_unix_x64_x64.so</_DcmsCrossgen2Files>
+  </PropertyGroup>
+
+  <Target Name="DcmsCopyCrossgen2" AfterTargets="Build" Condition="$(NETCoreSdkPortableRuntimeIdentifier.StartsWith('linux'))">
+    <PropertyGroup>
+      <_DcmsTools>$(_DcmsCrossgen2Packs)$(NETCoreSdkPortableRuntimeIdentifier)/$(BundledNETCoreAppPackageVersion)/tools/</_DcmsTools>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DcmsCrossgen2 Include="$(_DcmsCrossgen2Files.Split(';'))" />
+      <_DcmsCrossgen2Paths Include="@(_DcmsCrossgen2->'$(_DcmsTools)%(Identity)')" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_DcmsTools)crossgen2')" Text="crossgen2 is not in $(_DcmsTools): restore first." />
+    <Copy SourceFiles="@(_DcmsCrossgen2Paths)" DestinationFolder="$(TargetDir)crossgen2" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="DcmsPublishCrossgen2" AfterTargets="Publish">
+    <PropertyGroup>
+      <_DcmsTools>$(_DcmsCrossgen2Packs)linux-musl-x64/$(BundledNETCoreAppPackageVersion)/tools/</_DcmsTools>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DcmsMusl Include="$(_DcmsCrossgen2Files.Split(';'))" />
+      <_DcmsMuslPaths Include="@(_DcmsMusl->'$(_DcmsTools)%(Identity)')" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_DcmsTools)crossgen2')" Text="crossgen2 is not in $(_DcmsTools): restore first." />
+    <Copy SourceFiles="@(_DcmsMuslPaths)" DestinationFolder="$([MSBuild]::NormalizeDirectory($(PublishDir)))crossgen2" />
+  </Target>
+
 </Project>
