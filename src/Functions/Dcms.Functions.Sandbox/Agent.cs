@@ -70,9 +70,6 @@ public sealed partial class Agent : IDisposable
     private const string DonePrefix = "{\"type\":\"done\"";
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>What a kept process may spend while idle: the runtime's own housekeeping, nothing more.</summary>
-    private static readonly TimeSpan IdleAllowance = TimeSpan.FromMilliseconds(200);
-
     private readonly AgentOptions _o;
     private readonly Action<string> _warn;
     private readonly SemaphoreSlim _gate;
@@ -327,18 +324,29 @@ public sealed partial class Agent : IDisposable
         public Task<string> Stderr { get; } = stderr;
         public int Runs { get; set; }
         public long IdleSince { get; set; }
-        public TimeSpan IdleCpu { get; set; }
+        public TimeSpan SampleCpu { get; set; }
+        public long SampleAt { get; set; }
 
         /// <summary>
         /// A kept process must be quiet between runs: work it left running (a timer, a background
-        /// task) would escape the run's wall-time limit, so CPU spent while idle retires it.
+        /// task) would escape the run's wall-time limit, so it retires the process. The runtime's
+        /// own work after a run (tiered JIT, a collection) comes in bursts: ~200 ms once, ~2 s after
+        /// a run on dev, which a 200 ms total took for the function's and retired every few runs.
+        /// So what counts is the rate, over a second at least: past half a CPU is the function's.
         /// </summary>
-        public bool BusyWhileIdle(TimeSpan allowance)
+        public bool BusyWhileIdle()
         {
             try
             {
                 Process.Refresh();
-                return Process.HasExited || Process.TotalProcessorTime - IdleCpu > allowance;
+                if (Process.HasExited) return true;
+                var now = Environment.TickCount64;
+                var elapsed = now - SampleAt;
+                if (elapsed < 1000) return false;
+                var cpu = Process.TotalProcessorTime;
+                var busy = (cpu - SampleCpu).TotalMilliseconds > elapsed / 2.0;
+                (SampleCpu, SampleAt) = (cpu, now);
+                return busy;
             }
             catch (InvalidOperationException)
             {
@@ -418,7 +426,7 @@ public sealed partial class Agent : IDisposable
             while (_idle.TryGetValue(key, out var stack) && stack.TryPop(out var worker))
             {
                 if (stack.Count == 0) _idle.Remove(key);
-                if (!worker.BusyWhileIdle(IdleAllowance)) return worker;
+                if (!worker.BusyWhileIdle()) return worker;
                 _warn("A kept function process was busy while idle; retired.");
                 Retire(worker);
             }
@@ -432,7 +440,7 @@ public sealed partial class Agent : IDisposable
         try
         {
             worker.Process.Refresh();
-            worker.IdleCpu = worker.Process.TotalProcessorTime;
+            (worker.SampleCpu, worker.SampleAt) = (worker.Process.TotalProcessorTime, worker.IdleSince);
         }
         catch (InvalidOperationException)
         {
@@ -472,7 +480,7 @@ public sealed partial class Agent : IDisposable
         List<Worker> stale;
         lock (_idle)
         {
-            stale = [.. _idle.Values.SelectMany(s => s).Where(w => w.IdleSince < limit || w.BusyWhileIdle(IdleAllowance))];
+            stale = [.. _idle.Values.SelectMany(s => s).Where(w => w.IdleSince < limit || w.BusyWhileIdle())];
             Remove(stale.Contains);
         }
         foreach (var worker in stale) Retire(worker);

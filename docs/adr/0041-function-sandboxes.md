@@ -42,7 +42,7 @@ Its one mount is its own directory of the volume `dcms-fn-sockets`, mounted with
 
 The build's **describe pass** (importing each TypeScript function to read its `defineFunction`, which runs the module's top-level code) goes to the same agent: the plugin's build request names the sandbox, and script-runner no longer runs tenant code in its own container. A host call at load time is refused at once.
 
-Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs.
+Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs. "Busy while idle" is a rate: more than half a CPU over a second or more. ADR 0030's 200 ms in total retired every few runs on dev, because the runtime itself recompiles hot code in a burst of ~200 ms a couple of seconds after a run; each retirement cost the next calls a cold start of seconds.
 
 An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image or runtime, so a deploy (or a host given `runsc-fn`) replaces them.
 
