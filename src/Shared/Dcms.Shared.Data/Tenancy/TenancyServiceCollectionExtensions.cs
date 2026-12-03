@@ -18,18 +18,29 @@ public static class TenancyServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddDcmsTenancyData(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Postgres")
-                               ?? "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev";
-
-        services.AddDcmsDbContext<TenancyDbContext>(connectionString, TenancyDbContext.Schema);
-
+        services.AddDcmsTenantLimits(configuration);
         services.AddHttpContextAccessor();
         services.AddScoped<ITenantContext, FinbuckleTenantContext>();
-        services.AddMemoryCache();
         services.AddScoped<TenantStore>();
         services.AddScoped<EnvironmentStore>();
-        services.AddSingleton<TenantLimitsReader>();
-        services.AddSingleton<ITenantLimits>(sp => sp.GetRequiredService<TenantLimitsReader>());
+        return services;
+    }
+
+    /// <summary>
+    /// TenancyDbContext and the tenants' limits (ADR 0042) alone: for a service that resolves no
+    /// tenant from requests (ai-gateway), where Finbuckle's tenant context must not be registered.
+    /// </summary>
+    public static IServiceCollection AddDcmsTenantLimits(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("Postgres")
+                               ?? "Host=localhost;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev";
+        if (services.All(d => d.ServiceType != typeof(TenantLimitsReader)))
+        {
+            services.AddDcmsDbContext<TenancyDbContext>(connectionString, TenancyDbContext.Schema);
+            services.AddMemoryCache();
+            services.AddSingleton<TenantLimitsReader>();
+            services.AddSingleton<ITenantLimits>(sp => sp.GetRequiredService<TenantLimitsReader>());
+        }
         return services;
     }
 
