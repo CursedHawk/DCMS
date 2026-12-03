@@ -33,7 +33,7 @@ The user's requirement (2026-12-02): C# "as good as native" with no uncertainty,
 
 Each **tenant environment** gets one long-lived container started by sandbox-runner (ADR 0040's runner, a second profile):
 - `--network none`, `--read-only` with a 256 MB `noexec` tmpfs, `--cap-drop ALL`, `no-new-privileges`, a non-root user;
-- 768 MB, 1 CPU, 256 pids;
+- 768 MB, 2 CPUs (with one, a page's four cold workers started one after another: 7-8 s on dev), 256 pids;
 - `--runtime runsc-fn` where the host has it.
 
 Its one mount is its own directory of the volume `dcms-fn-sockets`, mounted with `volume-subpath`. Inside, the **sandbox agent** (`src/Functions/Dcms.Functions.Sandbox`) listens on `/run/dcms/agent.sock` and runs each run in a process of its own:
@@ -44,7 +44,7 @@ The build's **describe pass** (importing each TypeScript function to read its `d
 
 Every process starts under `Confined` (choom, prlimit), kept warm per deployment (#607), and is retired when idle, when busy while idle, or after 500 runs. "Busy while idle" is a rate: more than half a CPU over a second or more. ADR 0030's 200 ms in total retired every few runs on dev, because the runtime itself recompiles hot code in a burst of ~200 ms a couple of seconds after a run; each retirement cost the next calls a cold start of seconds.
 
-An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image or runtime, so a deploy (or a host given `runsc-fn`) replaces them.
+A deployment's extra warm processes end after 5 idle minutes, but the one used last, and its code, stay as long as the sandbox, so a page after a pause finds it warm. The agent also keeps one C# process started and waiting for code (the spare): a cold run takes it, and another starts if a slot is free. The spare gives its slot to any run that needs one. An agent idle for 15 minutes exits, and `--rm` removes its container. The next run starts another. At start-up sandbox-runner removes sandboxes still on an older image or runtime, so a deploy (or a host given `runsc-fn`) replaces them.
 
 ### script-runner routes and holds every budget
 

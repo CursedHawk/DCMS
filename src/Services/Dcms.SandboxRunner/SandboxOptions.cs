@@ -27,7 +27,7 @@ namespace Dcms.SandboxRunner;
 ///   <item><c>DCMS_FN_SOCKET_VOLUME</c> — the volume of the sandboxes' agent sockets, shared with
 ///     script-runner (default <c>dcms-fn-sockets</c>); a sandbox mounts only its own directory of it.</item>
 ///   <item><c>DCMS_FN_MEM</c> / <c>DCMS_FN_CPUS</c> / <c>DCMS_FN_PIDS</c> — per-sandbox limits
-///     (defaults 768m / 1 / 256); <c>DCMS_FN_IDLE_SECONDS</c> — how long an unused sandbox lives (900).</item>
+///     (defaults 768m / 2 / 256); <c>DCMS_FN_IDLE_SECONDS</c> — how long an unused sandbox lives (900).</item>
 /// </list>
 /// Each workspace is a docker volume at /work, filled and emptied with <c>docker cp</c>: no
 /// host path is shared with the sandbox (SR2, #682).
@@ -51,7 +51,7 @@ public sealed class SandboxOptions
     internal string? FunctionRuntime { get; init; }
     private string FunctionSocketVolume { get; init; } = "dcms-fn-sockets";
     private string FunctionMemory { get; init; } = "768m";
-    private string FunctionCpus { get; init; } = "1";
+    private string FunctionCpus { get; init; } = "2";
     private string FunctionPids { get; init; } = "256";
     private string FunctionIdleSeconds { get; init; } = "900";
 
@@ -75,7 +75,7 @@ public sealed class SandboxOptions
             FunctionRuntime = Env("DCMS_FN_RUNTIME"),
             FunctionSocketVolume = Env("DCMS_FN_SOCKET_VOLUME") ?? "dcms-fn-sockets",
             FunctionMemory = Env("DCMS_FN_MEM") ?? "768m",
-            FunctionCpus = Env("DCMS_FN_CPUS") ?? "1",
+            FunctionCpus = Env("DCMS_FN_CPUS") ?? "2",
             FunctionPids = Env("DCMS_FN_PIDS") ?? "256",
             FunctionIdleSeconds = Env("DCMS_FN_IDLE_SECONDS") ?? "900",
         };

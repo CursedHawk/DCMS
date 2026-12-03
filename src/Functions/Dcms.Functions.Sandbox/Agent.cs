@@ -34,6 +34,15 @@ public sealed class AgentOptions
     /// <summary>How long a kept process, or a deployment's code, may sit unused.</summary>
     public int WarmIdleSeconds { get; set; } = 300;
 
+    /// <summary>
+    /// How long a deployment's last kept process, and its code, may sit unused: a page after a pause
+    /// finds it warm. 0 is <see cref="WarmIdleSeconds"/>; a sandbox sets its own lifetime.
+    /// </summary>
+    public int KeepLastSeconds { get; set; }
+
+    /// <summary>Keep one C# process started and waiting for code, so a cold run skips the runtime's start.</summary>
+    public bool Spare { get; set; }
+
     public int MaxMessageBytes { get; set; } = 8 * 1024 * 1024;
     public long MaxStartBytes { get; set; } = 80L * 1024 * 1024;
 
@@ -81,6 +90,12 @@ public sealed partial class Agent : IDisposable
 
     /// <summary>Code came in since the last full collection (see <see cref="Sweep"/>).</summary>
     private int _newCode;
+
+    /// <summary>The C# process started ahead (<see cref="AgentOptions.Spare"/>), under the <c>_idle</c> lock.</summary>
+    private Worker? _spare;
+
+    /// <summary>The heap a spare is started with: a run's default (FunctionRunner), which most runs ask for.</summary>
+    private const int SpareHeap = 128;
     private readonly Lazy<string> _egress;
 
     public Agent(AgentOptions options, Action<string>? warn = null)
@@ -91,6 +106,7 @@ public sealed partial class Agent : IDisposable
         _egress = new Lazy<string>(WriteEgressAuthority);
         // Often: a kept process found busy while idle is retired by this (#607).
         _sweeper = new Timer(_ => Sweep(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        if (_o.Spare) _ = Task.Run(StartSpare);
     }
 
     /// <summary>Kept processes go with the agent.</summary>
@@ -100,8 +116,9 @@ public sealed partial class Agent : IDisposable
         List<Worker> all;
         lock (_idle)
         {
-            all = [.. _idle.Values.SelectMany(s => s)];
+            all = [.. _idle.Values.SelectMany(s => s), .. _spare is { } spare ? [spare] : Array.Empty<Worker>()];
             _idle.Clear();
+            _spare = null;
         }
         foreach (var worker in all) Retire(worker);
     }
@@ -178,8 +195,16 @@ public sealed partial class Agent : IDisposable
         var reused = worker is not null;
         if (worker is null)
         {
-            await AcquireSlotAsync();
-            worker = Spawn(dotnet, heap);
+            worker = dotnet && heap == SpareHeap ? TakeSpare() : null;
+            if (worker is null)
+            {
+                await AcquireSlotAsync();
+                worker = Spawn(dotnet, heap);
+            }
+            else
+            {
+                _ = Task.Run(StartSpare);
+            }
         }
         var returned = false;
         var why = "it ended without an answer";
@@ -434,6 +459,49 @@ public sealed partial class Agent : IDisposable
         }
     }
 
+    private Worker? TakeSpare()
+    {
+        Worker? spare;
+        lock (_idle)
+        {
+            spare = _spare;
+            _spare = null;
+        }
+        if (spare is null || !spare.Process.HasExited) return spare;
+        Retire(spare);
+        return null;
+    }
+
+    /// <summary>Starts a spare C# process if there is none and a slot is free: never at a run's expense.</summary>
+    private void StartSpare()
+    {
+        lock (_idle)
+        {
+            if (_spare is not null) return;
+        }
+        if (!_gate.Wait(0)) return;
+        Worker worker;
+        try
+        {
+            worker = Spawn(dotnet: true, SpareHeap);
+        }
+        catch (Exception e)
+        {
+            // Spawn gave its slot back.
+            _warn($"A spare function process could not start: {e.Message}");
+            return;
+        }
+        lock (_idle)
+        {
+            if (_spare is null)
+            {
+                _spare = worker;
+                return;
+            }
+        }
+        Retire(worker);
+    }
+
     private Worker? TakeIdle(string key)
     {
         lock (_idle)
@@ -474,6 +542,20 @@ public sealed partial class Agent : IDisposable
         Worker? oldest = null;
         lock (_idle)
         {
+            // A spare is cheaper to lose than a process with a deployment loaded.
+            if (_spare is { } spare)
+            {
+                _spare = null;
+                oldest = spare;
+            }
+        }
+        if (oldest is not null)
+        {
+            Retire(oldest);
+            return true;
+        }
+        lock (_idle)
+        {
             foreach (var stack in _idle.Values)
             {
                 foreach (var worker in stack)
@@ -492,11 +574,18 @@ public sealed partial class Agent : IDisposable
     /// <summary>Kept processes idle too long or busy while idle are retired, and code no run has used for as long is dropped.</summary>
     public void Sweep()
     {
-        var limit = Environment.TickCount64 - _o.WarmIdleSeconds * 1000L;
-        List<Worker> stale;
+        var now = Environment.TickCount64;
+        var limit = now - _o.WarmIdleSeconds * 1000L;
+        var keepLimit = now - (_o.KeepLastSeconds > 0 ? _o.KeepLastSeconds : _o.WarmIdleSeconds) * 1000L;
+        List<Worker> stale = [];
         lock (_idle)
         {
-            stale = [.. _idle.Values.SelectMany(s => s).Where(w => w.IdleSince < limit || w.BusyWhileIdle())];
+            foreach (var stack in _idle.Values)
+            {
+                // The one used last stays as long as the sandbox: the next page after a pause finds it warm.
+                var last = stack.MaxBy(w => w.IdleSince);
+                stale.AddRange(stack.Where(w => w.IdleSince < (w == last ? keepLimit : limit) || w.BusyWhileIdle()));
+            }
             Remove(stale.Contains);
         }
         foreach (var worker in stale)
@@ -506,7 +595,8 @@ public sealed partial class Agent : IDisposable
         }
         foreach (var (hash, code) in _code)
         {
-            if (code.UsedAt < limit) _code.TryRemove(hash, out _);
+            // As long as a process that has it may be kept: reusing it needs no code sent again.
+            if (code.UsedAt < keepLimit) _code.TryRemove(hash, out _);
         }
         // A code message leaves ~2-3x the code (its line, as text) on the large-object heap until a
         // full collection, which an idle agent never runs: 62 MB instead of 20 for a 5 MB deployment.

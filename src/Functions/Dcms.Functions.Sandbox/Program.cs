@@ -16,6 +16,9 @@ var options = new AgentOptions
 };
 if (int.TryParse(Environment.GetEnvironmentVariable("DCMS_MAX_SESSIONS"), out var sessions)) options.MaxSessions = sessions;
 var idle = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("DCMS_IDLE_SECONDS"), out var s) ? s : 900);
+// A deployment's last warm process lives as long as the sandbox, and a C# process waits ready for a cold run.
+options.KeepLastSeconds = (int)idle.TotalSeconds;
+options.Spare = true;
 
 using var agent = new Agent(options);
 using var stop = new CancellationTokenSource();
