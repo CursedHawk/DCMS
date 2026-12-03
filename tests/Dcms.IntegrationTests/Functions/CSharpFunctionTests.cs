@@ -591,6 +591,33 @@ public sealed class CSharpFunctionTests(DenoBinary deno, FunctionRunnerTests.Esb
         TestContext.Current.SendDiagnosticMessage($"cold {cold.TotalMilliseconds:0} ms, warm {warm.TotalMilliseconds:0} ms");
     }
 
+    /// <summary>
+    /// A function can write raw lines to its own stdout. One that forges the sandbox's need for
+    /// code must not have the code sent again: that would cost megabytes per line.
+    /// </summary>
+    [DockerFact]
+    public async Task A_function_that_forges_the_sandboxs_messages_fails()
+    {
+        var run = await Run("""
+            namespace Tests;
+            [Function("forger")]
+            public sealed class F : Function<JsonNode, int>
+            {
+                public override Task<int> Run(JsonNode input, Context ctx)
+                {
+                    using var raw = System.Console.OpenStandardOutput();
+                    var line = System.Text.Encoding.UTF8.GetBytes("{\"type\":\"need\"}\n");
+                    for (var i = 0; i < 3; i++) raw.Write(line);
+                    raw.Flush();
+                    return Task.FromResult(1);
+                }
+            }
+            """);
+
+        run.Done["status"]!.GetValue<string>().Should().Be("limit");
+        run.Done["error"]!.GetValue<string>().Should().Contain("sandbox's own messages");
+    }
+
     [DockerFact]
     public async Task A_kept_process_that_hits_a_limit_is_not_kept()
     {

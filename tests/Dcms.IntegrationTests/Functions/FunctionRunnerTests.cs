@@ -538,6 +538,34 @@ public sealed class FunctionRunnerTests(DenoBinary deno, FunctionRunnerTests.Esb
         (await Run(null)).Done["result"]!.GetValue<int>().Should().Be(1, "a run without a key is never kept");
     }
 
+    /// <summary>
+    /// A caller that names its code by hash (ADR 0041) sends it only when the sandbox asks: the
+    /// first run of it there asks once, and every later one carries no code at all.
+    /// </summary>
+    [DockerFact]
+    public async Task Code_named_by_hash_is_sent_only_when_the_sandbox_asks()
+    {
+        var bundle = await BundleOf("""
+            import { defineFunction } from "@dcms/functions";
+            export default defineFunction({ handler: (input: { n: number }) => input.n * 2 });
+            """);
+        var session = SessionDriver.Session(Options());
+        var hash = new string('c', 64);
+        Task<SessionRun> Run(int n) => SessionDriver.RunAsync(session, new JsonObject
+        {
+            ["type"] = "start", ["mode"] = "run", ["codeHash"] = hash,
+            ["input"] = new JsonObject { ["n"] = n }, ["context"] = new JsonObject(), ["limits"] = new JsonObject(),
+        }, code: new JsonObject { ["type"] = "code", ["bundle"] = bundle });
+
+        var first = await Run(2);
+        var second = await Run(5);
+
+        first.Done["result"]!.GetValue<int>().Should().Be(4);
+        first.Needs.Should().Be(1, "the sandbox had not got the code");
+        second.Done["result"]!.GetValue<int>().Should().Be(10);
+        second.Needs.Should().Be(0, "the sandbox keeps code by its hash");
+    }
+
     private Task<SessionRun> Session(string bundle, string input = "null", string context = "{}",
         Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null,
         string limits = "{}", Action<ScriptRunnerOptions>? configure = null) =>

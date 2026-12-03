@@ -132,13 +132,25 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
             {
                 start["warm"] = $"{target.Deployment.TenantId:N}:{target.Deployment.Id:N}";
             }
-            await SendStartAsync(socket, start, target.Artifacts.CodeJson(target), deadline.Token);
+            // The code by hash only: a sandbox that has it runs at once, one that has not asks (need).
+            var code = target.Artifacts.CodeJson(target);
+            start["codeHash"] = target.Artifacts.CodeHash(target);
+            await SendAsync(socket, start, deadline.Token);
+            var sentCode = false;
 
             while (true)
             {
                 var message = await ReceiveAsync(socket, deadline.Token);
                 switch (message?["type"]?.GetValue<string>())
                 {
+                    case "need" when !sentCode:
+                        // Once: script-runner passes on only the sandbox's own first need.
+                        sentCode = true;
+                        await SendCodeAsync(socket, code, deadline.Token);
+                        break;
+                    case "need":
+                        await CloseAsync(socket);
+                        return new RunOutcome("error", null, "The function's sandbox asked for its code twice.", logs.ToString(), calls.Count, clock.ElapsedMilliseconds, trace.Entries);
                     case "call":
                         var op = message["op"]?.GetValue<string>() ?? "";
                         var started = Stopwatch.GetTimestamp();
@@ -181,11 +193,12 @@ public sealed class FunctionRunner(FunctionSocketFactory sockets, IServiceProvid
     private static Task SendAsync(WebSocket socket, JsonObject message, CancellationToken ct) =>
         socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, ct);
 
-    /// <summary>The start message: its small part, then the run's code already encoded, as one message in two frames.</summary>
-    private static async Task SendStartAsync(WebSocket socket, JsonObject start, byte[] code, CancellationToken ct)
+    private static readonly byte[] CodeHead = System.Text.Encoding.UTF8.GetBytes("{\"type\":\"code\"");
+
+    /// <summary>The run's code, already encoded, when the sandbox has not got it: one message in two frames.</summary>
+    private static async Task SendCodeAsync(WebSocket socket, byte[] code, CancellationToken ct)
     {
-        var head = JsonSerializer.SerializeToUtf8Bytes(start);
-        await socket.SendAsync(head.AsMemory(0, head.Length - 1), WebSocketMessageType.Text, false, ct);
+        await socket.SendAsync(CodeHead, WebSocketMessageType.Text, false, ct);
         await socket.SendAsync(code, WebSocketMessageType.Text, true, ct);
     }
 
@@ -350,6 +363,13 @@ public sealed record DeploymentArtifacts(IReadOnlyList<FunctionSpec> Functions, 
             bytes[0] = (byte)',';
             return bytes;
         });
+
+    private readonly ConcurrentDictionary<string, string> _hash = new(StringComparer.Ordinal);
+
+    /// <summary>What a sandbox caches the code under (ADR 0041): hashed once, like <see cref="CodeJson"/>.</summary>
+    public string CodeHash(RunTarget target) =>
+        _hash.GetOrAdd(target.Function.Runtime == FunctionManifest.Dotnet ? BuildOutput.DotnetAssembly : target.Function.Name, _ =>
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(CodeJson(target))));
 
     public static DeploymentArtifacts Parse(string manifest, string bundles) =>
         new(FunctionManifest.Deserialize(manifest), JsonSerializer.Deserialize<Dictionary<string, string>>(bundles) ?? []);

@@ -10,7 +10,8 @@ using ScriptRunnerApp::Dcms.ScriptRunner;
 
 namespace Dcms.IntegrationTests.Functions;
 
-internal sealed record SessionRun(JsonObject Done, List<string> Logs);
+/// <param name="Needs">How often the sandbox asked for the code: once at most, and never once it has it.</param>
+internal sealed record SessionRun(JsonObject Done, List<string> Logs, int Needs = 0);
 
 /// <summary>
 /// Drives one script-runner session as admin-api's FunctionRunner does: sends the start message,
@@ -37,8 +38,9 @@ internal static class SessionDriver
         RunAsync(Session(options), start, broker);
 
     /// <summary>One run on a given session: runs that share it may share a kept process.</summary>
+    /// <param name="code">What to answer the sandbox's <c>need</c> with, for a start that names its code by hash.</param>
     public static async Task<SessionRun> RunAsync(FunctionSession session, JsonObject start,
-        Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null)
+        Func<string, JsonNode?, (bool Ok, JsonNode? Result, string? Error)>? broker = null, JsonObject? code = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var (server, client) = await PairAsync();
@@ -50,6 +52,7 @@ internal static class SessionDriver
             await Send(client, start, ct);
 
             var logs = new List<string>();
+            var needs = 0;
             JsonObject? done = null;
             while (await Receive(client, ct) is { } message)
             {
@@ -65,6 +68,10 @@ internal static class SessionDriver
                     case "log":
                         logs.Add($"{message["level"]}: {message["message"]}");
                         break;
+                    case "need":
+                        needs++;
+                        await Send(client, code ?? throw new InvalidOperationException("The sandbox asked for code the test did not give."), ct);
+                        break;
                     case "done":
                         done = message;
                         break;
@@ -72,7 +79,7 @@ internal static class SessionDriver
             }
             await client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
             await serving;
-            return new SessionRun(done ?? throw new InvalidOperationException("No done message."), logs);
+            return new SessionRun(done ?? throw new InvalidOperationException("No done message."), logs, needs);
         }
     }
 
