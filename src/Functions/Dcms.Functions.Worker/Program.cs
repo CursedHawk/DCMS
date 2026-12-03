@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
@@ -63,22 +64,33 @@ internal sealed class Host(Stream stdout)
     public void Serve(Stream stdin)
     {
         using var reader = new StreamReader(stdin, Encoding.UTF8, false, 64 * 1024);
-        while (reader.ReadLine() is { } line)
+        while (Next(reader))
         {
-            if (line.Length == 0 || JsonNode.Parse(line) is not JsonObject message) continue;
-            switch (message["type"]?.GetValue<string>())
-            {
-                case "start":
-                    // On the pool: a function that blocks on a host call (.Result) must not block the
-                    // reading of the reply it waits for.
-                    _ = Task.Run(() => RunAsync(message));
-                    break;
-                case "reply" when message["id"]?.GetValue<int>() is { } id && _pending.TryRemove(id, out var waiting):
-                    if (message["ok"]?.GetValue<bool>() == true) waiting.TrySetResult(message["result"]?.ToJsonString() ?? "null");
-                    else waiting.TrySetException(new HostException(message["error"]?.GetValue<string>() ?? "The host refused the call."));
-                    break;
-            }
         }
+    }
+
+    /// <summary>
+    /// One line, in a frame of its own: the first start line carries the deployment's code (megabytes),
+    /// which a frame kept across the loop would hold on to.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool Next(StreamReader reader)
+    {
+        if (reader.ReadLine() is not { } line) return false;
+        if (line.Length == 0 || JsonNode.Parse(line) is not JsonObject message) return true;
+        switch (message["type"]?.GetValue<string>())
+        {
+            case "start":
+                // On the pool: a function that blocks on a host call (.Result) must not block the
+                // reading of the reply it waits for.
+                _ = Task.Run(() => RunAsync(message));
+                break;
+            case "reply" when message["id"]?.GetValue<int>() is { } id && _pending.TryRemove(id, out var waiting):
+                if (message["ok"]?.GetValue<bool>() == true) waiting.TrySetResult(message["result"]?.ToJsonString() ?? "null");
+                else waiting.TrySetException(new HostException(message["error"]?.GetValue<string>() ?? "The host refused the call."));
+                break;
+        }
+        return true;
     }
 
     private Task<string> CallAsync(string op, string args)
@@ -94,6 +106,7 @@ internal sealed class Host(Stream stdout)
     private async Task RunAsync(JsonObject start)
     {
         _running = true;
+        var loaded = false;
         JsonObject done;
         try
         {
@@ -104,6 +117,7 @@ internal sealed class Host(Stream stdout)
             // A kept process gets the assembly with its first run only: the rest reuse it.
             if (start["assembly"]?.GetValue<string>() is { Length: > 0 } assembly)
             {
+                loaded = true;
                 _tenant = Tenant.Load(assembly, start["pdb"]?.GetValue<string>(), start["packages"] as JsonArray,
                     start["codeHash"]?.GetValue<string>());
             }
@@ -124,6 +138,14 @@ internal sealed class Host(Stream stdout)
         // "type" first: the agent knows a done line by its start.
         Write(done);
         if (start["serve"]?.GetValue<bool>() != true) Environment.Exit(0);
+        if (loaded)
+        {
+            // The code's line, its parse and its base64 stay on the large-object heap until a full
+            // collection, which an idle process never runs: ~2-3x the code, kept for the process's
+            // life. Shortly after, not now: this run's frames still hold them.
+            _ = Task.Delay(1000).ContinueWith(
+                _ => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true), TaskScheduler.Default);
+        }
     }
 }
 

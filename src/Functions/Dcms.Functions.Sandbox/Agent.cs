@@ -81,6 +81,9 @@ public sealed partial class Agent : IDisposable
 
     /// <summary>Each deployment's code as the tail of a start line (<c>,"assembly":…}</c>), by hash.</summary>
     private readonly ConcurrentDictionary<string, (byte[] Fields, long UsedAt)> _code = new(StringComparer.Ordinal);
+
+    /// <summary>Code came in since the last full collection (see <see cref="Sweep"/>).</summary>
+    private int _newCode;
     private readonly Lazy<string> _egress;
 
     public Agent(AgentOptions options, Action<string>? warn = null)
@@ -168,6 +171,7 @@ public sealed partial class Agent : IDisposable
                 return;
             }
             code = (Encoding.UTF8.GetBytes(line[CodePrefix.Length..]), 0);
+            Volatile.Write(ref _newCode, 1);
         }
         _code[hash] = code with { UsedAt = Environment.TickCount64 };
 
@@ -475,6 +479,13 @@ public sealed partial class Agent : IDisposable
         foreach (var (hash, code) in _code)
         {
             if (code.UsedAt < limit) _code.TryRemove(hash, out _);
+        }
+        // A code message leaves ~2-3x the code (its line, as text) on the large-object heap until a
+        // full collection, which an idle agent never runs: 62 MB instead of 20 for a 5 MB deployment.
+        // Collected once no run is going, when nothing holds them and no run is paused.
+        if (Volatile.Read(ref _active) == 0 && Interlocked.Exchange(ref _newCode, 0) == 1)
+        {
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }
     }
 
