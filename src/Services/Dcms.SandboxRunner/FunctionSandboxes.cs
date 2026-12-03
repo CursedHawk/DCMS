@@ -30,11 +30,21 @@ public sealed class FunctionSandboxes(SandboxOptions options, ILogger<FunctionSa
                 return;
             }
             // shortcut: no cap on how many sandboxes run at once; each is memory-limited and exits when idle. Add an LRU stop when tenants outgrow the box.
-            await DockerBackend.DockerAsync(["rm", "-f", name], ct);
-            var (started, _, error) = await DockerBackend.DockerAsync([.. options.FunctionArgv(key)], ct);
-            if (started != 0)
+            // An agent that has just exited leaves its container to --rm, and `rm -f` returns at once
+            // while that removal is under way: the name is taken for a moment longer (a 500 on dev).
+            for (var attempt = 1; ; attempt++)
             {
-                throw new InvalidOperationException($"The function sandbox did not start: {error}");
+                await DockerBackend.DockerAsync(["rm", "-f", name], ct);
+                var (started, _, error) = await DockerBackend.DockerAsync([.. options.FunctionArgv(key)], ct);
+                if (started == 0)
+                {
+                    break;
+                }
+                if (attempt >= 20 || !error.Contains("is already in use", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException($"The function sandbox did not start: {error}");
+                }
+                await Task.Delay(100, ct);
             }
         }
         finally

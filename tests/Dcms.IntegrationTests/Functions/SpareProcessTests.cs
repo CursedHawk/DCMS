@@ -63,4 +63,41 @@ public sealed class SpareProcessTests(DenoBinary deno) : IClassFixture<DenoBinar
         await listening.ContinueWith(_ => { }, TaskScheduler.Default);
         directory.Delete(recursive: true);
     }
+
+    [Fact]
+    public async Task A_sandbox_stays_while_an_app_instance_keeps_warm()
+    {
+        // "Keep warm" (keepSeconds): the sandbox outlives its own idle time while a deployment asks for it.
+        var ct = TestContext.Current.CancellationToken;
+        var options = new ScriptRunnerOptions { DenoPath = deno.Path };
+        var directory = Directory.CreateTempSubdirectory("dcms-keep-");
+        var socket = Path.Combine(directory.FullName, "agent.sock");
+        using var stop = new CancellationTokenSource();
+        using var agent = new Agent(new AgentOptions
+        {
+            DenoPath = options.DenoPath, SessionHarnessPath = options.SessionHarnessPath,
+            DotnetPath = options.DotnetPath, WorkerPath = options.WorkerPath, SandboxKey = SessionDriver.TestSandbox,
+            WarmIdleSeconds = 1,
+        });
+        var listening = agent.ListenAsync(socket, stop.Token);
+        SpinWait.SpinUntil(() => File.Exists(socket), TimeSpan.FromSeconds(5));
+        var session = new FunctionSession(Microsoft.Extensions.Options.Options.Create(options), new OneAgent(socket),
+            NullLogger<FunctionSession>.Instance);
+        Task<SessionRun> Run(string owner, int? keepSeconds) => SessionDriver.RunAsync(session, new JsonObject
+        {
+            ["type"] = "start", ["bundle"] = "export default 1;", ["warm"] = owner, ["keepSeconds"] = keepSeconds,
+            ["input"] = null, ["context"] = new JsonObject(), ["limits"] = new JsonObject { ["timeoutMs"] = 10_000 },
+        }).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        await Run("t:default", null);
+        await Task.Delay(1500, ct);
+        agent.Expired(TimeSpan.Zero).Should().BeTrue("without the setting a deployment is kept the sandbox's own idle time, 1 s here");
+
+        await Run("t:kept", 3600);
+        await Task.Delay(1500, ct);
+        agent.Expired(TimeSpan.Zero).Should().BeFalse("the instance keeps warm for an hour");
+        await stop.CancelAsync();
+        await listening.ContinueWith(_ => { }, TaskScheduler.Default);
+        directory.Delete(recursive: true);
+    }
 }
