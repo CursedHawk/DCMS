@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Audit;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +25,7 @@ namespace Dcms.Shared.Data.Audit;
 public sealed class AuditRetention(
     AuditDbContext db,
     AuditChainSealer sealer,
-    AuditOptions options,
+    IPlatformSettings settings,
     IAuditRecorder audit,
     ILogger<AuditRetention> logger)
 {
@@ -37,7 +38,9 @@ public sealed class AuditRetention(
             logger.LogInformation("Sealed {Count} audit segment(s).", justSealed);
         }
 
-        var cutoff = AuditChainAppender.PeriodOf(DateTimeOffset.UtcNow.AddDays(-options.RetentionDays));
+        // Read per pass, so a change in the console's settings (ADR 0043) applies from the next one.
+        var retentionDays = (int)settings.Int(PlatformSettings.AuditRetentionDays);
+        var cutoff = AuditChainAppender.PeriodOf(DateTimeOffset.UtcNow.AddDays(-retentionDays));
 
         // Only months every one of whose segments has an anchor. One unsealed tenant is enough
         // to keep the whole partition, because the partition is shared: dropping it would take
@@ -111,7 +114,7 @@ public sealed class AuditRetention(
 
         logger.LogWarning(
             "Dropped audit partition {Partition} ({Days}-day retention). Its anchors are retained.",
-            name, options.RetentionDays);
+            name, settings.Int(PlatformSettings.AuditRetentionDays));
 
         // The audit log recording its own pruning. It belongs in the log for the same reason
         // everything else does — a month of history disappearing is an event, and the only
@@ -121,7 +124,7 @@ public sealed class AuditRetention(
             .For("audit_partition", name)
             .As(AuditCategory.System, AuditSeverity.Notice)
             .With("period", period.ToString("yyyy-MM", CultureInfo.InvariantCulture))
-            .With("retention_days", options.RetentionDays);
+            .With("retention_days", settings.Int(PlatformSettings.AuditRetentionDays));
         await audit.FlushAsync(ct);
 
         return true;

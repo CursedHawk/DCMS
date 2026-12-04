@@ -66,12 +66,14 @@ public static class TenancyEndpoints
           .Cli("me.permissions", "Your permissions in this workspace and environment.", CliRisk.Read);
 
         // The platform's announcement for the workspace being looked at, and maintenance mode
-        // (ADR 0043), for the admin's banner. Any signed-in person; 204 when there is nothing.
+        // (ADR 0043), for the admin's banner; 204 when there is nothing. Members only when a
+        // workspace is named (the membership middleware), so a targeted announcement does not
+        // reach someone who names a workspace they are not in; with none named, any signed-in person.
         app.MapGet("/api/admin/platform/notice", (ITenantContext tenant, IPlatformSettings settings) =>
             PlatformNotice.For(settings, tenant.TenantSlug) is { } notice
                 ? Results.Ok(notice)
                 : Results.NoContent())
-            .RequireAuthorization().AllowNonMemberTenant(AllowNonMemberTenantAttribute.SelfScoped)
+            .RequireAuthorization()
             .NotForCli("The admin's banner: the platform's own announcement, not a workspace operation.");
 
         // ---- Tenant provisioning (platform SuperAdmin only) ----

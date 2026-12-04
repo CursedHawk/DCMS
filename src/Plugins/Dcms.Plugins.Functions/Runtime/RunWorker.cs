@@ -247,30 +247,45 @@ public sealed partial class RunWorker(
 
     // ------------------------------------------------------------------ retention
 
-    /// <summary>Successful HTTP runs kept per function: a public endpoint is called far more often than anything else runs.</summary>
-    public const int KeptHttpRuns = 1_000;
+    /// <summary>The platform default; a workspace may keep more or fewer (ADR 0043).</summary>
+    public static readonly int KeptHttpRuns = (int)TenantLimits.Get(TenantLimits.FunctionHttpRunsKept).Default!.Value;
 
-    /// <summary>Finished runs after thirty days, and a function's successful HTTP runs past the newest <see cref="KeptHttpRuns"/>.</summary>
+    // rls: RlsScope.Platform, every tenant's finished runs, each against its own workspace's days.
+    private static readonly string ExpiredSql = $"""
+        DELETE FROM functions.runs r
+        WHERE r."FinishedAt" < now() - make_interval(days => COALESCE(
+            (SELECT (t."Limits" ->> '{TenantLimits.FunctionRunRetentionDays}')::int FROM tenancy.tenants t WHERE t."Id" = r."TenantId"),
+            {TenantLimits.Get(TenantLimits.FunctionRunRetentionDays).Default!.Value}))
+        """;
+
+    /// <summary>
+    /// Finished runs past their workspace's days, and a function's successful HTTP runs past the
+    /// newest its workspace keeps (both per-tenant limits, defaults 30 days and <see cref="KeptHttpRuns"/>).
+    /// </summary>
     public async Task CleanupAsync(CancellationToken ct)
     {
         using var scope = services.CreateScope();
         using var rls = RlsScope.Platform();
         var db = scope.ServiceProvider.GetRequiredService<FunctionsDbContext>();
-        var before = DateTimeOffset.UtcNow.AddDays(-30);
-        // rls: RlsScope.Platform, every tenant's finished runs.
-        var deleted = await db.Runs.IgnoreTenantFilter().Where(r => r.FinishedAt < before).ExecuteDeleteAsync(ct);
+        var limits = scope.ServiceProvider.GetRequiredService<ITenantLimits>();
+        var deleted = await db.Database.ExecuteSqlRawAsync(ExpiredSql, ct);
 
         var http = db.Runs.IgnoreTenantFilter().Where(r => r.TriggerKind == "http" && r.Status == FunctionRunStatus.Succeeded);
+        // Past the smallest any workspace keeps; each group is then held to its own workspace's number.
+        var least = (int)TenantLimits.Get(TenantLimits.FunctionHttpRunsKept).Min;
         var crowded = await http
             .GroupBy(r => new { r.TenantId, r.EnvironmentId, r.InstanceId, r.Function })
-            .Where(g => g.Count() > KeptHttpRuns)
-            .Select(g => g.Key)
+            .Where(g => g.Count() > least)
+            .Select(g => new { g.Key, Count = g.Count() })
             .ToListAsync(ct);
-        foreach (var k in crowded)
+        foreach (var c in crowded)
         {
+            var k = c.Key;
+            var kept = (int)(await limits.GetAsync(k.TenantId, TenantLimits.FunctionHttpRunsKept, ct) ?? KeptHttpRuns);
+            if (c.Count <= kept) continue;
             var of = http.Where(r => r.TenantId == k.TenantId && r.EnvironmentId == k.EnvironmentId && r.InstanceId == k.InstanceId && r.Function == k.Function);
             // Runs as old as the last one kept stay too: a tie keeps a few more, never fewer.
-            var oldest = await of.OrderByDescending(r => r.CreatedAt).Skip(KeptHttpRuns - 1).Select(r => r.CreatedAt).FirstAsync(ct);
+            var oldest = await of.OrderByDescending(r => r.CreatedAt).Skip(kept - 1).Select(r => r.CreatedAt).FirstAsync(ct);
             deleted += await of.Where(r => r.CreatedAt < oldest).ExecuteDeleteAsync(ct);
         }
         if (deleted > 0)

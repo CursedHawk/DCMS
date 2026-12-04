@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using System.Net;
@@ -20,7 +21,8 @@ namespace Dcms.AdminApi.Tenancy;
 public static class InvitationEndpoints
 {
     /// <summary>How long a freshly issued invitation stays acceptable.</summary>
-    private static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
+    // The platform setting (ADR 0043), read at each issue.
+    private static TimeSpan Lifetime(IPlatformSettings settings) => TimeSpan.FromDays(settings.Int(PlatformSettings.InvitationLifetimeDays));
 
     public static IEndpointRouteBuilder MapInvitationEndpoints(this IEndpointRouteBuilder app)
     {
@@ -61,7 +63,7 @@ public static class InvitationEndpoints
         app.MapPost("/api/admin/invitations", async (
             CreateInvitationRequest body, HttpContext http, TenancyDbContext db, ITenantContext tenant,
             CurrentUser me, TenancyPermissionResolver permissions, ITenantLimits limits,
-            IEmailQueue emailQueue, ILoggerFactory loggerFactory, CancellationToken ct) =>
+            IEmailQueue emailQueue, ILoggerFactory loggerFactory, IPlatformSettings settings, CancellationToken ct) =>
         {
             var email = body.Email?.Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(email))
@@ -103,7 +105,7 @@ public static class InvitationEndpoints
                 return Results.BadRequest(new { error = "That address is already a member of this tenant." });
             }
 
-            var (invitation, token) = await IssueAsync(db, tenantId, email, body.RoleIds ?? [], ct);
+            var (invitation, token) = await IssueAsync(db, settings, tenantId, email, body.RoleIds ?? [], ct);
             var link = BuildAcceptLink(http, token);
             await SendAsync(emailQueue, loggerFactory, db, invitation, link, me.Name ?? me.Email, me.Email, ct);
 
@@ -138,7 +140,7 @@ public static class InvitationEndpoints
 
             var token = GenerateToken();
             invitation.TokenHash = HashToken(token);
-            invitation.ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime);
+            invitation.ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime(http.RequestServices.GetRequiredService<IPlatformSettings>()));
             // Resending gives the invitation a fresh deadline, so the "it lapsed" report is
             // owed again. Without this the sweeper, which skips anything already stamped,
             // would never mention this invitation again however many times it was resent.
@@ -324,7 +326,7 @@ public static class InvitationEndpoints
     /// named, so a caller with no ambient tenant (the console) wraps it in its RLS scope.
     /// </summary>
     internal static async Task<(Invitation Invitation, string Token)> IssueAsync(
-        TenancyDbContext db, Guid tenantId, string email, IEnumerable<string> roleIds, CancellationToken ct)
+        TenancyDbContext db, IPlatformSettings settings, Guid tenantId, string email, IEnumerable<string> roleIds, CancellationToken ct)
     {
         var existing = await db.Invitations.IgnoreTenantFilter()
             .Where(i => i.TenantId == tenantId && i.Email == email && i.AcceptedAt == null)
@@ -339,7 +341,7 @@ public static class InvitationEndpoints
             Email = email,
             TokenHash = HashToken(token),
             RoleIdsCsv = string.Join(',', roleIds),
-            ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime),
+            ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime(settings)),
         };
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);

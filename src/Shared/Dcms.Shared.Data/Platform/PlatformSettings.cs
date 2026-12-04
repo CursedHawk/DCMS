@@ -41,6 +41,12 @@ public sealed class PlatformSetting
 public static class PlatformSettings
 {
     public const string DeletionGraceDays = "tenants.deletionGraceDays";
+    public const string InvitationLifetimeDays = "invitations.lifetimeDays";
+    public const string AuditRetentionDays = "retention.auditDays";
+    public const string JobsRetentionDays = "retention.jobsDays";
+    public const string NotificationsRetentionDays = "retention.notificationsDays";
+    public const string AiConversationRetentionDays = "retention.aiConversationDays";
+    public const string IdeRunRetentionDays = "retention.ideRunDays";
     public const string SignupMode = "signup.mode";
     public const string SignupAllowedDomains = "signup.allowedDomains";
     public const string SignupRequireEmailConfirmation = "signup.requireEmailConfirmation";
@@ -79,6 +85,25 @@ public static class PlatformSettings
         new(DeletionGraceDays, "Workspaces", "Deletion grace period",
             "Days a deleted workspace stays suspended, and can be restored, before it is purged.",
             SettingKind.Int, 30L, Min: 1, Max: 365),
+        new(InvitationLifetimeDays, "Workspaces", "Invitation lifetime",
+            "Days an invitation link works; resending starts it again.",
+            SettingKind.Int, 7L, Min: 1, Max: 90),
+
+        new(AuditRetentionDays, "Retention", "Audit log",
+            "Days audit records are kept. Removed a whole month at a time, once every record of it is past this.",
+            SettingKind.Int, 400L, Min: 90, Max: 3650),
+        new(JobsRetentionDays, "Retention", "Finished jobs",
+            "Days a finished background job stays in the jobs list.",
+            SettingKind.Int, 30L, Min: 1, Max: 365),
+        new(NotificationsRetentionDays, "Retention", "Read notifications",
+            "Days a read or dismissed notification is kept.",
+            SettingKind.Int, 90L, Min: 1, Max: 3650),
+        new(AiConversationRetentionDays, "Retention", "AI conversations",
+            "Days an assistant conversation is kept after its last message.",
+            SettingKind.Int, 180L, Min: 1, Max: 3650),
+        new(IdeRunRetentionDays, "Retention", "IDE agent runs",
+            "Days an IDE agent run is kept after its last message.",
+            SettingKind.Int, 45L, Min: 1, Max: 3650),
 
         new(SignupMode, "Who may join", "Sign-up",
             "Who may create a platform account: anyone (open), only an address a workspace has invited (invite), or no one (closed). Existing accounts are not affected.",

@@ -91,6 +91,7 @@ public static class JobsWorkerServices
     public static IServiceCollection AddSweeps(this IServiceCollection services, IConfiguration configuration)
     {
         // Seals finished months, keeps partitions ahead of the writer, applies retention.
+        services.AddScoped<Dcms.Shared.Data.Audit.AuditRetention>();
         services.AddRecurringJob<AuditMaintenanceWorker>("audit.maintenance", TimeSpan.FromHours(1), "jobs.kinds.auditMaintenance.title");
         // analytics.events has no other retention: the daily rollups hold the aggregate.
         services.AddRecurringJob<AnalyticsRetentionWorker>("analytics.retention", TimeSpan.FromHours(6), "jobs.kinds.analyticsRetention.title");

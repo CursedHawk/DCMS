@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Jobs;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Propagation;
@@ -62,6 +63,21 @@ public sealed class AnalyticsRetentionWorker(
     /// </summary>
     private const int MaxBatchesPerPass = 20;
 
+    // rls: RlsScope.Platform, every tenant's overrides.
+    private const string ShortestSql = """
+        SELECT MIN((t."Limits" ->> {0})::int) AS "Value" FROM tenancy.tenants t WHERE jsonb_exists(t."Limits", {0})
+        """;
+
+    // rls: RlsScope.Platform, every tenant's events, each against its own workspace's days.
+    private const string DeleteSql = """
+        DELETE FROM analytics.events WHERE "Id" IN (
+            SELECT e."Id" FROM analytics.events e
+            LEFT JOIN tenancy.tenants t ON t."Id" = e."TenantId"
+            WHERE e."OccurredAt" < {0}
+              AND e."OccurredAt" < now() - make_interval(days => COALESCE((t."Limits" ->> {1})::int, {2}))
+            ORDER BY e."Id" LIMIT {3})
+        """;
+
     /// <summary>One pass, as a recurring ledger job (ADR 0036): scheduled in JobsWorkerServices.</summary>
     public async Task<object?> RunAsync(RecurringTick tick, IJobContext context)
     {
@@ -73,17 +89,6 @@ public sealed class AnalyticsRetentionWorker(
     {
     // Retention is cross-tenant by nature (ADR 0015).
     using var rls = RlsScope.Platform();
-        var days = configuration.GetValue("Analytics:RetentionDays", 90);
-        if (days <= 0)
-        {
-            // An explicit opt-out, for an installation that has a reason to keep everything.
-            // Logged once per pass so that "why is the events table enormous" has an answer.
-            logger.LogInformation("Analytics retention is disabled (Analytics:RetentionDays <= 0).");
-            return;
-        }
-
-        var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
-
         var connectionString = configuration.GetConnectionString("Postgres");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -112,17 +117,17 @@ public sealed class AnalyticsRetentionWorker(
         // One record for the pass instead of one per batch. See the class remarks.
         using var bulkSuppressed = auditScope.SuppressBulkCapture();
 
+        // Each workspace keeps its own number of days (ADR 0043, a per-tenant limit). Rows newer
+        // than the shortest of them can be nobody's to delete, which keeps the scan on the index.
+        var days = (int)TenantLimits.Get(TenantLimits.AnalyticsRetentionDays).Default!.Value;
+        var shortest = (await db.Database.SqlQueryRaw<int?>(ShortestSql, TenantLimits.AnalyticsRetentionDays).ToListAsync(ct))
+            .FirstOrDefault() is { } least && least < days ? least : days;
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-shortest);
+
         var total = 0;
         for (var batch = 0; batch < MaxBatchesPerPass && !ct.IsCancellationRequested; batch++)
         {
-            // IgnoreQueryFilters because retention is cross-tenant by nature and this worker
-            // has no ambient tenant — the same reason the site builder ignores them.
-            var deleted = await db.Events
-                .IgnoreTenantFilter()
-                .Where(e => e.OccurredAt < cutoff)
-                .OrderBy(e => e.Id)
-                .Take(BatchSize)
-                .ExecuteDeleteAsync(ct);
+            var deleted = await db.Database.ExecuteSqlRawAsync(DeleteSql, [cutoff, TenantLimits.AnalyticsRetentionDays, days, BatchSize], ct);
 
             total += deleted;
             if (deleted < BatchSize)
@@ -144,7 +149,7 @@ public sealed class AnalyticsRetentionWorker(
             await recorder.FlushAsync(ct);
 
             logger.LogInformation(
-                "Analytics retention removed {Rows} raw event(s) older than {Days} days. Daily rollups are unaffected and are kept indefinitely.",
+                "Analytics retention removed {Rows} raw event(s) past their workspace's retention (default {Days} days). Daily rollups are unaffected and are kept indefinitely.",
                 total,
                 days);
         }

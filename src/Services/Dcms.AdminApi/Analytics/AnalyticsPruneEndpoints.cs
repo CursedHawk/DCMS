@@ -12,7 +12,7 @@ namespace Dcms.AdminApi.Analytics;
 /// <summary>
 /// On-demand pruning of raw analytics events, for the platform console.
 ///
-/// <para><c>AnalyticsRetentionWorker</c> already trims past <c>Analytics:RetentionDays</c> (90)
+/// <para><c>AnalyticsRetentionWorker</c> already trims past each workspace's <c>retention.analyticsDays</c> limit (90)
 /// on a timer. This is the same delete with a cutoff an operator chooses, for the case the
 /// worker does not cover: the disk is filling now and ninety days of visitor events is the
 /// biggest thing on it.</para>

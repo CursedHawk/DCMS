@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using System.Security.Cryptography;
 using System.Text;
 using Dcms.Shared.Audit;
@@ -336,10 +337,20 @@ public sealed class AuditSealingTests : IAsyncLifetime
 
     private AuditGapDetector Detector() => new(_db, NullLogger<AuditGapDetector>.Instance);
 
+    /// <summary>Retention of any length, below the console's floor too: a day lets a test drop last month.</summary>
+    private sealed class Retention(int days) : IPlatformSettings
+    {
+        private readonly PlatformSettingsSnapshot _defaults = new();
+        public long Int(string key) => key == PlatformSettings.AuditRetentionDays ? days : _defaults.Int(key);
+        public bool Bool(string key) => _defaults.Bool(key);
+        public string Text(string key) => _defaults.Text(key);
+        public IReadOnlyList<string> List(string key) => _defaults.List(key);
+    }
+
     private AuditRetention RetentionFor(int retentionDays, AuditDbContext? db = null) => new(
         db ?? _db,
         db is null ? _sealer : new AuditChainSealer(db, new AuditChainVerifier(db, _keys, new AuditMetrics(new TestMeterFactory())), _keys, NullLogger<AuditChainSealer>.Instance),
-        new AuditOptions { RetentionDays = retentionDays },
+        new Retention(retentionDays),
         new NullRecorder(),
         NullLogger<AuditRetention>.Instance);
 

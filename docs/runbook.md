@@ -578,7 +578,7 @@ and to the hub as `access_token`.
   `PartitionDroppedAt` is stamped on the anchor when its rows go, so a gap in the
   months is visible as a gap rather than as an absence.
 
-- **Retention is `Audit:RetentionDays`, default 400.** Rows are removed only by
+- **Retention is the platform setting `retention.auditDays` (console → Settings), default 400.** Rows are removed only by
   `ALTER TABLE … DETACH PARTITION` followed by `DROP TABLE`. The drop is itself
   recorded as `audit.partition.dropped`.
 
@@ -696,7 +696,7 @@ that translate already-published events, so most producers were untouched. See
   the ones already out there.
 
 - **Retention** is 90 days after a notification is read or dismissed
-  (`Notifications:RetentionDays`), swept daily under an advisory lock so one replica
+  (the platform setting `retention.notificationsDays`), swept daily under an advisory lock so one replica
   does the work. Unread notifications are never swept.
 
 ## Retired JetStream durables

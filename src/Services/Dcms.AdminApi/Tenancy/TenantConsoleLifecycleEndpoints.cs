@@ -35,7 +35,7 @@ public static class TenantConsoleLifecycleEndpoints
         app.MapPost("/api/admin/platform/tenants", async (
             CreateRequest body, ConsoleCaller console, TenancyDbContext db, TenantProvisioning provisioning,
             IAuditRecorder audit, IEmailQueue emailQueue, IConfiguration configuration, ILoggerFactory loggers,
-            CancellationToken ct) =>
+            IPlatformSettings settings, CancellationToken ct) =>
         {
             if (!console.Allowed) return Results.Forbid();
             var slug = body.Slug?.Trim().ToLowerInvariant();
@@ -62,7 +62,7 @@ public static class TenantConsoleLifecycleEndpoints
             var ownerRole = await db.TenantRoles.IgnoreTenantFilter()
                 .Where(r => r.TenantId == tenantId && r.IsSystem && r.Name == TenantProvisioning.OwnerRole)
                 .Select(r => r.Id).FirstAsync(ct);
-            var (invitation, token) = await InvitationEndpoints.IssueAsync(db, tenantId, email, [ownerRole.ToString()], ct);
+            var (invitation, token) = await InvitationEndpoints.IssueAsync(db, settings, tenantId, email, [ownerRole.ToString()], ct);
             var link = InvitationEndpoints.AcceptLink(configuration["Admin:PublicUrl"] ?? "http://localhost:5173", token);
             await InvitationEndpoints.SendAsync(emailQueue, loggers, db, invitation, link, null, null, ct);
 

@@ -43,7 +43,7 @@ public static class AuditDataServiceCollectionExtensions
         services.AddScoped<AuditChainAppender>();
         services.AddScoped<AuditChainVerifier>();
         services.AddScoped<AuditChainSealer>();
-        services.AddScoped<AuditRetention>();
+        // AuditRetention is registered by jobs-worker alone: it reads the platform's settings (ADR 0043).
         services.AddScoped<AuditGapDetector>();
 
         // Replace the logging floor registered by AddDcmsAudit: from here the durable outbox

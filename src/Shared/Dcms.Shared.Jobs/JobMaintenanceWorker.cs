@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Propagation;
 using Dcms.Shared.Data;
@@ -24,12 +25,13 @@ namespace Dcms.Shared.Jobs;
 ///   <item><b>Silence.</b> A job on another queue (media, sites, flows) that has said nothing for
 ///   hours lost its worker mid-run with no one to report it. It is failed as stale rather than
 ///   left spinning in every viewer's progress ring forever.</item>
-///   <item><b>Retention.</b> Finished jobs are deleted after <c>Jobs:RetentionDays</c> (30).</item>
+///   <item><b>Retention.</b> Finished jobs are deleted after the platform setting <c>retention.jobsDays</c> (30).</item>
 /// </list>
 /// </summary>
 public sealed class JobMaintenanceWorker(
     IServiceProvider services,
     IConfiguration configuration,
+    IPlatformSettings settings,
     ILogger<JobMaintenanceWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
@@ -38,7 +40,8 @@ public sealed class JobMaintenanceWorker(
     private const int Batch = 200;
 
     private readonly TimeSpan _staleAfter = TimeSpan.FromMinutes(configuration.GetValue("Jobs:StaleAfterMinutes", 180));
-    private readonly int _retentionDays = configuration.GetValue("Jobs:RetentionDays", 30);
+    // Read per pass (ADR 0043).
+    private int RetentionDays => (int)settings.Int(PlatformSettings.JobsRetentionDays);
     private DateTimeOffset _lastRetention = DateTimeOffset.MinValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -154,7 +157,7 @@ public sealed class JobMaintenanceWorker(
 
     private async Task RetireAsync(JobsDbContext db, IServiceProvider sp, CancellationToken ct)
     {
-        var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromDays(_retentionDays);
+        var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromDays(RetentionDays);
 
         // One audit record for the pass, as NotificationRetentionWorker does: a set-based delete
         // has no before-image to diff, and a record per row would bury what policy removed.
@@ -177,9 +180,9 @@ public sealed class JobMaintenanceWorker(
             recorder.Record(AuditActions.JobsPruned)
                 .Platform()
                 .As(AuditCategory.TenantState)
-                .For("jobs", "jobs", $"background jobs finished over {_retentionDays} days ago")
+                .For("jobs", "jobs", $"background jobs finished over {RetentionDays} days ago")
                 .With("cutoff", cutoff.ToString("O"))
-                .With("retentionDays", _retentionDays)
+                .With("retentionDays", RetentionDays)
                 .With("jobsDeleted", deleted);
             await recorder.FlushAsync(ct);
         }

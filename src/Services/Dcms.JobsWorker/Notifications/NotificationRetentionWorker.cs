@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Jobs;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Propagation;
@@ -26,9 +27,11 @@ namespace Dcms.AdminApi.Notifications;
 public sealed class NotificationRetentionWorker(
     IServiceProvider services,
     IConfiguration configuration,
+    IPlatformSettings settings,
     ILogger<NotificationRetentionWorker> logger) : IJobHandler<RecurringTick>
 {
-    private readonly int _retentionDays = configuration.GetValue("Notifications:RetentionDays", 90);
+    // Read per pass (ADR 0043).
+    private int RetentionDays => (int)settings.Int(PlatformSettings.NotificationsRetentionDays);
 
     /// <summary>One pass, as a recurring ledger job (ADR 0036): scheduled in JobsWorkerServices.</summary>
     public async Task<object?> RunAsync(RecurringTick tick, IJobContext context)
@@ -69,7 +72,7 @@ public sealed class NotificationRetentionWorker(
         // One record for the pass instead of one per statement. See the class remarks.
         using var bulkSuppressed = auditScope.SuppressBulkCapture();
 
-        var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromDays(_retentionDays);
+        var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromDays(RetentionDays);
 
         // IgnoreQueryFilters because retention is cross-tenant by nature and this worker has
         // no ambient tenant -- the filter would match nothing at all.
@@ -90,9 +93,9 @@ public sealed class NotificationRetentionWorker(
         recorder.Record(AuditActions.NotificationsPruned)
             .Platform()
             .As(AuditCategory.TenantState)
-            .For("notifications", "recipients", $"notifications read or dismissed over {_retentionDays} days ago")
+            .For("notifications", "recipients", $"notifications read or dismissed over {RetentionDays} days ago")
             .With("cutoff", cutoff.ToString("O"))
-            .With("retentionDays", _retentionDays)
+            .With("retentionDays", RetentionDays)
             .With("recipientRowsDeleted", recipients)
             .With("notificationsDeleted", orphans);
 

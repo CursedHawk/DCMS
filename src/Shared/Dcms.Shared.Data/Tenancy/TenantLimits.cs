@@ -41,6 +41,10 @@ public static class TenantLimits
     public const string WebSocketConnections = "messaging.webSocketConnections";
     public const string DataPublicWritesPerHour = "data.publicWritesPerHour";
 
+    public const string AnalyticsRetentionDays = "retention.analyticsDays";
+    public const string FunctionRunRetentionDays = "retention.functionRunDays";
+    public const string FunctionHttpRunsKept = "retention.functionHttpRunsKept";
+
     public static readonly IReadOnlyList<LimitDefinition> All =
     [
         new(AiTokensPerDay, "AI usage", "Tokens per day", "AI tokens the whole workspace may use in a day, every person and agent together.", "tokens", 5_000_000, 0, 1_000_000_000),
@@ -67,6 +71,10 @@ public static class TenantLimits
         new(EmailsPerHour, "Messaging", "Emails per hour", "Emails each app may send in an hour.", "per hour", 1_000, 0, 100_000),
         new(WebSocketConnections, "Messaging", "Live connections", "Open WebSocket connections, per server.", "connections", 2_000, 0, 100_000),
         new(DataPublicWritesPerHour, "Messaging", "Public form writes per hour", "Records the public may write to a Dynamic Apps table, per address per hour.", "per hour", 120, 1, 100_000),
+
+        new(AnalyticsRetentionDays, "Retention", "Analytics events kept", "Raw page-view events are deleted after this; daily totals are kept.", "days", 90, 1, 3_650),
+        new(FunctionRunRetentionDays, "Retention", "Function runs kept", "Finished function runs are deleted after this.", "days", 30, 1, 365),
+        new(FunctionHttpRunsKept, "Retention", "Successful HTTP runs kept", "Per function, the newest successful HTTP runs kept; older ones are deleted.", "runs", 1_000, 10, 100_000),
     ];
 
     private static readonly Dictionary<string, LimitDefinition> ByKey = All.ToDictionary(l => l.Key, StringComparer.Ordinal);

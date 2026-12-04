@@ -15,9 +15,6 @@ public sealed class AuditOptions
     /// </summary>
     public string? ChainKey { get; set; }
 
-    /// <summary>Records are kept this long before their partition is dropped.</summary>
-    public int RetentionDays { get; set; } = 400;
-
     // There is deliberately no "Enabled" switch. Recording is not a feature to be turned off:
     // an environment where it can be disabled is an environment where someone will disable it
     // and forget. The test suite runs with audit on, which is the point — it exercises the

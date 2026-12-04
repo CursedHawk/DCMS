@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Jobs;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Propagation;
@@ -33,11 +34,13 @@ namespace Dcms.AdminApi.Ai;
 public sealed class AiConversationRetentionWorker(
     IServiceProvider services,
     IConfiguration configuration,
+    IPlatformSettings settings,
     ILogger<AiConversationRetentionWorker> logger) : IJobHandler<RecurringTick>
 {
-    private readonly int _consoleDays = configuration.GetValue("Ai:ConversationRetentionDays", 180);
+    // Read per pass, so a change in the console's settings (ADR 0043) applies from the next one.
+    private int ConsoleDays => (int)settings.Int(PlatformSettings.AiConversationRetentionDays);
 
-    private readonly int _ideDays = configuration.GetValue("Ai:IdeRunRetentionDays", 45);
+    private int IdeDays => (int)settings.Int(PlatformSettings.IdeRunRetentionDays);
 
     /// <summary>One pass, as a recurring ledger job (ADR 0036): scheduled in JobsWorkerServices.</summary>
     public async Task<object?> RunAsync(RecurringTick tick, IJobContext context)
@@ -75,8 +78,8 @@ public sealed class AiConversationRetentionWorker(
         using var bulkSuppressed = auditScope.SuppressBulkCapture();
 
         var now = DateTimeOffset.UtcNow;
-        var consoleCutoff = now - TimeSpan.FromDays(_consoleDays);
-        var ideCutoff = now - TimeSpan.FromDays(_ideDays);
+        var consoleCutoff = now - TimeSpan.FromDays(ConsoleDays);
+        var ideCutoff = now - TimeSpan.FromDays(IdeDays);
 
         // Messages and runs go with their conversation on the database's cascade, so this is
         // one statement rather than three — and cannot leave an orphan behind if it is
@@ -99,8 +102,8 @@ public sealed class AiConversationRetentionWorker(
             .For("ai", "conversations", "private conversations untouched beyond their retention window")
             .With("consoleCutoff", consoleCutoff.ToString("O"))
             .With("ideCutoff", ideCutoff.ToString("O"))
-            .With("consoleRetentionDays", _consoleDays)
-            .With("ideRetentionDays", _ideDays)
+            .With("consoleRetentionDays", ConsoleDays)
+            .With("ideRetentionDays", IdeDays)
             .With("conversationsDeleted", deleted);
 
         await recorder.FlushAsync(ct);
