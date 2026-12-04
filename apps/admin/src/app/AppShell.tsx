@@ -9,6 +9,7 @@ import {
   CenteredSpinner,
   ConfirmProvider,
   PermissionProvider,
+  PlatformNoticeBand,
   TourOverlay,
   TourProvider,
   useHubRevalidation,
@@ -21,7 +22,7 @@ import { AssistantSessionProvider } from '../features/assistant/session';
 import { setAgentPermissions } from '../features/agent/hostStore';
 import { LIVE_KEYS } from '../features/notifications/liveMap';
 import { NOTIFICATION_HUB, useNotificationHub } from '../features/notifications/useNotificationHub';
-import { useMyPermissions } from '../lib/permissions';
+import { useMyPermissions, usePlatformNotice } from '../lib/permissions';
 import { login, register } from '../auth';
 import { useAuth } from '../useAuth';
 import { CommandPalette } from './CommandPalette';
@@ -33,6 +34,7 @@ export function AppShell() {
   const { t } = useTranslation();
   const { user, loading } = useAuth();
   const me = useMyPermissions(!!user);
+  const notice = usePlatformNotice(!!user);
   const [collapsed, toggleCollapse] = useSidebarCollapse();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -81,6 +83,7 @@ export function AppShell() {
           >
             {focus ? (
               <main className="relative h-dvh overflow-y-auto">
+                <PlatformNoticeBand notice={notice.data} />
                 <Suspense fallback={<CenteredSpinner />}>
                   <Outlet />
                 </Suspense>
@@ -89,6 +92,7 @@ export function AppShell() {
               <AppFrame
                 navLabel={t('nav.sections')}
                 menuLabel={t('nav.openMenu')}
+                banner={<PlatformNoticeBand notice={notice.data} />}
                 drawerOpen={drawerOpen}
                 onDrawerOpenChange={setDrawerOpen}
                 sidebar={({ inDrawer }) => (

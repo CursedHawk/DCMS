@@ -1,6 +1,6 @@
 import { Outlet } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
-import { AppFrame, Button, CenteredSpinner, PermissionProvider, useHubRevalidation } from '@dcms/ui';
+import { AppFrame, Button, CenteredSpinner, PermissionProvider, PlatformNoticeBand, useHubRevalidation } from '@dcms/ui';
 import { login, logout } from '../auth';
 import { useAuth } from '../useAuth';
 import { can, Perm, useMe } from '../lib/permissions';
@@ -44,7 +44,7 @@ export function AppShell() {
         navLabel="Platform sections"
         drawerOpen={drawerOpen}
         onDrawerOpenChange={setDrawerOpen}
-        banner={<EnvironmentBand />}
+        banner={<><EnvironmentBand /><PlatformNoticeBand notice={me.data?.notice} /></>}
         sidebar={({ inDrawer }) => (
           <Sidebar
             me={me.data}

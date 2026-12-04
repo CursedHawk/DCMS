@@ -57,6 +57,11 @@ public static class PlatformSettings
     public const string DefaultAiPlatformKey = "features.default.aiPlatformKey";
     public const string AiDefaultModel = "ai.defaultModel";
     public const string AiProviderKinds = "ai.providerKinds";
+    public const string NoticeMessage = "notice.message";
+    public const string NoticeLevel = "notice.level";
+    public const string NoticeTenants = "notice.tenants";
+    public const string MaintenanceEnabled = "maintenance.enabled";
+    public const string MaintenanceMessage = "maintenance.message";
 
     /// <summary>The AI provider kinds a workspace may use (Inherit is not one: it means "the platform's").</summary>
     public static readonly string[] AiKinds = ["Anthropic", "OpenAi", "Ollama", "LmStudio"];
@@ -128,6 +133,22 @@ public static class PlatformSettings
         new(AiProviderKinds, "AI", "Provider kinds",
             "The kinds of AI provider a workspace may configure and use.",
             SettingKind.List, AiKinds, Options: AiKinds),
+
+        new(NoticeMessage, "Announcements", "Announcement",
+            "A line shown across the top of the admin and the platform console. Empty: none.",
+            SettingKind.Text, "", Max: 500),
+        new(NoticeLevel, "Announcements", "How loud",
+            "How the announcement is shown.",
+            SettingKind.Enum, "info", Options: ["info", "warning", "critical"]),
+        new(NoticeTenants, "Announcements", "Only for workspaces",
+            "Workspace slugs that see the announcement in the admin. Empty: every workspace. The console always shows it.",
+            SettingKind.List, Array.Empty<string>(), Max: 500),
+        new(MaintenanceEnabled, "Maintenance", "Maintenance mode",
+            "Refuses every change made through the platform, except to the platform console and to signing in; everything still reads, and background work goes on.",
+            SettingKind.Bool, false),
+        new(MaintenanceMessage, "Maintenance", "Maintenance message",
+            "What a refused change, and the banner, say.",
+            SettingKind.Text, "The platform is under maintenance: changes cannot be saved for now.", Max: 500),
     ];
 
     private static readonly Dictionary<string, SettingDefinition> ByKey = All.ToDictionary(s => s.Key, StringComparer.Ordinal);
@@ -234,4 +255,22 @@ public sealed class PlatformSettingsSnapshot : IPlatformSettings
 
     public IReadOnlyList<string> List(string key) =>
         [.. Value(key, SettingKind.List).EnumerateArray().Select(e => e.GetString()!)];
+}
+
+/// <summary>What a banner shows (ADR 0043): the announcement where it applies, and maintenance mode.</summary>
+public sealed record PlatformNotice(string? Message, string Level, bool Maintenance, string MaintenanceMessage)
+{
+    /// <param name="tenantSlug">The workspace being looked at; null in the platform console, which sees every announcement.</param>
+    public static PlatformNotice? For(IPlatformSettings settings, string? tenantSlug, bool console = false)
+    {
+        var message = settings.Text(PlatformSettings.NoticeMessage);
+        var tenants = settings.List(PlatformSettings.NoticeTenants);
+        var shown = message.Length > 0
+                    && (console || tenants.Count == 0 || (tenantSlug is not null && tenants.Contains(tenantSlug, StringComparer.OrdinalIgnoreCase)));
+        var maintenance = settings.Bool(PlatformSettings.MaintenanceEnabled);
+        return shown || maintenance
+            ? new PlatformNotice(shown ? message : null, settings.Text(PlatformSettings.NoticeLevel), maintenance,
+                settings.Text(PlatformSettings.MaintenanceMessage))
+            : null;
+    }
 }

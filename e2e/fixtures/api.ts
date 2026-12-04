@@ -194,6 +194,7 @@ export function adminApi(
   // but it reads as the shell first and then one block per feature.
   api
     .on('GET', '/api/admin/me/permissions', me)
+    .on('GET', '/api/admin/platform/notice', null)
     .on('GET', '/api/admin/me/tenants', [data.TENANT, data.OTHER_TENANT])
     .on('GET', '/api/admin/navigation', data.NAVIGATION)
     .on('GET', '/api/admin/plugin-ui', data.PLUGIN_UI)

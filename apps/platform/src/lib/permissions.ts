@@ -1,3 +1,4 @@
+import type { PlatformNotice } from '@dcms/ui';
 import { useQuery } from '@tanstack/react-query';
 import { platformApi } from './api';
 
@@ -33,6 +34,8 @@ export interface PlatformMe {
   name: string | null;
   email: string | null;
   isSuperAdmin: boolean;
+  /** The announcement and maintenance mode (ADR 0043); null when neither. */
+  notice?: PlatformNotice | null;
   roles: string[];
   permissions: string[];
 }

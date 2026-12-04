@@ -1,3 +1,4 @@
+using Dcms.Shared.Messaging.Platform;
 using Dcms.Edge;
 using Dcms.Edge.Auth;
 using Dcms.Edge.Certificates;
@@ -37,6 +38,8 @@ builder.Services.AddHostedService<EdgeConfigInvalidator>();
 // of site-host over HTTP rather than read from tenancy here, deliberately: this is the most
 // exposed process on the platform and it should hold the narrowest access on it.
 builder.Services.AddDcmsEdgeData(builder.Configuration);
+// Maintenance mode (ADR 0043); dcms_edge may read platform.settings.
+builder.Services.AddDcmsPlatformSettings(builder.Configuration);
 builder.Services.AddDcmsCaching(builder.Configuration);
 builder.Services.AddDcmsVaultTransit();
 builder.Services.AddMemoryCache();
@@ -178,6 +181,8 @@ app.MapDcmsDefaultEndpoints();
 // that matter most.
 app.UseAuthentication();
 app.UseAuthorization();
+// After authentication, so a SuperAdmin is recognized; before anything that would act on the request.
+app.UseMaintenanceMode();
 
 // After authorization, so a refused request is refused before it is counted, and a signed-in
 // operator is not throttled out of the console by an anonymous flood from the same NAT.

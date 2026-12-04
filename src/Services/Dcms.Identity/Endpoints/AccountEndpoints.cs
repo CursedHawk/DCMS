@@ -372,7 +372,8 @@ public static class AccountEndpoints
             string? returnUrl, CancellationToken ct) =>
         {
             var info = await signInManager.GetExternalLoginInfoAsync();
-            if (info is null || !await GoogleEnabledAsync(signInManager))
+            // Coming back from Google proves the scheme exists; only the platform's switch can refuse it here.
+            if (info is null || !settings.Bool(PlatformSettings.GoogleEnabled))
             {
                 return Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }

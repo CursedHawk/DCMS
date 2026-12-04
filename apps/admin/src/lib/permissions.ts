@@ -1,3 +1,4 @@
+import type { PlatformNotice } from '@dcms/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type MyPermissions } from '@dcms/core';
 import { api } from './api';
@@ -36,6 +37,17 @@ export const Perm = {
 /** Per-site git repo permission keys (resource-scoped; mirrors PlatformPermissions). */
 export const repoRead = (siteId: string) => `repo:${siteId}:read`;
 export const repoWrite = (siteId: string) => `repo:${siteId}:write`;
+
+/** The platform's announcement for this workspace, and maintenance mode (ADR 0043); undefined when neither. */
+export function usePlatformNotice(enabled: boolean) {
+  const tenant = getCurrentTenantSlug();
+  return useQuery({
+    queryKey: ['platform-notice', tenant],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () => (await api.get<PlatformNotice | undefined>('/admin/platform/notice')) ?? null,
+  });
+}
 
 export function useMyPermissions(enabled: boolean) {
   // Re-fetch when the tenant changes (permissions are tenant-scoped).

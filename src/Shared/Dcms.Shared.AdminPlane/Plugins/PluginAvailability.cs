@@ -28,13 +28,13 @@ public sealed class PluginAvailability(
             WHERE @tenant::uuid IS NULL OR t."Id" = @tenant::text
         ),
         off AS (
-            UPDATE cms.plugin_instances p SET "Enabled" = false, "DisabledByPlatform" = true, "UpdatedAt" = now()
+            UPDATE plugins.plugin_instances p SET "Enabled" = false, "DisabledByPlatform" = true, "UpdatedAt" = now()
             FROM denied d
             WHERE p."TenantId" = d.tenant_id AND p."Enabled" AND jsonb_exists(d.list, p."PluginId")
             RETURNING p."TenantId", p."EnvironmentId", p."Id", p."PluginId", false AS "Enabled"
         ),
         back AS (
-            UPDATE cms.plugin_instances p SET "Enabled" = true, "DisabledByPlatform" = false, "UpdatedAt" = now()
+            UPDATE plugins.plugin_instances p SET "Enabled" = true, "DisabledByPlatform" = false, "UpdatedAt" = now()
             FROM denied d
             WHERE p."TenantId" = d.tenant_id AND p."DisabledByPlatform" AND NOT jsonb_exists(d.list, p."PluginId")
             RETURNING p."TenantId", p."EnvironmentId", p."Id", p."PluginId", true AS "Enabled"

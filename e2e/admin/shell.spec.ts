@@ -192,3 +192,15 @@ test('a list that failed to load says so and offers a retry, instead of looking 
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('Acme shop')).toBeVisible();
 });
+
+test('the platform’s announcement and maintenance mode show across the top', async ({ page, api }) => {
+  api.on('GET', '/api/admin/platform/notice', {
+    message: 'Upgrade on Saturday at 22:00.',
+    level: 'warning',
+    maintenance: true,
+    maintenanceMessage: 'Changes cannot be saved for now.',
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert').filter({ hasText: 'Upgrade on Saturday at 22:00.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Changes cannot be saved for now.' })).toBeVisible();
+});

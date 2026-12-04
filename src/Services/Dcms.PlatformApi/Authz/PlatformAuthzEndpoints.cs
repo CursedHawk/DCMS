@@ -19,7 +19,9 @@ public static class PlatformAuthzEndpoints
         string? Email,
         bool IsSuperAdmin,
         IReadOnlyList<string> Roles,
-        IReadOnlyList<string> Permissions);
+        IReadOnlyList<string> Permissions,
+        // The announcement and maintenance mode (ADR 0043), for the console's banner; null when neither.
+        PlatformNotice? Notice = null);
 
     public sealed record RolePermissionsResponse(string RoleName, IReadOnlyList<string> Permissions);
 
@@ -37,6 +39,7 @@ public static class PlatformAuthzEndpoints
         group.MapGet("/me", async (
             ClaimsPrincipal user,
             IPlatformPermissionResolver resolver,
+            IPlatformSettings settings,
             CancellationToken ct) =>
         {
             var roles = user.FindAll("role").Select(c => c.Value).Distinct().ToArray();
@@ -55,7 +58,8 @@ public static class PlatformAuthzEndpoints
                 user.FindFirst("email")?.Value,
                 isSuperAdmin,
                 roles,
-                permissions));
+                permissions,
+                PlatformNotice.For(settings, tenantSlug: null, console: true)));
         })
         .RequireAuthorization()
         .WithName("PlatformMe");

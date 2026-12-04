@@ -8,3 +8,4 @@ export * from './nav';
 export * from './NotificationBell';
 export * from './JobsIndicator';
 export * from './JobDetails';
+export * from './PlatformNoticeBand';

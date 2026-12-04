@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.AdminApi.Notifications;
 using Dcms.Shared.Data.Notifications;
 using Dcms.Shared.Audit;
@@ -63,6 +64,15 @@ public static class TenancyEndpoints
             return Results.Ok(new { isSuperAdmin = false, permissions });
         }).RequireAuthorization().AllowNonMemberTenant(AllowNonMemberTenantAttribute.SelfScoped)
           .Cli("me.permissions", "Your permissions in this workspace and environment.", CliRisk.Read);
+
+        // The platform's announcement for the workspace being looked at, and maintenance mode
+        // (ADR 0043), for the admin's banner. Any signed-in person; 204 when there is nothing.
+        app.MapGet("/api/admin/platform/notice", (ITenantContext tenant, IPlatformSettings settings) =>
+            PlatformNotice.For(settings, tenant.TenantSlug) is { } notice
+                ? Results.Ok(notice)
+                : Results.NoContent())
+            .RequireAuthorization().AllowNonMemberTenant(AllowNonMemberTenantAttribute.SelfScoped)
+            .NotForCli("The admin's banner: the platform's own announcement, not a workspace operation.");
 
         // ---- Tenant provisioning (platform SuperAdmin only) ----
         app.MapPost("/api/admin/tenants", async (

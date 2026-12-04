@@ -57,7 +57,7 @@ public class PluginAvailabilityTests(ContentFlowFixture fixture)
     {
         await using var conn = new NpgsqlConnection(fixture.PostgresConnectionString);
         await conn.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("""SELECT "Enabled", "DisabledByPlatform" FROM cms.plugin_instances WHERE "Id" = @id""", conn);
+        await using var cmd = new NpgsqlCommand("""SELECT "Enabled", "DisabledByPlatform" FROM plugins.plugin_instances WHERE "Id" = @id""", conn);
         cmd.Parameters.AddWithValue("id", instance);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         await r.ReadAsync(ct);
