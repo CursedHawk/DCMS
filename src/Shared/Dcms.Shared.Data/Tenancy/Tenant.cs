@@ -36,6 +36,9 @@ public sealed class Tenant : ITenantInfo
     /// </summary>
     public DateTimeOffset? DeletionScheduledAt { get; set; }
 
+    /// <summary>The workspace's feature overrides (ADR 0043) as jsonb, <c>{ "key": value }</c>; absent keys are the platform's defaults.</summary>
+    public string? FeaturesJson { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

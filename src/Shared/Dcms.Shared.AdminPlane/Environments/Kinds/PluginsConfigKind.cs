@@ -39,7 +39,9 @@ public sealed class PluginsConfigKind(
             .Where(p => p.TenantId == tenantId)
             .ToListAsync(ct);
         return instances.Select(p => new EnvironmentConfigItem(p.Slug, JsonSerializer.SerializeToElement(new Value(
-                p.PluginId, p.Name, p.Description, JsonNode.Parse(p.ConfigJson), p.Enabled, p.AiToolsEnabled)))
+                // What the workspace wants: one the platform switched off (ADR 0043) is copied as on,
+                // and the platform's pass switches it off where it is applied, to come back with it.
+                p.PluginId, p.Name, p.Description, JsonNode.Parse(p.ConfigJson), p.Enabled || p.DisabledByPlatform, p.AiToolsEnabled)))
             {
                 Label = p.Name,
             })

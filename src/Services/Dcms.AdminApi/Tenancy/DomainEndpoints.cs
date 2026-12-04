@@ -69,8 +69,13 @@ public static class DomainEndpoints
           .Cli("domains.list", "The workspace's domains: verification state, the site each serves, which is primary.", CliRisk.Read);
 
         app.MapPost("/api/admin/domains", async (
-            AddDomainRequest body, TenancyDbContext db, ITenantContext tenant, CancellationToken ct) =>
+            AddDomainRequest body, TenancyDbContext db, ITenantContext tenant, ITenantFeatures features, CancellationToken ct) =>
         {
+            // Its own domains only; the addresses the platform provides are /provisioned (ADR 0043).
+            if (!(await features.GetAsync(tenant.TenantId!.Value, ct)).CustomDomains)
+            {
+                return Results.Conflict(new { error = TenantFeatures.Refusal("Adding a domain of your own") });
+            }
             var hostname = body.Hostname.Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(hostname) || !hostname.Contains('.'))
             {

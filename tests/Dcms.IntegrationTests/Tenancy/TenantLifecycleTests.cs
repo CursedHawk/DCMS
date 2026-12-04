@@ -109,6 +109,8 @@ public class TenantLifecycleTests(AdminApiFixture fixture)
             new { slug, ownerEmail = "x@dcms.test" }), ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         var token = Uri.UnescapeDataString(link[(link.IndexOf("token=", StringComparison.Ordinal) + 6)..]);
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations/accept", Guid.NewGuid(), body: new { token }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "the link is for one address; anyone else holding it is refused");
         (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations/accept", owner, body: new { token }), ct))
             .EnsureSuccessStatusCode();
 

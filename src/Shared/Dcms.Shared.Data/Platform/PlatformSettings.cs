@@ -41,12 +41,93 @@ public sealed class PlatformSetting
 public static class PlatformSettings
 {
     public const string DeletionGraceDays = "tenants.deletionGraceDays";
+    public const string SignupMode = "signup.mode";
+    public const string SignupAllowedDomains = "signup.allowedDomains";
+    public const string SignupRequireEmailConfirmation = "signup.requireEmailConfirmation";
+    public const string PasswordMinLength = "auth.passwordMinLength";
+    public const string LockoutAttempts = "auth.lockoutAttempts";
+    public const string LockoutMinutes = "auth.lockoutMinutes";
+    public const string SessionDays = "auth.sessionDays";
+    public const string AccessTokenMinutes = "auth.accessTokenMinutes";
+    public const string RefreshTokenDays = "auth.refreshTokenDays";
+    public const string GoogleEnabled = "auth.googleEnabled";
+    public const string DefaultPluginsDenied = "features.default.pluginsDenied";
+    public const string DefaultRenderModes = "features.default.renderModes";
+    public const string DefaultCustomDomains = "features.default.customDomains";
+    public const string DefaultAiPlatformKey = "features.default.aiPlatformKey";
+    public const string AiDefaultModel = "ai.defaultModel";
+    public const string AiProviderKinds = "ai.providerKinds";
+
+    /// <summary>The AI provider kinds a workspace may use (Inherit is not one: it means "the platform's").</summary>
+    public static readonly string[] AiKinds = ["Anthropic", "OpenAi", "Ollama", "LmStudio"];
+
+    /// <summary>Who may create a platform account (<see cref="SignupMode"/>).</summary>
+    public static class SignupModes
+    {
+        public const string Open = "open";
+        public const string Invite = "invite";
+        public const string Closed = "closed";
+    }
 
     public static readonly IReadOnlyList<SettingDefinition> All =
     [
         new(DeletionGraceDays, "Workspaces", "Deletion grace period",
             "Days a deleted workspace stays suspended, and can be restored, before it is purged.",
             SettingKind.Int, 30L, Min: 1, Max: 365),
+
+        new(SignupMode, "Who may join", "Sign-up",
+            "Who may create a platform account: anyone (open), only an address a workspace has invited (invite), or no one (closed). Existing accounts are not affected.",
+            SettingKind.Enum, SignupModes.Open, Options: [SignupModes.Open, SignupModes.Invite, SignupModes.Closed]),
+        new(SignupAllowedDomains, "Who may join", "Allowed email domains",
+            "With open sign-up, only addresses at these domains may sign up (an invited address always may). Empty: any domain.",
+            SettingKind.List, Array.Empty<string>(), Max: 200),
+        new(SignupRequireEmailConfirmation, "Who may join", "Confirm email address",
+            "New accounts must confirm their address before they can sign in. Always so with invite-only sign-up. Accounts made before this was switched on are not asked.",
+            SettingKind.Bool, false),
+
+        // Platform accounts only: a workspace's site users (realms) keep their own rules.
+        new(PasswordMinLength, "Security", "Shortest password",
+            "Characters a new platform password needs at least. Existing passwords keep working.",
+            SettingKind.Int, 10L, Min: 8, Max: 128),
+        new(LockoutAttempts, "Security", "Failed sign-ins before lockout",
+            "Wrong passwords in a row that lock an account for the lockout period.",
+            SettingKind.Int, 5L, Min: 1, Max: 100),
+        new(LockoutMinutes, "Security", "Lockout period",
+            "Minutes a locked account must wait before trying again.",
+            SettingKind.Int, 5L, Min: 1, Max: 1440),
+        new(SessionDays, "Security", "Sign-in lasts",
+            "Days a browser sign-in lasts before the password is asked again, however active it is.",
+            SettingKind.Int, 14L, Min: 1, Max: 14),
+        new(AccessTokenMinutes, "Security", "Access token lifetime",
+            "Minutes a console or CLI access token is valid; it is renewed silently while the sign-in lasts.",
+            SettingKind.Int, 10L, Min: 1, Max: 60),
+        new(RefreshTokenDays, "Security", "Renewal lifetime",
+            "Days a console or CLI can keep renewing its access without signing in again.",
+            SettingKind.Int, 14L, Min: 1, Max: 14),
+        new(GoogleEnabled, "Security", "Sign in with Google",
+            "Offer Google sign-in, where the platform has Google credentials.",
+            SettingKind.Bool, true),
+
+        // What every workspace has unless the console sets otherwise for it (TenantFeatures).
+        new(DefaultPluginsDenied, "Workspace features", "Plugins not offered",
+            "Plugin ids workspaces may not use. Their existing apps stop working, with their data kept, and work again once allowed.",
+            SettingKind.List, Array.Empty<string>(), Max: 200),
+        new(DefaultRenderModes, "Workspace features", "Site kinds offered",
+            "The kinds of site a workspace may create. Existing sites keep serving.",
+            SettingKind.List, Enum.GetNames<Sites.SiteRenderMode>(), Options: Enum.GetNames<Sites.SiteRenderMode>()),
+        new(DefaultCustomDomains, "Workspace features", "Own domains",
+            "Workspaces may add domains of their own; the addresses the platform provides are always allowed.",
+            SettingKind.Bool, true),
+        new(DefaultAiPlatformKey, "Workspace features", "Platform AI key",
+            "Workspaces without an AI key of their own may use the platform's.",
+            SettingKind.Bool, true),
+
+        new(AiDefaultModel, "AI", "Default model",
+            "The model used where neither a person nor a workspace chose one. Empty: the deployment's default.",
+            SettingKind.Text, "", Max: 200),
+        new(AiProviderKinds, "AI", "Provider kinds",
+            "The kinds of AI provider a workspace may configure and use.",
+            SettingKind.List, AiKinds, Options: AiKinds),
     ];
 
     private static readonly Dictionary<string, SettingDefinition> ByKey = All.ToDictionary(s => s.Key, StringComparer.Ordinal);

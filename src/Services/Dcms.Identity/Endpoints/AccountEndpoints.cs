@@ -1,3 +1,6 @@
+using Dcms.Identity.Data;
+using Dcms.Shared.Data.Platform;
+using Dcms.Identity.Signup;
 using System.Net;
 using System.Security.Claims;
 using Dcms.Identity.Domain;
@@ -41,7 +44,7 @@ public static class AccountEndpoints
         // what the person is already in the middle of.
         app.MapGet("/account/login", async (
             HttpContext http, IAntiforgery antiforgery, BrowserAccounts accounts,
-            SignInManager<DcmsUser> signInManager, string? returnUrl, string? error, string? email, bool? add) =>
+            SignInManager<DcmsUser> signInManager, IPlatformSettings settings, string? returnUrl, string? error, string? email, bool? add) =>
         {
             var csrf = CsrfField(http, antiforgery);
             if (add != true && error is null && string.IsNullOrEmpty(email))
@@ -56,7 +59,8 @@ public static class AccountEndpoints
                     return Results.Content(ChooserPage(returnUrl, list, csrf), "text/html");
                 }
             }
-            return Results.Content(LoginPage(returnUrl, error, await GoogleEnabledAsync(signInManager), csrf, email), "text/html");
+            return Results.Content(LoginPage(returnUrl, error, await GoogleEnabledAsync(signInManager), csrf, email,
+                signupOpen: !SignupGate.Closed(settings), settings), "text/html");
         });
 
         // Sign in as an account this browser already holds a live login for: no password,
@@ -108,6 +112,12 @@ public static class AccountEndpoints
             CancellationToken ct) =>
         {
             var result = await signInManager.PasswordSignInAsync(email, password, isPersistent: false, lockoutOnFailure: true);
+            // Refused before the password is looked at; say why only to someone who knows it.
+            if (result.IsNotAllowed && await userManager.FindByEmailAsync(email) is { } waiting
+                && await userManager.CheckPasswordAsync(waiting, password))
+            {
+                return Results.Redirect($"/account/login?error=unconfirmed&email={Uri.EscapeDataString(email)}&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
+            }
             if (!result.Succeeded)
             {
                 // A lockout is a different story from a wrong password — one is a user who
@@ -164,9 +174,9 @@ public static class AccountEndpoints
         }).WithAudit(AuditActions.LoginSucceeded, category: AuditCategory.Auth);
 
         app.MapGet("/account/register", async (
-            HttpContext http, IAntiforgery antiforgery,
+            HttpContext http, IAntiforgery antiforgery, IPlatformSettings settings,
             SignInManager<DcmsUser> signInManager, string? returnUrl, string? error) =>
-            Results.Content(RegisterPage(returnUrl, error, await GoogleEnabledAsync(signInManager), CsrfField(http, antiforgery)), "text/html"));
+            Results.Content(RegisterPage(returnUrl, error, await GoogleEnabledAsync(signInManager), CsrfField(http, antiforgery), settings), "text/html"));
 
         app.MapPost("/account/register", async (
             HttpContext http, IAntiforgery antiforgery,
@@ -174,6 +184,10 @@ public static class AccountEndpoints
             SignInManager<DcmsUser> signInManager,
             ForgejoUserSync forgejo,
             DcmsMetrics metrics,
+            IPlatformSettings settings,
+            IdentityDbContext db,
+            IEmailQueue emailQueue,
+            ILoggerFactory loggerFactory,
             [FromForm] string email,
             [FromForm] string password,
             [FromForm] string confirmPassword,
@@ -181,9 +195,14 @@ public static class AccountEndpoints
             CancellationToken ct) =>
         {
             var googleEnabled = await GoogleEnabledAsync(signInManager);
+            email = email?.Trim() ?? string.Empty;
+            if (await SignupGate.CheckAsync(settings, db, email, ct) is not SignupRefusal.None and var refused)
+            {
+                return RegisterError(SignupGate.Message(refused, settings), returnUrl, googleEnabled, CsrfField(http, antiforgery), settings);
+            }
             if (password != confirmPassword)
             {
-                return RegisterError("Passwords do not match.", returnUrl, googleEnabled, CsrfField(http, antiforgery));
+                return RegisterError("Passwords do not match.", returnUrl, googleEnabled, CsrfField(http, antiforgery), settings);
             }
 
             var user = new DcmsUser
@@ -191,20 +210,49 @@ public static class AccountEndpoints
                 UserName = email,
                 Email = email,
                 DisplayName = email,
+                EmailConfirmationRequired = SignupGate.ConfirmationRequired(settings),
             };
             var create = await userManager.CreateAsync(user, password);
             if (!create.Succeeded)
             {
-                return RegisterError(FirstError(create), returnUrl, googleEnabled, CsrfField(http, antiforgery));
+                return RegisterError(FirstError(create), returnUrl, googleEnabled, CsrfField(http, antiforgery), settings);
             }
 
             // Mirror the new account into Forgejo with the same login + password.
             await forgejo.EnsureAsync(user, password, ct);
-
-            await signInManager.SignInAsync(user, isPersistent: false);
             metrics.Signup("password");
+
+            if (user.EmailConfirmationRequired)
+            {
+                await SendConfirmationAsync(http, userManager, emailQueue, loggerFactory, user, returnUrl, ct);
+                return Results.Content(ConfirmSentPage(returnUrl, email, CsrfField(http, antiforgery)), "text/html");
+            }
+
             return Results.Redirect(SafeReturnUrl(returnUrl));
         }).WithAudit(AuditActions.AccountRegistered, category: AuditCategory.Auth);
+
+        // Confirming an address (ADR 0043): the emailed link, and a fresh one on request. The
+        // resend answers the same whether or not the address has an account waiting.
+        app.MapGet("/account/confirm-email", async (
+            UserManager<DcmsUser> userManager, string? userId, string? token, string? returnUrl) =>
+        {
+            var user = string.IsNullOrEmpty(userId) ? null : await userManager.FindByIdAsync(userId);
+            var confirmed = user is not null && !string.IsNullOrEmpty(token)
+                && (user.EmailConfirmed || (await userManager.ConfirmEmailAsync(user, token)).Succeeded);
+            return Results.Content(ConfirmedPage(returnUrl, confirmed), "text/html");
+        });
+
+        app.MapPost("/account/confirm-email/resend", async (
+            HttpContext http, IAntiforgery antiforgery, UserManager<DcmsUser> userManager, IEmailQueue emailQueue,
+            ILoggerFactory loggerFactory, [FromForm] string email, [FromForm] string? returnUrl, CancellationToken ct) =>
+        {
+            email = email?.Trim() ?? string.Empty;
+            if (await userManager.FindByEmailAsync(email) is { EmailConfirmationRequired: true, EmailConfirmed: false } user)
+            {
+                await SendConfirmationAsync(http, userManager, emailQueue, loggerFactory, user, returnUrl, ct);
+            }
+            return Results.Content(ConfirmSentPage(returnUrl, email, CsrfField(http, antiforgery)), "text/html");
+        }).WithAudit(AuditActions.EmailConfirmationRequested, category: AuditCategory.Auth);
 
         // Forgot password: enter an email, receive a reset link.
         app.MapGet("/account/forgot-password", (HttpContext http, IAntiforgery antiforgery, string? returnUrl) =>
@@ -305,9 +353,13 @@ public static class AccountEndpoints
         }).WithAudit(AuditActions.PasswordResetCompleted, category: AuditCategory.Auth);
 
         // Google SSO: kick off the challenge, then handle the callback.
-        app.MapGet("/account/external/google", (
+        app.MapGet("/account/external/google", async (
             SignInManager<DcmsUser> signInManager, string? returnUrl) =>
         {
+            if (!await GoogleEnabledAsync(signInManager))
+            {
+                return Results.Redirect($"/account/login?returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
+            }
             var callback = "/account/external/callback?returnUrl=" + Uri.EscapeDataString(returnUrl ?? "/");
             var properties = signInManager.ConfigureExternalAuthenticationProperties(GoogleScheme, callback);
             return Results.Challenge(properties, [GoogleScheme]);
@@ -316,10 +368,11 @@ public static class AccountEndpoints
         app.MapGet("/account/external/callback", async (
             HttpContext http, IAntiforgery antiforgery,
             UserManager<DcmsUser> userManager,
-            SignInManager<DcmsUser> signInManager, string? returnUrl) =>
+            SignInManager<DcmsUser> signInManager, IPlatformSettings settings, IdentityDbContext db,
+            string? returnUrl, CancellationToken ct) =>
         {
             var info = await signInManager.GetExternalLoginInfoAsync();
-            if (info is null)
+            if (info is null || !await GoogleEnabledAsync(signInManager))
             {
                 return Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }
@@ -342,6 +395,12 @@ public static class AccountEndpoints
                     : Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }
 
+            // New user: the platform decides whether there may be one (ADR 0043).
+            if (await SignupGate.CheckAsync(settings, db, email ?? string.Empty, ct) is not SignupRefusal.None and var refused)
+            {
+                return Results.Redirect($"/account/login?error=signup-{refused.ToString().ToLowerInvariant()}&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
+            }
+
             // New user → ask for a username before creating the local account. The
             // external cookie set during the challenge still carries the provider
             // info, so GetExternalLoginInfoAsync works again on the POST below.
@@ -354,6 +413,8 @@ public static class AccountEndpoints
             UserManager<DcmsUser> userManager,
             SignInManager<DcmsUser> signInManager,
             ForgejoUserSync forgejo,
+            IPlatformSettings settings,
+            IdentityDbContext db,
             [FromForm] string username,
             [FromForm] string? returnUrl,
             CancellationToken ct) =>
@@ -366,6 +427,10 @@ public static class AccountEndpoints
 
             var email = info.Principal.FindFirstValue(ClaimTypes.Email);
             username = username?.Trim() ?? string.Empty;
+            if (await SignupGate.CheckAsync(settings, db, email ?? string.Empty, ct) is not SignupRefusal.None and var refused)
+            {
+                return Results.Redirect($"/account/login?error=signup-{refused.ToString().ToLowerInvariant()}&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
+            }
 
             if (string.IsNullOrWhiteSpace(username))
             {
@@ -437,14 +502,67 @@ public static class AccountEndpoints
     private static bool GoogleVerifiedEmail(ExternalLoginInfo info) =>
         string.Equals(info.Principal.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Configured here, and not switched off by the platform (ADR 0043).</summary>
     private static async Task<bool> GoogleEnabledAsync(SignInManager<DcmsUser> signInManager)
     {
+        if (!signInManager.Context.RequestServices.GetRequiredService<IPlatformSettings>().Bool(PlatformSettings.GoogleEnabled)) return false;
         var schemes = await signInManager.GetExternalAuthenticationSchemesAsync();
         return schemes.Any(s => s.Name == GoogleScheme);
     }
 
-    private static IResult RegisterError(string message, string? returnUrl, bool googleEnabled, string csrf) =>
-        Results.Content(RegisterPage(returnUrl, message, googleEnabled, csrf), "text/html");
+    private static IResult RegisterError(string message, string? returnUrl, bool googleEnabled, string csrf, IPlatformSettings settings) =>
+        Results.Content(RegisterPage(returnUrl, message, googleEnabled, csrf, settings), "text/html");
+
+    private static async Task SendConfirmationAsync(
+        HttpContext http, UserManager<DcmsUser> userManager, IEmailQueue emailQueue, ILoggerFactory loggerFactory,
+        DcmsUser user, string? returnUrl, CancellationToken ct)
+    {
+        var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
+        var link = $"{http.Request.Scheme}://{http.Request.Host}/account/confirm-email?userId={user.Id}&token={Uri.EscapeDataString(token)}"
+                   + (string.IsNullOrEmpty(returnUrl) ? "" : "&returnUrl=" + Uri.EscapeDataString(returnUrl));
+        try
+        {
+            await emailQueue.EnqueueAsync(new EmailMessage(
+                Recipients: [user.Email!],
+                Subject: "Confirm your DCMS email address",
+                HtmlBody: $$"""
+                    <div style="font-family:system-ui,sans-serif;color:#0f172a;line-height:1.5">
+                      <h2 style="font-size:1.1rem">Confirm your email address</h2>
+                      <p>Confirm this address to finish creating your DCMS account. If you did not sign up, you can ignore this email.</p>
+                      <p style="margin:1.5rem 0">
+                        <a href="{{Enc(link)}}" style="background:#0f172a;color:#fff;padding:.65rem 1.25rem;border-radius:.375rem;text-decoration:none;display:inline-block">Confirm address</a>
+                      </p>
+                      <p style="font-size:.85rem;color:#475569">Or paste this link into your browser:<br /><a href="{{Enc(link)}}">{{Enc(link)}}</a></p>
+                    </div>
+                    """,
+                Purpose: "email-confirmation"), ct);
+        }
+        catch (Exception ex)
+        {
+            // The page says to look for the mail and offers another; a queue outage is the operator's to see.
+            loggerFactory.CreateLogger("Account").LogError(ex, "Failed to queue an email confirmation.");
+        }
+    }
+
+    private static string ConfirmSentPage(string? returnUrl, string email, string csrf) => Layout("DCMS — Confirm your email", $$"""
+        <form method="post" action="/account/confirm-email/resend">
+          {{csrf}}
+          <h1>Check your email</h1>
+          <p>If {{Enc(email)}} has an account waiting, a link to confirm it is on its way. Follow it, then sign in.</p>
+          <input type="hidden" name="email" value="{{Enc(email)}}" />
+          <input type="hidden" name="returnUrl" value="{{Enc(returnUrl)}}" />
+          <button type="submit">Send the link again</button>
+          <p class="alt"><a href="/account/login{{QueryReturn(returnUrl)}}">Back to sign in</a></p>
+        </form>
+        """);
+
+    private static string ConfirmedPage(string? returnUrl, bool confirmed) => Layout("DCMS — Confirm your email", $$"""
+        <main class="card">
+          <h1>{{(confirmed ? "Email confirmed" : "This link does not work")}}</h1>
+          <p>{{(confirmed ? "Your address is confirmed. You can sign in now." : "It may have expired or been replaced by a newer one. Sign in to have another sent.")}}</p>
+          <p class="alt"><a href="/account/login{{QueryReturn(returnUrl)}}">Sign in</a></p>
+        </main>
+        """);
 
     private static string FirstError(IdentityResult result) =>
         result.Errors.FirstOrDefault()?.Description ?? "Something went wrong. Please try again.";
@@ -466,10 +584,23 @@ public static class AccountEndpoints
             ? returnUrl
             : "/";
 
-    private static string LoginPage(string? returnUrl, string? error, bool googleEnabled, string csrf, string? email = null)
+    private static string LoginPage(
+        string? returnUrl, string? error, bool googleEnabled, string csrf, string? email, bool signupOpen, IPlatformSettings settings)
     {
         var autofocus = string.IsNullOrEmpty(email) ? ("autofocus", "") : ("", "autofocus");
-        var errorBlock = error is null ? string.Empty : ErrorBlock("Invalid email or password.");
+        var errorBlock = error switch
+        {
+            null => string.Empty,
+            "unconfirmed" => ErrorBlock("Confirm your email address first: we sent you a link.")
+                + $"""<button type="submit" formaction="/account/confirm-email/resend" formnovalidate class="secondary">Send the link again</button>""",
+            "signup-closed" => ErrorBlock(SignupGate.Message(SignupRefusal.Closed, settings)),
+            "signup-notinvited" => ErrorBlock(SignupGate.Message(SignupRefusal.NotInvited, settings)),
+            "signup-domain" => ErrorBlock(SignupGate.Message(SignupRefusal.Domain, settings)),
+            _ => ErrorBlock("Invalid email or password."),
+        };
+        var signup = signupOpen
+            ? $"""<p class="alt">Don't have an account? <a href="/account/register{QueryReturn(returnUrl)}">Sign up</a></p>"""
+            : string.Empty;
         var body = $$"""
             <form method="post" action="/account/login">
               {{csrf}}
@@ -483,7 +614,7 @@ public static class AccountEndpoints
               <p class="forgot"><a href="/account/forgot-password{{QueryReturn(returnUrl)}}">Forgot password?</a></p>
               <button type="submit">Sign in</button>
               {{GoogleBlock(googleEnabled, returnUrl)}}
-              <p class="alt">Don't have an account? <a href="/account/register{{QueryReturn(returnUrl)}}">Sign up</a></p>
+              {{signup}}
             </form>
             """;
         return Layout("DCMS — Sign in", body);
@@ -544,9 +675,22 @@ public static class AccountEndpoints
         return Layout("DCMS — Choose an account", body);
     }
 
-    private static string RegisterPage(string? returnUrl, string? error, bool googleEnabled, string csrf)
+    private static string RegisterPage(string? returnUrl, string? error, bool googleEnabled, string csrf, IPlatformSettings settings)
     {
-        var errorBlock = error is null ? string.Empty : ErrorBlock(error);
+        if (SignupGate.Closed(settings))
+        {
+            return Layout("DCMS — Sign up", $$"""
+                <main class="card">
+                  <h1>Sign-up is closed</h1>
+                  <p>New accounts cannot be made on this platform.</p>
+                  <p class="alt"><a href="/account/login{{QueryReturn(returnUrl)}}">Sign in</a></p>
+                </main>
+                """);
+        }
+        var errorBlock = error is null
+            ? SignupGate.Notice(settings) is { } notice ? $"<p class=\"notice\">{Enc(notice)}</p>" : string.Empty
+            : ErrorBlock(error);
+        var min = settings.Int(PlatformSettings.PasswordMinLength);
         var body = $$"""
             <form method="post" action="/account/register">
               {{csrf}}
@@ -556,9 +700,9 @@ public static class AccountEndpoints
               <label for="email">Email</label>
               <input id="email" name="email" type="email" autocomplete="username" required autofocus />
               <label for="password">Password</label>
-              <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required />
+              <input id="password" name="password" type="password" autocomplete="new-password" minlength="{{min}}" required />
               <label for="confirmPassword">Confirm password</label>
-              <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="10" required />
+              <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="{{min}}" required />
               <button type="submit">Sign up</button>
               {{GoogleBlock(googleEnabled, returnUrl)}}
               <p class="alt">Already have an account? <a href="/account/login{{QueryReturn(returnUrl)}}">Sign in</a></p>
@@ -649,9 +793,9 @@ public static class AccountEndpoints
               <input type="hidden" name="token" value="{{Enc(token)}}" />
               <input type="hidden" name="returnUrl" value="{{Enc(returnUrl)}}" />
               <label for="password">New password</label>
-              <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required autofocus />
+              <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required autofocus />
               <label for="confirmPassword">Confirm password</label>
-              <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="10" required />
+              <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required />
               <button type="submit">Reset password</button>
             </form>
             """;
@@ -745,6 +889,8 @@ public static class AccountEndpoints
             button { margin-top:1.25rem; width:100%; padding:.6rem; background:#0f172a; color:#fff; border:0; border-radius:.375rem; cursor:pointer; font-size:.9rem; }
             button:hover { background:#1e293b; }
             .error { color:#dc2626; font-size:.85rem; margin:.5rem 0 0; }
+            button.secondary { margin-top:.5rem; background:#fff; color:#0f172a; border:1px solid #cbd5e1; }
+            button.secondary:hover { background:#f8fafc; }
             .notice { color:#166534; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:.375rem; padding:.75rem; font-size:.85rem; margin:0 0 1rem; }
             p.forgot { text-align:right; font-size:.78rem; margin:.5rem 0 0; }
             p.forgot a { color:#2563eb; text-decoration:none; }

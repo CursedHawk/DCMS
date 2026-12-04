@@ -1,3 +1,4 @@
+using Dcms.Identity.Signup;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using System.Security.Claims;
@@ -496,6 +497,7 @@ public static class AuthorizationEndpoints
         var principal = new ClaimsPrincipal(identity);
         principal.SetScopes(scopes);
         await SetResourcesAsync(principal, scopeManager);
+        if (userManager is DcmsUserManager platform) SessionPolicy.ApplyTokenLifetimes(principal, platform.Settings);
         return principal;
     }
 

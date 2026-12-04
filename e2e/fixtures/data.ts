@@ -240,7 +240,7 @@ export const MARKETPLACE = {
     {
       id: 'dcms.blog', name: 'Blog', version: '1.4.0', summary: 'Posts with tags and scheduling.',
       description: 'A blog with drafts, scheduled publishing and a tag vocabulary.',
-      category: 'Content', tags: ['content', 'writing'], icon: 'Newspaper', allowMultiple: true,
+      category: 'Content', tags: ['content', 'writing'], icon: 'Newspaper', allowMultiple: true, allowed: true,
       permissions: [{ key: 'content:write', displayName: 'Write content' }],
       contentTypes: ['post'], dependencies: [],
       instanceCount: 1, enabledCount: 1, installed: true, source: 'builtin',
@@ -248,7 +248,7 @@ export const MARKETPLACE = {
     {
       id: 'dcms.forms', name: 'Forms', version: '2.0.1', summary: 'Collect submissions from a site.',
       description: 'Public forms with spam control and optional notification email.',
-      category: 'Engagement', tags: ['forms'], icon: 'ClipboardList', allowMultiple: true,
+      category: 'Engagement', tags: ['forms'], icon: 'ClipboardList', allowMultiple: true, allowed: true,
       permissions: [
         { key: 'forms:read', displayName: 'Read submissions' },
         { key: 'forms:manage', displayName: 'Manage forms' },
@@ -432,6 +432,18 @@ export const PLATFORM_TENANT_LIMITS = [
   { key: 'ai.tokensPerDay', group: 'AI usage', title: 'Tokens per day', description: 'AI tokens the whole workspace may use in a day.', unit: 'tokens', default: 5_000_000, min: 0, max: 1_000_000_000, value: null, used: null },
   { key: 'workspace.environments', group: 'Workspace size', title: 'Environments', description: 'Production included.', unit: 'environments', default: 10, min: 1, max: 50, value: 3, used: 2 },
   { key: 'workspace.sites', group: 'Workspace size', title: 'Sites', description: 'Sites in each environment.', unit: 'sites', default: null, min: 0, max: 10_000, value: null, used: 2 },
+];
+
+/** A workspace's features (ADR 0043): one overridden, the rest following the platform. */
+export const PLATFORM_TENANT_FEATURES = [
+  {
+    key: 'plugins.denied', title: 'Plugins not offered', description: 'Their apps stop working, with their data kept, until allowed again.',
+    kind: 'list', choices: [{ value: 'blog', label: 'Blog' }, { value: 'forms', label: 'Forms' }], default: [], value: ['forms'],
+  },
+  {
+    key: 'domains.custom', title: 'Own domains', description: 'May add domains of its own; provided addresses are always allowed.',
+    kind: 'bool', choices: null, default: true, value: null,
+  },
 ];
 
 /** Platform settings as platform-api lists them (ADR 0043): one overridden, one at its default. */

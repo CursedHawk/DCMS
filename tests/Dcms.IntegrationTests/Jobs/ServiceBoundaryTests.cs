@@ -30,7 +30,7 @@ public class ServiceBoundaryTests(AdminApiFixture fixture)
         "SitePublishedNotificationConsumer", "SiteBuildFailedNotificationConsumer", "MediaProcessedNotificationConsumer",
         "MediaFailedNotificationConsumer", "ContentPublishedNotificationConsumer", "ContentUnpublishedNotificationConsumer",
         "DomainVerifiedNotificationConsumer", "PluginInstanceNotificationConsumer", "NotificationIngestConsumer",
-        "InvitationExpiryWorker", "ApiConnectionWorker",
+        "InvitationExpiryWorker", "ApiConnectionWorker", "PluginAvailabilityWorker",
         "CertificateNotificationWorker", "AuditChainWriter", "AuditIngestConsumer", "AuditLogProjector",
         // Audit maintenance, the retention sweeps and tenant usage: recurring ledger jobs it enqueues.
         nameof(RecurringJobScheduler),
@@ -60,8 +60,10 @@ public class ServiceBoundaryTests(AdminApiFixture fixture)
         var ours = Hosted(services).Where(t => t.Namespace?.StartsWith("Dcms.", StringComparison.Ordinal) == true).Select(t => t.Name).ToList();
 
         ours.Should().NotContain(Background);
-        // Everything of the platform's own it still runs: the migrator (dev only) and the socket push.
-        ours.Should().BeSubsetOf(["TenancyMigrator", "JobLiveUpdates"], "admin-api serves requests; jobs-worker does the background work");
+        // Everything of the platform's own it still runs: the migrator (dev only), the socket push, and
+        // this process's copy of the platform settings (ADR 0043), which every process reading them keeps.
+        ours.Should().BeSubsetOf(["TenancyMigrator", "JobLiveUpdates", "PlatformSettingsRefresher"],
+            "admin-api serves requests; jobs-worker does the background work");
         ours.Should().Contain("JobLiveUpdates", "the replica holding the sockets pushes to them");
         services.GetRequiredService<PluginHost>().RunsBackgroundWork.Should().BeFalse("plugins register their hosted services in jobs-worker only");
     }

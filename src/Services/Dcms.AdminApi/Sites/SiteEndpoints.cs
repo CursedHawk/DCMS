@@ -47,7 +47,7 @@ public static class SiteEndpoints
           .Cli("sites.list", "The workspace's sites, with render mode and deployment state.", CliRisk.Read);
 
         app.MapPost("/api/admin/sites", async (
-            CreateSiteRequest body, SitesDbContext db, ITenantContext tenant, ITenantLimits limits, CancellationToken ct) =>
+            CreateSiteRequest body, SitesDbContext db, ITenantContext tenant, ITenantLimits limits, ITenantFeatures features, CancellationToken ct) =>
         {
             if (!tenant.HasTenant)
             {
@@ -61,6 +61,11 @@ public static class SiteEndpoints
             }
             var mode = Enum.TryParse<SiteRenderMode>(body.RenderMode, ignoreCase: true, out var m)
                 ? m : SiteRenderMode.StaticPrerender;
+            // A new site of a kind the workspace may create (ADR 0043); existing ones keep serving.
+            if (!(await features.GetAsync(tenant.TenantId!.Value, ct)).RenderModeAllowed(mode.ToString()))
+            {
+                return Results.Conflict(new { error = TenantFeatures.Refusal($"A {mode} site") });
+            }
             var site = new Site
             {
                 Id = Guid.NewGuid(),

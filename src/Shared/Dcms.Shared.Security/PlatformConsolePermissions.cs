@@ -42,12 +42,13 @@ public static class PlatformConsolePermissions
     public const string TenantsRead = "platform:tenants:read";
 
     /// <summary>
-    /// Platform-set limits on a tenant: its storage cap. Renaming a workspace still happens
-    /// inside it, on the admin plane, where the tenant's own permission model applies.
+    /// Platform-set limits on a tenant (storage cap, limits, AI agent policy) and its name.
+    /// Nothing here changes who owns a workspace or whether it exists.
     /// </summary>
     public const string TenantsWrite = "platform:tenants:write";
-    /// <summary>Suspend, resume and delete. Deletion purges every schema, the object store
-    /// prefixes and the git org; it is not an ordinary write.</summary>
+    /// <summary>Whether a workspace exists and whose it is (ADR 0043): create (its owner invited),
+    /// transfer, suspend, resume, delete and restore. Deletion ends in a purge of every schema,
+    /// the object store prefixes and the git org; none of it is an ordinary write.</summary>
     public const string TenantsLifecycle = "platform:tenants:lifecycle";
 
     public const string AuditRead = "platform:audit:read";

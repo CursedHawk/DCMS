@@ -267,6 +267,8 @@ public static class AuditActions
     public const string AccountRemoved = "auth.account.removed";
     public const string PasswordChanged = "auth.password.changed";
     public const string PasswordResetRequested = "auth.password.reset.requested";
+    /// <summary>Another email-confirmation link asked for (ADR 0043); recorded whether or not one is sent.</summary>
+    public const string EmailConfirmationRequested = "auth.email.confirmation.requested";
     public const string PasswordResetCompleted = "auth.password.reset.completed";
     public const string AccountRegistered = "auth.account.registered";
     public const string AccountDeleted = "auth.account.deleted";
@@ -478,6 +480,8 @@ public static class AuditActions
     public const string PlatformTenantAiAgentPolicyChanged = "platform.tenant.ai_agent_policy.changed";
     /// <summary>A tenant's limit overrides (ADR 0042): the whole set, as it was and as it became.</summary>
     public const string PlatformTenantLimitsChanged = "platform.tenant.limits.changed";
+    /// <summary>What a workspace may use (ADR 0043): its feature overrides, as they were and became.</summary>
+    public const string PlatformTenantFeaturesChanged = "platform.tenant.features.changed";
     /// <summary>An operator asked for a tenant domain's certificate to be issued again.</summary>
     public const string PlatformTenantDomainCertificateReissued = "platform.tenant.domain.certificate_reissued";
 

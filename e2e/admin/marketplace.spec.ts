@@ -87,3 +87,15 @@ test('an old /plugins?add= link still opens the add dialog', async ({ page }) =>
   // And Plugins is a list of what is installed, not a second shopfront.
   await expect(page.getByRole('tab', { name: 'Catalog' })).toHaveCount(0);
 });
+
+test('a plugin the platform does not offer this workspace says so, and cannot be added', async ({ page, api }) => {
+  const data = await import('../fixtures/data');
+  api.on('GET', '/api/admin/marketplace', {
+    ...data.MARKETPLACE,
+    items: data.MARKETPLACE.items.map((i) => (i.name === 'Forms' ? { ...i, allowed: false } : i)),
+  });
+  await page.goto('/marketplace');
+  await expect(card(page, 'Forms')).toContainText('Not offered');
+  await card(page, 'Forms').click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Add to workspace' })).toBeDisabled();
+});

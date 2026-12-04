@@ -258,6 +258,7 @@ app.MapEnvironmentMigrationEndpoints();
 app.MapTenantUsageEndpoints();
 app.MapConsoleDomainEndpoints();
 app.MapTenantLimitEndpoints();
+app.MapTenantFeatureEndpoints();
 app.MapMyAccountEndpoints();
 app.MapAgentTokenEndpoints();
 Dcms.AdminApi.Cli.CliCatalogEndpoints.MapCliCatalogEndpoints(app);

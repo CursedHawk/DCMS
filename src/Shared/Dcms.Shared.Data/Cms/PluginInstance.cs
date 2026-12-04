@@ -19,6 +19,12 @@ public sealed class PluginInstance : EnvironmentEntity
     public bool Enabled { get; set; } = true;
 
     /// <summary>
+    /// Switched off because the platform took the plugin away from this workspace (ADR 0043), not
+    /// by the workspace: the plugin's data stays, and allowing it again switches it back on.
+    /// </summary>
+    public bool DisabledByPlatform { get; set; }
+
+    /// <summary>
     /// Whether AI agents (the admin assistant) may use the contract operations this instance
     /// provides. Off by default: a tenant opts each plugin in, and a member's permissions still
     /// decide which of its operations they can reach.

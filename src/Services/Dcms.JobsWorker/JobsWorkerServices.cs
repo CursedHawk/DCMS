@@ -53,6 +53,8 @@ public static class JobsWorkerServices
     {
         // Permission cache invalidation (Redis) and Owner mirroring across environments.
         services.AddHostedService<MembershipChangedConsumer>();
+        // Plugins a workspace may no longer use switched off, and back on (ADR 0043).
+        services.AddHostedService<Dcms.AdminApi.Plugins.PluginAvailabilityWorker>();
         // In-app notifications: each consumer turns one already-published subject into one.
         services.AddHostedService<SitePublishedNotificationConsumer>();
         services.AddHostedService<SiteBuildFailedNotificationConsumer>();

@@ -1,3 +1,6 @@
+using Dcms.Shared.Data.Platform;
+using Dcms.Identity.Signup;
+using Dcms.Shared.Messaging.Platform;
 using Dcms.Identity;
 using Dcms.Identity.Data;
 using Dcms.Identity.Domain;
@@ -48,12 +51,19 @@ builder.Services.AddDbContext<IdentityDbContext>((sp, options) =>
 builder.Services
     .AddIdentity<DcmsUser, DcmsRole>(options =>
     {
-        options.Password.RequiredLength = 10;
+        // The floor; the platform's own minimum is PlatformPasswordValidator's (ADR 0043).
+        options.Password.RequiredLength = 8;
         options.User.RequireUniqueEmail = true;
-        options.SignIn.RequireConfirmedAccount = false;
+        // Asks DcmsUserConfirmation, which refuses only an account made to confirm its address (ADR 0043).
+        options.SignIn.RequireConfirmedAccount = true;
     })
     .AddEntityFrameworkStores<IdentityDbContext>()
+    .AddUserManager<DcmsUserManager>()
+    .AddPasswordValidator<PlatformPasswordValidator>()
     .AddDefaultTokenProviders();
+builder.Services.Replace(ServiceDescriptor.Scoped<IUserConfirmation<DcmsUser>, DcmsUserConfirmation>());
+// Sign-up mode, allowed domains, email confirmation (ADR 0043).
+builder.Services.AddDcmsPlatformSettings(builder.Configuration);
 
 // Google SSO. Only wired up when credentials are configured, so dev environments
 // without a Google OAuth client keep working (the sign-in pages simply omit the
@@ -160,6 +170,25 @@ builder.Services.ConfigureApplicationCookie(options =>
             return;
         }
 
+        // However active, a sign-in ends after the platform's session length (ADR 0043).
+        var settings = context.HttpContext.RequestServices.GetRequiredService<IPlatformSettings>();
+        if (context.Properties.Items.TryGetValue(SessionPolicy.SignedInAtItem, out var at)
+            && DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var signedInAt))
+        {
+            if (SessionPolicy.Expired(signedInAt, DateTimeOffset.UtcNow, settings))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+                return;
+            }
+        }
+        else if (context.Properties.IssuedUtc is { } issued)
+        {
+            // A cookie from before the limit: counted from when it was last issued.
+            context.Properties.Items[SessionPolicy.SignedInAtItem] = issued.ToString("O");
+            context.ShouldRenew = true;
+        }
+
         await validateStamp(context);
     };
 
@@ -177,6 +206,8 @@ builder.Services.ConfigureApplicationCookie(options =>
             return;
         }
         context.Properties.Items.TryGetValue(LoginSessions.PropertyItem, out var existing);
+        // A sign-in starts the session clock; a renewal of one keeps it (SessionPolicy).
+        context.Properties.Items.TryAdd(SessionPolicy.SignedInAtItem, DateTimeOffset.UtcNow.ToString("O"));
         context.Properties.Items[LoginSessions.PropertyItem] = await http.RequestServices
             .GetRequiredService<BrowserAccounts>()
             .RecordAsync(http, user, existing, http.RequestAborted);

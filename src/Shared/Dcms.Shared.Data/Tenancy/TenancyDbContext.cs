@@ -59,6 +59,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Property(t => t.Name).HasMaxLength(256);
             e.Property(t => t.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(t => t.LimitsJson).HasColumnName("Limits").HasColumnType("jsonb");
+            e.Property(t => t.FeaturesJson).HasColumnName("Features").HasColumnType("jsonb");
         });
 
         builder.Entity<Domain>(e =>

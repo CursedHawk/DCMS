@@ -40,13 +40,14 @@ public sealed class PluginInstanceRefusal(int status, string message, object bod
 /// </summary>
 public sealed class PluginInstanceService(
     IPluginCatalog catalog, PluginRegistry registry, PluginConfigValidator validator, CmsDbContext db, TenancyDbContext tenancy,
-    ITenantContext tenant, IEventPublisher events, ICacheService cache, DcmsMetrics metrics)
+    ITenantContext tenant, IEventPublisher events, ICacheService cache, DcmsMetrics metrics, ITenantFeatures features)
 {
     public const string ManagedKind = "plugins";
 
     public async Task<PluginInstance> CreateAsync(string pluginId, string slug, string? name, string? description, string? config, CancellationToken ct)
     {
         var manifest = catalog.Find(pluginId) ?? throw PluginInstanceRefusal.BadRequest("Unknown plugin.");
+        await EnsureAllowedAsync(manifest.Id, manifest.Name, ct);
         if (PluginInstanceSlugs.Problem(slug) is { } slugProblem)
         {
             throw PluginInstanceRefusal.BadRequest(slugProblem);
@@ -97,6 +98,15 @@ public sealed class PluginInstanceService(
     }
 
     /// <param name="aiToolsEnabled">The console's switch. The contract path never passes it: the agent does not widen its own reach.</param>
+    /// <summary>A plugin the platform has taken from this workspace is neither added nor switched on (ADR 0043).</summary>
+    private async Task EnsureAllowedAsync(string pluginId, string name, CancellationToken ct)
+    {
+        if (tenant.TenantId is { } tenantId && !(await features.GetAsync(tenantId, ct)).PluginAllowed(pluginId))
+        {
+            throw PluginInstanceRefusal.Conflict(TenantFeatures.Refusal(name));
+        }
+    }
+
     public async Task<PluginInstance?> UpdateAsync(Guid id, string? name, string? description, string? config, bool? aiToolsEnabled, CancellationToken ct)
     {
         var instance = await db.PluginInstances.FirstOrDefaultAsync(p => p.Id == id, ct);
@@ -127,6 +137,12 @@ public sealed class PluginInstanceService(
             return null;
         }
         await EnsureNotManagedAsync(instance.Slug, ct);
+        if (enabled && !instance.Enabled)
+        {
+            await EnsureAllowedAsync(instance.PluginId, catalog.Find(instance.PluginId)?.Name ?? instance.PluginId, ct);
+        }
+        // Switched off by the workspace itself now: no longer the platform's to switch back on.
+        if (!enabled) instance.DisabledByPlatform = false;
         if (enabled && !instance.Enabled && await MissingAsync(instance.PluginId, ct) is { Count: > 0 } missing)
         {
             throw MissingConflict(missing);

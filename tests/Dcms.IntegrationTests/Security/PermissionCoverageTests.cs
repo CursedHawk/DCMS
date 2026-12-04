@@ -257,6 +257,8 @@ public sealed class IdentityPermissionCoverageTests : PermissionCoverageTestsBas
         // Device-scoped by construction: both act only on a row bound to this browser's
         // HttpOnly device cookie, and switching needs that row's login to still be alive.
         "POST /account/forget",
+        // Anonymous, like forgot-password: answers the same for any address (ADR 0043).
+        "POST /account/confirm-email/resend",
         "POST /account/forgot-password",
         "POST /account/login",
         "POST /account/register",

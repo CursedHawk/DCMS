@@ -99,12 +99,12 @@ public static class DelegatedConsoleEndpoints
             PlatformConsolePermissions.TenantsLifecycle);
         Delegate(tenants, HttpMethod.Put, "/{id:guid}/storage-quota", "/api/admin/tenants/{0}/storage-quota",
             PlatformConsolePermissions.TenantsWrite);
-        // Lifecycle (ADR 0043): create with an owner invitation, rename, transfer; delete (a
-        // scheduled purge) and restore under the same key as suspend.
-        Delegate(tenants, HttpMethod.Post, "", "/api/admin/platform/tenants", PlatformConsolePermissions.TenantsWrite);
+        // Lifecycle (ADR 0043). A rename is a write; creating, transferring, deleting (a scheduled
+        // purge) and restoring decide whether a workspace exists and whose it is, as suspend does.
         Delegate(tenants, HttpMethod.Patch, "/{id:guid}", "/api/admin/tenants/{0}", PlatformConsolePermissions.TenantsWrite);
+        Delegate(tenants, HttpMethod.Post, "", "/api/admin/platform/tenants", PlatformConsolePermissions.TenantsLifecycle);
         Delegate(tenants, HttpMethod.Post, "/{id:guid}/transfer", "/api/admin/tenants/{0}/transfer",
-            PlatformConsolePermissions.TenantsWrite);
+            PlatformConsolePermissions.TenantsLifecycle);
         Delegate(tenants, HttpMethod.Post, "/{id:guid}/schedule-deletion", "/api/admin/tenants/{0}/schedule-deletion",
             PlatformConsolePermissions.TenantsLifecycle);
         Delegate(tenants, HttpMethod.Post, "/{id:guid}/restore", "/api/admin/tenants/{0}/restore",
@@ -119,6 +119,11 @@ public static class DelegatedConsoleEndpoints
         Delegate(tenants, HttpMethod.Get, "/{id:guid}/limits", "/api/admin/tenants/{0}/limits",
             PlatformConsolePermissions.TenantsRead);
         Delegate(tenants, HttpMethod.Put, "/{id:guid}/limits", "/api/admin/tenants/{0}/limits",
+            PlatformConsolePermissions.TenantsWrite);
+        // Features (ADR 0043): what the workspace may use, over the platform's defaults.
+        Delegate(tenants, HttpMethod.Get, "/{id:guid}/features", "/api/admin/tenants/{0}/features",
+            PlatformConsolePermissions.TenantsRead);
+        Delegate(tenants, HttpMethod.Put, "/{id:guid}/features", "/api/admin/tenants/{0}/features",
             PlatformConsolePermissions.TenantsWrite);
         // Domains: what each serves and why not, its certificate; DNS looked at now; a certificate asked for again.
         Delegate(tenants, HttpMethod.Get, "/{id:guid}/domains", "/api/admin/tenants/{0}/domains",

@@ -197,6 +197,14 @@ public static class InvitationEndpoints
             {
                 return Results.BadRequest(new { error = "Invitation is invalid or expired." });
             }
+            // The link alone is not the invitation: it is for one address, and only the account
+            // signed in with that address may take it (ADR 0043). Otherwise a forwarded or leaked
+            // link let anyone in, and invite-only sign-up would mean nothing.
+            if (!string.Equals(me.Email?.Trim(), invitation.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Json(new { error = $"This invitation is for {invitation.Email}. Sign in with that address to accept it." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
 
             var tenantId = invitation.TenantId;
             using var rls = RlsScope.Tenant(tenantId);

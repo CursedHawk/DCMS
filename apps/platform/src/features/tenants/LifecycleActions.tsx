@@ -27,7 +27,7 @@ export function CreateTenant() {
   const navigate = useNavigate();
   const [form, setForm] = useState<{ name: string; slug: string; ownerEmail: string } | null>(null);
   const [created, setCreated] = useState<CreatedTenant | null>(null);
-  if (!can(me.data, Perm.TenantsWrite)) return null;
+  if (!can(me.data, Perm.TenantsLifecycle)) return null;
 
   const slugOk = !!form && SLUG.test(form.slug);
   const submit = () =>
@@ -115,7 +115,7 @@ export function CreateTenant() {
   );
 }
 
-/** Rename and transfer (platform:tenants:write), delete or restore (platform:tenants:lifecycle). */
+/** Rename (platform:tenants:write); transfer, delete or restore (platform:tenants:lifecycle: whose it is and whether it exists). */
 export function LifecycleActions({ tenant }: { tenant: TenantRow }) {
   const me = useMe(true);
   const [open, setOpen] = useState<'rename' | 'transfer' | 'delete' | null>(null);
@@ -128,10 +128,10 @@ export function LifecycleActions({ tenant }: { tenant: TenantRow }) {
   return (
     <>
       {mayWrite && !tenant.deletionScheduledAt && (
-        <>
-          <Button variant="outline" size="sm" onClick={() => setOpen('rename')}>Rename</Button>
-          <Button variant="outline" size="sm" onClick={() => setOpen('transfer')}>Transfer</Button>
-        </>
+        <Button variant="outline" size="sm" onClick={() => setOpen('rename')}>Rename</Button>
+      )}
+      {mayDelete && !tenant.deletionScheduledAt && (
+        <Button variant="outline" size="sm" onClick={() => setOpen('transfer')}>Transfer</Button>
       )}
       {mayDelete &&
         (tenant.deletionScheduledAt ? (

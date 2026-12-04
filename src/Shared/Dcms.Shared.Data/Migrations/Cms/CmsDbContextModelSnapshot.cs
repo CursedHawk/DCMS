@@ -380,6 +380,9 @@ namespace Dcms.Shared.Data.Migrations.Cms
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("DisabledByPlatform")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 

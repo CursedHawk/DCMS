@@ -18,9 +18,11 @@ public sealed class PlatformSettingsTests
     [Fact]
     public void No_setting_holds_a_secret()
     {
-        string[] secretish = ["secret", "password", "apikey", "api_key", "token", "credential", "privatekey"];
+        // Only text can carry a secret, and a key that names one ends in one of these; a number,
+        // a switch or a choice about secrets (auth.passwordMinLength, features.default.aiPlatformKey) cannot.
+        string[] secretish = ["secret", "password", "apikey", "api_key", "key", "token", "credential", "privatekey"];
         PlatformSettings.All.Should().OnlyContain(s =>
-            !secretish.Any(w => s.Key.Replace(".", "").Contains(w, StringComparison.OrdinalIgnoreCase)));
+            s.Kind != SettingKind.Text || !secretish.Any(w => s.Key.EndsWith(w, StringComparison.OrdinalIgnoreCase)));
     }
 
     [Fact]

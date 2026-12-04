@@ -108,7 +108,7 @@ public sealed class AiProviderResolverRlsTests : IAsyncLifetime
         }
 
         await using var app = AppRoleContext();
-        var resolver = new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder());
+        var resolver = new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder(), new Dcms.Shared.Data.Platform.PlatformSettingsSnapshot(), new DefaultFeatures());
 
         var resolved = await resolver.ResolveCredentialsAsync(tenant, userId: null, providerId: null, ct);
 
@@ -141,7 +141,7 @@ public sealed class AiProviderResolverRlsTests : IAsyncLifetime
         }
 
         await using var app = AppRoleContext();
-        var resolver = new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder());
+        var resolver = new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder(), new Dcms.Shared.Data.Platform.PlatformSettingsSnapshot(), new DefaultFeatures());
 
         var unpicked = await resolver.ResolveCredentialsAsync(tenant, user, providerId: null, ct);
         unpicked.ApiKey.Should().Be("sk-mine", "with nothing picked, the member's own key still wins");
@@ -172,7 +172,7 @@ public sealed class AiProviderResolverRlsTests : IAsyncLifetime
         }
 
         await using var app = AppRoleContext();
-        var resolved = await new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder())
+        var resolved = await new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder(), new Dcms.Shared.Data.Platform.PlatformSettingsSnapshot(), new DefaultFeatures())
             .ResolveCredentialsAsync(tenant, userId: null, providerId: null, ct);
 
         resolved.ApiKey.Should().BeEmpty("the platform's key must never go to a URL the workspace chose");
@@ -291,4 +291,14 @@ public sealed class AiProviderResolverRlsTests : IAsyncLifetime
         public IReadOnlyList<AuditEvent> Drain() => [];
         public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     }
+}
+
+/// <summary>Every workspace with the platform's default features.</summary>
+file sealed class DefaultFeatures : Dcms.Shared.Data.Tenancy.ITenantFeatures
+{
+    public Task<Dcms.Shared.Data.Tenancy.TenantFeatureSet> GetAsync(Guid tenantId, CancellationToken ct) =>
+        Task.FromResult(Dcms.Shared.Data.Tenancy.TenantFeatures.Effective(
+            new Dictionary<string, System.Text.Json.JsonElement>(), new Dcms.Shared.Data.Platform.PlatformSettingsSnapshot()));
+
+    public void Evict(Guid tenantId) { }
 }

@@ -10,6 +10,13 @@ namespace Dcms.Identity.Domain;
 public sealed class DcmsUser : IdentityUser<Guid>
 {
     public string? DisplayName { get; set; }
+
+    /// <summary>
+    /// Made when the platform asked for a confirmed address (ADR 0043): such an account cannot
+    /// sign in until <c>EmailConfirmed</c>. Set at registration only, so switching confirmation
+    /// on never locks out an account made before.
+    /// </summary>
+    public bool EmailConfirmationRequired { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     // ---- Forgejo mirror ----

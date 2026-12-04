@@ -1,3 +1,5 @@
+using Dcms.Shared.Kernel.Abstractions;
+using Dcms.Shared.Data.Tenancy;
 using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.PluginSdk.Runtime;
@@ -30,8 +32,10 @@ public static class MarketplaceEndpoints
     public static IEndpointRouteBuilder MapMarketplaceEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/admin/marketplace", async (
-            IPluginCatalog catalog, Dcms.PluginSdk.Runtime.PluginRegistry registry, CmsDbContext db, CancellationToken ct) =>
+            IPluginCatalog catalog, Dcms.PluginSdk.Runtime.PluginRegistry registry, CmsDbContext db,
+            ITenantContext tenant, ITenantFeatures features, CancellationToken ct) =>
         {
+            var offered = tenant.TenantId is { } tenantId ? await features.GetAsync(tenantId, ct) : null;
             var instances = await db.PluginInstances
                 .Select(p => new { p.PluginId, p.Enabled })
                 .ToListAsync(ct);
@@ -59,6 +63,8 @@ public static class MarketplaceEndpoints
                         tags = m.Tags ?? [],
                         icon = m.IconName,
                         allowMultiple = m.AllowMultipleInstances,
+                        // False: the platform does not offer it to this workspace (ADR 0043).
+                        allowed = offered?.PluginAllowed(m.Id) ?? true,
                         // What adding this will ask for, stated BEFORE the operator adds it.
                         // A plugin that wants write access to content should say so on the card,
                         // not in a permission matrix somebody reads later.

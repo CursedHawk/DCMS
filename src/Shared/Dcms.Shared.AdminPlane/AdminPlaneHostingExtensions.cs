@@ -1,3 +1,4 @@
+using Dcms.AdminApi.Plugins;
 using Dcms.Shared.Messaging.Platform;
 using Dcms.AdminApi.Notifications;
 using Dcms.AdminApi.Tenancy;
@@ -254,6 +255,8 @@ public static class AdminPlaneHostingExtensions
         builder.Services.AddScoped<TenantDeleter>();
         // Platform settings (ADR 0043): the deletion grace period here; read by both hosts.
         builder.Services.AddDcmsPlatformSettings(builder.Configuration);
+        builder.Services.AddDcmsTenantFeatures(builder.Configuration);
+        builder.Services.AddScoped<PluginAvailability>();
         builder.Services.AddScoped<TenantUsageMeasurer>();
 
         return builder;

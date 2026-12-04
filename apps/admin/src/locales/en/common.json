@@ -1686,7 +1686,9 @@
     "optional": "optional",
     "add": "Add to workspace",
     "manage": "Manage",
-    "reference": "API reference"
+    "reference": "API reference",
+    "notOffered": "Not offered",
+    "notOfferedHint": "The platform does not offer this plugin to this workspace. Its operators can change that."
   },
   "tour": {
     "next": "Next",

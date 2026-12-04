@@ -115,6 +115,7 @@ const PAGES = [
   `/tenants/${data.TENANT.tenantId}`,
   `/tenants/${data.TENANT.tenantId}?tab=domains`,
   `/tenants/${data.TENANT.tenantId}?tab=limits`,
+  `/tenants/${data.TENANT.tenantId}?tab=features`,
   `/tenants/${data.TENANT.tenantId}?tab=people&env=staging`,
   '/users',
   '/audit',

@@ -156,7 +156,9 @@ function PluginCard({ item, onOpen }: { item: MarketplaceItem; onOpen: () => voi
           <span className="block truncate font-medium">{item.name}</span>
           <span className="block text-xs text-muted-foreground">{item.category}</span>
         </span>
-        {item.installed ? (
+        {!item.allowed ? (
+          <Badge className="shrink-0">{t('marketplace.notOffered')}</Badge>
+        ) : item.installed ? (
           <Badge tone="success" className="shrink-0">
             <Check className="h-3 w-3" aria-hidden />
             {item.enabledCount > 0
@@ -307,7 +309,11 @@ function PluginDetail({ item }: { item: MarketplaceItem }) {
            * `?add=`, which nothing read — you landed on the list of installed plugins and had to
            * find the one you had just picked a second time, in a second catalog.
            */
-          <Button disabled={!manifest} onClick={() => setAdding(true)}>
+          <Button
+            disabled={!manifest || !item.allowed}
+            title={item.allowed ? undefined : t('marketplace.notOfferedHint')}
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-4 w-4" aria-hidden />
             {t('marketplace.add')}
           </Button>

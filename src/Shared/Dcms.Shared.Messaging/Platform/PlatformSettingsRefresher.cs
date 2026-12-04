@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data.Platform;
@@ -120,6 +121,20 @@ public static class PlatformSettingsServiceCollectionExtensions
         services.AddSingleton<IPlatformSettings>(sp => sp.GetRequiredService<PlatformSettingsSnapshot>());
         services.AddSingleton<PlatformSettingsRefresher>();
         services.AddHostedService(sp => sp.GetRequiredService<PlatformSettingsRefresher>());
+        return services;
+    }
+
+    /// <summary>
+    /// <see cref="ITenantFeatures"/> (ADR 0043): the workspace overrides over the platform's
+    /// defaults, so the platform settings and the tenancy data both.
+    /// </summary>
+    public static IServiceCollection AddDcmsTenantFeatures(this IServiceCollection services, IConfiguration configuration)
+    {
+        if (services.Any(d => d.ServiceType == typeof(TenantFeaturesReader))) return services;
+        services.AddDcmsTenantLimits(configuration);
+        services.AddDcmsPlatformSettings(configuration);
+        services.AddSingleton<TenantFeaturesReader>();
+        services.AddSingleton<ITenantFeatures>(sp => sp.GetRequiredService<TenantFeaturesReader>());
         return services;
     }
 }

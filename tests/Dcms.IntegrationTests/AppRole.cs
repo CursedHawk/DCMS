@@ -74,7 +74,7 @@ public static class AppRole
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA identity, dataprotection TO dcms_identity;
         GRANT SELECT, INSERT ON audit.audit_outbox TO dcms_identity;
         GRANT USAGE ON SCHEMA platform, tenancy TO dcms_identity;
-        GRANT SELECT ON platform.settings, tenancy.tenant_memberships TO dcms_identity;
+        GRANT SELECT ON platform.settings, tenancy.tenant_memberships, tenancy.invitations TO dcms_identity;
         """);
 
     private static async Task ExecuteAsync(string ownerConnectionString, string sql)

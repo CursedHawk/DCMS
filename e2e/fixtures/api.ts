@@ -407,6 +407,8 @@ export function platformApi(options: { permissions?: string[]; isSuperAdmin?: bo
     })
     .on('POST', '/api/platform/tenants/:id/domains/:domainId/certificate/reissue', {})
     .on('GET', '/api/platform/tenants/:id/limits', data.PLATFORM_TENANT_LIMITS)
+    .on('GET', '/api/platform/tenants/:id/features', data.PLATFORM_TENANT_FEATURES)
+    .on('PUT', '/api/platform/tenants/:id/features', { appsSwitchedOff: 1, appsSwitchedOn: 1 })
     .on('GET', '/api/platform/settings', data.PLATFORM_SETTINGS)
     .on('PUT', '/api/platform/settings', {})
     .on('PUT', '/api/platform/tenants/:id/limits', {})

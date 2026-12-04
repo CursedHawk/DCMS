@@ -537,6 +537,10 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<DateTimeOffset?>("DeletionScheduledAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FeaturesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("Features");
+
                     b.Property<string>("Identifier")
                         .IsRequired()
                         .HasMaxLength(64)

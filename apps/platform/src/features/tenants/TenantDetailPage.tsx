@@ -19,6 +19,7 @@ import { OpenInAdmin, StatusPill, StorageLimitDialog } from './parts';
 import { AgentPolicySection } from './AgentPolicySection';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { DomainsSection } from './DomainsSection';
+import { FeaturesSection } from './FeaturesSection';
 import { LimitsSection } from './LimitsSection';
 
 /**
@@ -33,6 +34,7 @@ const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'domains', label: 'Domains' },
   { id: 'limits', label: 'Limits' },
+  { id: 'features', label: 'Features' },
   { id: 'ai', label: 'AI' },
   { id: 'people', label: 'Members & apps' },
 ] as const;
@@ -130,6 +132,7 @@ export function TenantDetailPage() {
           <LimitsSection tenantId={tenant.tenantId} />
         </>
       )}
+      {tab === 'features' && <FeaturesSection tenantId={tenant.tenantId} />}
       {tab === 'ai' && <AgentPolicySection tenantId={tenant.tenantId} />}
       {tab === 'people' && environment && <People tenantId={tenant.tenantId} environment={environment} />}
     </div>

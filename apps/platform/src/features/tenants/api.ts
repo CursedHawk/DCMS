@@ -324,3 +324,33 @@ export function useSetTenantLimits(tenantId: string) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['platform-tenants', 'limits', tenantId] }),
   });
 }
+
+/** What a workspace may use (ADR 0043): the platform's default, and this workspace's override. */
+export interface TenantFeature {
+  key: string;
+  title: string;
+  description: string;
+  kind: 'bool' | 'list';
+  /** For a list: every value it can hold. */
+  choices: { value: string; label: string }[] | null;
+  default: boolean | string[];
+  /** Null: the platform's default. */
+  value: boolean | string[] | null;
+}
+
+export function useTenantFeatures(tenantId: string) {
+  return useQuery({
+    queryKey: ['platform-tenants', 'features', tenantId],
+    queryFn: () => platformApi.get<TenantFeature[]>(`/tenants/${tenantId}/features`),
+  });
+}
+
+/** The whole set of overrides; a feature left out follows the platform. Apps switch at once. */
+export function useSetTenantFeatures(tenantId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (overrides: Record<string, boolean | string[]>) =>
+      platformApi.put<{ appsSwitchedOff: number; appsSwitchedOn: number }>(`/tenants/${tenantId}/features`, { overrides }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['platform-tenants', 'features', tenantId] }),
+  });
+}

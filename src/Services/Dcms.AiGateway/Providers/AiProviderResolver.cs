@@ -1,3 +1,5 @@
+using Dcms.Shared.Data.Tenancy;
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Audit;
 using System.Text;
 using Dcms.Shared.Data.Ai;
@@ -52,7 +54,8 @@ public sealed class AiCredentialScopeException(string message) : InvalidOperatio
 /// <para>API keys are Vault Transit ciphertext, decrypted here at call time and never logged.</para>
 /// </summary>
 public sealed class AiProviderResolver(
-    AiDbContext db, ITransitEncryptor encryptor, IConfiguration config, IAuditRecorder audit)
+    AiDbContext db, ITransitEncryptor encryptor, IConfiguration config, IAuditRecorder audit,
+    IPlatformSettings settings, ITenantFeatures features)
 {
     public async Task<ResolvedProvider> ResolveAsync(Guid tenantId, Guid? userId = null, CancellationToken ct = default)
     {
@@ -95,8 +98,16 @@ public sealed class AiProviderResolver(
             workspace is { Provider: not AiProvider.Inherit } ? workspace.Provider :
             ParseProvider(config["Ai:Defaults:Provider"]);
 
+        // ADR 0043: which kinds the platform offers at all.
+        if (!settings.List(PlatformSettings.AiProviderKinds).Contains(provider.ToString(), StringComparer.Ordinal))
+        {
+            throw new AiCredentialScopeException($"{provider} AI is not offered on this platform. Choose another provider.");
+        }
+
+        var platformModel = settings.Text(PlatformSettings.AiDefaultModel);
         var model = userSettings?.Model
                     ?? workspace?.Model
+                    ?? (string.IsNullOrWhiteSpace(platformModel) ? null : platformModel)
                     ?? config["Ai:Defaults:Model"]
                     ?? DefaultModel(provider);
 
@@ -148,6 +159,12 @@ public sealed class AiProviderResolver(
             throw new AiCredentialScopeException(
                 $"A {Name(baseUrlScope)}-level base URL cannot be used with a {Name(keyScope)}-level API key. " +
                 "Configure an API key at the same level as the base URL, or clear the base URL.");
+        }
+
+        // ADR 0043: the platform's own key only for a workspace allowed it.
+        if (keyScope == Scope.Platform && !(await features.GetAsync(tenantId, ct)).AiPlatformKey)
+        {
+            throw new AiCredentialScopeException("This workspace may not use the platform's AI key: add an API key of your own in AI settings.");
         }
 
         var apiKey = await ResolveKeyAsync(

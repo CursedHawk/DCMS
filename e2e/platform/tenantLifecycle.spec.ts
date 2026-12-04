@@ -77,3 +77,18 @@ test.describe('an operator who may only read tenants', () => {
     }
   });
 });
+
+test.describe('an operator who may write tenants but not decide their lifecycle', () => {
+  test.use({ grants: ['platform:tenants:read', 'platform:tenants:write'] });
+
+  test('may rename, but not create, transfer or delete', async ({ page }) => {
+    await page.goto('/tenants');
+    await expect(page.getByRole('heading', { name: 'Tenants' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create workspace' })).toHaveCount(0);
+    await page.goto(tenantPage);
+    await expect(page.getByRole('button', { name: 'Rename', exact: true })).toBeVisible();
+    for (const name of ['Transfer', 'Delete']) {
+      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+    }
+  });
+});

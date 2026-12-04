@@ -17,6 +17,8 @@ export interface MarketplaceItem {
   tags: string[];
   icon: string | null;
   allowMultiple: boolean;
+  /** False when the platform does not offer this plugin to the workspace (ADR 0043). */
+  allowed: boolean;
   permissions: MarketplacePermission[];
   contentTypes: string[];
   dependencies: { pluginId: string; optional: boolean }[];

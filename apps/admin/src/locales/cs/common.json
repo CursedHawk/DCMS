@@ -1719,7 +1719,9 @@
     "optional": "volitelné",
     "add": "Přidat do workspace",
     "manage": "Spravovat",
-    "reference": "Referenční příručka API"
+    "reference": "Referenční příručka API",
+    "notOffered": "Nenabízeno",
+    "notOfferedHint": "Platforma tento plugin tomuto pracovnímu prostoru nenabízí. Mohou to změnit její správci."
   },
   "tour": {
     "next": "Další",
