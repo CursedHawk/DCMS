@@ -228,6 +228,12 @@ public static class PlatformSettings
 /// </summary>
 public interface IPlatformSettings
 {
+    /// <summary>
+    /// When the platform's own values were last read; null while only the catalogue defaults are
+    /// known. Destructive work (retention, purges) waits for it: a default shorter than what the
+    /// operator set would delete what they chose to keep.
+    /// </summary>
+    DateTimeOffset? LoadedAt { get; }
     long Int(string key);
     bool Bool(string key);
     string Text(string key);

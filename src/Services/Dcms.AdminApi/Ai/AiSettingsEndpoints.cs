@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using System.Text;
@@ -45,12 +46,13 @@ public static class AiSettingsEndpoints
 
         app.MapPost("/api/admin/ai/providers", async (
             SaveProviderRequest body, AiDbContext db, ITenantContext tenant, CurrentUser me,
-            ITransitEncryptor encryptor, IConfiguration config, CancellationToken ct) =>
+            ITransitEncryptor encryptor, IConfiguration config, ITenantLimits limits, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId!.Value;
-            if (await db.Providers.CountAsync(p => p.TenantId == tenantId, ct) >= AiProviderConfig.MaxPerTenant)
+            if (await limits.GetAsync(tenantId, TenantLimits.AiProviders, ct) is { } max
+                && await db.Providers.CountAsync(p => p.TenantId == tenantId, ct) >= max)
             {
-                return Results.BadRequest(new { error = $"A workspace can have at most {AiProviderConfig.MaxPerTenant} AI providers." });
+                return Results.BadRequest(new { error = TenantLimits.Refusal(TenantLimits.AiProviders, max) });
             }
             var row = new AiProviderConfig { TenantId = tenantId };
             return await SaveAsync(row, body, isNew: true, db, me, encryptor, config, ct);

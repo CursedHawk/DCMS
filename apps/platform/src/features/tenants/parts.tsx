@@ -123,6 +123,8 @@ export function OpenInAdmin({ slug, environment }: { slug: string; environment?:
       href={`${runtimeConfig.adminBase}/media?tenant=${encodeURIComponent(slug)}${env}`}
       target="_blank"
       rel="noreferrer"
+      // Support (ADR 0043): a SuperAdmin acts there without being a member; anyone else, only where they are one.
+      title="Opens the workspace's admin. A SuperAdmin may act there without being a member."
       className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
     >
       Open in admin

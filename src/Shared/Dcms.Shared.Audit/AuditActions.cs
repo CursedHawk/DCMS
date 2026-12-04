@@ -449,6 +449,7 @@ public static class AuditActions
     public const string PlatformUserUnlocked = "platform.user.unlocked";
     public const string PlatformUserPasswordReset = "platform.user.password.reset";
     public const string PlatformUserEmailConfirmed = "platform.user.email.confirmed";
+    public const string PlatformUserSignedOut = "platform.user.signed_out";
 
     /// <summary>
     /// A global role granted or revoked. Kept distinct from the lock/unlock actions because

@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { count, date } from '../../lib/format';
 import { can, useMe, Perm } from '../../lib/permissions';
 import {
-  useConfirmEmail, useGrantRole, useRevokeRole, useSetLock, useUsers, type UserRow,
+  useConfirmEmail, useSendPasswordReset, useSignOutEverywhere, useGrantRole, useRevokeRole, useSetLock, useUsers, type UserRow,
 } from './api';
 
 const GLOBAL_ROLES = ['SuperAdmin', 'Support'] as const;
@@ -30,6 +30,8 @@ export function UsersPage() {
   const grant = useGrantRole();
   const revoke = useRevokeRole();
   const confirmEmail = useConfirmEmail();
+  const signOut = useSignOutEverywhere();
+  const resetPassword = useSendPasswordReset();
 
   const mayWrite = can(me.data, Perm.UsersWrite);
   const mayChangeRoles = can(me.data, Perm.UsersRoles);
@@ -135,6 +137,33 @@ export function UsersPage() {
                   }
                 >
                   Confirm email
+                </Button>
+              )}
+              {mayWrite && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={resetPassword.isPending}
+                  onClick={() =>
+                    resetPassword.mutate(
+                      { id: u.id },
+                      { onSuccess: () => toast.success(`Password reset sent to ${u.email}`), onError },
+                    )
+                  }
+                >
+                  Send password reset
+                </Button>
+              )}
+              {mayWrite && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={signOut.isPending}
+                  onClick={() =>
+                    signOut.mutate({ id: u.id }, { onSuccess: () => toast.success(`Signed ${u.email} out everywhere`), onError })
+                  }
+                >
+                  Sign out everywhere
                 </Button>
               )}
               {mayWrite && (

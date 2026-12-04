@@ -22,6 +22,12 @@ public sealed class TenantPurgeWorker(
 
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
+        // Never on the defaults alone: a grace period the operator lengthened must not be cut short.
+        if (settings.LoadedAt is null)
+        {
+            logger.LogWarning("Workspace purge skipped: the platform settings have not been read yet.");
+            return 0;
+        }
         var due = clock.GetUtcNow().AddDays(-settings.Int(PlatformSettings.DeletionGraceDays));
         List<string> ids;
         using (var scope = scopes.CreateScope())

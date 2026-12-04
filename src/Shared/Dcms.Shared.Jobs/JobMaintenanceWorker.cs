@@ -88,7 +88,8 @@ public sealed class JobMaintenanceWorker(
         await RedispatchAsync(db, sp.GetRequiredService<IEventPublisher>(), ct);
         await FailSilentAsync(db, sp.GetRequiredService<JobLedger>(), ct);
 
-        if (DateTimeOffset.UtcNow - _lastRetention >= RetentionEvery)
+        // Retention never runs on the settings' defaults alone (ADR 0043).
+        if (settings.LoadedAt is not null && DateTimeOffset.UtcNow - _lastRetention >= RetentionEvery)
         {
             await RetireAsync(db, sp, ct);
             _lastRetention = DateTimeOffset.UtcNow;

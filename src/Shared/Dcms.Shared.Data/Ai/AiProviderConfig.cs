@@ -31,5 +31,4 @@ public sealed class AiProviderConfig
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public const int MaxName = 80;
-    public const int MaxPerTenant = 20;
 }

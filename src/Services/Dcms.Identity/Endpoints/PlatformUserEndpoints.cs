@@ -1,3 +1,4 @@
+using Dcms.Shared.Messaging.Email;
 using System.Security.Claims;
 using Dcms.Identity.Data;
 using Dcms.Identity.Domain;
@@ -191,6 +192,35 @@ public static class PlatformUserEndpoints
             audit.Declared?.Platform().About(id).With("email", user.Email);
             return Results.NoContent();
         }).WithAudit(AuditActions.PlatformUserEmailConfirmed, category: AuditCategory.Auth);
+
+        // Support (ADR 0043): end every session and token the account holds, without locking it.
+        group.MapPost("/users/{id:guid}/sign-out", async (
+            Guid id, UserManager<DcmsUser> users, IOpenIddictTokenManager tokens,
+            IOpenIddictAuthorizationManager authorizations, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            var user = await users.FindByIdAsync(id.ToString());
+            if (user is null) return Results.NotFound();
+            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
+            audit.Declared?.Platform().About(id).With("email", user.Email);
+            return Results.NoContent();
+        }).WithAudit(AuditActions.PlatformUserSignedOut, category: AuditCategory.Auth);
+
+        // Support (ADR 0043): the email the forgot-password form sends, with its link on the auth host.
+        group.MapPost("/users/{id:guid}/password-reset", async (
+            Guid id, UserManager<DcmsUser> users, IEmailQueue emailQueue, IConfiguration configuration,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            var user = await users.FindByIdAsync(id.ToString());
+            if (user is null) return Results.NotFound();
+            if (user.Email is null || !await users.HasPasswordAsync(user))
+            {
+                return Results.Conflict(new { error = "This account signs in with Google only and has no password to reset." });
+            }
+            var origin = (configuration["Identity:Issuer"] ?? "").TrimEnd('/');
+            await AccountEndpoints.SendPasswordResetAsync(users, emailQueue, user, origin, returnUrl: null, ct);
+            audit.Declared?.Platform().About(id).With("email", user.Email);
+            return Results.NoContent();
+        }).WithAudit(AuditActions.PlatformUserPasswordReset, category: AuditCategory.Auth);
 
         group.MapPost("/users/{id:guid}/roles", async (
             Guid id, RoleRequest body, ClaimsPrincipal principal,

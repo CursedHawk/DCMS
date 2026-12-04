@@ -57,3 +57,11 @@ export const useRevokeRole = () =>
 
 export const useConfirmEmail = () =>
   useUserMutation(({ id }: { id: string }) => identityApi.post(`/users/${id}/confirm-email`));
+
+/** Support (ADR 0043): ends every session and token, without locking the account. */
+export const useSignOutEverywhere = () =>
+  useUserMutation(({ id }: { id: string }) => identityApi.post(`/users/${id}/sign-out`));
+
+/** Support (ADR 0043): the forgot-password email, sent for them. */
+export const useSendPasswordReset = () =>
+  useUserMutation(({ id }: { id: string }) => identityApi.post(`/users/${id}/password-reset`));

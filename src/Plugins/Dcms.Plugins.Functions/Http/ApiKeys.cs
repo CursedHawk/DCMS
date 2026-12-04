@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Security.Cryptography;
 using System.Text;
 using Dcms.PluginSdk.Abstractions.Contracts;
@@ -19,10 +20,9 @@ public sealed record CreateApiKey(string Name, List<string>? Functions = null);
 /// <c>X-Api-Key</c> to invoke functions whose access names <c>apiKey</c>. Only a SHA-256 of
 /// each key is stored; it is found by its prefix and compared in constant time.
 /// </summary>
-public sealed class ApiKeyService(FunctionsDbContext db, IPluginContext context)
+public sealed class ApiKeyService(FunctionsDbContext db, IPluginContext context, ITenantLimits limits)
 {
     public const string Header = "X-Api-Key";
-    public const int MaxKeys = 100;
     private const string Marker = "dfk_";
     private const int PrefixLength = 12;
 
@@ -49,9 +49,10 @@ public sealed class ApiKeyService(FunctionsDbContext db, IPluginContext context)
             throw new ContractValidationException("A key names at most 50 functions.");
         }
         using var rls = Scope();
-        if (await db.ApiKeys.CountAsync(k => k.InstanceId == InstanceId && k.RevokedAt == null, ct) >= MaxKeys)
+        if (await limits.GetAsync(context.TenantId, TenantLimits.FunctionApiKeys, ct) is { } max
+            && await db.ApiKeys.CountAsync(k => k.InstanceId == InstanceId && k.RevokedAt == null, ct) >= max)
         {
-            throw new ContractConflictException($"An app has at most {MaxKeys} keys. Revoke one first.");
+            throw new ContractConflictException(TenantLimits.Refusal(TenantLimits.FunctionApiKeys, max) + " Or revoke a key first.");
         }
         var secret = Marker + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var key = new FunctionApiKey

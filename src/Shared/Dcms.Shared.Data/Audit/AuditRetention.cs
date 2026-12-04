@@ -38,7 +38,13 @@ public sealed class AuditRetention(
             logger.LogInformation("Sealed {Count} audit segment(s).", justSealed);
         }
 
-        // Read per pass, so a change in the console's settings (ADR 0043) applies from the next one.
+        // Read per pass, so a change in the console's settings (ADR 0043) applies from the next one;
+        // never on the defaults alone, which may be shorter than what the operator set.
+        if (settings.LoadedAt is null)
+        {
+            logger.LogWarning("Audit retention skipped: the platform settings have not been read yet.");
+            return 0;
+        }
         var retentionDays = (int)settings.Int(PlatformSettings.AuditRetentionDays);
         var cutoff = AuditChainAppender.PeriodOf(DateTimeOffset.UtcNow.AddDays(-retentionDays));
 

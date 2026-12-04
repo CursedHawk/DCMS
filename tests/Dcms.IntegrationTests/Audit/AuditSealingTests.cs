@@ -341,6 +341,7 @@ public sealed class AuditSealingTests : IAsyncLifetime
     private sealed class Retention(int days) : IPlatformSettings
     {
         private readonly PlatformSettingsSnapshot _defaults = new();
+        public DateTimeOffset? LoadedAt => DateTimeOffset.UtcNow;
         public long Int(string key) => key == PlatformSettings.AuditRetentionDays ? days : _defaults.Int(key);
         public bool Bool(string key) => _defaults.Bool(key);
         public string Text(string key) => _defaults.Text(key);

@@ -48,3 +48,4 @@ as their implementation phase lands.
 - [0040](0040-sandbox-runner.md) — sandbox-runner alone holds the container runtime: per-build volumes filled by tar, one fixed sandbox profile, gVisor where the host has it, a backend seam for Kubernetes
 - [0041](0041-function-sandboxes.md) — functions run in a gVisor sandbox per tenant environment (no network, its own socket): C# on .NET itself with warm workers, TypeScript on Deno; script-runner routes and holds the budgets
 - [0042](0042-per-tenant-limits.md) — per-tenant limits: platform defaults with overrides from the platform console (AI usage, Functions, workspace size, messaging), one catalogue, read within a minute everywhere
+- [0043](0043-platform-settings-and-governance.md) — platform settings and governance: one settings store read by every service, workspace lifecycle with a grace period, who may join, security policy, workspace features, announcements and maintenance mode, retention, support tools

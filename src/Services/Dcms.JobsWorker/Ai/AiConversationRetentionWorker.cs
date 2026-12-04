@@ -45,6 +45,8 @@ public sealed class AiConversationRetentionWorker(
     /// <summary>One pass, as a recurring ledger job (ADR 0036): scheduled in JobsWorkerServices.</summary>
     public async Task<object?> RunAsync(RecurringTick tick, IJobContext context)
     {
+        // Never on the settings' defaults alone, which may be shorter than what the operator set (ADR 0043).
+        if (settings.LoadedAt is null) return new { skipped = "the platform settings have not been read yet" };
         await SweepAsync(context.Cancellation);
         return null;
     }

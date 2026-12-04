@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -30,7 +31,7 @@ public sealed record BuildOutput(
 /// and the assistant's checks ask for without making one. A repository's TypeScript and C#
 /// (ADR 0030) build together, each against its half of the SDK.
 /// </summary>
-public sealed class Builder(IHttpClientFactory http, SdkTypings sdk, PackageStore store, IPluginContext context)
+public sealed class Builder(IHttpClientFactory http, SdkTypings sdk, PackageStore store, IPluginContext context, ITenantLimits limits)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -61,7 +62,8 @@ public sealed class Builder(IHttpClientFactory http, SdkTypings sdk, PackageStor
         {
             return new BuildOutput(false, built.Diagnostics, [], new Dictionary<string, string>());
         }
-        var (functions, problems) = FunctionManifest.Read(built.Functions.ToDictionary(f => f.Name, f => f.Definition));
+        var (functions, problems) = FunctionManifest.Read(built.Functions.ToDictionary(f => f.Name, f => f.Definition),
+            (int?)await limits.GetAsync(context.TenantId, TenantLimits.FunctionsPerApp, ct));
         var byName = built.Functions.ToDictionary(f => f.Name);
         if (problems.Count > 0)
         {

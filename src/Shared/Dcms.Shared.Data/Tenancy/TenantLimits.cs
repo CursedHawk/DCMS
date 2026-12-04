@@ -41,6 +41,11 @@ public static class TenantLimits
     public const string WebSocketConnections = "messaging.webSocketConnections";
     public const string DataPublicWritesPerHour = "data.publicWritesPerHour";
 
+    public const string AiProviders = "ai.providers";
+    public const string FunctionsPerApp = "functions.perApp";
+    public const string FunctionApiKeys = "functions.apiKeysPerApp";
+    public const string CustomDomains = "workspace.customDomains";
+
     public const string AnalyticsRetentionDays = "retention.analyticsDays";
     public const string FunctionRunRetentionDays = "retention.functionRunDays";
     public const string FunctionHttpRunsKept = "retention.functionHttpRunsKept";
@@ -48,6 +53,7 @@ public static class TenantLimits
     public static readonly IReadOnlyList<LimitDefinition> All =
     [
         new(AiTokensPerDay, "AI usage", "Tokens per day", "AI tokens the whole workspace may use in a day, every person and agent together.", "tokens", 5_000_000, 0, 1_000_000_000),
+        new(AiProviders, "AI usage", "AI providers", "Providers (keys and endpoints) the workspace may set up.", "providers", 20, 1, 200),
         new(AiCallsPerMinute, "AI usage", "Requests per person per minute", "How fast one person (or their agents) may call the AI.", "per minute", 60, 1, 10_000),
 
         new(FunctionsQueuedRuns, "Functions", "Queued runs at once", "Background runs (events, schedules, queues) running at the same time.", "runs", 2, 1, 16),
@@ -59,10 +65,13 @@ public static class TenantLimits
         new(FunctionsEmailsPerRun, "Functions", "Emails per run", "Emails one run may send.", "emails", 20, 0, 1_000),
         new(FunctionsPublicCallsPerMinute, "Functions", "Public calls per app per minute", "Calls from sites and the public to one app's functions.", "per minute", 3_000, 1, 100_000),
         new(FunctionsSandboxMemoryMb, "Functions", "Sandbox memory", "Memory for all of an environment's running functions together.", "MB", 768, 256, 4_096),
+        new(FunctionsPerApp, "Functions", "Functions per app", "Functions one app's repository may hold.", "functions", 200, 1, 1_000),
+        new(FunctionApiKeys, "Functions", "API keys per app", "Live API keys one app may have in an environment.", "keys", 100, 1, 1_000),
         new(FunctionsSandboxCpus, "Functions", "Sandbox CPUs", "CPUs for all of an environment's running functions together.", "CPUs", 2, 1, 4),
 
         new(Environments, "Workspace size", "Environments", "Production included.", "environments", 10, 1, 50),
         new(Sites, "Workspace size", "Sites", "Sites in each environment.", "sites", null, 0, 10_000),
+        new(CustomDomains, "Workspace size", "Own domains", "Domains of its own in each environment; the addresses the platform provides do not count.", "domains", null, 0, 10_000),
         new(Members, "Workspace size", "Members", "People in the workspace.", "people", null, 1, 100_000),
         new(DataTables, "Workspace size", "Tables per app", "Dynamic Apps tables one app may define.", "tables", 100, 1, 1_000),
         new(DataIndexes, "Workspace size", "Record indexes", "Dynamic Apps indexes across the whole workspace.", "indexes", 128, 0, 1_024),

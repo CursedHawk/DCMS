@@ -20,7 +20,7 @@ namespace Dcms.AdminApi.Tenancy;
 /// </summary>
 public static class ConsoleDomainEndpoints
 {
-    private const string Managed = "dcms-managed";
+    internal const string Managed = "dcms-managed";
     private const string ConsoleOnly = "A platform operator route, for the platform console: not a workspace operation.";
 
     public static IEndpointRouteBuilder MapConsoleDomainEndpoints(this IEndpointRouteBuilder app)

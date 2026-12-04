@@ -54,6 +54,8 @@ public sealed class PluginAvailability(
     /// <summary>One workspace, or every one (null). Returns the instances switched off or back on.</summary>
     public async Task<IReadOnlyList<Change>> ReconcileAsync(Guid? tenantId, CancellationToken ct)
     {
+        // Not on the defaults alone: an empty default deny list would switch denied apps back on.
+        if (settings.LoadedAt is null) return [];
         List<Change> changed;
         using (RlsScope.Platform())
         {

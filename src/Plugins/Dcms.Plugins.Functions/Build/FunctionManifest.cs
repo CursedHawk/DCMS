@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Tenancy;
 using Dcms.PluginSdk.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -68,7 +69,8 @@ public static partial class FunctionManifest
 
     /// <summary>C# on .NET's WebAssembly runtime (ADR 0030); <see cref="Runtime"/> is TypeScript's.</summary>
     public const string Dotnet = "dotnet";
-    public const int MaxFunctions = 200;
+    /// <summary>The platform default; a workspace's own is the <c>functions.perApp</c> limit (ADR 0043).</summary>
+    public static readonly int MaxFunctions = (int)TenantLimits.Get(TenantLimits.FunctionsPerApp).Default!.Value;
 
     private static readonly string[] Events = ["form.submitted", "visitor.registered", "user.invited", "user.activated"];
     private static readonly string[] Verbs = ["read", "create", "update", "delete"];
@@ -109,13 +111,13 @@ public static partial class FunctionManifest
     private static partial Regex CronField();
 
     /// <summary>The functions, or every problem found. Definitions are keyed by function name.</summary>
-    public static (List<FunctionSpec> Functions, List<ManifestProblem> Problems) Read(IReadOnlyDictionary<string, JsonNode?> definitions)
+    public static (List<FunctionSpec> Functions, List<ManifestProblem> Problems) Read(IReadOnlyDictionary<string, JsonNode?> definitions, int? maxFunctions = null)
     {
         var functions = new List<FunctionSpec>();
         var problems = new List<ManifestProblem>();
-        if (definitions.Count > MaxFunctions)
+        if (definitions.Count > (maxFunctions ?? MaxFunctions))
         {
-            problems.Add(new ManifestProblem("", $"A repository holds at most {MaxFunctions} functions."));
+            problems.Add(new ManifestProblem("", TenantLimits.Refusal(TenantLimits.FunctionsPerApp, maxFunctions ?? MaxFunctions)));
             return (functions, problems);
         }
         foreach (var (name, definition) in definitions.OrderBy(d => d.Key, StringComparer.Ordinal))

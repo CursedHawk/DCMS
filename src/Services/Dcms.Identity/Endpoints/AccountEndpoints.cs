@@ -279,15 +279,9 @@ public static class AccountEndpoints
             var user = await userManager.FindByEmailAsync(email);
             if (user is not null && await userManager.HasPasswordAsync(user))
             {
-                var token = await userManager.GeneratePasswordResetTokenAsync(user);
-                var link = BuildResetLink(context, email, token, returnUrl);
                 try
                 {
-                    await emailQueue.EnqueueAsync(new EmailMessage(
-                        Recipients: [email],
-                        Subject: "Reset your DCMS password",
-                        HtmlBody: ResetEmailBody(link),
-                        Purpose: "password-reset"), ct);
+                    await SendPasswordResetAsync(userManager, emailQueue, user, $"{context.Request.Scheme}://{context.Request.Host}", returnUrl, ct);
                 }
                 catch (Exception ex)
                 {
@@ -831,9 +825,20 @@ public static class AccountEndpoints
     // ForwardedHeaders middleware makes Scheme/Host the public origin
     // (https://admin.highgeek.eu), so the link is externally clickable. The token
     // contains base64 characters, so both it and the email are URL-encoded.
-    private static string BuildResetLink(HttpContext context, string email, string token, string? returnUrl)
+    /// <summary>Queues a password-reset email: the forgot-password form, and an operator from the console.</summary>
+    internal static async Task SendPasswordResetAsync(
+        UserManager<DcmsUser> userManager, IEmailQueue emailQueue, DcmsUser user, string origin, string? returnUrl, CancellationToken ct)
     {
-        var origin = $"{context.Request.Scheme}://{context.Request.Host}";
+        var token = await userManager.GeneratePasswordResetTokenAsync(user);
+        await emailQueue.EnqueueAsync(new EmailMessage(
+            Recipients: [user.Email!],
+            Subject: "Reset your DCMS password",
+            HtmlBody: ResetEmailBody(BuildResetLink(origin, user.Email!, token, returnUrl)),
+            Purpose: "password-reset"), ct);
+    }
+
+    private static string BuildResetLink(string origin, string email, string token, string? returnUrl)
+    {
         var url = $"{origin}/account/reset-password?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
         if (!string.IsNullOrEmpty(returnUrl))
         {
