@@ -77,7 +77,7 @@ public static class PlatformOverviewEndpoints
             i.tenant_id, i.tenant_slug, i.tenant_name, i.status, i.created_at,
             i.members, i.domains, i.verified_domains, i.sites, i.content_items,
             i.published_items, i.media_assets, i.enabled_plugins, i.visitor_accounts,
-            i.form_submissions, i.workspace_id, i.environment,
+            i.form_submissions, i.workspace_id, i.environment, i.deletion_scheduled_at,
             COALESCE(s.total_bytes, 0) AS storage_bytes,
             s.quota_bytes,
             s.original_bytes, s.variant_bytes,
@@ -87,7 +87,9 @@ public static class PlatformOverviewEndpoints
         LEFT JOIN obs.v_tenant_usage u ON u.tenant_id = i.tenant_id
         """;
 
-    private static TenantRow ReadTenant(DbDataReader r) => new(
+    // Public for the same test: it reads every column this expects, which the SELECT must name
+    // (a column read but not selected was a 500 on every tenant page).
+    public static TenantRow ReadTenant(DbDataReader r) => new(
         r.GetGuidOrNull("tenant_id") ?? Guid.Empty,
         r.GetStringOrNull("tenant_slug") ?? string.Empty,
         r.GetStringOrNull("tenant_name"),

@@ -69,6 +69,8 @@ public sealed class TenantUsageTests(ContentFlowFixture fixture)
             cmd.Parameters.AddWithValue("slug", mine.Tenant);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             (await reader.ReadAsync(ct)).Should().BeTrue();
+            // The console's own reader, so a column it reads that the SELECT lacks fails here.
+            PlatformOverviewEndpoints.ReadTenant(reader).Slug.Should().Be(mine.Tenant);
             reader.GetInt64(reader.GetOrdinal("usage_bytes")).Should().Be(usage.GetProperty("totalBytes").GetInt64());
             JsonDocument.Parse(reader.GetString(reader.GetOrdinal("categories"))).RootElement.GetArrayLength()
                 .Should().Be(categories.Count);

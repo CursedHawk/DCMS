@@ -231,3 +231,17 @@ test('the navigation is a drawer that closes behind you', async ({ page }) => {
   await expect(page).toHaveURL(/\/tenants$/);
   await expect(nav).toBeHidden();
 });
+
+test('on a phone the tenants are listed as cards, and a failed list says so', async ({ page, api }) => {
+  await page.goto('/tenants');
+  // The cards, not the desktop table, which is in the page but hidden below md.
+  await expect(page.locator('ul.md\\:hidden').getByText(data.PLATFORM_TENANTS[0].slug, { exact: true })).toBeVisible();
+
+  api.on('GET', '/api/platform/tenants', async ({ route }: { route: import('@playwright/test').Route }) => {
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    return undefined;
+  });
+  await page.reload();
+  await expect(page.getByText('This could not be loaded')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+});

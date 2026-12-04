@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { DataTable, EmptyState, FilterBar, type Column } from '@dcms/ui';
+import { DataTable, EmptyState, FilterBar, LoadFailed, type Column } from '@dcms/ui';
 import { bytes, count, date } from '../../lib/format';
 import { useTenants, type TenantRow } from './api';
 import { CreateTenant } from './LifecycleActions';
@@ -123,6 +123,7 @@ export function TenantsPage() {
         columns={columns}
         rowKey={(r) => r.tenantId}
         isLoading={tenants.isLoading}
+        error={tenants.isError ? <LoadFailed onRetry={() => void tenants.refetch()} /> : undefined}
         caption="Workspaces on this platform"
         defaultSort={{ columnId: 'tenant' }}
         empty={
