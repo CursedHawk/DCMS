@@ -72,7 +72,7 @@ public sealed class AnalyticsRetentionWorker(
     private const string DeleteSql = """
         DELETE FROM analytics.events WHERE "Id" IN (
             SELECT e."Id" FROM analytics.events e
-            LEFT JOIN tenancy.tenants t ON t."Id" = e."TenantId"
+            LEFT JOIN tenancy.tenants t ON t."Id" = e."TenantId"::text
             WHERE e."OccurredAt" < {0}
               AND e."OccurredAt" < now() - make_interval(days => COALESCE((t."Limits" ->> {1})::int, {2}))
             ORDER BY e."Id" LIMIT {3})
@@ -85,7 +85,7 @@ public sealed class AnalyticsRetentionWorker(
         return null;
     }
 
-    private async Task RunOnceAsync(CancellationToken ct)
+    public async Task RunOnceAsync(CancellationToken ct)
     {
     // Retention is cross-tenant by nature (ADR 0015).
     using var rls = RlsScope.Platform();

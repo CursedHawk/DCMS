@@ -254,7 +254,7 @@ public sealed partial class RunWorker(
     private static readonly string ExpiredSql = $"""
         DELETE FROM functions.runs r
         WHERE r."FinishedAt" < now() - make_interval(days => COALESCE(
-            (SELECT (t."Limits" ->> '{TenantLimits.FunctionRunRetentionDays}')::int FROM tenancy.tenants t WHERE t."Id" = r."TenantId"),
+            (SELECT (t."Limits" ->> '{TenantLimits.FunctionRunRetentionDays}')::int FROM tenancy.tenants t WHERE t."Id" = r."TenantId"::text),
             {TenantLimits.Get(TenantLimits.FunctionRunRetentionDays).Default!.Value}))
         """;
 
