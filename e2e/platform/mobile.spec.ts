@@ -123,6 +123,7 @@ const PAGES = [
   '/access',
   '/certificates',
   '/rate-limits',
+  '/settings',
   '/notifications',
 ];
 

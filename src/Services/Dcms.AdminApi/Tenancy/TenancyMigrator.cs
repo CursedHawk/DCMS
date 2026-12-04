@@ -92,6 +92,7 @@ public static class DcmsMigrationRunner
         // The platform console's role -> permission grants. No tenant column, so it takes no
         // part in RLS; see PlatformDbContext for why that is correct rather than an omission.
         await MigrateAsync(scoped.GetRequiredService<PlatformDbContext>(), ct);
+        await CrossSchemaGrants.ApplyAsync(scoped.GetRequiredService<PlatformDbContext>(), logger, ct);
 
         // The shared Data Protection key ring. admin-api does not use it — it is bearer-token
         // only — but it owns every schema on this database, and identity must not run DDL of

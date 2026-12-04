@@ -22,6 +22,7 @@ export const Perm = {
   RolesManage: 'platform:roles:manage',
   CertificatesManage: 'platform:certificates:manage',
   RateLimitsManage: 'platform:ratelimits:manage',
+  SettingsManage: 'platform:settings:manage',
   NotificationsRead: 'platform:notifications:read',
   JobsRead: 'platform:jobs:read',
   JobsManage: 'platform:jobs:manage',

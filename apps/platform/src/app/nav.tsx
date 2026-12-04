@@ -1,5 +1,5 @@
 import {
-  Activity, Building2, FileClock, Gauge, HardDrive, ListChecks, Lock, ScrollText, ShieldCheck, ShieldOff, Users,
+  Activity, Building2, FileClock, Gauge, HardDrive, ListChecks, Lock, ScrollText, Settings, ShieldCheck, ShieldOff, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Perm } from '../lib/permissions';
@@ -30,6 +30,7 @@ export const NAV: NavItem[] = [
   { to: '/access', label: 'Access', icon: ShieldCheck, perm: Perm.RolesManage, group: 'operations' },
   { to: '/certificates', label: 'Certificates', icon: Lock, perm: Perm.CertificatesManage, group: 'operations' },
   { to: '/rate-limits', label: 'Rate limits', icon: ShieldOff, perm: Perm.RateLimitsManage, group: 'operations' },
+  { to: '/settings', label: 'Settings', icon: Settings, perm: Perm.SettingsManage, group: 'operations' },
 ];
 
 export const NAV_GROUPS: { id: NavItem['group']; label: string }[] = [

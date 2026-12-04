@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -144,8 +145,12 @@ public class EnvironmentLifecycleTests(AdminApiFixture fixture)
         (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, $"{slug}/development",
             new { name = "Developers", permissions = new[] { "content:read" } }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
 
-        (await client.SendAsync(Req(HttpMethod.Delete, "/api/admin/tenant", owner, slug), ct))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
+        // The purge, as jobs-worker runs it once the grace period is over (ADR 0043).
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Tenancy.TenantDeleter>().DeleteAsync(tenantId, ct))
+                .Should().NotBeNull();
+        }
 
         var mine = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/me/tenants", owner), ct), ct);
         mine.EnumerateArray().Should().BeEmpty();

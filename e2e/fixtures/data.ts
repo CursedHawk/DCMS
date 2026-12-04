@@ -323,7 +323,7 @@ export const NOTIFICATIONS = {
 export const PLATFORM_PERMISSIONS = [
   'platform:overview:read', 'platform:tenants:read', 'platform:tenants:write', 'platform:tenants:lifecycle',
   'platform:users:read', 'platform:audit:read', 'platform:observability:read',
-  'platform:logs:read', 'platform:roles:manage', 'platform:certificates:manage', 'platform:ratelimits:manage',
+  'platform:logs:read', 'platform:roles:manage', 'platform:certificates:manage', 'platform:ratelimits:manage', 'platform:settings:manage',
   'platform:notifications:read', 'platform:ops:act', 'platform:jobs:read', 'platform:jobs:manage',
 ];
 
@@ -349,6 +349,8 @@ const tenantRow = (t: typeof TENANT, status: string, createdAt: string) => ({
   usageBytes: 6 * 1024 ** 2,
   workspaceId: null,
   environment: null,
+  deletionScheduledAt: null as string | null,
+  purgeAt: null as string | null,
 });
 
 export const PLATFORM_TENANTS = [
@@ -430,6 +432,22 @@ export const PLATFORM_TENANT_LIMITS = [
   { key: 'ai.tokensPerDay', group: 'AI usage', title: 'Tokens per day', description: 'AI tokens the whole workspace may use in a day.', unit: 'tokens', default: 5_000_000, min: 0, max: 1_000_000_000, value: null, used: null },
   { key: 'workspace.environments', group: 'Workspace size', title: 'Environments', description: 'Production included.', unit: 'environments', default: 10, min: 1, max: 50, value: 3, used: 2 },
   { key: 'workspace.sites', group: 'Workspace size', title: 'Sites', description: 'Sites in each environment.', unit: 'sites', default: null, min: 0, max: 10_000, value: null, used: 2 },
+];
+
+/** Platform settings as platform-api lists them (ADR 0043): one overridden, one at its default. */
+export const PLATFORM_SETTINGS = [
+  {
+    key: 'tenants.deletionGraceDays', group: 'Workspaces', title: 'Deletion grace period',
+    description: 'Days a deleted workspace stays suspended, and can be restored, before it is purged.',
+    kind: 'int', default: 30, min: 1, max: 365, options: null, value: 14,
+    updatedAt: '2026-12-01T10:00:00Z', updatedBy: 'ops@highgeek.test',
+  },
+  {
+    key: 'signup.mode', group: 'Who may join', title: 'Sign-up',
+    description: 'Who may create a platform account.',
+    kind: 'enum', default: 'open', min: null, max: null, options: ['open', 'invite', 'closed'], value: null,
+    updatedAt: null, updatedBy: null,
+  },
 ];
 
 export const PLATFORM_OVERVIEW = {

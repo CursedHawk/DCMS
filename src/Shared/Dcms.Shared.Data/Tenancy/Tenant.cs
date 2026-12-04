@@ -30,6 +30,12 @@ public sealed class Tenant : ITenantInfo
     /// </summary>
     public string? LimitsJson { get; set; }
 
+    /// <summary>
+    /// Set when the workspace was deleted (ADR 0043): it is suspended from then, can be restored,
+    /// and jobs-worker's <c>tenants.purge</c> destroys it once the platform's grace period has passed.
+    /// </summary>
+    public DateTimeOffset? DeletionScheduledAt { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

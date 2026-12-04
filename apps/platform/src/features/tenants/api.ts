@@ -26,6 +26,9 @@ export interface TenantRow {
   /** The tenant's own id (ADR 0028), and `environment` its environments besides production, comma-separated; null with production alone. */
   workspaceId: string | null;
   environment: string | null;
+  /** Deleted (ADR 0043): suspended since, and restorable until `purgeAt`. */
+  deletionScheduledAt: string | null;
+  purgeAt: string | null;
 }
 
 /** One tenant for its page: the directory row, the media split and the usage snapshot. */
@@ -127,6 +130,46 @@ export function useSetTenantStatus() {
     },
   });
 }
+
+function useTenantMutation<TVars, TResult = void>(fn: (vars: TVars) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['platform-tenants'] });
+      void qc.invalidateQueries({ queryKey: ['platform-overview'] });
+    },
+  });
+}
+
+export interface CreatedTenant {
+  tenantId: string;
+  slug: string;
+  name: string;
+  ownerEmail: string;
+  /** Mailed to the owner too; shown so it can be passed on by hand. */
+  invitationLink: string;
+  invitationExpiresAt: string;
+}
+
+/** A workspace with no members yet: its owner is invited and becomes the owner by accepting (ADR 0043). */
+export const useCreateTenant = () =>
+  useTenantMutation((body: { slug: string; name: string; ownerEmail: string }) => platformApi.post<CreatedTenant>('/tenants', body));
+
+export const useRenameTenant = (tenantId: string) =>
+  useTenantMutation((name: string) => platformApi.patch<{ name: string }>(`/tenants/${tenantId}`, { name }));
+
+/** To a member: they become the only owner. */
+export const useTransferTenant = (tenantId: string) =>
+  useTenantMutation((userId: string) => platformApi.post<{ ownerEmail: string }>(`/tenants/${tenantId}/transfer`, { userId }));
+
+/** Suspended now, purged once the platform's grace period has passed. */
+export const useDeleteTenant = (tenantId: string) =>
+  useTenantMutation(() => platformApi.post<{ purgeAt: string }>(`/tenants/${tenantId}/schedule-deletion`));
+
+/** Calls the deletion off; the workspace stays suspended until resumed. */
+export const useRestoreTenant = (tenantId: string) =>
+  useTenantMutation(() => platformApi.post<void>(`/tenants/${tenantId}/restore`));
 
 /** The tenant's storage cap. Performed by admin-api, checked here against platform:tenants:write. */
 export function useSetStorageQuota() {

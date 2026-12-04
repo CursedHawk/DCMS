@@ -14,6 +14,7 @@ import {
   useRecalculateUsage, useSetTenantStatus, useTenant, useTenantDirectory, useTenantEnvironments,
   type TenantDetail, type TenantEnvironment, type TenantRow,
 } from './api';
+import { LifecycleActions } from './LifecycleActions';
 import { OpenInAdmin, StatusPill, StorageLimitDialog } from './parts';
 import { AgentPolicySection } from './AgentPolicySection';
 import { EnvironmentPicker } from './EnvironmentPicker';
@@ -167,14 +168,15 @@ function Header({ tenant, environment, picker }: { tenant: TenantRow; environmen
         <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{tenant.name ?? tenant.slug}</h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <span className="font-mono">{tenant.slug}</span>
-          <StatusPill status={tenant.status} />
+          <StatusPill status={tenant.status} purgeAt={tenant.purgeAt} />
           <span>Created {date(tenant.createdAt)}</span>
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {picker}
         <OpenInAdmin slug={tenant.slug} environment={environment?.name} />
-        {mayChange &&
+        <LifecycleActions tenant={tenant} />
+        {mayChange && !tenant.deletionScheduledAt &&
           (suspended ? (
             <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={resume}>Resume</Button>
           ) : (

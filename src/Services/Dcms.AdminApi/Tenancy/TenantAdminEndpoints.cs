@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using Dcms.AdminApi.Sites;
@@ -132,59 +133,19 @@ public static class TenantAdminEndpoints
                 return Results.Forbid();
             }
 
-            var ownerRole = await db.TenantRoles
-                .FirstOrDefaultAsync(r => r.IsSystem && r.Name == TenantProvisioning.OwnerRole, ct);
-            if (ownerRole is null)
-            {
-                return Results.Problem("This tenant has no Owner role.", statusCode: 500);
-            }
-
-            var target = await db.Memberships.Include(m => m.Roles)
-                .FirstOrDefaultAsync(m => m.Id == body.MembershipId, ct);
-            if (target is null)
-            {
-                return Results.BadRequest(new { error = "That member does not belong to this tenant." });
-            }
-
-            var current = await db.MemberRoles
-                .Where(mr => mr.TenantRoleId == ownerRole.Id && mr.MembershipId != target.Id)
-                .ToListAsync(ct);
-            db.MemberRoles.RemoveRange(current);
-
-            if (target.Roles.All(r => r.TenantRoleId != ownerRole.Id))
-            {
-                db.MemberRoles.Add(new MemberRole
-                {
-                    Id = Guid.NewGuid(),
-                    TenantId = tenantId,
-                    MembershipId = target.Id,
-                    TenantRoleId = ownerRole.Id,
-                });
-            }
-            await db.SaveChangesAsync(ct);
-
-            // Everyone whose role set moved needs their cached permissions dropped and
-            // their git repo access re-derived — the outgoing owner most of all, since
-            // they may have just lost push rights to every repo.
-            var affected = await db.Memberships
-                .Where(m => m.Id == target.Id || current.Select(c => c.MembershipId).Contains(m.Id))
-                .Select(m => new { m.Id, m.UserId, m.Email })
-                .ToListAsync(ct);
-            foreach (var member in affected)
-            {
-                await permissions.InvalidateAsync(tenantId, member.UserId, ct);
-                await events.PublishAsync(Subjects.MembershipChanged,
-                    new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, member.UserId), ct);
-                await repoAccess.ReconcileUserAsync(tenantId, member.UserId, member.Email, ct);
-            }
-
-            return Results.Ok(new { ownerMembershipId = target.Id, ownerEmail = target.Email });
+            var moved = await TenantLifecycle.TransferAsync(
+                db, permissions, events, repoAccess, tenantId, m => m.Id == body.MembershipId, ct);
+            return moved is null
+                ? Results.BadRequest(new { error = "That member does not belong to this tenant." })
+                : Results.Ok(new { ownerMembershipId = moved.OwnerMembershipId, ownerEmail = moved.OwnerEmail });
         }).RequirePermission(PlatformPermissions.TenantSettings).WithAudit(AuditActions.TenantTransferred, "tenant")
           .Cli("workspace.transfer", "Transfers ownership of this workspace.", CliRisk.Dangerous, humanOnly: true);
 
+        // Suspended now and purged once the platform's grace period has passed (ADR 0043); until
+        // then the platform can restore it. The owner cannot: a suspended workspace is closed to them.
         app.MapDelete("/api/admin/tenant", async (
-            TenancyDbContext db, CurrentUser me, ITenantContext tenant,
-            TenantDeleter deleter, CancellationToken ct) =>
+            TenancyDbContext db, CurrentUser me, ITenantContext tenant, TenantStore store,
+            IEventPublisher events, IPlatformSettings settings, ILoggerFactory loggers, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId)
             {
@@ -194,10 +155,15 @@ public static class TenantAdminEndpoints
             {
                 return Results.Forbid();
             }
-            var result = await deleter.DeleteAsync(tenantId, ct);
-            return result is null ? Results.NotFound() : Results.Ok(result);
-        }).RequirePermission(PlatformPermissions.TenantSettings).WithAudit(AuditActions.TenantPurged, "tenant")
-          .Cli("workspace.delete", "Deletes this workspace and everything in it.", CliRisk.Dangerous, humanOnly: true);
+            var deleted = await TenantLifecycle.ScheduleDeletionAsync(
+                db, store, events, loggers.CreateLogger("TenantLifecycle"), tenantId, ct);
+            if (deleted is null) return Results.NotFound();
+            return Results.Ok(new
+            {
+                purgeAt = deleted.DeletionScheduledAt!.Value.AddDays(settings.Int(PlatformSettings.DeletionGraceDays)),
+            });
+        }).RequirePermission(PlatformPermissions.TenantSettings).WithAudit(AuditActions.TenantDeletionScheduled, "tenant")
+          .Cli("workspace.delete", "Deletes this workspace: closed now, and everything in it destroyed after the platform's grace period.", CliRisk.Dangerous, humanOnly: true);
 
         return app;
     }

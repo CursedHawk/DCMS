@@ -52,6 +52,9 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
 
     public DbSet<PlatformRolePermission> RolePermissions => Set<PlatformRolePermission>();
 
+    /// <summary>The platform settings' overrides (ADR 0043); see <see cref="PlatformSettings"/>.</summary>
+    public DbSet<PlatformSetting> Settings => Set<PlatformSetting>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -71,6 +74,15 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
 
             // Every read is "what does this set of roles hold", so the role name leads.
             e.HasIndex(x => x.RoleName);
+        });
+
+        builder.Entity<PlatformSetting>(e =>
+        {
+            e.ToTable("settings");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(128);
+            e.Property(x => x.Value).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.UpdatedBy).HasMaxLength(320);
         });
     }
 }

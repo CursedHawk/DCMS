@@ -1,3 +1,5 @@
+using Dcms.Shared.Messaging.Platform;
+using Dcms.PlatformApi.Settings;
 using Dcms.Shared.Caching.Idempotency;
 using Dcms.PlatformApi.Authz;
 using Dcms.PlatformApi.Delegation;
@@ -44,6 +46,7 @@ builder.Services.AcceptQueryStringTokenFor("/api/platform/hub");
 // which has no grant on identity, tenancy or any tenant schema. Users are reached over HTTP
 // from identity, tenants over HTTP from admin-api; each schema stays behind its owner.
 builder.Services.AddDcmsPlatformData(builder.Configuration);
+builder.Services.AddDcmsPlatformSettings(builder.Configuration);
 
 // Platform-console authorization. There is deliberately no AddDcmsPermissionAuthorization
 // here and no tenant resolution anywhere in this service: nothing it serves is scoped to a
@@ -170,6 +173,7 @@ app.UseAuthorization();
 
 app.MapDcmsDefaultEndpoints();
 app.MapPlatformAuthzEndpoints();
+app.MapPlatformSettingsEndpoints();
 app.MapPlatformOverviewEndpoints();
 app.MapPlatformStoreEndpoints();
 app.MapPlatformPurgeEndpoints();

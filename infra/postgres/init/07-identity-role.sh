@@ -36,6 +36,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA identity, dataprotection
 SELECT 'GRANT SELECT, INSERT ON audit.audit_outbox TO dcms_identity'
 WHERE to_regclass('audit.audit_outbox') IS NOT NULL
 \gexec
+
+-- Platform settings (ADR 0043: sign-up and security policy), and the one tenancy table identity
+-- reads: a user's memberships, counted before the account is deleted. Guarded for a fresh
+-- cluster; the migrate job grants them too once it has created them (CrossSchemaGrants).
+GRANT USAGE ON SCHEMA platform, tenancy TO dcms_identity;
+SELECT 'GRANT SELECT ON platform.settings TO dcms_identity'
+WHERE to_regclass('platform.settings') IS NOT NULL
+\gexec
+SELECT 'GRANT SELECT ON tenancy.tenant_memberships TO dcms_identity'
+WHERE to_regclass('tenancy.tenant_memberships') IS NOT NULL
+\gexec
 SQL
 
 echo "postgres-bootstrap: dcms_identity role ready"

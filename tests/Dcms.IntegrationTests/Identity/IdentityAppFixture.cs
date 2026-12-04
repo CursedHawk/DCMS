@@ -48,6 +48,17 @@ public sealed class IdentityAppFixture : IAsyncLifetime
         {
             await keys.Database.MigrateAsync();
         }
+        // And what identity reads: the platform settings (ADR 0043) and the memberships it counts.
+        await using (var platform = new Dcms.Shared.Data.Platform.PlatformDbContextFactory().CreateDbContext([]))
+        {
+            platform.Database.SetConnectionString(owner);
+            await platform.Database.MigrateAsync();
+        }
+        await using (var tenancy = new Dcms.Shared.Data.Tenancy.TenancyDbContextFactory().CreateDbContext([]))
+        {
+            tenancy.Database.SetConnectionString(owner);
+            await tenancy.Database.MigrateAsync();
+        }
 
         // identity-migrate, as the owner: migrations and seeding. Then the service itself runs as
         // dcms_identity, the way it does in a deploy since ADR 0015 phase 5.

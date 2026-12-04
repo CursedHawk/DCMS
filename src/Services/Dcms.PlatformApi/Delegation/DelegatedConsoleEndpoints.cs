@@ -99,6 +99,16 @@ public static class DelegatedConsoleEndpoints
             PlatformConsolePermissions.TenantsLifecycle);
         Delegate(tenants, HttpMethod.Put, "/{id:guid}/storage-quota", "/api/admin/tenants/{0}/storage-quota",
             PlatformConsolePermissions.TenantsWrite);
+        // Lifecycle (ADR 0043): create with an owner invitation, rename, transfer; delete (a
+        // scheduled purge) and restore under the same key as suspend.
+        Delegate(tenants, HttpMethod.Post, "", "/api/admin/platform/tenants", PlatformConsolePermissions.TenantsWrite);
+        Delegate(tenants, HttpMethod.Patch, "/{id:guid}", "/api/admin/tenants/{0}", PlatformConsolePermissions.TenantsWrite);
+        Delegate(tenants, HttpMethod.Post, "/{id:guid}/transfer", "/api/admin/tenants/{0}/transfer",
+            PlatformConsolePermissions.TenantsWrite);
+        Delegate(tenants, HttpMethod.Post, "/{id:guid}/schedule-deletion", "/api/admin/tenants/{0}/schedule-deletion",
+            PlatformConsolePermissions.TenantsLifecycle);
+        Delegate(tenants, HttpMethod.Post, "/{id:guid}/restore", "/api/admin/tenants/{0}/restore",
+            PlatformConsolePermissions.TenantsLifecycle);
         // The tenant page: who and what the tenant has (emails live in admin-api, not in obs), and
         // a fresh usage snapshot. The snapshot itself is read from obs.v_tenant_usage.
         Delegate(tenants, HttpMethod.Get, "/{id:guid}/directory", "/api/admin/tenants/{0}/directory",

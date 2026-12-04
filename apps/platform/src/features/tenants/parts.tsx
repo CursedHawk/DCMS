@@ -6,14 +6,22 @@ import {
 } from '@dcms/ui';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { bytes, ofLimit, railState } from '../../lib/format';
+import { bytes, date, ofLimit, railState } from '../../lib/format';
 import { runtimeConfig } from '../../runtime-config';
 import { useSetStorageQuota, type TenantRow } from './api';
 
 const GB = 1024 ** 3;
 
-export function StatusPill({ status }: { status: string }) {
+export function StatusPill({ status, purgeAt }: { status: string; purgeAt?: string | null }) {
   const suspended = status === 'Suspended';
+  if (purgeAt) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive">
+        <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-destructive" />
+        Deleted · purges {date(purgeAt)}
+      </span>
+    );
+  }
   return (
     <span
       className={

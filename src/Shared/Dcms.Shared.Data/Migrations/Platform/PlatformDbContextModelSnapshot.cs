@@ -48,6 +48,28 @@ namespace Dcms.Shared.Data.Migrations.Platform
 
                     b.ToTable("role_permissions", "platform");
                 });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Platform.PlatformSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("settings", "platform");
+                });
 #pragma warning restore 612, 618
         }
     }

@@ -55,6 +55,15 @@ public sealed record TenantStatusChanged(
     public int Version => 1;
 }
 
+/// <summary>Platform settings changed (ADR 0043); the keys are a hint, every reader reloads them all.</summary>
+public sealed record PlatformSettingsChanged(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    string[] Keys) : IDcmsEvent
+{
+    public int Version => 1;
+}
+
 public sealed record MembershipChanged(
     Guid EventId,
     DateTimeOffset OccurredAt,

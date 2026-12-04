@@ -98,6 +98,8 @@ public static class JobsWorkerServices
             TimeSpan.FromHours(configuration.GetValue("Ai:RetentionSweepHours", 24)), "jobs.kinds.aiRetention.title");
         // Hourly: finds the tenants due and queues each one's own measurement (tenant lane).
         services.AddRecurringJob<TenantUsageWorker>(TenantUsageWorker.Kind, TimeSpan.FromHours(1), "jobs.kinds.tenantUsageSweep.title");
+        // Deleted workspaces past the platform's grace period (ADR 0043).
+        services.AddRecurringJob<TenantPurgeWorker>(TenantPurgeWorker.Kind, TimeSpan.FromHours(1), "jobs.kinds.tenantPurge.title");
         services.AddJobHandler<TenantUsageJob, TenantUsagePayload>(TenantUsageJob.Kind);
         services.AddHostedService<ScheduledPublishWorker>();
         // Invitations are a passive column nothing else sweeps.

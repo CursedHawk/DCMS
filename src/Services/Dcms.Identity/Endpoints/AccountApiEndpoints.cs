@@ -288,13 +288,21 @@ public static class AccountApiEndpoints
     /// TenancyDbContext, which would drag Finbuckle's ambient-tenant resolution into
     /// a service that has no tenant. Both schemas live in the same database.
     /// </summary>
+    /// <remarks>
+    /// Under <c>app.scope=platform</c>, set for this transaction only: the table has row-level
+    /// security, and with no scope it shows identity's role no rows at all, so every user would
+    /// read as having none and could delete an account that still owns a workspace.
+    /// </remarks>
     private static async Task<int> CountMembershipsAsync(IdentityDbContext db, Guid userId, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.scope', 'platform', true)", ct);
         var counts = await db.Database
             .SqlQueryRaw<int>(
                 """SELECT count(*)::int AS "Value" FROM tenancy.tenant_memberships WHERE "UserId" = {0}""",
                 userId)
             .ToListAsync(ct);
+        await tx.CommitAsync(ct);
         return counts.FirstOrDefault();
     }
 

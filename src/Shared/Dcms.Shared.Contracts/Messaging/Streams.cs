@@ -50,6 +50,8 @@ public static class Subjects
     /// </summary>
     public const string TenantSuspended = "tenant.suspended";
     public const string TenantResumed = "tenant.resumed";
+    /// <summary>The platform console changed platform settings (ADR 0043): every process reloads them.</summary>
+    public const string PlatformSettingsChanged = "platform.settings.changed";
     public const string PluginInstanceChanged = "plugin.instance.changed";
     public const string MembershipChanged = "membership.changed";
 

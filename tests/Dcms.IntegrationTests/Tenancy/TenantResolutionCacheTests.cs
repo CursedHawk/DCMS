@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.IntegrationTests.Tenancy;
 
@@ -63,11 +64,15 @@ public class TenantResolutionCacheTests(AdminApiFixture fixture)
         var second = Guid.NewGuid();
         var slug = "cache-d-" + Guid.NewGuid().ToString("N")[..8];
 
-        await CreateTenantAsync(client, slug, first, ct);
+        var firstId = await CreateTenantAsync(client, slug, first, ct);
         (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", first, tenantSlug: slug), ct))
             .StatusCode.Should().Be(HttpStatusCode.OK);
-        (await client.SendAsync(Req(HttpMethod.Delete, "/api/admin/tenant", first, tenantSlug: slug), ct))
-            .EnsureSuccessStatusCode();
+        // The purge itself, as jobs-worker runs it once the grace period is over (ADR 0043).
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Tenancy.TenantDeleter>().DeleteAsync(firstId, ct))
+                .Should().NotBeNull();
+        }
 
         await CreateTenantAsync(client, slug, second, ct);
         (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", second, tenantSlug: slug), ct))

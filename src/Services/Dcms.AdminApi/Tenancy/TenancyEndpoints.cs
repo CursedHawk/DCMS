@@ -675,7 +675,7 @@ public static class TenancyEndpoints
 
     private sealed record PermissionEntry(string Key, string DisplayName, string Group, PermissionFeature Feature, string? Description = null);
 
-    private static bool IsSlug(string value) =>
+    internal static bool IsSlug(string value) =>
         value.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')
         && !value.StartsWith('-') && !value.EndsWith('-');
 
@@ -745,6 +745,13 @@ public static class TenancyEndpoints
         if (tenant is null)
         {
             return Results.NotFound();
+        }
+
+        if (status == TenantStatus.Active && tenant.DeletionScheduledAt is not null)
+        {
+            // Active and due for purge at once would destroy a workspace in use (ADR 0043).
+            audit.Discard(audit.Declared!);
+            return Results.Conflict(new { error = "This workspace is scheduled for deletion: restore it first." });
         }
 
         if (tenant.Status == status)

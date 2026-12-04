@@ -407,6 +407,8 @@ export function platformApi(options: { permissions?: string[]; isSuperAdmin?: bo
     })
     .on('POST', '/api/platform/tenants/:id/domains/:domainId/certificate/reissue', {})
     .on('GET', '/api/platform/tenants/:id/limits', data.PLATFORM_TENANT_LIMITS)
+    .on('GET', '/api/platform/settings', data.PLATFORM_SETTINGS)
+    .on('PUT', '/api/platform/settings', {})
     .on('PUT', '/api/platform/tenants/:id/limits', {})
     .on('POST', '/api/platform/tenants/:id/usage/recalculate', {})
     .on('PUT', '/api/platform/tenants/:id/storage-quota', {})
@@ -434,7 +436,15 @@ export function platformApi(options: { permissions?: string[]; isSuperAdmin?: bo
     })
     .on('PUT', '/api/platform/tenants/:id/ai-agent-policy', {})
     .on('POST', '/api/platform/tenants/:id/suspend', {})
-    .on('POST', '/api/platform/tenants/:id/resume', {});
+    .on('POST', '/api/platform/tenants/:id/resume', {})
+    .on('POST', '/api/platform/tenants', {
+      tenantId: 'aaaaaaaa-0000-0000-0000-000000000009', slug: 'initech', name: 'Initech', ownerEmail: 'boss@initech.example',
+      invitationLink: 'https://admin.example.test/invite/accept?token=t0k3n', invitationExpiresAt: '2026-12-11T09:00:00Z',
+    })
+    .on('PATCH', '/api/platform/tenants/:id', { name: 'Renamed' })
+    .on('POST', '/api/platform/tenants/:id/transfer', { ownerEmail: 'editor@acme.example' })
+    .on('POST', '/api/platform/tenants/:id/schedule-deletion', { purgeAt: '2027-01-03T09:00:00Z' })
+    .on('POST', '/api/platform/tenants/:id/restore', {});
 
   return api;
 }

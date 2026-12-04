@@ -23,7 +23,7 @@ public sealed class TenantProvisioning(
     /// <param name="shape">Sets anything else on the new row before it is saved -- an
     /// environment's workspace fields (ADR 0026).</param>
     public async Task<Tenant> CreateTenantAsync(
-        string slug, string? name, Guid ownerUserId, string ownerEmail, CancellationToken ct,
+        string slug, string? name, Guid? ownerUserId, string? ownerEmail, CancellationToken ct,
         Action<Tenant>? shape = null)
     {
         var tenant = new Tenant
@@ -58,21 +58,25 @@ public sealed class TenantProvisioning(
             [PlatformPermissions.MediaRead, PlatformPermissions.AnalyticsRead]);
         db.TenantRoles.AddRange(ownerRole, memberRole);
 
-        var membership = new TenantMembership
+        // No owner: the platform console creates a workspace and invites its owner (ADR 0043).
+        if (ownerUserId is { } owner)
         {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            UserId = ownerUserId,
-            Email = ownerEmail,
-        };
-        membership.Roles.Add(new MemberRole
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            MembershipId = membership.Id,
-            TenantRoleId = ownerRole.Id,
-        });
-        db.Memberships.Add(membership);
+            var membership = new TenantMembership
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                UserId = owner,
+                Email = ownerEmail ?? "unknown",
+            };
+            membership.Roles.Add(new MemberRole
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                TenantRoleId = ownerRole.Id,
+            });
+            db.Memberships.Add(membership);
+        }
 
         // As the new tenant, for the database's benefit (ADR 0015). The caller is a SuperAdmin
         // with no ambient tenant, so the row-security policy would refuse every row above --
@@ -86,8 +90,11 @@ public sealed class TenantProvisioning(
 
         await events.PublishAsync(Subjects.TenantCreated,
             new TenantCreated(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, slug, tenant.Name!), ct);
-        await events.PublishAsync(Subjects.MembershipChanged,
-            new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, ownerUserId), ct);
+        if (ownerUserId is { } added)
+        {
+            await events.PublishAsync(Subjects.MembershipChanged,
+                new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, added), ct);
+        }
 
         return tenant;
     }

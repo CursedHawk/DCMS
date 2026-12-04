@@ -252,6 +252,7 @@ app.UseRateLimiter();
 app.MapDcmsDefaultEndpoints();
 app.MapTenancyEndpoints();
 app.MapTenantAdminEndpoints();
+app.MapTenantConsoleLifecycleEndpoints();
 app.MapEnvironmentEndpoints();
 app.MapEnvironmentMigrationEndpoints();
 app.MapTenantUsageEndpoints();

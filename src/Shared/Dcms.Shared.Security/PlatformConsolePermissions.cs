@@ -108,6 +108,12 @@ public static class PlatformConsolePermissions
     /// </summary>
     public const string RateLimitsManage = "platform:ratelimits:manage";
 
+    /// <summary>
+    /// The platform's settings (ADR 0043): who may join, security policy, features, retention,
+    /// maintenance. One ":manage" key, read and write together: these are not a support question.
+    /// </summary>
+    public const string SettingsManage = "platform:settings:manage";
+
     /// <summary>The jobs page and progress ring: every tenant's background work, and the platform's.</summary>
     public const string JobsRead = "platform:jobs:read";
 
@@ -129,6 +135,7 @@ public static class PlatformConsolePermissions
         RolesManage,
         CertificatesManage,
         RateLimitsManage,
+        SettingsManage,
         NotificationsRead,
         JobsRead, JobsManage,
     ];

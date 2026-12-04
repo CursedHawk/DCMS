@@ -96,11 +96,10 @@ export function WorkspacePage() {
   });
 
   const remove = useMutation({
-    mutationFn: () => api.del<{ storageFailed: boolean }>('/admin/tenant'),
+    // Scheduled, not done (ADR 0043): closed now, purged after the platform's grace period.
+    mutationFn: () => api.del<{ purgeAt: string }>('/admin/tenant'),
     onSuccess: (result) => {
-      toast[result?.storageFailed ? 'warning' : 'success'](
-        t(result?.storageFailed ? 'workspace.deletedPartial' : 'workspace.deleted'),
-      );
+      toast.success(t('workspace.deleted', { date: new Date(result.purgeAt).toLocaleDateString() }));
       // Everything cached is about a workspace that no longer exists, and the
       // selected-tenant header would 404 every subsequent call. Clear the selection
       // and reload into the tenant picker rather than trying to patch state.

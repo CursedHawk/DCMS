@@ -1320,15 +1320,14 @@
     "transferred": "{{email}} is now the owner",
     "dangerZone": "Danger zone",
     "delete": "Delete workspace",
-    "deleteHint": "Permanently delete this workspace and everything in it.",
+    "deleteHint": "Delete this workspace and everything in it. It closes at once and is purged after a grace period.",
     "deleteTitle": "Delete {{name}}",
-    "deleteDescription": "This permanently deletes the workspace and everything it contains. It cannot be undone.",
+    "deleteDescription": "The workspace closes now for everyone, and everything it contains is destroyed after the platform's grace period. Until then only the platform team can restore it.",
     "deleteConsequenceSites": "{{count}} sites, their builds, published files and git repositories are deleted.",
     "deleteConsequenceContent": "{{content}} content items and {{media}} media files are deleted.",
     "deleteConsequenceMembers": "{{count}} members lose access; roles and invitations are deleted.",
     "deleteConsequenceDomains": "{{count}} domains are released and stop serving.",
-    "deleted": "Workspace deleted",
-    "deletedPartial": "Workspace deleted, but some stored files could not be removed. Check the logs."
+    "deleted": "Workspace deleted. It is closed now and will be purged on {{date}}; until then the platform team can restore it."
   },
   "storage": {
     "notice": "This admin app stores only what it needs to work: your sign-in session, the selected workspace, and interface preferences such as theme and open editor tabs. Nothing is used for advertising or shared with third parties.",

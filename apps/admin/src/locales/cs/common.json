@@ -1350,15 +1350,14 @@
     "transferred": "Vlastníkem je nyní {{email}}",
     "dangerZone": "Nebezpečná zóna",
     "delete": "Smazat prostor",
-    "deleteHint": "Trvale smazat tento pracovní prostor a vše v něm.",
+    "deleteHint": "Smazat tento pracovní prostor a vše v něm. Hned se uzavře a po ochranné lhůtě se trvale odstraní.",
     "deleteTitle": "Smazat {{name}}",
-    "deleteDescription": "Tímto se trvale smaže pracovní prostor i vše, co obsahuje. Akci nelze vrátit zpět.",
+    "deleteDescription": "Pracovní prostor se ihned uzavře pro všechny a vše, co obsahuje, se po ochranné lhůtě platformy zničí. Do té doby ho může obnovit jen tým platformy.",
     "deleteConsequenceSites": "Smaže se {{count}} webů včetně buildů, publikovaných souborů a git repozitářů.",
     "deleteConsequenceContent": "Smaže se {{content}} položek obsahu a {{media}} souborů médií.",
     "deleteConsequenceMembers": "{{count}} členů ztratí přístup; role a pozvánky se smažou.",
     "deleteConsequenceDomains": "{{count}} domén se uvolní a přestane fungovat.",
-    "deleted": "Pracovní prostor smazán",
-    "deletedPartial": "Prostor byl smazán, ale některé uložené soubory se nepodařilo odstranit. Zkontrolujte logy."
+    "deleted": "Pracovní prostor smazán. Je uzavřen a {{date}} bude trvale odstraněn; do té doby ho může obnovit tým platformy."
   },
   "storage": {
     "notice": "Tato administrace ukládá jen to, co potřebuje k provozu: vaše přihlášení, vybraný pracovní prostor a nastavení rozhraní, jako je motiv nebo otevřené záložky editoru. Nic se nepoužívá k reklamě ani nesdílí s třetími stranami.",

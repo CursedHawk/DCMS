@@ -458,9 +458,21 @@ public static class AuditActions
 
     /// <summary>Which global role holds which console permission.</summary>
     public const string PlatformPermissionsChanged = "platform.role.permissions.changed";
+    /// <summary>Platform settings changed from the console (ADR 0043): each key, from and to.</summary>
+    public const string PlatformSettingsChanged = "platform.settings.changed";
 
     public const string PlatformTenantSuspended = "platform.tenant.suspended";
     public const string PlatformTenantResumed = "platform.tenant.resumed";
+    /// <summary>A workspace created from the console (ADR 0043): no members yet, its owner invited.</summary>
+    public const string PlatformTenantCreated = "platform.tenant.created";
+    public const string PlatformTenantRenamed = "platform.tenant.renamed";
+    public const string PlatformTenantTransferred = "platform.tenant.transferred";
+    /// <summary>Deleted: suspended now, purged by jobs-worker once the grace period has passed (ADR 0043).</summary>
+    public const string PlatformTenantDeletionScheduled = "platform.tenant.deletion.scheduled";
+    /// <summary>A scheduled deletion called off; the workspace stays suspended until resumed.</summary>
+    public const string PlatformTenantRestored = "platform.tenant.restored";
+    /// <summary>The owner deleted their workspace (ADR 0043): scheduled, as from the console.</summary>
+    public const string TenantDeletionScheduled = "tenant.deletion.scheduled";
     public const string PlatformTenantStorageQuotaChanged = "platform.tenant.storage_quota.changed";
     /// <summary>A tenant's AI agent policy: the site agents' turn limit and the system prompt overrides.</summary>
     public const string PlatformTenantAiAgentPolicyChanged = "platform.tenant.ai_agent_policy.changed";

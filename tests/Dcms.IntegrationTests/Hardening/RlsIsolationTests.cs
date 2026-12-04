@@ -77,6 +77,58 @@ public class RlsIsolationTests(AdminApiFixture fixture)
         (await DistinctTenantIdsAsync(rls, ct)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// identity counts a user's memberships before deleting the account. As <c>dcms_identity</c>,
+    /// with the grant <see cref="Dcms.Shared.Data.CrossSchemaGrants"/> gives it: under the platform
+    /// scope it sees them; with no scope it sees none, which is why the count sets the scope —
+    /// a zero there would let a workspace owner delete their account.
+    /// </summary>
+    [DockerFact]
+    public async Task Identity_counts_a_users_memberships_only_under_the_platform_scope()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string password = "dcms-identity-rls-test";
+        await using (var owner = new NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await owner.OpenAsync(ct);
+            await ExecAsync(owner, $$"""
+                DO $$ BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dcms_identity') THEN
+                        CREATE ROLE dcms_identity LOGIN PASSWORD '{{password}}' NOSUPERUSER NOBYPASSRLS;
+                    END IF;
+                END $$;
+                ALTER ROLE dcms_identity PASSWORD '{{password}}';
+                """, ct);
+            foreach (var (_, sql) in Dcms.Shared.Data.CrossSchemaGrants.All.Where(g => g.Role == "dcms_identity"))
+            {
+                await ExecAsync(owner, sql, ct);
+            }
+        }
+        var user = Guid.NewGuid();
+        await CreateTenantAsync(fixture.Factory.CreateClient(), "rls-id-" + Guid.NewGuid().ToString("N")[..8], user, ct);
+
+        await using var identity = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(fixture.PostgresConnectionString)
+        {
+            Username = "dcms_identity",
+            Password = password,
+        }.ConnectionString);
+        await identity.OpenAsync(ct);
+        async Task<long> Count(bool platform)
+        {
+            await using var tx = await identity.BeginTransactionAsync(ct);
+            if (platform) await ExecAsync(identity, "SELECT set_config('app.scope', 'platform', true)", ct);
+            await using var cmd = identity.CreateCommand();
+            cmd.CommandText = "SELECT count(*) FROM tenancy.tenant_memberships WHERE \"UserId\" = @u";
+            cmd.Parameters.AddWithValue("u", user);
+            var count = (long)(await cmd.ExecuteScalarAsync(ct))!;
+            await tx.CommitAsync(ct);
+            return count;
+        }
+
+        (await Count(platform: true)).Should().Be(1);
+        (await Count(platform: false)).Should().Be(0);
+    }
+
     private static async Task<Guid> CreateTenantAsync(HttpClient client, string slug, Guid owner, CancellationToken ct)
     {
         var res = await client.SendAsync(CreateTenantReq(slug, owner), ct);

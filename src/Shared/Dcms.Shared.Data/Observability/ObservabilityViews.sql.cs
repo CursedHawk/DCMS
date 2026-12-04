@@ -317,7 +317,9 @@ internal static class ObservabilityViews
             -- each row is a workspace, with its environments besides production.
             t."Id"::uuid                                                                       AS workspace_id,
             (SELECT string_agg(e."Name", ', ' ORDER BY e."Order") FROM tenancy.environments e
-             WHERE e."TenantId" = t."Id"::uuid AND e."Id" <> e."TenantId")                     AS environment
+             WHERE e."TenantId" = t."Id"::uuid AND e."Id" <> e."TenantId")                     AS environment,
+            -- APPENDED (ADR 0043): a deleted workspace waiting out its grace period.
+            t."DeletionScheduledAt"                                                            AS deletion_scheduled_at
         FROM tenancy.tenants t
         """,
 

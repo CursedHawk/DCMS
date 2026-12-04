@@ -40,6 +40,13 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA edge
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO dcms_edge;
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA edge
   GRANT USAGE, SELECT ON SEQUENCES TO dcms_edge;
+
+-- Platform settings (ADR 0043: maintenance mode), read only. Guarded for a fresh cluster; the
+-- migrate job grants it too once it has created the table (CrossSchemaGrants).
+GRANT USAGE ON SCHEMA platform TO dcms_edge;
+SELECT 'GRANT SELECT ON platform.settings TO dcms_edge'
+WHERE to_regclass('platform.settings') IS NOT NULL
+\gexec
 SQL
 
 echo "edge DB role provisioned."

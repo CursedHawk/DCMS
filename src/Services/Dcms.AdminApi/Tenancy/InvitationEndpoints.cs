@@ -103,32 +103,9 @@ public static class InvitationEndpoints
                 return Results.BadRequest(new { error = "That address is already a member of this tenant." });
             }
 
-            // Re-inviting an address that already has a live invitation replaces it,
-            // so the member list never shows the same person twice and the older
-            // link stops working.
-            var existing = await db.Invitations
-                .Where(i => i.Email == email && i.AcceptedAt == null)
-                .ToListAsync(ct);
-            if (existing.Count > 0)
-            {
-                db.Invitations.RemoveRange(existing);
-            }
-
-            var token = GenerateToken();
-            var invitation = new Invitation
-            {
-                Id = Guid.NewGuid(),
-                TenantId = tenantId,
-                Email = email,
-                TokenHash = HashToken(token),
-                RoleIdsCsv = string.Join(',', body.RoleIds ?? []),
-                ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime),
-            };
-            db.Invitations.Add(invitation);
-            await db.SaveChangesAsync(ct);
-
+            var (invitation, token) = await IssueAsync(db, tenantId, email, body.RoleIds ?? [], ct);
             var link = BuildAcceptLink(http, token);
-            await SendAsync(emailQueue, loggerFactory, db, invitation, link, me, ct);
+            await SendAsync(emailQueue, loggerFactory, db, invitation, link, me.Name ?? me.Email, me.Email, ct);
 
             return Results.Created($"/api/admin/invitations/{invitation.Id}", new
             {
@@ -169,7 +146,7 @@ public static class InvitationEndpoints
             await db.SaveChangesAsync(ct);
 
             var link = BuildAcceptLink(http, token);
-            await SendAsync(emailQueue, loggerFactory, db, invitation, link, me, ct);
+            await SendAsync(emailQueue, loggerFactory, db, invitation, link, me.Name ?? me.Email, me.Email, ct);
 
             return Results.Ok(new
             {
@@ -326,16 +303,49 @@ public static class InvitationEndpoints
     /// request's scheme+host is the SPA's origin.
     /// </summary>
     private static string BuildAcceptLink(HttpContext http, string token) =>
-        $"{http.Request.Scheme}://{http.Request.Host}/invite/accept?token={Uri.EscapeDataString(token)}";
+        AcceptLink($"{http.Request.Scheme}://{http.Request.Host}", token);
+
+    /// <summary>The accept page under <paramref name="adminOrigin"/>, the admin SPA's public origin.</summary>
+    internal static string AcceptLink(string adminOrigin, string token) =>
+        $"{adminOrigin.TrimEnd('/')}/invite/accept?token={Uri.EscapeDataString(token)}";
+
+    /// <summary>
+    /// A new pending invitation for <paramref name="email"/> to <paramref name="tenantId"/>.
+    /// Re-inviting an address that already has a live invitation replaces it, so the member list
+    /// never shows the same person twice and the older link stops working. Acts on the tenant
+    /// named, so a caller with no ambient tenant (the console) wraps it in its RLS scope.
+    /// </summary>
+    internal static async Task<(Invitation Invitation, string Token)> IssueAsync(
+        TenancyDbContext db, Guid tenantId, string email, IEnumerable<string> roleIds, CancellationToken ct)
+    {
+        var existing = await db.Invitations.IgnoreTenantFilter()
+            .Where(i => i.TenantId == tenantId && i.Email == email && i.AcceptedAt == null)
+            .ToListAsync(ct);
+        db.Invitations.RemoveRange(existing);
+
+        var token = GenerateToken();
+        var invitation = new Invitation
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Email = email,
+            TokenHash = HashToken(token),
+            RoleIdsCsv = string.Join(',', roleIds),
+            ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime),
+        };
+        db.Invitations.Add(invitation);
+        await db.SaveChangesAsync(ct);
+        return (invitation, token);
+    }
 
     /// <summary>
     /// Queues the invitation email. Mail is best-effort: the invitation is already
     /// persisted and the raw link is returned to the inviter, so a queue outage must
     /// not fail the request — it just means the admin has to share the link manually.
     /// </summary>
-    private static async Task SendAsync(
+    internal static async Task SendAsync(
         IEmailQueue emailQueue, ILoggerFactory loggerFactory, TenancyDbContext db,
-        Invitation invitation, string link, CurrentUser me, CancellationToken ct)
+        Invitation invitation, string link, string? inviter, string? replyTo, CancellationToken ct)
     {
         // The tenants table is not tenant-scoped, so no filter to bypass here.
         var tenantKey = invitation.TenantId.ToString();
@@ -344,7 +354,6 @@ public static class InvitationEndpoints
             .Select(t => t.Name)
             .FirstOrDefaultAsync(ct);
         var workspace = string.IsNullOrWhiteSpace(tenantName) ? "a DCMS workspace" : tenantName!;
-        var inviter = me.Name ?? me.Email;
 
         try
         {
@@ -352,7 +361,7 @@ public static class InvitationEndpoints
                 Recipients: [invitation.Email],
                 Subject: $"You've been invited to {workspace} on DCMS",
                 HtmlBody: InviteEmailBody(workspace, inviter, link, invitation.ExpiresAt),
-                ReplyTo: me.Email,
+                ReplyTo: replyTo,
                 Purpose: "tenant-invitation",
                 TenantId: invitation.TenantId,
                 // The token is regenerated on every send, so it uniquely identifies

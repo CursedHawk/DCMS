@@ -494,6 +494,9 @@ services:
       # which is the right way for an unconfigured installation to fail.
       Alerting__WebhookSecret: "${ALERT_WEBHOOK_SECRET:-}"
       Alerting__Recipients: "${ALERT_RECIPIENTS:-}"
+      # The admin SPA's public origin, for links in mail sent from requests that did not come
+      # through it (an owner invitation from the platform console).
+      Admin__PublicUrl: "${PUBLIC_BASE_URL:-http://localhost:5173}"
     networks:
       default: {}
       scripts: {}

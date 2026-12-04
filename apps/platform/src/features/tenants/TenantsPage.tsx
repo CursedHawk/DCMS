@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { DataTable, EmptyState, FilterBar, type Column } from '@dcms/ui';
 import { bytes, count, date } from '../../lib/format';
 import { useTenants, type TenantRow } from './api';
+import { CreateTenant } from './LifecycleActions';
 import { OpenInAdmin, StatusPill, StorageCell } from './parts';
 
 /**
@@ -36,7 +37,7 @@ export function TenantsPage() {
           </Link>
         ),
       },
-      { id: 'status', header: 'Status', sortValue: (r) => r.status, cell: (r) => <StatusPill status={r.status} /> },
+      { id: 'status', header: 'Status', sortValue: (r) => r.status, cell: (r) => <StatusPill status={r.status} purgeAt={r.purgeAt} /> },
       {
         id: 'sites',
         header: 'Sites',
@@ -100,12 +101,15 @@ export function TenantsPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Tenants</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Every workspace on this platform. Open one to see what it stores, change its storage
-          limit or suspend it.
-        </p>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Tenants</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Every workspace on this platform. Open one to see what it stores, change its storage
+            limit or suspend it.
+          </p>
+        </div>
+        <CreateTenant />
       </header>
 
       <FilterBar

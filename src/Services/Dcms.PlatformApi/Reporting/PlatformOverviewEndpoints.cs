@@ -1,3 +1,4 @@
+using Dcms.Shared.Data.Platform;
 using System.Data.Common;
 using System.Text.Json;
 using Dcms.Shared.Security;
@@ -51,7 +52,17 @@ public static class PlatformOverviewEndpoints
         long UsageBytes,
         // Its own id, and its environments besides production (ADR 0028); null with production alone.
         Guid? WorkspaceId,
-        string? Environment);
+        string? Environment,
+        // Deleted, and restorable until PurgeAt (ADR 0043).
+        DateTimeOffset? DeletionScheduledAt)
+    {
+        /// <summary>When jobs-worker purges it: the deletion plus the platform's grace period, as now set.</summary>
+        public DateTimeOffset? PurgeAt { get; init; }
+
+        public TenantRow WithPurge(IPlatformSettings settings) => DeletionScheduledAt is { } at
+            ? this with { PurgeAt = at.AddDays(settings.Int(PlatformSettings.DeletionGraceDays)) }
+            : this;
+    }
 
     /// <summary>The usage snapshot as admin-api measured it; <c>Categories</c> is passed through.</summary>
     public sealed record TenantUsage(DateTimeOffset? MeasuredAt, long TotalBytes, JsonElement Categories);
@@ -96,7 +107,8 @@ public static class PlatformOverviewEndpoints
         r.GetInt64OrZero("quota_bytes"),
         r.GetInt64OrZero("usage_bytes"),
         r.GetGuidOrNull("workspace_id"),
-        r.GetStringOrNull("environment"));
+        r.GetStringOrNull("environment"),
+        r.GetDateTimeOrNull("deletion_scheduled_at"));
 
     public static IEndpointRouteBuilder MapPlatformOverviewEndpoints(this IEndpointRouteBuilder app)
     {
@@ -178,7 +190,7 @@ public static class PlatformOverviewEndpoints
         .WithName("PlatformGrowth");
 
         group.MapGet("/tenants", async (
-            ObservabilityQuery q, string? search, CancellationToken ct) =>
+            ObservabilityQuery q, IPlatformSettings settings, string? search, CancellationToken ct) =>
         {
             // Storage is joined in rather than fetched per row: the tenant list is the page
             // where "which tenant is using the disk" gets asked, and N+1 on a directory is how
@@ -201,17 +213,17 @@ public static class PlatformOverviewEndpoints
                 },
                 ct);
 
-            return Results.Ok(rows);
+            return Results.Ok(rows.Select(r => r.WithPurge(settings)));
         })
         .RequirePlatformPermission(PlatformConsolePermissions.TenantsRead)
         .WithName("PlatformTenantDirectory");
 
-        group.MapGet("/tenants/{id:guid}", async (ObservabilityQuery q, Guid id, CancellationToken ct) =>
+        group.MapGet("/tenants/{id:guid}", async (ObservabilityQuery q, IPlatformSettings settings, Guid id, CancellationToken ct) =>
         {
             var detail = await q.SingleAsync(
                 TenantSelect + "\nWHERE i.tenant_id = @id",
                 r => new TenantDetail(
-                    ReadTenant(r),
+                    ReadTenant(r).WithPurge(settings),
                     r.GetInt64OrZero("original_bytes"),
                     r.GetInt64OrZero("variant_bytes"),
                     r.GetStringOrNull("categories") is { } categories
