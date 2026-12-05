@@ -995,8 +995,8 @@ services:
       # secret/dcms/platform-api. Empty URL disables container-log truncation in the console,
       # which is the default: the janitor only exists when the `logjanitor` profile is up.
       Observability__LogJanitorUrl: "${LOG_JANITOR_URL:-}"
-      # The console's own service client. It reaches admin-api's /api/internal/console/*
-      # endpoints for the four areas platform-api must not touch directly -- certificates,
+      # The console's own service client. It reaches admin-api's console-service endpoints
+      # (AllowConsoleService, under /api/admin) for the four areas platform-api must not touch directly -- certificates,
       # platform notifications, tenant lifecycle and the analytics prune -- so that
       # infra/postgres/init/04-platform-role.sh keeps granting dcms_platform nothing new.
       #

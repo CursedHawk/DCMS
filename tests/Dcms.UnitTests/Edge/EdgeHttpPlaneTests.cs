@@ -119,6 +119,39 @@ public class EdgeHttpPlaneTests
         context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/health/live")]
+    [InlineData("/HEALTH/")]
+    public async Task Answers_health_only_from_inside_the_container(string path)
+    {
+        var outside = Request(path, port: 8080);
+        outside.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("::ffff:203.0.113.7");
+
+        (await RunHealthGate(outside)).Should().BeFalse();
+        outside.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+
+        // The compose healthcheck curls localhost:8080 inside the container.
+        foreach (var loopback in new[] { "127.0.0.1", "::1", "::ffff:127.0.0.1" })
+        {
+            var inside = Request(path, port: 8080);
+            inside.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(loopback);
+            (await RunHealthGate(inside)).Should().BeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData("/health/status-page")]
+    [InlineData("/healthy")]
+    [InlineData("/")]
+    public async Task Leaves_every_other_path_alone(string path)
+    {
+        var context = Request(path, port: 8443);
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.7");
+
+        (await RunHealthGate(context)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Sends_HSTS_only_over_HTTPS_and_only_when_asked_to()
     {
@@ -162,6 +195,10 @@ public class EdgeHttpPlaneTests
     /// <returns>Whether the request reached the end of the pipeline instead of being 404'd.</returns>
     private static async Task<bool> RunInternalGuard(HttpContext context)
         => await Run(context, new CertificateOptions(), app => app.UseInternalPathGuard());
+
+    /// <returns>Whether the request reached the end of the pipeline instead of being 404'd.</returns>
+    private static async Task<bool> RunHealthGate(HttpContext context)
+        => await Run(context, new CertificateOptions(), app => app.UseLoopbackHealthOnly());
 
     private static async Task<bool> Run(
         HttpContext context, CertificateOptions options, Action<IApplicationBuilder> configure)

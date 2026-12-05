@@ -66,7 +66,7 @@ public static class InvokeEndpoint
     {
         app.MapPost(Route, (InvokeRequest body, IServiceProvider services, CancellationToken ct) => InvokeAsync(body, services, ct))
             .RequireAuthorization()
-            .AllowServicePrincipal(Scope,
+            .AllowServicePrincipalOnly(Scope,
                 "content-api serves a tenant's HTTP functions and holds no secrets; the broker that runs them is here.")
             // The caller is content-api, not a member: access is the function's own declaration, decided below.
             .PermissionExempt("A service route: the function's declared access is checked against the caller content-api vouches for.")

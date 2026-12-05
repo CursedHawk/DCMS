@@ -233,13 +233,18 @@ public sealed class IdentitySeeder(
             platformPostLogout,
             ct);
 
-        await EnsureServiceClientAsync(
-            manager,
-            DcmsOAuth.Clients.AdminApiService,
-            "DCMS Admin API (service)",
-            configuration["Identity:AdminApiService:Secret"] ?? "dcms-admin-api-dev-secret",
-            [DcmsOAuth.Scopes.Ai, DcmsOAuth.Scopes.Social, DcmsOAuth.Scopes.Functions],
-            ct);
+        // No published fallback secret outside Development, as for the realm client below: the
+        // token endpoint is public, so a known secret here is anyone's token (F107).
+        if (ServiceSecret("Identity:AdminApiService:Secret", "dcms-admin-api-dev-secret") is { } adminApiSecret)
+        {
+            await EnsureServiceClientAsync(
+                manager,
+                DcmsOAuth.Clients.AdminApiService,
+                "DCMS Admin API (service)",
+                adminApiSecret,
+                [DcmsOAuth.Scopes.Ai, DcmsOAuth.Scopes.Social, DcmsOAuth.Scopes.Functions],
+                ct);
+        }
 
         // admin-api → the realm admin API. Its own client, so the scope is not in the hands of
         // content-api, which shares the client above (and its permissions converge: an existing
@@ -266,13 +271,16 @@ public sealed class IdentitySeeder(
         // platform-api → admin-api, for the console's certificates, notifications, tenant
         // lifecycle and analytics prune. Its own client, not a reuse of admin-api's: whoever
         // holds that secret also holds dcms.ai and dcms.social.
-        await EnsureServiceClientAsync(
-            manager,
-            DcmsOAuth.Clients.PlatformApiService,
-            "DCMS Platform API (service)",
-            configuration["Identity:PlatformApiService:Secret"] ?? "dcms-platform-api-dev-secret",
-            [DcmsOAuth.Scopes.Console],
-            ct);
+        if (ServiceSecret("Identity:PlatformApiService:Secret", "dcms-platform-api-dev-secret") is { } consoleSecret)
+        {
+            await EnsureServiceClientAsync(
+                manager,
+                DcmsOAuth.Clients.PlatformApiService,
+                "DCMS Platform API (service)",
+                consoleSecret,
+                [DcmsOAuth.Scopes.Console],
+                ct);
+        }
 
         // The edge, which is now the only thing between an operator and Grafana or Forgejo.
         await SeedEdgeClientAsync(manager, ct);
@@ -475,13 +483,27 @@ public sealed class IdentitySeeder(
     }
 
     /// <summary>
+    /// A service client's configured secret, or its development default in Development only.
+    /// Null (and an error logged) anywhere else: the client is then not seeded rather than
+    /// seeded with a secret this repository publishes.
+    /// </summary>
+    private string? ServiceSecret(string key, string developmentDefault)
+    {
+        if (configuration[key] is { Length: > 0 } configured) return configured;
+        if (services.GetRequiredService<IHostEnvironment>().IsDevelopment()) return developmentDefault;
+        logger.LogError("{Key} is not set: its service client is not seeded. infra/vault/apply.sh --seed generates it.", key);
+        return null;
+    }
+
+    /// <summary>
     /// A confidential client-credentials client, created or brought back in line.
     ///
     /// <para>Converges its scopes for the same reason the public SPA clients do: a service that
     /// gains or loses a scope must actually gain or lose it on a database that already exists,
-    /// not only on a fresh one. The secret is set on create and then left alone — rotating it
-    /// is an operator action with its own coordination, and quietly overwriting theirs from a
-    /// config default would break every service holding the old one.</para>
+    /// not only on a fresh one. Converges its secret too, as the edge client does: the configured
+    /// value comes from Vault, where infra/vault/apply.sh keeps both halves of the pair equal, so
+    /// it is the one every caller holds. A database first seeded before Vault had the value would
+    /// otherwise keep a published development secret for good (F107).</para>
     /// </summary>
     private async Task EnsureServiceClientAsync(
         IOpenIddictApplicationManager manager,
@@ -515,6 +537,9 @@ public sealed class IdentitySeeder(
             logger.LogInformation("Seeded {Client} with scopes {Scopes}.", clientId, string.Join(", ", scopes));
             return;
         }
+
+        // Stored hashed, so it cannot be compared: set it every start, like the edge client.
+        await manager.UpdateAsync(existing, secret, ct);
 
         var current = new OpenIddictApplicationDescriptor();
         await manager.PopulateAsync(current, existing, ct);

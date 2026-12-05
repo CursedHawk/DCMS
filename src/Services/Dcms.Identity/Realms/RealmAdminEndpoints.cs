@@ -497,7 +497,8 @@ public static partial class RealmAdminEndpoints
                 }
                 break;
             case RealmProviderKind.Oidc:
-                var insecure = configuration.GetValue("Identity:AllowInsecureHttp", false);
+                // Its own switch, not identity's transport flag, which vps sets for TLS ending at the edge (F303).
+                var insecure = configuration.GetValue("Identity:Realms:AllowInsecureHttpIssuers", false);
                 if (!Uri.TryCreate(body.Issuer?.Trim(), UriKind.Absolute, out var issuer)
                     || !(issuer.Scheme == Uri.UriSchemeHttps || (insecure && issuer.Scheme == Uri.UriSchemeHttp))
                     || !string.IsNullOrEmpty(issuer.Query) || !string.IsNullOrEmpty(issuer.Fragment)

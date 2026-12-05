@@ -51,6 +51,26 @@ public static class PluginEndpoints
         return app;
     }
 
+    /// <summary>
+    /// Refuses a plugin instance route whose <c>{slug}</c> names no enabled instance of that plugin
+    /// before the endpoint runs. <see cref="PluginInstanceFilter"/> makes the same refusal, but an
+    /// endpoint filter runs only after parameter binding has read and parsed the body (JSON, or a
+    /// multipart form), so without this every plugin's body parsing is reachable on every tenant
+    /// domain whether or not the tenant enabled the plugin. Place after tenant and environment
+    /// resolution.
+    /// </summary>
+    public static IApplicationBuilder UseDcmsPluginInstanceGate(this IApplicationBuilder app) =>
+        app.Use(async (http, next) =>
+        {
+            if (http.GetEndpoint()?.Metadata.GetMetadata<PluginInstanceFilter>() is { } route
+                && !await route.NamesEnabledInstanceAsync(http))
+            {
+                http.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+            await next(http);
+        });
+
     /// <summary>Each plugin's <see cref="IPlugin.MapHostEndpoints"/>: routes outside any instance prefix.</summary>
     public static IEndpointRouteBuilder MapDcmsPluginHostEndpoints(this IEndpointRouteBuilder app)
     {
@@ -77,8 +97,11 @@ public static class PluginEndpoints
         foreach (var plugin in registry.Plugins)
         {
             var pluginId = plugin.Manifest.Id;
+            var instanceFilter = new PluginInstanceFilter(pluginId);
             var group = app.MapGroup(prefix)
-                .AddEndpointFilter(new PluginInstanceFilter(pluginId))
+                // Metadata too, for UseDcmsPluginInstanceGate: the same check, ahead of binding.
+                .WithMetadata(instanceFilter)
+                .AddEndpointFilter(instanceFilter)
                 .AddEndpointFilter(PluginPermissionConvention.DeclareAudit);
             var builder = new LiveEndpointBuilder(group, pluginId, seen, allowContentRoutes: !admin);
             if (admin)
@@ -165,6 +188,24 @@ public sealed class PluginHostContextFilter(string pluginId) : IEndpointFilter
 public sealed class PluginInstanceFilter(string pluginId) : IEndpointFilter
 {
     public string PluginId => pluginId;
+
+    /// <summary>
+    /// The instance lookup <see cref="InvokeAsync"/> starts with, for
+    /// <see cref="PluginEndpoints.UseDcmsPluginInstanceGate"/>: whether the request's tenant has an
+    /// enabled instance of this plugin at its <c>{slug}</c>.
+    /// </summary>
+    public async Task<bool> NamesEnabledInstanceAsync(HttpContext http)
+    {
+        var tenant = http.RequestServices.GetRequiredService<ITenantContext>();
+        if (tenant.TenantId is not { } tenantId || http.GetRouteValue("slug") is not string slug)
+        {
+            return false;
+        }
+
+        var factory = http.RequestServices.GetRequiredService<PluginContextFactory>();
+        var enabled = await factory.EnabledInstancesAsync(tenantId, http.RequestAborted);
+        return enabled.Any(i => i.PluginId == pluginId && string.Equals(i.Slug, slug, StringComparison.Ordinal));
+    }
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {

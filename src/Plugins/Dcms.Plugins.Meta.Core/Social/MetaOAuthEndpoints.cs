@@ -27,6 +27,14 @@ public static class MetaOAuthEndpoints
 {
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// Binds a consent to the browser that started it (F203), like identity's realm link cookie
+    /// (RealmSso.LinkCookie). Without it a valid state URL completes in anyone's browser, so an
+    /// operator could get a stranger's consent attached to their own workspace.
+    /// </summary>
+    private const string StateCookie = "dcms.social.oauth";
+    private const string StateCookiePath = "/api/admin/social/";
+
     /// <summary>Named limiter for the anonymous callback; registered in Program.cs.</summary>
     public const string CallbackRateLimitPolicy = "meta-oauth-callback";
 
@@ -37,7 +45,7 @@ public static class MetaOAuthEndpoints
         app.MapGet("/api/admin/social/{provider}/connect", async (
             string provider, Guid? instanceId, SocialDbContext db, ITenantContext tenant,
             ICurrentActor me, MetaOAuthClient oauth, IOptions<MetaSocialOptions> options,
-            CancellationToken ct) =>
+            HttpContext http, CancellationToken ct) =>
         {
             if (!TryParseProvider(provider, out var metaProvider))
             {
@@ -69,6 +77,16 @@ public static class MetaOAuthEndpoints
             });
             await db.SaveChangesAsync(ct);
 
+            // Lax is enough: Meta's return is a top-level GET navigation to this same host.
+            http.Response.Cookies.Append(StateCookie, stateToken, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Secure = http.Request.IsHttps,
+                Path = StateCookiePath,
+                MaxAge = StateLifetime,
+            });
+
             // JSON rather than a 302: the SPA calls this with a bearer token, and a redirect
             // on an XHR would be followed by fetch without ever reaching the address bar.
             return Results.Ok(new { authorizeUrl = oauth.BuildAuthorizeUrl(metaProvider, stateToken) });
@@ -82,10 +100,14 @@ public static class MetaOAuthEndpoints
             string? code, string? state, string? error, string? error_description,
             SocialDbContext db, MetaOAuthClient oauth, IServiceProvider services,
             IOptions<MetaSocialOptions> options, ILoggerFactory loggers,
-            CancellationToken ct) =>
+            HttpContext http, CancellationToken ct) =>
         {
             var logger = loggers.CreateLogger("Dcms.AdminApi.Social.Callback");
             var returnPath = options.Value.ReturnPath;
+
+            // One attempt per started consent, whatever its outcome.
+            var started = http.Request.Cookies[StateCookie];
+            http.Response.Cookies.Delete(StateCookie, new CookieOptions { Path = StateCookiePath });
 
             if (!string.IsNullOrEmpty(error))
             {
@@ -97,6 +119,14 @@ public static class MetaOAuthEndpoints
             if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state))
             {
                 return Results.BadRequest(new { error = "Missing code or state." });
+            }
+            // The consent must come back to the browser that started it (F203). Same answer as an
+            // unusable state, for the same reason.
+            if (string.IsNullOrEmpty(started)
+                || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(started), Encoding.UTF8.GetBytes(state)))
+            {
+                logger.LogWarning("Rejected Meta callback that did not come back to the browser that started it.");
+                return Results.BadRequest(new { error = "This connection link is no longer valid. Start again." });
             }
 
             // IgnoreQueryFilters is required and load-bearing: this request has no tenant

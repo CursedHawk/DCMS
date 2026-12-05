@@ -132,8 +132,31 @@ public sealed class IdentityClientSeedConvergenceTests : IAsyncLifetime
         permissions.Should().Contain(OpenIddictConstants.Permissions.GrantTypes.RefreshToken);
     }
 
+    /// <summary>
+    /// F107: a service client first seeded with one secret (on vps1, possibly the published
+    /// development one) must move to the configured secret on the next deploy, or rotating it in
+    /// Vault would change nothing on a database that already exists.
+    /// </summary>
+    [DockerFact]
+    public async Task Reseeding_moves_a_service_client_onto_the_configured_secret()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string redirect = "https://platform.example.test/auth/callback";
+        const string postLogout = "https://platform.example.test/";
+
+        await using (Boot(redirect, postLogout, consoleSecret: "console-secret-before")) { }
+
+        await using var after = Boot(redirect, postLogout, consoleSecret: "console-secret-after");
+        using var scope = after.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var client = await manager.FindByClientIdAsync("dcms-platform-api-service", ct);
+
+        (await manager.ValidateClientSecretAsync(client!, "console-secret-after", ct)).Should().BeTrue();
+        (await manager.ValidateClientSecretAsync(client!, "console-secret-before", ct)).Should().BeFalse();
+    }
+
     private WebApplicationFactory<IdentityApp::Program> Boot(
-        string redirect, string postLogout, string? edgeSecret = null)
+        string redirect, string postLogout, string? edgeSecret = null, string? consoleSecret = null)
     {
         var factory = new WebApplicationFactory<IdentityApp::Program>().WithWebHostBuilder(builder =>
         {
@@ -149,6 +172,10 @@ public sealed class IdentityClientSeedConvergenceTests : IAsyncLifetime
                 // Without a secret the edge client is not seeded at all -- deliberately, so an
                 // installation with no edge auth does not carry a dead client.
                 builder.UseSetting("Identity:Edge:Secret", edgeSecret);
+            }
+            if (consoleSecret is not null)
+            {
+                builder.UseSetting("Identity:PlatformApiService:Secret", consoleSecret);
             }
             builder.ConfigureAppConfiguration((_, config) =>
                 config.AddInMemoryCollection(new Dictionary<string, string?>

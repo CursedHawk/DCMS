@@ -131,9 +131,10 @@ builder.Services.AddRateLimiter(limiter =>
 // Prod safety: the git push webhook (/api/internal/git/webhook) is anonymous and
 // gated only by an HMAC over Forgejo__WebhookSecret. An empty or well-known default
 // secret lets anyone forge webhooks and queue arbitrary builds, so refuse to start
-// in Production when git integration is enabled but the secret is weak. Mirrors the
-// DCMS_REFUSE_DEV_VAULT guard in Dcms.Shared.Vault.
-if (builder.Environment.IsProduction())
+// outside Development when git integration is enabled but the secret is weak. Mirrors the
+// DCMS_REFUSE_DEV_VAULT guard in Dcms.Shared.Vault. Every environment but Development, like
+// the audit chain key: a "Staging" or "prod" deployment is reachable from the internet too.
+if (!builder.Environment.IsDevelopment())
 {
     var forgejo = builder.Configuration
         .GetSection(Dcms.AdminApi.Sites.Git.ForgejoOptions.SectionName)
@@ -146,7 +147,7 @@ if (builder.Environment.IsProduction())
         (string.IsNullOrWhiteSpace(forgejo.WebhookSecret) || weakSecrets.Contains(forgejo.WebhookSecret.Trim())))
     {
         throw new InvalidOperationException(
-            "Refusing to start: Forgejo__WebhookSecret is empty or a known default in Production. " +
+            "Refusing to start: Forgejo__WebhookSecret is empty or a known default outside Development. " +
             "Set a strong, unique FORGEJO_WEBHOOK_SECRET and re-register the site webhooks.");
     }
 
@@ -166,7 +167,7 @@ if (builder.Environment.IsProduction())
         && (alerting.WebhookSecret.Trim().Length < 16 || weakAlertSecrets.Contains(alerting.WebhookSecret.Trim())))
     {
         throw new InvalidOperationException(
-            "Refusing to start: Alerting__WebhookSecret is too short or a known default in Production. " +
+            "Refusing to start: Alerting__WebhookSecret is too short or a known default outside Development. " +
             "Set a strong, unique ALERT_WEBHOOK_SECRET (openssl rand -base64 32) or leave it unset to disable alert delivery.");
     }
 }

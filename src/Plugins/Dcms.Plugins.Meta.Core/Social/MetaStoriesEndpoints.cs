@@ -141,7 +141,7 @@ public static class MetaStoriesEndpoints
               + "per cache miss on a public page, so an endpoint record would be high-volume and "
               + "low-signal. The part that is worth recording, the token decrypt, is audited "
               + "inside the handler as SecretAccessed, which is where the actual sensitivity is.")
-          .AllowServicePrincipal(Scope,
+          .AllowServicePrincipalOnly(Scope,
               "content-api serves live stories on the public delivery API and cannot hold a "
               + "tenant's Meta token; this is the read that keeps the credential on the admin plane.");
 

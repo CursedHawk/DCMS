@@ -160,6 +160,9 @@ app.UseAuthorization();
 // Plugins' say over every request (IPluginRequestGate) — e.g. instances a tenant restricted to its
 // site users (ADR 0022) — before any /api/{slug} route runs.
 app.UseDcmsPluginGates();
+// An /api/{slug} route's instance is checked before the endpoint binds its body, not only by its
+// endpoint filter, which runs after binding.
+app.UseDcmsPluginInstanceGate();
 app.MapDcmsDefaultEndpoints();
 app.MapDcmsPlugins();
 app.MapPluginConfig();

@@ -192,6 +192,28 @@ seed_key() {
   echo "  seeded  $path -> $key"
 }
 
+# Writes one key whatever it holds. Only for converging the halves of a pair onto one value,
+# or replacing a value this repository publishes -- never for an operator's own secret.
+put_key() {
+  path="$1"; key="$2"; value="$3"
+  vault kv patch -mount=secret "${path#secret/}" "$key=$value" >/dev/null 2>&1 \
+    || vault kv put -mount=secret "${path#secret/}" "$key=$value" >/dev/null
+  echo "  wrote   $path -> $key"
+}
+
+read_key() { vault kv get -field="$2" "$1" 2>/dev/null || true; }
+
+# True for a service-client secret identity falls back to in Development, which is published in
+# IdentitySeeder.cs. Compared by sha256 so this file does not repeat them. A deployment first
+# seeded before Vault held the real value may still carry one (F107): it is replaced, not kept.
+is_published_secret() {
+  case "$(printf %s "$1" | sha256sum | cut -c1-64)" in
+    ddaf8014f2361aea0224bab3ed30b46dea56a51f1e57c4b680360a6d3986c2be) return 0 ;;  # dcms-admin-api
+    a29c5d44d35b6beb5863ad5c2d117d5eaa11222db4880b9f63c8aef4453bcb87) return 0 ;;  # dcms-platform-api-service
+    *) return 1 ;;
+  esac
+}
+
 if [ "$MODE" = "seed" ]; then
   echo "==> Seeding machine-only secrets (existing values are never replaced)"
 
@@ -226,7 +248,13 @@ if [ "$MODE" = "seed" ]; then
   # The console API's client-credentials secret, in the two paths that must agree. Identity
   # seeds the client with it; platform-api presents it. Machine-only in the strictest sense --
   # no human ever types this one, and nothing outside this compose network can use it.
-  if vault kv get -field=Identity__PlatformApiService__Secret secret/dcms/identity >/dev/null 2>&1 \
+  if is_published_secret "$(read_key secret/dcms/identity Identity__PlatformApiService__Secret)" \
+     || is_published_secret "$(read_key secret/dcms/platform-api ServiceClient__ClientSecret)"; then
+    # A published development value: replace both halves. Identity converges the client to it.
+    console_rotated="$(generate_secret)"
+    put_key secret/dcms/identity Identity__PlatformApiService__Secret "$console_rotated"
+    put_key secret/dcms/platform-api ServiceClient__ClientSecret "$console_rotated"
+  elif vault kv get -field=Identity__PlatformApiService__Secret secret/dcms/identity >/dev/null 2>&1 \
      && vault kv get -field=ServiceClient__ClientSecret secret/dcms/platform-api >/dev/null 2>&1; then
     echo "  keep    the console service-client secret (both halves already set)"
   else
@@ -234,6 +262,33 @@ if [ "$MODE" = "seed" ]; then
     seed_key secret/dcms/identity Identity__PlatformApiService__Secret "$console_secret"
     seed_key secret/dcms/platform-api ServiceClient__ClientSecret "$console_secret"
   fi
+
+  # The dcms-admin-api client's secret, in the three paths that must agree: identity seeds the
+  # client with it, admin-api (and jobs-worker, mirrored below) and content-api present it.
+  # Identity no longer falls back to a published value outside Development (F107), so an absent
+  # one here is a client that is not seeded. Converges rather than only filling gaps: the first
+  # usable value found wins and every half is set to it; a published one is never usable.
+  admin_client_secret=""
+  for spot in "secret/dcms/identity Identity__AdminApiService__Secret" \
+              "secret/dcms/admin-api ServiceClient__ClientSecret" \
+              "secret/dcms/content-api ServiceClient__ClientSecret"; do
+    # shellcheck disable=SC2086 # two words on purpose: path and key
+    set -- $spot
+    value="$(read_key "$1" "$2")"
+    if [ -n "$value" ] && ! is_published_secret "$value"; then admin_client_secret="$value"; break; fi
+  done
+  [ -n "$admin_client_secret" ] || admin_client_secret="$(generate_secret)"
+  for spot in "secret/dcms/identity Identity__AdminApiService__Secret" \
+              "secret/dcms/admin-api ServiceClient__ClientSecret" \
+              "secret/dcms/content-api ServiceClient__ClientSecret"; do
+    # shellcheck disable=SC2086
+    set -- $spot
+    if [ "$(read_key "$1" "$2")" = "$admin_client_secret" ]; then
+      echo "  keep    $1 -> $2 (agrees)"
+    else
+      put_key "$1" "$2" "$admin_client_secret"
+    fi
+  done
 
   # The realm admin client's secret (ADR 0022), in the two paths that must agree.
   if vault kv get -field=Identity__RealmAdminService__Secret secret/dcms/identity >/dev/null 2>&1 \

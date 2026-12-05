@@ -131,6 +131,26 @@ public class MetaStoriesTests(ContentFlowFixture fixture)
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [DockerFact]
+    public async Task A_signed_in_user_cannot_call_the_service_only_stories_route()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await ConnectedInstanceAsync(showStories: true, ct);
+        fixture.MetaStub.Stories.Add(fixture.MetaStub.Post("s5", "Live", DateTimeOffset.UtcNow));
+
+        // The body names the tenant and instance, so a user token (even a superadmin's, holding the
+        // scope) must not reach it: only a service may (F108). Refused before the body is read.
+        var req = new HttpRequestMessage(HttpMethod.Post, MetaStoriesEndpoints.Route) { Content = JsonContent.Create(new { }) };
+        req.Headers.Add("X-Test-Sub", Guid.NewGuid().ToString());
+        req.Headers.Add("X-Test-Roles", "SuperAdmin");
+        req.Headers.Add("X-Test-Scope", "dcms.social");
+
+        var res = await fixture.Admin.CreateClient().SendAsync(req, ct);
+
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        fixture.MetaStub.RequestsFor("/stories").Should().Be(0);
+    }
+
     // ---------- helpers ----------
 
     private sealed record Tenant(Guid Owner, string Slug, string InstanceSlug);

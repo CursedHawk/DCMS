@@ -125,9 +125,9 @@ rm -f /tmp/s.pfx
 record fail verification — the chain cannot be re-linked, and `audit verify` reports tampering
 that never happened.
 
-`Forgejo__WebhookSecret` no longer has a compose default. It used to fall back to a value
-published in this repository, so a host that never set it verified push webhooks against a
-secret anyone could read. Absent, admin-api registers no webhook rather than a forgeable one.
+`Forgejo__WebhookSecret` has no compose default. The code still carries a published default, so
+outside Development admin-api refuses to start with git integration on (`Forgejo__Token` set) and
+this secret empty or at a known default: a forgeable push webhook could publish any commit.
 
 **The `Social__*` keys are optional, and their absence is a feature.** With no app id and
 secret, `MetaSocialOptions.IsConfigured` is false, the connect endpoint answers 501 and the

@@ -217,8 +217,9 @@ services:
       VAULT_SECRET_ID: "${VAULT_SECRET_ID_IDENTITY:-}"
       # The AUTH host, which is where identity is now reached and what every token's `iss`
       # claim says. TLS is terminated at the edge, so identity itself speaks HTTP on the
-      # internal network — disable the transport-security requirement (there is no
-      # ForwardedHeaders middleware).
+      # internal network — disable the transport-security requirement for its own listener.
+      # Tenants' realm OIDC providers are NOT relaxed by this: plain-http issuers have their
+      # own switch, Identity__Realms__AllowInsecureHttpIssuers, off by default (F303).
       Identity__Issuer: "https://${AUTH_HOST:-auth.highgeek.eu}/"
       Identity__AllowInsecureHttp: "true"
       # The confidential client secret admin-api presents for client-credentials, the
@@ -265,10 +266,9 @@ services:
       # minted inside Forgejo and presented to it — which is what makes them movable,
       # unlike the Postgres and MinIO credentials next door.
       #
-      # Forgejo__WebhookSecret has no fallback any more. It used to default to a value
-      # published in this repository, which meant a host that never set it verified push
-      # webhooks against a secret anyone could read. Absent, admin-api registers no
-      # webhook rather than a forgeable one; re-provision after setting it.
+      # Forgejo__WebhookSecret must be set whenever git integration is on: outside Development
+      # admin-api refuses to start with it empty or at the code's published default, which
+      # would make push webhooks forgeable (F302). Re-provision the webhooks after changing it.
       Forgejo__BaseUrl: "http://forgejo:3000"
       Forgejo__PublicUrl: "https://${GIT_HOST:-git.highgeek.eu}"
       Forgejo__SshHost: "${GIT_HOST:-git.highgeek.eu}"

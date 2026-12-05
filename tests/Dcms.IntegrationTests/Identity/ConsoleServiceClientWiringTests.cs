@@ -108,6 +108,20 @@ public sealed class ConsoleServiceClientWiringTests
     }
 
     [Fact]
+    public void The_admin_api_client_secret_is_seeded_into_all_three_paths()
+    {
+        // Identity no longer falls back to a published secret outside Development (F107), so
+        // without this the dcms-admin-api client would simply not exist on a fresh deploy.
+        var apply = ReadRepoFile("infra/vault/apply.sh").ReplaceLineEndings("\n");
+        var seed = apply[apply.IndexOf("if [ \"$MODE\" = \"seed\" ]", StringComparison.Ordinal)..];
+        seed = seed[..seed.IndexOf("exit 0", StringComparison.Ordinal)];
+
+        seed.Should().Contain("\"secret/dcms/identity Identity__AdminApiService__Secret\"")
+            .And.Contain("\"secret/dcms/admin-api ServiceClient__ClientSecret\"")
+            .And.Contain("\"secret/dcms/content-api ServiceClient__ClientSecret\"");
+    }
+
+    [Fact]
     public void Both_halves_of_the_console_secret_are_seeded_from_one_generated_value()
     {
         var apply = ReadRepoFile("infra/vault/apply.sh").ReplaceLineEndings("\n");

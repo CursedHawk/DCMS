@@ -173,6 +173,8 @@ app.UseEdgeRequestMetrics();
 app.UseEdgeHttpsRedirection();
 app.UseEdgeHsts();
 
+// The health endpoints below answer the container's own healthcheck only; see UseLoopbackHealthOnly.
+app.UseLoopbackHealthOnly();
 app.MapDcmsDefaultEndpoints();
 
 // Before UseAuthorization, so a route carrying a policy has a principal to evaluate. YARP
@@ -214,6 +216,10 @@ app.MapAcmeChallenge();
 // Before the proxy can match the tenant catch-all: /internal/* is site-host's edge-only TLS
 // API and must never be reachable from a public host (SEC-03).
 app.UseInternalPathGuard();
+
+// The same, per host, for the paths on the admin, git and auth hosts that only services on the
+// compose network call. Host-scoped: see BackChannelGuard.
+app.UseBackChannelGuard();
 
 app.MapReverseProxy(proxyPipeline =>
 {

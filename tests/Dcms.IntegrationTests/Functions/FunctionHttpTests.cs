@@ -282,6 +282,15 @@ public sealed class FunctionHttpTests(ContentFlowFixture fixture, DenoBinary den
         direct.Headers.Add("X-Test-Sub", "dcms-admin-api");
         direct.Headers.Add("X-Test-Scope", "dcms.social");
         (await adminClient.SendAsync(direct, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Nor does it take a signed-in user, even a superadmin holding the scope: the body names the
+        // tenant and the caller, so only a service may send it (F108).
+        foreach (var route in new[] { InvokeEndpoint.Route, LiveFunctions.Route })
+        {
+            var asUser = Req(HttpMethod.Post, route, owner, tenant: null, new { }, superAdmin: true);
+            asUser.Headers.Add("X-Test-Scope", InvokeEndpoint.Scope);
+            (await adminClient.SendAsync(asUser, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden, route);
+        }
     }
 
     /// <summary>Builds <paramref name="files"/> with the runner and makes the result the instance's live deployment.</summary>

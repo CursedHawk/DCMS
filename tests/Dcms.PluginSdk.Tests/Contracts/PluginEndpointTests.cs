@@ -46,6 +46,22 @@ public class PluginEndpointTests
         public OpenApiFragment BuildOpenApiFragment(PluginInstanceContext instance) => OpenApiFragment.Empty;
     }
 
+    public sealed record EchoBody(string Text);
+
+    public sealed class EchoPlugin : IPlugin
+    {
+        public PluginManifest Manifest { get; } = PluginManifest.Create("echo", "Echo", "Echoes a JSON body.", allowMultipleInstances: true);
+
+        public void ConfigureServices(IServiceCollection services)
+        {
+        }
+
+        public void MapEndpoints(IPluginEndpointBuilder endpoints) =>
+            endpoints.MapPost("/echo", (EchoBody body) => Results.Ok(body.Text));
+
+        public OpenApiFragment BuildOpenApiFragment(PluginInstanceContext instance) => OpenApiFragment.Empty;
+    }
+
     private static async Task<WebApplication> StartAsync(Action<PluginRegistryBuilder> plugins, params PluginInstanceContext[] enabled)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -55,6 +71,7 @@ public class PluginEndpointTests
         builder.Services.AddSingleton<IPluginInstanceStore>(new FakeInstanceStore(enabled));
         builder.Services.AddDcmsPlugins(plugins);
         var app = builder.Build();
+        app.UseDcmsPluginInstanceGate();
         app.MapDcmsPlugins();
         await app.StartAsync(TestContext.Current.CancellationToken);
         return app;
@@ -75,6 +92,27 @@ public class PluginEndpointTests
 
         (await client.GetAsync("/api/news/hello", TestContext.Current.CancellationToken)).StatusCode.Should().Be(HttpStatusCode.NotFound, "another plugin's slug");
         (await client.GetAsync("/api/missing/hello", TestContext.Current.CancellationToken)).StatusCode.Should().Be(HttpStatusCode.NotFound, "disabled or absent instance");
+    }
+
+    [Fact]
+    public async Task A_body_is_not_parsed_for_an_instance_that_is_not_enabled()
+    {
+        await using var app = await StartAsync(p => p.Add<EchoPlugin>(), Instances.Of(Tenant, "echo", "talk"));
+        var client = app.GetTestClient();
+        var ct = TestContext.Current.CancellationToken;
+
+        // Malformed JSON: binding it would answer 400, so a 404 means the instance was refused first.
+        using var malformed = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+        (await client.PostAsync("/api/missing/echo", malformed, ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // An enabled instance binds and answers exactly as before.
+        using var good = new StringContent("{\"text\":\"hi\"}", System.Text.Encoding.UTF8, "application/json");
+        var ok = await client.PostAsync("/api/talk/echo", good, ct);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ok.Content.ReadAsStringAsync(ct)).Should().Be("\"hi\"");
+
+        using var stillMalformed = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+        (await client.PostAsync("/api/talk/echo", stillMalformed, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

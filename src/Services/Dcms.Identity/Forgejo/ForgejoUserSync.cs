@@ -223,8 +223,9 @@ public sealed partial class ForgejoUserSync
     /// Refuses to take over a Forgejo account this platform did not create unless the DCMS
     /// identity has proven the address.
     ///
-    /// <para>Adoption sets the account's password. Registration is open, unauthenticated and
-    /// does not confirm the address (<c>SignIn.RequireConfirmedAccount</c> is false), so
+    /// <para>Adoption sets the account's password. Registration may be open and, unless the
+    /// signup policy requires confirmation, does not prove the address (accounts created without
+    /// that requirement count as confirmed, see <c>DcmsUserConfirmation</c>), so
     /// without this anyone could register with the email of an existing Forgejo account —
     /// the headless-provisioned instance administrator being the obvious one — and have its
     /// password reset to whatever they typed into the form. That is admin on the git server,

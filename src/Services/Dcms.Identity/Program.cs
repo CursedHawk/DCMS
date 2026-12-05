@@ -309,8 +309,8 @@ builder.Services
             .EnableEndSessionEndpointPassthrough()
             .EnableEndUserVerificationEndpointPassthrough();
 
-        // Dev/compose run over plain HTTP. Production terminates TLS at the edge
-        // and keeps the transport-security requirement.
+        // Dev/compose run over plain HTTP, and so does vps1 behind the edge, which terminates TLS
+        // (docker-compose.vps.yml sets the flag). Identity's own listener only: realm issuers have their own switch.
         if (builder.Environment.IsDevelopment() || builder.Configuration.GetValue("Identity:AllowInsecureHttp", false))
         {
             aspNetCore.DisableTransportSecurityRequirement();

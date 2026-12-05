@@ -157,7 +157,8 @@ public sealed class RealmOidcOptions(RealmOidcSchemes schemes, IConfiguration co
         options.Scope.Add("profile");
         options.Scope.Add("email");
         options.TokenValidationParameters.NameClaimType = "name";
-        options.RequireHttpsMetadata = !configuration.GetValue("Identity:AllowInsecureHttp", false);
+        // Its own switch (F303): identity's Identity:AllowInsecureHttp is about its own listener behind the edge.
+        options.RequireHttpsMetadata = !configuration.GetValue("Identity:Realms:AllowInsecureHttpIssuers", false);
         // A tenant names the issuer, so identity must not let it name anything inside the
         // platform's network: every back-channel connection (discovery, keys, token — redirects
         // included) goes to a public address or nowhere. Only tests swap in a stub.

@@ -131,6 +131,28 @@ public sealed class PublishBranchTests(AdminApiFixture fixture)
         (await BuildsAsync(host, siteId, ct)).Should().BeEmpty("Forgejo's README alone is no site: a build of it can only fail");
     }
 
+    [DockerFact]
+    public async Task The_webhook_refuses_an_oversize_or_unsigned_body()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await StartAsync(ct);
+        var client = host.CreateClient();
+
+        // Anonymous route: a body past the cap is refused before it is read (F106).
+        var big = new HttpRequestMessage(HttpMethod.Post, "/api/internal/git/webhook")
+        {
+            Content = new ByteArrayContent(new byte[AdminApiApp::Dcms.AdminApi.Sites.SiteEndpoints.MaxWebhookBytes + 1]),
+        };
+        (await client.SendAsync(big, ct)).StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+
+        var forged = new HttpRequestMessage(HttpMethod.Post, "/api/internal/git/webhook")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        forged.Headers.Add("X-Gitea-Signature", "00");
+        (await client.SendAsync(forged, ct)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     private async Task<WebApplicationFactory<AdminApiApp::Program>> StartAsync(CancellationToken ct)
     {
         var host = fixture.Factory.WithWebHostBuilder(builder =>

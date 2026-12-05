@@ -74,7 +74,9 @@ public sealed class VisitorAuthPlugin : IPlugin
         // value being chosen. The whole tenant binding in a visitor token is its audience, and the
         // tenant id is not a secret, so an unconfigured key means every visitor session on every
         // tenant is forgeable by anyone who has read this repository. Fail loudly instead.
-        if (host.IsSite && host.IsProduction)
+        // Every environment but Development, like the audit chain key and identity's keys: a
+        // "Staging" or "prod" deployment must not sign with the published key either.
+        if (host.IsSite && !host.IsDevelopment)
         {
             var key = host.Configuration[$"{VisitorTokenOptions.SectionName}:SigningKey"]?.Trim() ?? string.Empty;
             if (key.Length == 0
@@ -83,7 +85,7 @@ public sealed class VisitorAuthPlugin : IPlugin
             {
                 throw new InvalidOperationException(
                     "Refusing to start: Visitor__SigningKey is unset, the development default, or shorter "
-                    + $"than {VisitorTokenOptions.MinimumKeyBytes} bytes in Production. Set a strong, unique "
+                    + $"than {VisitorTokenOptions.MinimumKeyBytes} bytes outside Development. Set a strong, unique "
                     + "value (openssl rand -base64 32) at secret/dcms/content-api.");
             }
         }

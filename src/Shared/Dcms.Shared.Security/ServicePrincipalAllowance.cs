@@ -17,6 +17,12 @@ public sealed class AllowServicePrincipalAttribute(string scope, string reason) 
 
     /// <summary>Why a service may call this. Recorded here so the exemption has to be argued for.</summary>
     public string Reason { get; } = reason;
+
+    /// <summary>
+    /// Only a service may call this: a token with a user behind it is refused too. For routes
+    /// that take the tenant and the caller from the request body and so trust whoever calls them.
+    /// </summary>
+    public bool ServiceOnly { get; init; }
 }
 
 /// <summary>Enforced by admin-api's <c>ServicePrincipalGuard</c>; declared here so plugin routes can opt in.</summary>
@@ -30,6 +36,17 @@ public static class ServicePrincipalAllowanceExtensions
         where TBuilder : IEndpointConventionBuilder
     {
         builder.WithMetadata(new AllowServicePrincipalAttribute(scope, reason));
+        return builder;
+    }
+
+    /// <summary>
+    /// Like <see cref="AllowServicePrincipal{TBuilder}"/>, but refuses every caller that is not a
+    /// service, signed-in users included. See <see cref="AllowServicePrincipalAttribute.ServiceOnly"/>.
+    /// </summary>
+    public static TBuilder AllowServicePrincipalOnly<TBuilder>(this TBuilder builder, string scope, string reason)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.WithMetadata(new AllowServicePrincipalAttribute(scope, reason) { ServiceOnly = true });
         return builder;
     }
 }

@@ -133,7 +133,9 @@ public sealed class RealmProviderTests(IdentityAppFixture fixture) : IDisposable
         (await AdminAsync(HttpMethod.Get, $"/api/realms/{realm.TenantId}/providers", null, ct)).ToString().Should().NotContain("very-secret");
 
         // A tenant may not point identity at the platform's own network.
-        foreach (var issuer in new[] { "https://admin-api/", "https://10.0.0.5/", "https://[::1]/", "https://user:pw@idp.test/" })
+        // Nor at plain http, even though this host runs with Identity:AllowInsecureHttp for its own
+        // listener: that flag no longer reaches tenant issuers (F303).
+        foreach (var issuer in new[] { "https://admin-api/", "https://10.0.0.5/", "https://[::1]/", "https://user:pw@idp.test/", "http://idp.test/" })
         {
             using var internalIssuer = await AdminRequestAsync(HttpMethod.Put, $"/api/realms/{realm.TenantId}/providers/odd",
                 new { kind = "oidc", displayName = "Odd", clientId = "o", clientSecret = "s", issuer }, ct);

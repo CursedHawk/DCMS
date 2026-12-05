@@ -67,6 +67,29 @@ public class MetaConnectFlowTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_consent_completed_in_another_browser_is_rejected()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var operatorBrowser = Client();
+        var (owner, slug) = await ProvisionTenantAsync(operatorBrowser, ct);
+
+        fixture.MetaStub.Pages.Clear();
+        fixture.MetaStub.Pages.Add(MetaStubServer.Page("page-victim", "Victim Co", "TOKEN", "ig-victim", "victimco"));
+
+        // The operator starts a consent and sends its URL to someone else, whose browser comes
+        // back with the code: it must not attach their account to the operator's workspace (F203).
+        var state = await StartConsentAsync(operatorBrowser, owner, slug, "facebook", ct);
+        var victimBrowser = Client();
+        var elsewhere = await victimBrowser.GetAsync($"/api/admin/social/callback?code=victim-code&state={state}", ct);
+
+        elsewhere.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ListConnectionsAsync(operatorBrowser, owner, slug, ct)).Should().BeEmpty();
+
+        // The browser that started it still can.
+        await CompleteCallbackAsync(operatorBrowser, state, ct);
+    }
+
+    [DockerFact]
     public async Task An_unknown_state_token_is_rejected_and_creates_nothing()
     {
         var ct = TestContext.Current.CancellationToken;

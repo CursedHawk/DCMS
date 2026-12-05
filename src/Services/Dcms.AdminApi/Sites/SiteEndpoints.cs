@@ -25,6 +25,13 @@ namespace Dcms.AdminApi.Sites;
 
 public static class SiteEndpoints
 {
+    /// <summary>
+    /// The git webhook's body cap. The route is anonymous and the body has to be read whole for
+    /// its HMAC, so it must be bounded (F106).
+    /// shortcut: 5 MiB fits a Forgejo push payload (commits per payload are capped); raise it if a real push is refused with 413.
+    /// </summary>
+    public const long MaxWebhookBytes = 5 * 1024 * 1024;
+
     public static IEndpointRouteBuilder MapSiteEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/admin/sites", async (SitesDbContext db, CancellationToken ct) =>
@@ -687,11 +694,10 @@ public static class SiteEndpoints
             ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
             var log = loggerFactory.CreateLogger("GitWebhook");
-            using var reader = new StreamReader(request.Body);
-            var raw = await reader.ReadToEndAsync(ct);
 
             // Never authenticate against an unconfigured secret: HMAC over an empty
             // key is predictable, so an empty secret would make the webhook forgeable.
+            // Checked before the body is read, so a refused caller costs nothing.
             var secret = gitOptions.Value.WebhookSecret;
             if (string.IsNullOrWhiteSpace(secret))
             {
@@ -701,6 +707,27 @@ public static class SiteEndpoints
                     .As(AuditCategory.Security, AuditSeverity.Warning)
                     .Denied("WebhookSecret is not configured");
                 return Results.Unauthorized();
+            }
+
+            // Anonymous, and the whole body is held for the HMAC: bound it before reading (F106).
+            if (request.ContentLength > MaxWebhookBytes)
+            {
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            }
+            var sizeFeature = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (sizeFeature is { IsReadOnly: false })
+            {
+                sizeFeature.MaxRequestBodySize = MaxWebhookBytes;
+            }
+            string raw;
+            try
+            {
+                using var reader = new StreamReader(request.Body);
+                raw = await reader.ReadToEndAsync(ct);
+            }
+            catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             }
 
             // Verify HMAC-SHA256(body, secret) against the signature header.

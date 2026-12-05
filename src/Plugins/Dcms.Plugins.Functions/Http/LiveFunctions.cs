@@ -39,7 +39,7 @@ public static class LiveFunctions
         app.MapPost(Route, async (LiveHttpRequest body, FunctionsDbContext db, CancellationToken ct) =>
                 Results.Ok(await ReadAsync(db, body.TenantId, body.EnvironmentId, body.InstanceId, ct)))
             .RequireAuthorization()
-            .AllowServicePrincipal(InvokeEndpoint.Scope,
+            .AllowServicePrincipalOnly(InvokeEndpoint.Scope,
                 "content-api describes a tenant's HTTP functions in its OpenAPI document; the deployments are here.")
             .PermissionExempt("A service route: the live HTTP functions' names and declared access, which the document publishes anyway.")
             .SkipAudit("Reads only.");

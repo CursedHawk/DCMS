@@ -112,12 +112,9 @@ public static class AccountEndpoints
             CancellationToken ct) =>
         {
             var result = await signInManager.PasswordSignInAsync(email, password, isPersistent: false, lockoutOnFailure: true);
-            // Refused before the password is looked at; say why only to someone who knows it.
-            if (result.IsNotAllowed && await userManager.FindByEmailAsync(email) is { } waiting
-                && await userManager.CheckPasswordAsync(waiting, password))
-            {
-                return Results.Redirect($"/account/login?error=unconfirmed&email={Uri.EscapeDataString(email)}&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
-            }
+            // An unconfirmed account (IsNotAllowed) gets the same answer as a wrong password. Telling
+            // it apart only for the right password was a password check outside the lockout, so
+            // unlimited guessing (F202); the error offers the confirmation link to everyone instead.
             if (!result.Succeeded)
             {
                 // A lockout is a different story from a wrong password — one is a user who
@@ -218,8 +215,15 @@ public static class AccountEndpoints
                 return RegisterError(FirstError(create), returnUrl, googleEnabled, CsrfField(http, antiforgery), settings);
             }
 
-            // Mirror the new account into Forgejo with the same login + password.
-            await forgejo.EnsureAsync(user, password, ct);
+            // Mirror the new account into Forgejo with the same login + password -- but only once
+            // the address is proven (F201). An account that must confirm first gets its mirror
+            // from the login resync (DeferLoginResyncAsync) on its first sign-in after confirming,
+            // which is the next time the plaintext exists; until then nobody can squat its address
+            // on the git server.
+            if (!user.EmailConfirmationRequired)
+            {
+                await forgejo.EnsureAsync(user, password, ct);
+            }
             metrics.Signup("password");
 
             if (user.EmailConfirmationRequired)
@@ -586,12 +590,13 @@ public static class AccountEndpoints
         var errorBlock = error switch
         {
             null => string.Empty,
-            "unconfirmed" => ErrorBlock("Confirm your email address first: we sent you a link.")
-                + $"""<button type="submit" formaction="/account/confirm-email/resend" formnovalidate class="secondary">Send the link again</button>""",
             "signup-closed" => ErrorBlock(SignupGate.Message(SignupRefusal.Closed, settings)),
             "signup-notinvited" => ErrorBlock(SignupGate.Message(SignupRefusal.NotInvited, settings)),
             "signup-domain" => ErrorBlock(SignupGate.Message(SignupRefusal.Domain, settings)),
-            _ => ErrorBlock("Invalid email or password."),
+            // Covers an unconfirmed account too, without saying which (F202). The resend answers
+            // the same for any address, so offering it to everyone discloses nothing.
+            _ => ErrorBlock("Invalid email or password, or this address isn't confirmed yet: check your inbox for the link.")
+                + $"""<button type="submit" formaction="/account/confirm-email/resend" formnovalidate class="secondary">Send the confirmation link again</button>""",
         };
         var signup = signupOpen
             ? $"""<p class="alt">Don't have an account? <a href="/account/register{QueryReturn(returnUrl)}">Sign up</a></p>"""

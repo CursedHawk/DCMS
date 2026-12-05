@@ -117,7 +117,7 @@ The user's decisions (2026-12-04):
 - **Known gaps:**
   - the apps that depend on a denied plugin keep running;
   - render modes are not checked when an environment is copied;
-  - an unconfirmed invite-mode account still gets its Forgejo mirror.
+  - ~~an unconfirmed invite-mode account still gets its Forgejo mirror~~ — closed: an account that must confirm gets its mirror on its first sign-in after confirming.
 
 ## Consequences
 

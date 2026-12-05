@@ -40,6 +40,42 @@ public static class EdgeHttpPlane
         });
 
     /// <summary>
+    /// Answers the edge's own <c>/health</c> and <c>/health/live</c> only to a caller inside the
+    /// container: the compose healthcheck, which curls <c>localhost:8080</c>. Every public host
+    /// otherwise reaches them, unthrottled (the limiter exempts <c>/health</c>), and each request
+    /// runs the Postgres, Redis and NATS checks. The edge reads no forwarded headers, so the
+    /// address is the real TCP peer. Only those two paths: <c>/health/anything-else</c> is a
+    /// tenant's page and still reaches site-host.
+    /// </summary>
+    public static IApplicationBuilder UseLoopbackHealthOnly(this IApplicationBuilder app) =>
+        app.Use(async (context, next) =>
+        {
+            if (IsHealthProbe(context.Request.Path) && !IsLoopback(context.Connection.RemoteIpAddress))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+            await next();
+        });
+
+    // The two routes MapDcmsDefaultEndpoints maps; routing also matches them with one trailing slash.
+    private static bool IsHealthProbe(PathString path)
+    {
+        var value = path.Value ?? string.Empty;
+        if (value.Length > 1 && value.EndsWith('/'))
+        {
+            value = value[..^1];
+        }
+        return value.Equals("/health", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("/health/live", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Kestrel on http://+:8080 reports an IPv4 peer as an IPv4-mapped IPv6 address.
+    private static bool IsLoopback(System.Net.IPAddress? address) =>
+        address is not null
+        && System.Net.IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+
+    /// <summary>
     /// Redirects HTTP to HTTPS, with two exemptions that both matter.
     ///
     /// <para><b>The ACME challenge is not redirected.</b> RFC 8555's HTTP-01 validation is

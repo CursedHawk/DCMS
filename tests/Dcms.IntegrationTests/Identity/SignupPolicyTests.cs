@@ -28,20 +28,31 @@ public sealed class SignupPolicyTests(IdentityAppFixture fixture)
             INSERT INTO tenancy.invitations ("Id", "TenantId", "Email", "TokenHash", "RoleIdsCsv", "ExpiresAt", "CreatedAt")
             VALUES ('{Guid.NewGuid()}', '{Guid.NewGuid()}', '{invited}', 'h-{Guid.NewGuid():N}', '', now() + interval '1 day', now())
             """, ct);
+        // Forgejo sync on, pointed at nothing: every mirror attempt fails inline and leaves an
+        // outbox row, so the rows show whether (and when) a git account was asked for.
+        await using var host = fixture.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Forgejo:AdminToken", "test-admin-token");
+            b.UseSetting("Forgejo:BaseUrl", "http://127.0.0.1:9");
+        });
         await ReloadAsync(ct);
+        await ReloadAsync(ct, host);
         try
         {
-            var browser = Browser();
+            var browser = Browser(host);
             (await PostFormAsync(browser, "/account/register", Register($"nobody-{Guid.NewGuid():N}@example.test"), ct))
                 .Should().Contain("by invitation");
 
             (await PostFormAsync(browser, "/account/register", Register(invited.ToUpperInvariant()), ct))
                 .Should().Contain("Check your email");
+            (await OutboxRowsAsync(invited, ct)).Should().Be(0, "no git account for an address nobody has proven yet (F201)");
 
             var login = await PostFormAsync(browser, "/account/login", new() { ["email"] = invited, ["password"] = Password }, ct, page: "/account/login?add=true");
-            login.Should().Contain("error=unconfirmed", "an account made to confirm its address cannot sign in until it has");
+            login.Should().Contain("error=1", "an unconfirmed account cannot sign in, and is answered exactly like a wrong password (F202)");
+            (await PostFormAsync(browser, "/account/login", new() { ["email"] = invited, ["password"] = "Wrong-Horse-Battery-9" }, ct, page: "/account/login?add=true"))
+                .Should().Be(login, "the right password must not be told apart from a wrong one before confirmation");
 
-            using (var scope = fixture.Factory.Services.CreateScope())
+            using (var scope = host.Services.CreateScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<DcmsUser>>();
                 var user = (await users.FindByEmailAsync(invited))!;
@@ -53,12 +64,23 @@ public sealed class SignupPolicyTests(IdentityAppFixture fixture)
 
             (await PostFormAsync(browser, "/account/login", new() { ["email"] = invited, ["password"] = Password }, ct, page: "/account/login?add=true"))
                 .Should().NotContain("error=");
+            (await OutboxRowsAsync(invited, ct)).Should().BeGreaterThan(0, "the first sign-in after confirming asks for the git account");
         }
         finally
         {
             await SqlAsync("""DELETE FROM platform.settings WHERE "Key" = 'signup.mode'""", ct);
             await ReloadAsync(ct);
+            await ReloadAsync(ct, host);
         }
+    }
+
+    private async Task<long> OutboxRowsAsync(string email, CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(fixture.OwnerConnectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""SELECT count(*) FROM identity.forgejo_sync_outbox WHERE lower("Email") = lower(@e)""", conn);
+        cmd.Parameters.AddWithValue("e", email);
+        return (long)(await cmd.ExecuteScalarAsync(ct))!;
     }
 
     [DockerFact]
@@ -83,11 +105,11 @@ public sealed class SignupPolicyTests(IdentityAppFixture fixture)
     private static Dictionary<string, string> Register(string email) =>
         new() { ["email"] = email, ["password"] = Password, ["confirmPassword"] = Password };
 
-    private HttpClient Browser() => fixture.Factory.CreateClient(
+    private HttpClient Browser(WebApplicationFactory<IdentityApp::Program>? host = null) => (host ?? fixture.Factory).CreateClient(
         new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
 
-    private Task ReloadAsync(CancellationToken ct) =>
-        fixture.Factory.Services.GetRequiredService<PlatformSettingsRefresher>().ReloadAsync(ct);
+    private Task ReloadAsync(CancellationToken ct, WebApplicationFactory<IdentityApp::Program>? host = null) =>
+        (host ?? fixture.Factory).Services.GetRequiredService<PlatformSettingsRefresher>().ReloadAsync(ct);
 
     /// <summary>The form's page for its antiforgery token, then the POST. Returns the page, or the redirect's location.</summary>
     private static async Task<string> PostFormAsync(HttpClient browser, string action, Dictionary<string, string> fields, CancellationToken ct, string? page = null)

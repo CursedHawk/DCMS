@@ -27,6 +27,17 @@ public sealed class ServicePrincipalGuard(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, CurrentUser me)
     {
+        var endpoint = context.GetEndpoint();
+        var allowance = endpoint?.Metadata.GetMetadata<AllowServicePrincipalAttribute>();
+
+        // A service-only route takes the tenant and the caller from its body, so a signed-in user
+        // reaching it could act in any tenant as anyone (F108). Only services get through.
+        if (context.User.Identity?.IsAuthenticated == true && me.UserId is not null && allowance is { ServiceOnly: true })
+        {
+            Deny(context, allowance, "user token on a service-only endpoint");
+            return;
+        }
+
         // Anonymous requests are the authorization stack's business; a real user is the
         // membership middleware's. Only a token with no user behind it concerns this one.
         if (context.User.Identity?.IsAuthenticated != true || me.UserId is not null)
@@ -34,9 +45,6 @@ public sealed class ServicePrincipalGuard(RequestDelegate next)
             await next(context);
             return;
         }
-
-        var endpoint = context.GetEndpoint();
-        var allowance = endpoint?.Metadata.GetMetadata<AllowServicePrincipalAttribute>();
 
         // An endpoint that is anonymous anyway (the OAuth callback, the webhooks) has its own
         // credential check and never wanted a user in the first place.
@@ -53,15 +61,20 @@ public sealed class ServicePrincipalGuard(RequestDelegate next)
             return;
         }
 
+        Deny(context, allowance, allowance is null
+            ? "service token on an endpoint that does not accept service callers"
+            : $"service token without the required scope '{allowance.Scope}'");
+    }
+
+    private static void Deny(HttpContext context, AllowServicePrincipalAttribute? allowance, string reason)
+    {
         var audit = context.RequestServices.GetRequiredService<IAuditRecorder>();
         audit.Record(AuditActions.PermissionDenied)
             .Platform()
             .As(AuditCategory.Security, AuditSeverity.Warning)
             .With("path", context.Request.Path.Value)
             .With("client", context.User.FindFirst("sub")?.Value)
-            .Denied(allowance is null
-                ? "service token on an endpoint that does not accept service callers"
-                : $"service token without the required scope '{allowance.Scope}'");
+            .Denied(reason);
 
         // 403 rather than 401: the token is valid and was understood. Re-authenticating would
         // produce the same token and the same answer.
