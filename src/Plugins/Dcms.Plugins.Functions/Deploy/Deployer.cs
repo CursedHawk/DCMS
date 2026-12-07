@@ -43,8 +43,20 @@ internal static class Deployer
         db.Deployments.Add(deployment);
         await db.SaveChangesAsync(ct);
 
-        var files = await plugin.Contracts.Get<IPluginRepos>().ReadFilesAsync(new RepoFilesQuery(sha), ct);
-        var built = await builder.BuildAsync(files.Files, FunctionsPlugin.PackagesAllowed(plugin.Instance), ct);
+        BuildOutput built;
+        try
+        {
+            var files = await plugin.Contracts.Get<IPluginRepos>().ReadFilesAsync(new RepoFilesQuery(sha), ct);
+            built = await builder.BuildAsync(files.Files, FunctionsPlugin.PackagesAllowed(plugin.Instance), ct);
+        }
+        catch (Exception e)
+        {
+            // Not left "Building" for ever: hr-system's staging kept one after a deployment's build threw.
+            deployment.Status = FunctionDeploymentStatus.Failed;
+            deployment.Error = e.Message[..Math.Min(e.Message.Length, 4000)];
+            await db.SaveChangesAsync(CancellationToken.None);
+            throw;
+        }
         if (!built.Ok)
         {
             var first = built.Diagnostics.Count > 0 ? built.Diagnostics[0] : null;

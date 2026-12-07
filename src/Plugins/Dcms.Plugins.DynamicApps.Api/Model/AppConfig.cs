@@ -49,6 +49,8 @@ public sealed record TableDef
     /// rows deploy between environments with the application; every other table's rows stay
     /// where they were made.
     /// </summary>
+    // Left out when false: a model saved before the flag existed reads, and deploys, the same.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool System { get; init; }
 
     /// <summary>What the public site may do with this table's records. Nothing, by default.</summary>

@@ -43,7 +43,10 @@ internal sealed class DynamicAppsConfigKind(
             .ToListAsync(ct);
         return published
             .Where(p => instances.ContainsKey(p.InstanceId))
-            .Select(p => new EnvironmentConfigItem(instances[p.InstanceId].Slug, JsonDocument.Parse(p.Snapshot).RootElement.Clone())
+            // Through the model, as this code writes it: a snapshot saved by an older version
+            // (before a field existed) must not differ from the same model saved by this one.
+            .Select(p => new EnvironmentConfigItem(instances[p.InstanceId].Slug,
+                JsonDocument.Parse(ConfigJson.Canonical(ConfigJson.Parse(p.Snapshot))).RootElement.Clone())
             {
                 Label = instances[p.InstanceId].Name,
             })

@@ -34,6 +34,24 @@ public sealed class ConfigurationModelTests
         ]
         """;
 
+    /// <summary>
+    /// hr-system, 2026-12-07: apps published before system tables existed showed as changed in
+    /// every environment they deployed to, the receiving side having written "system": false.
+    /// </summary>
+    [Fact]
+    public void A_model_saved_before_the_system_flag_reads_the_same_as_one_saved_after()
+    {
+        var table = new JsonObject { ["id"] = Guid.NewGuid(), ["apiName"] = "notes", ["displayName"] = "Notes", ["fields"] = new JsonArray() };
+        var before = new JsonObject { ["tables"] = new JsonArray(table) }.ToJsonString();
+        var after = ConfigJson.Canonical(ConfigJson.Parse(before));
+        after.Should().NotContain("\"system\"");
+        ConfigJson.Canonical(ConfigJson.Parse(after)).Should().Be(after);
+
+        table["system"] = true;
+        ConfigJson.Canonical(ConfigJson.Parse(new JsonObject { ["tables"] = new JsonArray(table.DeepClone()) }.ToJsonString()))
+            .Should().Contain("\"system\":true");
+    }
+
     [Fact]
     public void The_largest_model_the_validator_allows_fits_in_a_configuration()
     {
