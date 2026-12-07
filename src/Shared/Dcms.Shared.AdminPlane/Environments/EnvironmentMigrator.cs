@@ -395,7 +395,7 @@ public sealed class EnvironmentMigrator(
                 db.ChangeTracker.Clear();
                 await unrecord();
                 var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(r => r.EnvironmentId == target.Id, CancellationToken.None);
-                row.ItemsJson = baseline;
+                row.ItemsJson = Serialize(await LeftoversAsync(target, before, items, baseline));
                 await db.SaveChangesAsync(CancellationToken.None);
             }
             catch (Exception ex)
@@ -406,6 +406,28 @@ public sealed class EnvironmentMigrator(
                 ? new EnvironmentMigrationException("environments.errors.undone", reason)
                 : new EnvironmentMigrationException("environments.errors.partlyApplied", $"{reason}; not put back: {string.Join("; ", left)}");
         }
+    }
+
+    /// <summary>
+    /// The baseline as it was before a failed deployment, with what its undo could not put back
+    /// exactly (an added app is switched off, never deleted) recorded as what it left, as a
+    /// rollback records it: else a retry would review that leftover as this environment's own
+    /// work, a conflict. An item already changed here before the deployment keeps its baseline.
+    /// </summary>
+    private async Task<Dictionary<string, Dictionary<string, JsonElement>>> LeftoversAsync(
+        TenantEnvironment target, Dictionary<string, Dictionary<string, EnvironmentConfigItem>> before,
+        List<(string Kind, string Key)> items, string baseline)
+    {
+        var held = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, JsonElement>>>(baseline) ?? [];
+        var left = await ExportAsync(target, CancellationToken.None);
+        foreach (var (kind, key) in items)
+        {
+            JsonElement? was = before.TryGetValue(kind, out var b) && b.TryGetValue(key, out var bi) ? bi.Value : null;
+            JsonElement? got = held.TryGetValue(kind, out var h) && h.TryGetValue(key, out var hi) ? hi : null;
+            JsonElement? now = left.TryGetValue(kind, out var n) && n.TryGetValue(key, out var ni) ? ni.Value : null;
+            if (!Same(was, now) && Same(got, was)) Set(held, kind, key, now);
+        }
+        return held;
     }
 
     /// <summary>

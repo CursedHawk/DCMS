@@ -784,8 +784,10 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
             new { name = "billing", service = true, empty = true }), ct), ct)).GetProperty("id").GetGuid();
         (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, $"{ws.Prod}/billing",
             new { pluginId = "blog", slug = "invoices", name = "Invoices", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
-        // The role is written first (roles before links); the link then fails, its target gone.
+        // The role and the app are written first (roles, apps, then links); the link then fails, its target gone.
         await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"]);
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, ws.Dev,
+            new { pluginId = "blog", slug = "notes", name = "Notes", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
         (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/{ws.DevId}/links", ws.Owner, ws.Prod,
             new { kind = "contracts", targetEnvironmentId = billing, targetKey = "invoices", grants = new[] { "blog.posts/Get" } }), ct))
             .StatusCode.Should().Be(HttpStatusCode.Created);
@@ -801,7 +803,14 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
             .EnumerateArray().Should().BeEmpty("nothing of it is recorded");
         (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Prod), ct), ct))
             .EnumerateArray().Should().BeEmpty("nor left looking like production's own change");
-        (await PendingAsync(client, ws, ct)).Should().ContainSingle("it is still waiting to deploy");
+        // An app is switched off, never deleted: what the undo left is no work of production's,
+        // so asking again (hr-system, 2026-12-07) offers it plainly, not as a conflict.
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/instances", ws.Owner, ws.Prod), ct), ct))
+            .EnumerateArray().Single(i => i.GetProperty("slug").GetString() == "notes").GetProperty("enabled").GetBoolean().Should().BeFalse();
+        var pending = (await PendingAsync(client, ws, ct)).Should().ContainSingle("it is still waiting to deploy").Subject;
+        pending.GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("outcome").GetString()).Should().NotContain("conflict");
+        pending.GetProperty("changes").EnumerateArray().Single(c => c.GetProperty("id").GetString() == "plugins/notes")
+            .GetProperty("outcome").GetString().Should().Be("apply");
     }
 
     [DockerFact]
