@@ -293,7 +293,7 @@ public sealed class TenantDeleter(
             .Where(s => s.TenantId == tenantId).Select(s => s.Id).ToListAsync(ct);
         foreach (var siteId in siteIds)
         {
-            await siteDeleter.DeleteAsync(siteId, ct);
+            await siteDeleter.DeleteAsync(siteId, tenantId, ct);
         }
 
         // Plugin repositories (ADR 0029): the environment's own, its drafts, then the bindings.

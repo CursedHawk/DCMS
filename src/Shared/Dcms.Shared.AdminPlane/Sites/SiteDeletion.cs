@@ -2,6 +2,7 @@ using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using Dcms.AdminApi.Sites.Git;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Sites;
 using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Kernel.Abstractions;
@@ -49,15 +50,25 @@ public sealed class SiteDeleter(
     AuditScope scope,
     ILogger<SiteDeleter> logger)
 {
-    public async Task<SiteDeletionResult?> DeleteAsync(Guid siteId, CancellationToken ct)
+    /// <summary>A site of the request's workspace (an id from the URL: the tenant filter scopes it).</summary>
+    public Task<SiteDeletionResult?> DeleteAsync(Guid siteId, CancellationToken ct) => DeleteAsync(siteId, null, ct);
+
+    /// <summary>
+    /// <paramref name="tenantId"/>'s site, for code with no request (an environment deployment,
+    /// a workspace purge): the request's tenant filter would find nothing there, and the site
+    /// silently stayed. Everything after the lookup is selected by the site's own id.
+    /// </summary>
+    public async Task<SiteDeletionResult?> DeleteAsync(Guid siteId, Guid? tenantId, CancellationToken ct)
     {
-        var site = await sites.Sites.FirstOrDefaultAsync(s => s.Id == siteId, ct);
+        var site = tenantId is { } owner
+            ? await sites.Sites.IgnoreTenantFilter().FirstOrDefaultAsync(s => s.Id == siteId && s.TenantId == owner, ct)
+            : await sites.Sites.FirstOrDefaultAsync(s => s.Id == siteId, ct);
         if (site is null)
         {
             return null;
         }
 
-        var tenantId = site.TenantId;
+        var siteTenant = site.TenantId;
         var repoFullName = site.GitRepoFullName;
 
         // --- Database ---
@@ -70,16 +81,16 @@ public sealed class SiteDeleter(
         using var _ = scope.SuppressBulkCapture();
 
         await using var tx = await sites.Database.BeginTransactionAsync(ct);
-        var builds = await sites.Builds.Where(b => b.SiteId == siteId).ExecuteDeleteAsync(ct);
-        var drafts = await sites.Drafts.Where(d => d.SiteId == siteId).ExecuteDeleteAsync(ct);
-        await sites.PublishBranches.Where(p => p.SiteId == siteId).ExecuteDeleteAsync(ct);
+        var builds = await sites.Builds.IgnoreTenantFilter().Where(b => b.SiteId == siteId).ExecuteDeleteAsync(ct);
+        var drafts = await sites.Drafts.IgnoreTenantFilter().Where(d => d.SiteId == siteId).ExecuteDeleteAsync(ct);
+        await sites.PublishBranches.IgnoreTenantFilter().Where(p => p.SiteId == siteId).ExecuteDeleteAsync(ct);
 
         // Before the save, so the record commits in the same transaction as the deletion.
         // Declared is null when a tenant purge is walking the tenant's sites; then this is the
         // only description of a named site being destroyed, and it is worth its own record.
         (audit.Declared ?? audit.Record(AuditActions.SiteDeleted))
             .For("site", siteId, site.Name)
-            .InTenant(tenantId)
+            .InTenant(siteTenant)
             .With("builds_deleted", builds)
             .With("drafts_deleted", drafts)
             .With("git_repo", repoFullName);
@@ -102,7 +113,7 @@ public sealed class SiteDeleter(
 
         // Unlinking rather than deleting: the hostname is the tenant's and stays theirs to
         // point at another site.
-        var domains = await tenancy.Domains.Where(d => d.SiteId == siteId).ToListAsync(ct);
+        var domains = await tenancy.Domains.IgnoreTenantFilter().Where(d => d.SiteId == siteId).ToListAsync(ct);
         foreach (var domain in domains)
         {
             domain.SiteId = null;
@@ -115,14 +126,14 @@ public sealed class SiteDeleter(
         // and impossible to remove from it.
         var readKey = PlatformPermissions.RepoRead(siteId);
         var writeKey = PlatformPermissions.RepoWrite(siteId);
-        var revoked = await tenancy.TenantRolePermissions
+        var revoked = await tenancy.TenantRolePermissions.IgnoreTenantFilter()
             .Where(p => p.Permission == readKey || p.Permission == writeKey)
             .ExecuteDeleteAsync(ct);
         await tenancy.SaveChangesAsync(ct);
         await tenancyTx.CommitAsync(ct);
 
         // --- External systems (best effort) ---
-        var prefix = $"{tenantId}/{siteId}/";
+        var prefix = $"{siteTenant}/{siteId}/";
         var objects = 0;
         var storageFailed = false;
         foreach (var bucket in new[] { storageOptions.Value.SitesBucket, storageOptions.Value.BuildLogsBucket })
@@ -152,7 +163,7 @@ public sealed class SiteDeleter(
         {
             audit.Record(AuditActions.SiteDeleteCleanupFailed)
                 .For("site", siteId, site.Name)
-                .InTenant(tenantId)
+                .InTenant(siteTenant)
                 .As(AuditCategory.System, AuditSeverity.Warning)
                 .Failed("object storage did not accept the prefix delete; artifacts remain")
                 .With("prefix", prefix);

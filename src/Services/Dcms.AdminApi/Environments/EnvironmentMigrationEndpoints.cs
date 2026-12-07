@@ -2,6 +2,7 @@ using System.Text.Json;
 using Dcms.AdminApi.Tenancy;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
+using Dcms.Shared.Data.Jobs;
 using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Jobs;
 using Dcms.Shared.Kernel.Abstractions;
@@ -106,12 +107,12 @@ public static class EnvironmentMigrationEndpoints
 
         app.MapPost("/api/admin/environments/pending/apply", async (
             ApplyRequest body, ITenantContext tenant, EnvironmentStore environments, CurrentUser me, IJobQueue jobs,
-            EnvironmentMigrator migrator, CancellationToken ct) =>
+            JobLedger ledger, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
             var (target, source) = await PairAsync(environments, tenant, body.From, ct);
             if (source is null) return RefusedSource;
             var dedupe = await DedupeKeyAsync(EnvironmentJobKinds.Apply, migrator, target, body.UpTo, body.Resolutions, ct);
-            var job = await jobs.EnqueueAsync(new JobSpec(
+            var job = await EnqueueAsync(jobs, ledger, new JobSpec(
                 EnvironmentJobKinds.Apply, target.TenantId,
                 new EnvironmentApplyPayload(body.From, body.UpTo, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin),
                 "jobs.kinds.environmentApply.title",
@@ -141,11 +142,11 @@ public static class EnvironmentMigrationEndpoints
 
         app.MapPost("/api/admin/environments/migrations/{migrationId:guid}/rollback", async (
             Guid migrationId, RollbackRequest body, ITenantContext tenant, CurrentUser me, IJobQueue jobs,
-            EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+            JobLedger ledger, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
             var dedupe = await DedupeKeyAsync(EnvironmentJobKinds.Rollback, migrator, (await environments.CurrentAsync(tenant, ct))!,
                 migrationId, body.Resolutions, ct);
-            var job = await jobs.EnqueueAsync(new JobSpec(
+            var job = await EnqueueAsync(jobs, ledger, new JobSpec(
                 EnvironmentJobKinds.Rollback, tenant.TenantId!.Value,
                 new EnvironmentRollbackPayload(migrationId, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin),
                 "jobs.kinds.environmentRollback.title",
@@ -159,6 +160,25 @@ public static class EnvironmentMigrationEndpoints
           .Cli("environments.rollback", "Rolls a deployed migration back.", CliRisk.Dangerous, crossEnvironment: true);
 
         return app;
+    }
+
+    /// <summary>
+    /// The request as one job, its duplicate (a double click) the same job -- but never one that
+    /// failed or was canceled: asked again after a failure, nothing would run while the console
+    /// said "queued". A new job then, carrying this request (its deployer, not the failed one's),
+    /// under the key with the failed job's id added.
+    /// </summary>
+    private static async Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, JobSpec spec, CancellationToken ct)
+    {
+        var baseKey = spec.DedupeKey;
+        while (true)
+        {
+            var job = await jobs.EnqueueAsync(spec, ct);
+            if (!job.Existing) return job;
+            var found = await ledger.FindAsync(job.Id, spec.TenantId, ct);
+            if (found?.Status is not (JobStatus.Failed or JobStatus.Canceled)) return job;
+            spec = spec with { DedupeKey = $"{baseKey}:{job.Id:N}" };
+        }
     }
 
     /// <summary>

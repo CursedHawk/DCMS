@@ -649,6 +649,13 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         prodSearch.GetProperty("indexable").GetBoolean().Should().BeFalse();
         prodSearch.GetProperty("exclude").EnumerateArray().Select(x => x.GetString()).Should().Equal("/drafts/*");
         prodSearch.GetProperty("include").EnumerateArray().Select(x => x.GetString()).Should().Equal("/landing");
+
+        // Deleted, it is deleted there too: the deployment runs with no request, and the site's
+        // lookup by the request's tenant found nothing, leaving it (hr-system, 2026-12-07).
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/sites/{devSite}", ws.Owner, ws.Dev), ct)).EnsureSuccessStatusCode();
+        var fourth = await CutAsync(client, ws, "No more marketing", ct);
+        await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, fourth, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+        (await ProdSites()).Should().BeEmpty();
     }
 
     [DockerFact]
@@ -743,6 +750,20 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
                 new { from = ws.DevId, upTo = migration, resolutions }), ct), ct)).GetProperty("jobId").GetGuid();
         var first = await ApplyAsync();
         (await ApplyAsync()).Should().Be(first, "the same request twice is one deployment");
+
+        // Failed, the same request again is a new deployment -- not the failed job handed back
+        // while the console says "queued" (hr-system, 2026-12-07) -- and twice still one.
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """UPDATE jobs.jobs SET "Status" = 3 WHERE "Id" = @id""";
+            cmd.Parameters.AddWithValue("id", first);
+            (await cmd.ExecuteNonQueryAsync(ct)).Should().Be(1);
+        }
+        var again = await ApplyAsync();
+        again.Should().NotBe(first, "the failed deployment is asked again");
+        (await ApplyAsync()).Should().Be(again);
         var resolved = await ApplyAsync(new Dictionary<string, string> { [$"{migration}/roles/Editors"] = "overwrite" });
         resolved.Should().NotBe(first, "a retry with resolutions is another");
 

@@ -65,7 +65,7 @@ public sealed class SitesConfigKind(
         var site = await FindAsync(tenantId, key, ct);
         if (value is null)
         {
-            if (site is not null) await deleter.DeleteAsync(site.Id, ct);
+            if (site is not null) await deleter.DeleteAsync(site.Id, tenantId, ct);
             return;
         }
 
