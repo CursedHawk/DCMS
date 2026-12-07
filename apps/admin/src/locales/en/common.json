@@ -1058,9 +1058,7 @@
       "allListed": "All functions",
       "onlyFile": "Only this file",
       "showAll": "Show all",
-      "history": "Runs of this function",
-      "historyEmpty": "No recorded runs yet. Runs of the live deployment are kept; runs of the draft are not.",
-      "lastResult": "← Back to the last result",
+      "historyEmpty": "No runs match. Every run from here is kept, tests of the draft included.",
       "replayLoaded": "Input loaded: press Run to replay it against the draft.",
       "stats": "{{ms}} ms · {{calls}} calls",
       "trace": "Calls",
@@ -1071,7 +1069,13 @@
         "row": "Row event",
         "message": "Message",
         "schedule": "Schedule"
-      }
+      },
+      "panes": {
+        "result": "Result",
+        "runs": "Runs"
+      },
+      "backToRuns": "← All runs",
+      "onlySelected": "Only {{fn}}"
     },
     "runs": {
       "title": "Run history",
@@ -1140,6 +1144,50 @@
       "none": "No WebSockets app is enabled in this environment.",
       "editTitle": "{{name}}: channels.json",
       "editHint": "The app's realtime channels and their payload JSON Schemas. Saving regenerates the site client's types and the Functions SDK."
+    },
+    "runsTable": {
+      "search": "Function or file",
+      "text": "Text in input, result, error or log",
+      "status": "Status",
+      "anyStatus": "Any status",
+      "trigger": "Started by",
+      "anyTrigger": "Started by anything",
+      "from": "From",
+      "to": "To",
+      "deployment": "Deployment (0 = draft)",
+      "minMs": "Slower than (ms)",
+      "clear": "Clear filters",
+      "draft": "draft",
+      "statuses": {
+        "Pending": "Waiting",
+        "Running": "Running",
+        "Succeeded": "Succeeded",
+        "Failed": "Failed",
+        "Terminated": "Not run"
+      },
+      "triggers": {
+        "test": "IDE test (draft)",
+        "manual": "By hand (live)",
+        "http": "HTTP call",
+        "row": "Row event",
+        "relation": "Linked row",
+        "app": "App event",
+        "message": "Message",
+        "schedule": "Schedule",
+        "every": "Interval",
+        "event": "Event",
+        "websocket": "WebSocket",
+        "job": "Job",
+        "invoke": "Another function"
+      },
+      "columns": {
+        "function": "Function",
+        "status": "Status",
+        "trigger": "Started by",
+        "deployment": "Deployment",
+        "duration": "Took",
+        "when": "Started"
+      }
     }
   },
   "openapi": {

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { instancePath, usePluginApi } from '@dcms/plugin-ui';
+import { runsQuery, type RunFilter, type RunSummary } from './runsTable';
 
 // The shapes Dcms.Plugins.Functions sends (Deploy/DeploymentService.cs, Http/ApiKeys.cs).
 
@@ -51,20 +52,7 @@ export interface DeploymentDetail {
   packages: string[];
 }
 
-export type RunStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Terminated';
-
-export interface RunSummary {
-  id: string;
-  function: string;
-  deployment: number;
-  trigger: string;
-  status: RunStatus;
-  attempts: number;
-  error?: string | null;
-  durationMs: number;
-  createdAt: string;
-  finishedAt?: string | null;
-}
+export type { RunStatus, RunSummary } from './runsTable';
 
 export interface RunDetail {
   run: RunSummary;
@@ -134,13 +122,11 @@ export function useDeploymentActions(slug: string) {
   };
 }
 
-export function useRuns(slug: string, filter: { search?: string; status?: string; page: number }) {
+export function useRuns(slug: string, filter: RunFilter, page: number) {
   const api = usePluginApi();
-  const qs = new URLSearchParams({ page: String(filter.page) });
-  if (filter.search) qs.set('search', filter.search);
-  if (filter.status) qs.set('status', filter.status);
+  const qs = runsQuery(filter, page);
   return useQuery({
-    queryKey: key(slug, 'runs', filter),
+    queryKey: key(slug, 'runs', qs),
     queryFn: () => api.get<{ items: RunSummary[]; page: number; more: boolean }>(instancePath(slug, `/_functions/runs?${qs}`)),
   });
 }

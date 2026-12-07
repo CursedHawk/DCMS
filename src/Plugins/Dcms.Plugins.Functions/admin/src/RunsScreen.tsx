@@ -1,25 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Badge, Button, DataTable, Input, LoadFailed, type Column } from '@dcms/ui';
+import { Button, DataTable, LoadFailed, useDebounced } from '@dcms/ui';
 import { usePluginHost, usePluginT, type PluginScreenProps } from '@dcms/plugin-ui';
-import { useRepo, useRun, useRuns, type RunStatus, type RunSummary } from './api';
-
-const TONE: Record<RunStatus, 'default' | 'secondary' | 'success' | 'warning' | 'destructive' | 'outline'> = {
-  Pending: 'secondary',
-  Running: 'default',
-  Succeeded: 'success',
-  Failed: 'destructive',
-  Terminated: 'warning',
-};
-const STATUSES: RunStatus[] = ['Pending', 'Running', 'Succeeded', 'Failed', 'Terminated'];
+import { useRepo, useRun, useRuns } from './api';
+import { NO_FILTER, RunFilterBar, runColumns, type RunFilter, type Translate } from './runsTable';
 
 /** Every run, newest first: what started it, what it got, what it gave back and what it logged. */
 export function RunsScreen({ instance }: PluginScreenProps) {
   const slug = instance!.slug;
   const { t, i18n } = usePluginT();
-  const [fn, setFn] = useState('');
-  const [status, setStatus] = useState('');
+  const [filter, setFilter] = useState<RunFilter>(NO_FILTER);
   const [page, setPage] = useState(1);
-  const runs = useRuns(slug, { search: fn.trim() || undefined, status: status || undefined, page });
+  const runs = useRuns(slug, useDebounced(filter), page);
   const [open, setOpen] = useState<string | null>(null);
   const run = useRun(slug, open);
   const host = usePluginHost();
@@ -30,24 +21,12 @@ export function RunsScreen({ instance }: PluginScreenProps) {
     host.navigate(`/repos/${repo.data!.id}/code?${search}`);
   };
 
-  const columns = useMemo<Column<RunSummary>[]>(() => [
-    { id: 'function', header: t('runs.function'), primary: true, cell: (r) => <span className="font-mono">{r.function}</span> },
-    { id: 'status', header: t('runs.status'), cell: (r) => <Badge tone={TONE[r.status]}>{t(`runStatus.${r.status}`)}</Badge> },
-    { id: 'trigger', header: t('runs.trigger'), cell: (r) => t(`runTrigger.${r.trigger}`, { defaultValue: r.trigger }) },
-    { id: 'duration', header: t('runs.duration'), align: 'right', cell: (r) => `${r.durationMs} ms` },
-    { id: 'when', header: t('runs.when'), cell: (r) => new Date(r.createdAt).toLocaleString(i18n.language) },
-  ], [t, i18n.language]);
+  const tt = useMemo<Translate>(() => (k, vars) => String(t(`runsTable.${k}`, vars ?? {})), [t]);
+  const columns = useMemo(() => runColumns(tt, i18n.language), [tt, i18n.language]);
 
   return (
     <div className="space-y-4 pt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input className="w-56" placeholder={t('runs.filterFunction')} value={fn} onChange={(e) => { setFn(e.target.value); setPage(1); }} />
-        <select className="h-9 rounded-md border bg-background px-2 text-sm" value={status} aria-label={t('runs.status')}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">{t('runs.anyStatus')}</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{t(`runStatus.${s}`)}</option>)}
-        </select>
-      </div>
+      <RunFilterBar className="mb-0" value={filter} t={tt} onChange={(next) => { setFilter(next); setPage(1); }} />
       <DataTable rows={runs.data?.items ?? []} columns={columns} rowKey={(r) => r.id} isLoading={runs.isLoading}
         error={runs.isError ? <LoadFailed title={t('common.loadFailed')} retryLabel={t('common.retry')} onRetry={() => void runs.refetch()} /> : undefined}
         empty={t('runs.empty')} onRowClick={(r) => setOpen(r.id === open ? null : r.id)} />

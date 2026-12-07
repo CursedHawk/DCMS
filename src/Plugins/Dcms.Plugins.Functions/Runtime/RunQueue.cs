@@ -72,7 +72,7 @@ public sealed class RunQueue(FunctionsDbContext db)
     }
 
     /// <summary>Records a run that ran at once (manual, job, HTTP), for the history.</summary>
-    public async Task RecordAsync(RunTarget target, string kind, JsonNode? input, RunOutcome outcome, CancellationToken ct)
+    public async Task RecordAsync(RunTarget target, string kind, JsonNode? input, RunOutcome outcome, CancellationToken ct, JsonNode? detail = null)
     {
         var now = DateTimeOffset.UtcNow;
         db.Runs.Add(Finish(new FunctionRun
@@ -87,6 +87,7 @@ public sealed class RunQueue(FunctionsDbContext db)
             TriggerKind = kind,
             TriggerEventId = Guid.CreateVersion7(),
             Input = Cap(input?.ToJsonString()),
+            TriggerDetail = detail?.ToJsonString(),
             Attempts = 1,
             CorrelationId = Guid.NewGuid(),
             CreatedAt = now.AddMilliseconds(-outcome.DurationMs),

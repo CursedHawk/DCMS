@@ -59,13 +59,6 @@
     "RolledBack": "Rolled back"
   },
   "runs": {
-    "function": "Function",
-    "status": "Status",
-    "trigger": "Trigger",
-    "duration": "Took",
-    "when": "Started",
-    "filterFunction": "Search function or file",
-    "anyStatus": "Any status",
     "empty": "No runs yet.",
     "newer": "Newer",
     "older": "Older",
@@ -77,24 +70,6 @@
     "noLogs": "Nothing logged.",
     "meta": "Attempt {{attempts}} · {{calls}} host calls · depth {{depth}}",
     "openInEditor": "Open in the editor"
-  },
-  "runStatus": {
-    "Pending": "Waiting",
-    "Running": "Running",
-    "Succeeded": "Succeeded",
-    "Failed": "Failed",
-    "Terminated": "Not run"
-  },
-  "runTrigger": {
-    "row": "Row",
-    "relation": "Link",
-    "message": "Message",
-    "schedule": "Schedule",
-    "event": "Event",
-    "job": "Job",
-    "manual": "By hand",
-    "http": "HTTP",
-    "invoke": "Another function"
   },
   "keys": {
     "hint": "Outside callers send a key in the X-Api-Key header to functions whose access includes API keys.",
@@ -125,5 +100,49 @@
     "value": "Value",
     "save": "Save secret",
     "saved": "{{name}} saved"
+  },
+  "runsTable": {
+    "search": "Function or file",
+    "text": "Text in input, result, error or log",
+    "status": "Status",
+    "anyStatus": "Any status",
+    "trigger": "Started by",
+    "anyTrigger": "Started by anything",
+    "from": "From",
+    "to": "To",
+    "deployment": "Deployment (0 = draft)",
+    "minMs": "Slower than (ms)",
+    "clear": "Clear filters",
+    "draft": "draft",
+    "statuses": {
+      "Pending": "Waiting",
+      "Running": "Running",
+      "Succeeded": "Succeeded",
+      "Failed": "Failed",
+      "Terminated": "Not run"
+    },
+    "triggers": {
+      "test": "IDE test (draft)",
+      "manual": "By hand (live)",
+      "http": "HTTP call",
+      "row": "Row event",
+      "relation": "Linked row",
+      "app": "App event",
+      "message": "Message",
+      "schedule": "Schedule",
+      "every": "Interval",
+      "event": "Event",
+      "websocket": "WebSocket",
+      "job": "Job",
+      "invoke": "Another function"
+    },
+    "columns": {
+      "function": "Function",
+      "status": "Status",
+      "trigger": "Started by",
+      "deployment": "Deployment",
+      "duration": "Took",
+      "when": "Started"
+    }
   }
 }

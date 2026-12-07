@@ -5,6 +5,7 @@ import { Badge, Button, useDebounced } from '@dcms/ui';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { OutcomeView, type TraceEntry } from './RunView';
+import { NO_FILTER, runsQuery } from '@dcms/plugin-functions-admin/src/runsTable';
 import { useRuns, type RunSummary } from './runs';
 
 interface RunDetail {
@@ -26,7 +27,9 @@ export interface Replay {
 
 const TONE = { Pending: 'secondary', Running: 'default', Succeeded: 'success', Failed: 'destructive', Terminated: 'warning' } as const;
 
-function replayKind(trigger: string): Replay['saved']['trigger'] {
+/** What a replay says started it: a run from the editor ("test", "manual") kept the trigger it simulated. */
+function replayKind(trigger: string, simulated?: string | null): Replay['saved']['trigger'] {
+  if ((trigger === 'test' || trigger === 'manual') && simulated) return replayKind(simulated);
   if (trigger === 'row' || trigger === 'relation') return 'row';
   if (trigger === 'schedule' || trigger === 'every') return 'schedule';
   if (trigger === 'message' || trigger === 'http') return trigger;
@@ -35,7 +38,7 @@ function replayKind(trigger: string): Replay['saved']['trigger'] {
 
 /** A run in a list: its status and, unless the list is one function's, its name. */
 export function RunRow({ run, active, showFunction = true, onOpen }: { run: RunSummary; active: boolean; showFunction?: boolean; onOpen: () => void }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
     <button
       type="button"
@@ -48,11 +51,14 @@ export function RunRow({ run, active, showFunction = true, onOpen }: { run: RunS
         {showFunction && <span className="truncate font-mono text-xs">{run.function}</span>}
       </span>
       <span className="text-2xs text-muted-foreground">
-        {run.trigger} · {new Date(run.createdAt).toLocaleString(i18n.language)} · {run.durationMs} ms
+        {t(`ide.runsTable.triggers.${run.trigger}`, { defaultValue: run.trigger })} · {new Date(run.createdAt).toLocaleString(i18n.language)} · {run.durationMs} ms
       </span>
     </button>
   );
 }
+
+const simulatedOf = (trigger: unknown) =>
+  trigger && typeof trigger === 'object' && typeof (trigger as { simulated?: unknown }).simulated === 'string' ? (trigger as { simulated: string }).simulated : null;
 
 /** One run in full: its input, what started it, its result or error (frames open the file), host calls and log. */
 export function RunDetailView({ functionsApi, id, onReplay }: { functionsApi: string; id: string; onReplay: (replay: Replay) => void }) {
@@ -72,7 +78,7 @@ export function RunDetailView({ functionsApi, id, onReplay }: { functionsApi: st
         size="sm"
         variant="outline"
         className="w-full"
-        onClick={() => onReplay({ fn: run.function, saved: { trigger: replayKind(run.trigger), input: detail.data.input ?? null }, nonce: Date.now() })}
+        onClick={() => onReplay({ fn: run.function, saved: { trigger: replayKind(run.trigger, simulatedOf(detail.data.trigger)), input: detail.data.input ?? null }, nonce: Date.now() })}
       >
         {t('ide.runs.replay')}
       </Button>
@@ -109,7 +115,7 @@ export function RunsView({ functionsApi, initialFunction, onReplay }: {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
-  const runs = useRuns(functionsApi, { search: useDebounced(search), status, page });
+  const runs = useRuns(functionsApi, runsQuery({ ...NO_FILTER, search: useDebounced(search), status }, page));
 
   return (
     <div className="flex h-full min-h-0 flex-col text-sm" data-testid="runs-view">

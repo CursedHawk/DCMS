@@ -15,6 +15,7 @@
     "@dcms/gjs-blocks": "workspace:*",
     "@dcms/gjs-parse": "workspace:*",
     "@dcms/gjs-schema": "workspace:*",
+    "@dcms/plugin-functions-admin": "workspace:*",
     "@dcms/plugin-ui": "workspace:*",
     "@dcms/site-runtime": "workspace:*",
     "@dcms/ui": "workspace:*",

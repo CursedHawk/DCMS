@@ -59,13 +59,6 @@
     "RolledBack": "Vráceno"
   },
   "runs": {
-    "function": "Funkce",
-    "status": "Stav",
-    "trigger": "Spouštěč",
-    "duration": "Trvání",
-    "when": "Spuštěno",
-    "filterFunction": "Hledat funkci nebo soubor",
-    "anyStatus": "Jakýkoli stav",
     "empty": "Zatím žádné běhy.",
     "newer": "Novější",
     "older": "Starší",
@@ -77,24 +70,6 @@
     "noLogs": "Nic nezalogováno.",
     "meta": "Pokus {{attempts}} · {{calls}} volání hostitele · hloubka {{depth}}",
     "openInEditor": "Otevřít v editoru"
-  },
-  "runStatus": {
-    "Pending": "Čeká",
-    "Running": "Běží",
-    "Succeeded": "Úspěch",
-    "Failed": "Selhal",
-    "Terminated": "Nespuštěn"
-  },
-  "runTrigger": {
-    "row": "Řádek",
-    "relation": "Vazba",
-    "message": "Zpráva",
-    "schedule": "Plán",
-    "event": "Událost",
-    "job": "Úloha",
-    "manual": "Ručně",
-    "http": "HTTP",
-    "invoke": "Jiná funkce"
   },
   "keys": {
     "hint": "Externí volající posílají klíč v hlavičce X-Api-Key funkcím, jejichž přístup zahrnuje API klíče.",
@@ -125,5 +100,49 @@
     "value": "Hodnota",
     "save": "Uložit",
     "saved": "{{name}} uloženo"
+  },
+  "runsTable": {
+    "search": "Funkce nebo soubor",
+    "text": "Text ve vstupu, výsledku, chybě nebo logu",
+    "status": "Stav",
+    "anyStatus": "Jakýkoli stav",
+    "trigger": "Spuštěno",
+    "anyTrigger": "Spuštěno čímkoli",
+    "from": "Od",
+    "to": "Do",
+    "deployment": "Nasazení (0 = koncept)",
+    "minMs": "Pomalejší než (ms)",
+    "clear": "Zrušit filtry",
+    "draft": "koncept",
+    "statuses": {
+      "Pending": "Čeká",
+      "Running": "Běží",
+      "Succeeded": "Úspěch",
+      "Failed": "Selhalo",
+      "Terminated": "Nespuštěno"
+    },
+    "triggers": {
+      "test": "Test v IDE (koncept)",
+      "manual": "Ručně (živé)",
+      "http": "Volání HTTP",
+      "row": "Změna záznamu",
+      "relation": "Propojený záznam",
+      "app": "Událost aplikace",
+      "message": "Zpráva",
+      "schedule": "Plán",
+      "every": "Interval",
+      "event": "Událost",
+      "websocket": "WebSocket",
+      "job": "Úloha",
+      "invoke": "Jiná funkce"
+    },
+    "columns": {
+      "function": "Funkce",
+      "status": "Stav",
+      "trigger": "Spuštěno",
+      "deployment": "Nasazení",
+      "duration": "Trvání",
+      "when": "Začátek"
+    }
   }
 }

@@ -28,6 +28,19 @@ public sealed record RunDetail(RunSummary Run, JsonElement? Input, JsonElement? 
 
 public sealed record RunPage(IReadOnlyList<RunSummary> Items, int Page, bool More);
 
+/// <summary>What narrows the run history; every part optional, all of them together.</summary>
+/// <param name="Function">One function, by its exact name.</param>
+/// <param name="Search">Words that must all appear in the function's name, in any case; a file path works too.</param>
+/// <param name="Text">A phrase anywhere in the run's error, log, input, result or trigger.</param>
+/// <param name="Trigger">What started it: "test" (the editor, on the draft), "manual", "http", "row", "message", "schedule", ...</param>
+/// <param name="From">Started at or after.</param>
+/// <param name="To">Started before.</param>
+/// <param name="Deployment">The deployment's number; 0 is the editor's draft.</param>
+/// <param name="MinMs">Took at least this long.</param>
+public sealed record RunFilter(
+    string? Function = null, string? Search = null, string? Text = null, string? Status = null, string? Trigger = null,
+    DateTimeOffset? From = null, DateTimeOffset? To = null, int? Deployment = null, long? MinMs = null);
+
 /// <summary>
 /// What a test or manual run tells the function started it (workbench W2): a row event, a
 /// message, an HTTP call with its caller. Only the function's context changes: the run is still
@@ -223,28 +236,52 @@ public sealed partial class DeploymentService(
             simulate?.Request, simulate?.User, simulatedTrigger: simulate?.Trigger);
         using (Scope())
         {
-            await runs.RecordAsync(target, "manual", input, outcome, ct);
+            await runs.RecordAsync(target, "manual", input, outcome, ct, Started(simulate));
         }
         return outcome;
     }
 
-    /// <param name="search">Words that must all appear in the function's name, in any case; a file path works too.</param>
-    public async Task<RunPage> RunsAsync(string? function, string? status, int page, CancellationToken ct, string? search = null)
+    /// <summary>What a run from the editor said started it, kept so a replay says the same.</summary>
+    private static JsonObject Started(RunSimulation? simulate, bool test = false)
+    {
+        var detail = new JsonObject { ["simulated"] = simulate?.Trigger?["kind"]?.DeepClone() };
+        if (test) detail["test"] = true;
+        return detail;
+    }
+
+    public async Task<RunPage> RunsAsync(RunFilter filter, int page, CancellationToken ct)
     {
         const int size = 50;
         page = Math.Max(1, page);
         using var rls = Scope();
-        var query = db.Runs.AsNoTracking().Where(r => r.InstanceId == InstanceId);
-        if (!string.IsNullOrWhiteSpace(function)) query = query.Where(r => r.Function == function);
-        foreach (var word in SearchWords(search))
+        // jsonb has no ILIKE: the text search reads the columns as text, in SQL; the rest composes on it.
+        var text = string.IsNullOrWhiteSpace(filter.Text) ? null : Like(filter.Text);
+        var source = text is null
+            ? db.Runs
+            : db.Runs.FromSql($"""
+                SELECT * FROM functions.runs
+                WHERE "Error" ILIKE {text} OR "Logs" ILIKE {text} OR "Input"::text ILIKE {text}
+                   OR "Result"::text ILIKE {text} OR "TriggerDetail"::text ILIKE {text}
+                """);
+        var query = source.AsNoTracking().Where(r => r.InstanceId == InstanceId);
+        if (!string.IsNullOrWhiteSpace(filter.Function)) query = query.Where(r => r.Function == filter.Function);
+        foreach (var word in SearchWords(filter.Search))
         {
-            var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            var like = Like(word);
             query = query.Where(r => EF.Functions.ILike(r.Function, like));
         }
-        if (Enum.TryParse<FunctionRunStatus>(status, ignoreCase: true, out var wanted)) query = query.Where(r => r.Status == wanted);
+        if (Enum.TryParse<FunctionRunStatus>(filter.Status, ignoreCase: true, out var wanted)) query = query.Where(r => r.Status == wanted);
+        if (!string.IsNullOrWhiteSpace(filter.Trigger)) query = query.Where(r => r.TriggerKind == filter.Trigger);
+        if (filter.From is { } from) query = query.Where(r => r.CreatedAt >= from);
+        if (filter.To is { } to) query = query.Where(r => r.CreatedAt < to);
+        if (filter.Deployment is { } number) query = query.Where(r => r.DeploymentNumber == number);
+        if (filter.MinMs is { } ms) query = query.Where(r => r.DurationMs >= ms);
         var rows = await query.OrderByDescending(r => r.CreatedAt).Skip((page - 1) * size).Take(size + 1).ToListAsync(ct);
         return new RunPage(rows.Take(size).Select(RunSummaryOf).ToList(), page, rows.Count > size);
     }
+
+    /// <summary>A contains-pattern for ILIKE, its own wildcards searched as themselves.</summary>
+    private static string Like(string text) => $"%{text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
 
     public async Task<RunDetail?> RunAsync(Guid id, CancellationToken ct)
     {
@@ -317,8 +354,14 @@ public sealed partial class DeploymentService(
         };
         var vouched = await VouchAsync(draft);
         var target = RunTargets.Of(draft, function, vouched) ?? throw RunTargets.NoSuchFunction(function);
-        return await runner.RunAsync(target, input, new RunTrigger("manual", new JsonObject { ["test"] = true }), ct,
+        var outcome = await runner.RunAsync(target, input, new RunTrigger("manual", new JsonObject { ["test"] = true }), ct,
             simulate?.Request, simulate?.User, simulatedTrigger: simulate?.Trigger);
+        // Kept with the history as an editor's test of the draft: deployment 0, trigger "test".
+        using (Scope())
+        {
+            await runs.RecordAsync(target, "test", input, outcome, ct, Started(simulate, test: true));
+        }
+        return outcome;
     }
 
     /// <summary>The latest build waiting to go live, or a deployment by number.</summary>

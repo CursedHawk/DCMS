@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { RefreshCw } from 'lucide-react';
-import { Badge, Button } from '@dcms/ui';
+import { Badge, Button, DataTable, LoadFailed, useDebounced } from '@dcms/ui';
+import { NO_FILTER, RunFilterBar, runColumns, runsQuery, type RunFilter, type Translate } from '@dcms/plugin-functions-admin/src/runsTable';
 import { api } from '../../../lib/api';
 import { useVfs } from '../../site-source';
 import type { FunctionSpec } from './FunctionsView';
-import { RunDetailView, RunRow } from './RunsView';
+import { RunDetailView } from './RunsView';
 import { useRuns } from './runs';
 
 /** What a run answered: /_functions/test and /_functions/run. */
@@ -102,7 +103,7 @@ export function RunView({
   initial?: { fn: string; saved: Saved; nonce: number };
   onRan?: (outcome: RunOutcome) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const files = useVfs((s) => s.files);
   const check = useQuery({
     queryKey: ['functions-check-run', functionsApi],
@@ -123,6 +124,10 @@ export function RunView({
   const [showAll, setShowAll] = useState(false);
   const [seenPath, setSeenPath] = useState(activePath);
   const [opened, setOpened] = useState<string | null>(null);
+  const [pane, setPane] = useState<'result' | 'runs'>('runs');
+  const [filter, setFilter] = useState<RunFilter>(NO_FILTER);
+  const [onlySelected, setOnlySelected] = useState(true);
+  const [page, setPage] = useState(1);
 
   // The file in the editor picks the function: its own functions only (a C# file may hold several).
   const inFile = specs.filter((s) => s.file === activePath);
@@ -151,7 +156,11 @@ export function RunView({
     load(initial.saved, initial.fn);
   }
 
-  const history = useRuns(functionsApi, { function: selected }, !!selected);
+  // The history: this function's runs (the editor's tests of the draft included), or every function's.
+  const query = runsQuery(useDebounced(filter), page, onlySelected ? selected : undefined);
+  const history = useRuns(functionsApi, query, !onlySelected || !!selected);
+  const tt = useMemo<Translate>(() => (key, vars) => t(`ide.runsTable.${key}`, vars ?? {}), [t]);
+  const columns = useMemo(() => runColumns(tt, i18n.language, { showFunction: !onlySelected }), [tt, i18n.language, onlySelected]);
 
   const savedInputs = useMemo(
     () => Object.keys(files).filter((p) => p.startsWith(`${INPUTS_DIR}/${selected}/`) && p.endsWith('.json')).sort(),
@@ -176,8 +185,9 @@ export function RunView({
     },
     onSuccess: (outcome) => {
       setOpened(null);
+      setPane('result');
       onRan?.(outcome);
-      // A live run is recorded: show it in the history.
+      // Every run from here is recorded, a test of the draft too: show it in the history.
       void queryClient.invalidateQueries({ queryKey: ['functions-runs', functionsApi] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -306,46 +316,79 @@ export function RunView({
           </ul>
         )}
       </div>
-      <div className="flex w-60 shrink-0 flex-col border-r" data-testid="run-history">
-        <div className="flex h-8 shrink-0 items-center gap-1 border-b px-2">
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{t('ide.run.history')}</span>
-          <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={t('ide.runs.refresh')} onClick={() => void history.refetch()} disabled={!selected || history.isFetching}>
-            <RefreshCw className={history.isFetching ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
-          </Button>
-        </div>
-        <ul className="min-h-0 flex-1 overflow-y-auto">
-          {history.isError && <li className="p-2 text-xs text-destructive">{(history.error as Error).message}</li>}
-          {history.data?.items.length === 0 && <li className="p-2 text-xs text-muted-foreground">{t('ide.run.historyEmpty')}</li>}
-          {(history.data?.items ?? []).map((r) => (
-            <li key={r.id}>
-              <RunRow run={r} active={opened === r.id} showFunction={false} onOpen={() => setOpened(r.id)} />
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="min-w-0 flex-1 overflow-y-auto p-2">
-        {opened ? (
-          <div className="space-y-2">
-            {outcome && (
-              <button type="button" className="text-xs underline" onClick={() => setOpened(null)}>
-                {t('ide.run.lastResult')}
-              </button>
-            )}
-            <RunDetailView
-              functionsApi={functionsApi}
-              id={opened}
-              onReplay={(replay) => {
-                load(replay.saved, replay.fn);
-                setTarget('draft');
-                toast.success(t('ide.run.replayLoaded'));
+      <div className="flex min-w-0 flex-1 flex-col" data-testid="run-history">
+        <div className="flex h-8 shrink-0 items-center gap-1 border-b px-2" role="tablist">
+          {(['result', 'runs'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="tab"
+              aria-selected={pane === p}
+              className={`rounded px-2 py-0.5 text-xs ${pane === p ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+              onClick={() => {
+                setPane(p);
+                setOpened(null);
               }}
-            />
-          </div>
-        ) : outcome ? (
-          <OutcomeView outcome={outcome} />
-        ) : (
-          <p className="text-muted-foreground">{t('ide.run.nothingYet')}</p>
-        )}
+            >
+              {t(`ide.run.panes.${p}`)}
+            </button>
+          ))}
+          <span className="flex-1" />
+          {pane === 'runs' && (
+            <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={t('ide.runs.refresh')} onClick={() => void history.refetch()} disabled={history.isFetching}>
+              <RefreshCw className={history.isFetching ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
+            </Button>
+          )}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          {pane === 'result' ? (
+            outcome ? <OutcomeView outcome={outcome} /> : <p className="text-muted-foreground">{t('ide.run.nothingYet')}</p>
+          ) : opened ? (
+            <div className="max-w-3xl space-y-2">
+              <button type="button" className="text-xs underline" onClick={() => setOpened(null)}>
+                {t('ide.run.backToRuns')}
+              </button>
+              <RunDetailView
+                functionsApi={functionsApi}
+                id={opened}
+                onReplay={(replay) => {
+                  load(replay.saved, replay.fn);
+                  setTarget('draft');
+                  toast.success(t('ide.run.replayLoaded'));
+                }}
+              />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <RunFilterBar className="mb-0" value={filter} t={tt} onChange={(next) => { setFilter(next); setPage(1); }}>
+                <label className="flex items-center gap-1 text-xs">
+                  <input type="checkbox" checked={onlySelected} onChange={(e) => { setOnlySelected(e.target.checked); setPage(1); }} />
+                  {t('ide.run.onlySelected', { fn: selected || '—' })}
+                </label>
+              </RunFilterBar>
+              <DataTable
+                rows={history.data?.items ?? []}
+                columns={columns}
+                rowKey={(r) => r.id}
+                isLoading={history.isLoading}
+                error={history.isError ? <LoadFailed title={(history.error as Error).message} retryLabel={t('common.retry')} onRetry={() => void history.refetch()} /> : undefined}
+                empty={t('ide.run.historyEmpty')}
+                onRowClick={(r) => setOpened(r.id)}
+                labels={{ loading: t('common.loading'), sortBy: (column) => t('common.sortBy', { column }) }}
+              />
+              {(page > 1 || history.data?.more) && (
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                    {t('ide.runs.newer')}
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={!history.data?.more} onClick={() => setPage((p) => p + 1)}>
+                    {t('ide.runs.older')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

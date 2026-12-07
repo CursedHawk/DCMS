@@ -1,26 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
+import type { RunSummary } from '@dcms/plugin-functions-admin/src/runsTable';
 import { api } from '../../../lib/api';
 
-export interface RunSummary {
-  id: string;
-  function: string;
-  deployment: number;
-  trigger: string;
-  status: 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Terminated';
-  attempts: number;
-  error?: string | null;
-  durationMs: number;
-  createdAt: string;
-}
+export type { RunSummary };
 
-/** One page of the history, newest first: `function` is one function exactly, `search` part of any name or file. */
-export function useRuns(functionsApi: string, filter: { function?: string; search?: string; status?: string; page?: number }, enabled = true) {
-  const query = new URLSearchParams({ page: String(filter.page ?? 1) });
-  if (filter.function) query.set('function', filter.function);
-  if (filter.search?.trim()) query.set('search', filter.search.trim());
-  if (filter.status) query.set('status', filter.status);
+/** One page of the history, newest first: `query` is what runsQuery (the Functions app's own) builds. */
+export function useRuns(functionsApi: string, query: string, enabled = true) {
   return useQuery({
-    queryKey: ['functions-runs', functionsApi, query.toString()],
+    queryKey: ['functions-runs', functionsApi, query],
     queryFn: () => api.get<{ items: RunSummary[]; more: boolean }>(`${functionsApi}/runs?${query}`),
     enabled,
   });

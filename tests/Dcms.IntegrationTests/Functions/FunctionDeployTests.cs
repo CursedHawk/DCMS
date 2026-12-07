@@ -634,6 +634,27 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         simulated.GetProperty("result").GetProperty("trace").GetString().Should().MatchRegex("^[0-9a-f]{32}$");
         (await client.SendAsync(Req(HttpMethod.Post, $"{api}/test", slug, owner, new { files, function = "who-calls", simulate = new { trigger = new { kind = "admin" } } }), ct))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Each test of the draft is in the history: started by "test", deployment 0, and searchable.
+        async Task<JsonElement[]> Runs(string query) =>
+            (await Json(await client.SendAsync(Req(HttpMethod.Get, $"{api}/runs?{query}", slug, owner), ct), ct)).GetProperty("items").EnumerateArray().ToArray();
+        string[] Names(JsonElement[] runs) => runs.Select(r => r.GetProperty("function").GetString()!).Order().ToArray();
+        var tests = await Runs("trigger=test");
+        Names(tests).Should().Equal("caller", "thrower", "who-calls");
+        tests.Should().OnlyContain(r => r.GetProperty("deployment").GetInt32() == 0 && r.GetProperty("trigger").GetString() == "test");
+        Names(await Runs("text=kaput")).Should().Equal("thrower");
+        Names(await Runs("text=ADA%40example")).Should().Equal("who-calls", "the text is searched in the result too, in any case");
+        Names(await Runs("deployment=0&status=Failed")).Should().Equal("thrower");
+        Names(await Runs("search=call&trigger=test")).Should().Equal("caller", "who-calls");
+        (await Runs($"from={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(5).ToString("O"))}")).Should().BeEmpty();
+        (await Runs($"to={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(5).ToString("O"))}&trigger=test")).Should().HaveCount(3);
+        (await Runs("minMs=100000000")).Should().BeEmpty();
+        (await Runs("text=%25")).Should().BeEmpty("a wildcard is searched as itself");
+        // The simulated trigger is kept, so a replay says the same.
+        var whoCalls = tests.Single(r => r.GetProperty("function").GetString() == "who-calls").GetProperty("id").GetGuid();
+        var detail = await Json(await client.SendAsync(Req(HttpMethod.Get, $"{api}/runs/{whoCalls}", slug, owner), ct), ct);
+        (detail.GetProperty("trigger").GetProperty("simulated").GetString(), detail.GetProperty("trigger").GetProperty("test").GetBoolean())
+            .Should().Be(("http", true));
     }
 
     [DockerFact]

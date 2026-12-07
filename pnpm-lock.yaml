@@ -80,6 +80,9 @@ importers:
       '@dcms/gjs-schema':
         specifier: workspace:*
         version: link:../../packages/gjs-schema
+      '@dcms/plugin-functions-admin':
+        specifier: workspace:*
+        version: link:../../src/Plugins/Dcms.Plugins.Functions/admin
       '@dcms/plugin-ui':
         specifier: workspace:*
         version: link:../../packages/plugin-ui

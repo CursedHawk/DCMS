@@ -31,7 +31,7 @@ internal sealed class FunctionsOpsContract : IFunctionsOps
     private Guid InstanceId => context.Instance?.InstanceId ?? throw new ContractValidationException("functions.ops@1 is served by a Functions app.");
 
     public async Task<JsonNode> ListRunsAsync(RunQuery input, CancellationToken ct) =>
-        Node(await Deployments.RunsAsync(input.Function, input.Status, Math.Max(input.Page, 1), ct));
+        Node(await Deployments.RunsAsync(new RunFilter(input.Function, Status: input.Status), Math.Max(input.Page, 1), ct));
 
     public async Task<JsonNode> GetRunAsync(RunRef input, CancellationToken ct) =>
         Node(await Deployments.RunAsync(input.RunId, ct) ?? throw new ContractValidationException($"There is no run {input.RunId}."));
