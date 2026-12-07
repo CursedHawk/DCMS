@@ -168,15 +168,17 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
             // Bounded while reading: a build can print without end, and this process has 256 MB.
             var error = Workspaces.ReadTailAsync(process.StandardError, ct);
             var output = captureOutput ? Workspaces.ReadTailAsync(process.StandardOutput, ct) : DrainAsync();
+            IOException? fed = null;
             if (stdin is not null)
             {
                 try
                 {
                     await stdin(process.StandardInput.BaseStream, ct);
                 }
-                catch (IOException)
+                catch (IOException e)
                 {
-                    // docker stopped reading: it failed, and stderr says why.
+                    // docker stopped reading: it failed, and stderr says why. Unless it did not.
+                    fed = e;
                 }
                 finally
                 {
@@ -185,6 +187,11 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
             }
             var text = await output;
             await process.WaitForExitAsync(ct);
+            // docker took a cut-off stream as a whole one: what it was given is not what was sent.
+            if (fed is not null && process.ExitCode == 0)
+            {
+                throw new IOException($"`docker {argv[0]}` was not given all of its input: {fed.Message}", fed);
+            }
             return (process.ExitCode, text, (await error).Trim());
         }
         catch

@@ -2735,7 +2735,6 @@
       "notAllowed": "Některou z těchto změn zde nesmíte provést.",
       "unknownKind": "Tento druh konfigurace zde není podporován.",
       "unknownPlugin": "Plugin z tohoto nasazení zde není nainstalován.",
-      "pluginInstanceRemoved": "Ve zdroji byla odebrána aplikace; aplikace se vypínají, neodebírají.",
       "slugTakenByOtherPlugin": "Aplikace zde už tuto adresu používá pro jiný plugin.",
       "addressLinked": "Aplikace z tohoto nasazení používá adresu, na kterou je zde připojena aplikace jiného prostředí.",
       "cannotApply": "Změnu zde nelze v současné podobě použít. Podrobnosti úlohy říkají kterou a proč.",

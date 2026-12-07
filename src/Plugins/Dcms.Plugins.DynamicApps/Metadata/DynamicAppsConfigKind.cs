@@ -58,8 +58,9 @@ internal sealed class DynamicAppsConfigKind(
 
     public async Task ApplyAsync(Guid tenantId, string key, JsonElement? value, EnvironmentApplyContext context, CancellationToken ct)
     {
-        // An application is never unpublished; its instance is switched off instead.
-        if (value is null) throw new EnvironmentConfigException($"application '{key}' cannot be unpublished");
+        // An application is never unpublished: one that goes, goes with its instance, which the
+        // plugins kind switches off (a rollback of the deployment that brought it).
+        if (value is null) return;
 
         using var scope = await ScopeAsync(tenantId, key, ct);
         var config = scope.ServiceProvider.GetRequiredService<ConfigurationService>();

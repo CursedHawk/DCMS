@@ -243,10 +243,11 @@ public sealed class EnvironmentMigrator(
 
         var current = await ExportAsync(target, ct);
         var policies = await PoliciesAsync(target, ct);
+        var deployed = (await BaselineAsync(target, current, ct)).Items;
         var pending = new List<PendingMigration>();
         foreach (var migration in sourceHistory.Where(m => !applied.Contains(m.MigrationId)))
         {
-            var reviewed = Review(Changes(migration), current, policies, forward: true);
+            var reviewed = Review(Changes(migration), current, policies, forward: true, deployed);
             pending.Add(new PendingMigration(migration, reviewed));
             // Later migrations are reviewed against the target as this one will leave it.
             foreach (var r in reviewed.Where(r => r.Outcome is ChangeOutcome.Apply or ChangeOutcome.Merge or ChangeOutcome.Conflict))
@@ -281,10 +282,11 @@ public sealed class EnvironmentMigrator(
         var policies = await PoliciesAsync(target, ct);
         var state = await ExportAsync(target, ct);
         var before = Copy(state);
+        var deployed = (await BaselineAsync(target, state, ct)).Items;
         var plans = new List<(EnvironmentMigration Migration, List<ReviewedChange> Changes, List<ChangeWrite> Writes, Dictionary<string, string> Chosen)>();
         foreach (var p in pending.Take(last + 1))
         {
-            var reviewed = Review(Changes(p.Migration), state, policies, forward: true);
+            var reviewed = Review(Changes(p.Migration), state, policies, forward: true, deployed);
             var (writes, chosen) = Choose(p.Migration.MigrationId, reviewed, resolutions, policies);
             foreach (var w in writes) SetItem(state, w.Change.Kind, w.Change.Key, w.Change.Label, w.Value);
             plans.Add((p.Migration, reviewed, writes, chosen));
@@ -409,6 +411,12 @@ public sealed class EnvironmentMigrator(
     private JsonElement? AsWritten(string kind, string key, JsonElement? value,
         Dictionary<string, Dictionary<string, EnvironmentConfigItem>> current)
     {
+        // A removal the kind turns into something else (an app is switched off, never deleted) is
+        // recorded as what it left: else the next cut would offer it as this environment's own.
+        if (value is null)
+        {
+            return current.TryGetValue(kind, out var left) && left.TryGetValue(key, out var kept) ? kept.Value : null;
+        }
         if (value is not { ValueKind: JsonValueKind.Object } || !current.TryGetValue(kind, out var now)
             || !now.TryGetValue(key, out var written) || written.Value.ValueKind != JsonValueKind.Object)
         {
@@ -648,7 +656,8 @@ public sealed class EnvironmentMigrator(
         IEnumerable<ConfigChange> changes,
         Dictionary<string, Dictionary<string, EnvironmentConfigItem>> current,
         List<EnvironmentPolicy> policies,
-        bool forward)
+        bool forward,
+        Dictionary<string, Dictionary<string, JsonElement>>? baseline = null)
     {
         var reviewed = new List<ReviewedChange>();
         foreach (var change in changes)
@@ -666,6 +675,13 @@ public sealed class EnvironmentMigrator(
             }
             else if (Same(now, change.Before))
             {
+                reviewed.Add(new ReviewedChange(change, ChangeOutcome.Apply, now, change.After, []));
+            }
+            else if (forward && change.Before is null && now is { } there && baseline is not null
+                     && baseline.TryGetValue(change.Kind, out var deployed) && deployed.TryGetValue(change.Key, out var left) && Same(there, left))
+            {
+                // Added again over what a deployment left here (an app a rollback switched off),
+                // untouched since: nobody here made it, so there is nothing of theirs to keep.
                 reviewed.Add(new ReviewedChange(change, ChangeOutcome.Apply, now, change.After, []));
             }
             else if (now is null || change.Before is null || change.After is null)

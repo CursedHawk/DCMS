@@ -50,9 +50,18 @@ public sealed class PluginsConfigKind(
 
     public async Task ApplyAsync(Guid tenantId, string key, JsonElement? value, EnvironmentApplyContext context, CancellationToken ct)
     {
-        // The console cannot delete an instance either, only switch it off: its data would be
-        // left without an owner.
-        if (value is null) throw new EnvironmentMigrationException("environments.errors.pluginInstanceRemoved", key);
+        // Taken away (a rollback of the deployment that brought it): switched off, as the console
+        // does, never deleted -- its data would be left without an owner. Deployed again, it is on.
+        if (value is null)
+        {
+            var gone = await db.PluginInstances.IgnoreTenantFilter().FirstOrDefaultAsync(p => p.TenantId == tenantId && p.Slug == key, ct);
+            if (gone is not { Enabled: true }) return;
+            gone.Enabled = false;
+            gone.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            await PluginInstanceChanges.PublishChange(events, cache, metrics, gone, PluginInstanceChangeKind.Disabled, ct);
+            return;
+        }
 
         var wanted = value.Value.Deserialize<Value>()!;
         var manifest = catalog.Find(wanted.PluginId)

@@ -153,6 +153,51 @@ public sealed class SandboxRunnerTests
         new StreamReader(entries[1].DataStream!).ReadToEnd().Should().Be("app");
     }
 
+    [Fact]
+    public async Task The_tree_streams_from_a_request_body_into_a_pipe_with_every_file()
+    {
+        // As the runner sees it: the request body and docker cp's stdin, neither seekable.
+        using var tar = Tar(
+            new PaxTarEntry(TarEntryType.Directory, "./"),
+            new PaxTarEntry(TarEntryType.Directory, "src/"),
+            new PaxTarEntry(TarEntryType.RegularFile, "src/app.ts") { DataStream = new MemoryStream("app"u8.ToArray()) },
+            new PaxTarEntry(TarEntryType.RegularFile, "package.json") { DataStream = new MemoryStream("{}"u8.ToArray()) },
+            new PaxTarEntry(TarEntryType.RegularFile, "public/big.txt") { DataStream = new MemoryStream(Big) });
+        using var written = new MemoryStream();
+
+        await Workspaces.NormalizeTreeAsync(new OneWay(tar), new OneWay(written), TestContext.Current.CancellationToken);
+
+        written.Position = 0;
+        using var reader = new TarReader(written);
+        var files = new Dictionary<string, string>();
+        while (await reader.GetNextEntryAsync(copyData: true, TestContext.Current.CancellationToken) is { } entry)
+        {
+            if (entry.DataStream is { } data) files[entry.Name] = new StreamReader(data).ReadToEnd();
+        }
+        files.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["src/app.ts"] = "app", ["package.json"] = "{}", ["public/big.txt"] = System.Text.Encoding.ASCII.GetString(Big),
+        });
+    }
+
+    /// <summary>Many reads' worth, streamed through rather than held.</summary>
+    private static readonly byte[] Big = System.Text.Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(0, 300_000).Select(i => (char)('a' + i % 26) + "bcdefghij")));
+
+    /// <summary>A stream that only goes forward, as a request body or a pipe does.</summary>
+    private sealed class OneWay(Stream inner) : Stream
+    {
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     [Theory]
     [InlineData("../outside.txt")]
     [InlineData("/etc/cron.d/job")]
