@@ -75,6 +75,18 @@ public class JobEndpointTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_superadmin_with_no_tenant_is_asked_to_pick_one_not_given_a_500()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+
+        (await client.SendAsync(Request(HttpMethod.Get, "/api/admin/jobs", null, Guid.NewGuid()), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.SendAsync(Request(HttpMethod.Get, $"/api/admin/jobs/{Guid.NewGuid()}", null, Guid.NewGuid()), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [DockerFact]
     public async Task A_group_is_its_children()
     {
         var ct = TestContext.Current.CancellationToken;

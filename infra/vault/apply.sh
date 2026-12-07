@@ -358,14 +358,14 @@ fi
 
 echo "==> Secrets engines"
 
-if ! vault secrets list -format=json | grep -q '"secret/"'; then
+if ! grep -q '"secret/"' <<<"$(vault secrets list -format=json)"; then
   vault secrets enable -path=secret -version=2 kv
   echo "  enabled kv-v2 at secret/"
 else
   echo "  kv-v2 at secret/ exists"
 fi
 
-if ! vault secrets list -format=json | grep -q '"transit/"'; then
+if ! grep -q '"transit/"' <<<"$(vault secrets list -format=json)"; then
   vault secrets enable transit
   echo "  enabled transit/"
 else
@@ -503,7 +503,7 @@ mirror_worker_secrets() {
 mirror_worker_secrets
 
 echo "==> AppRole auth"
-if ! vault auth list -format=json | grep -q '"approle/"'; then
+if ! grep -q '"approle/"' <<<"$(vault auth list -format=json)"; then
   vault auth enable approle
   echo "  enabled approle"
 else

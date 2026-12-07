@@ -109,7 +109,9 @@ public sealed class AuditMiddleware(RequestDelegate next)
             RecordDenial(context, recorder, scope);
             RecordFallback(context, status, recorder, scope);
 
-            await recorder.FlushAsync(context.RequestAborted);
+            // Not RequestAborted: the work already ran, so a client that hangs up (an SPA
+            // cancelling its fetches on navigation) must not drop the record of it.
+            await recorder.FlushAsync(CancellationToken.None);
         }
     }
 

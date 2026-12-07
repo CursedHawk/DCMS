@@ -178,10 +178,12 @@ public static class JobEndpoints
             JobsDbContext db, TenancyDbContext tenancy, ITenantContext ctx, CurrentUser me, IPermissionResolver resolver,
             string? status, string? cursor, int? limit, CancellationToken ct) =>
         {
+            // A superadmin passes VisibleAsync with no tenant; without this the list 500s (and would span tenants).
+            if (ctx.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a tenant first." });
             var visible = await VisibleAsync(ctx, me, resolver, ct);
             var query = db.Jobs.AsNoTracking().Where(j => j.ParentId == null).Where(visible);
             var page = await PageAsync(query, status, cursor, limit, j => j, ct);
-            var members = await MemberEmailsAsync(tenancy, ctx.TenantId!.Value, page.Items, ct);
+            var members = await MemberEmailsAsync(tenancy, tenantId, page.Items, ct);
             return Results.Ok(new JobPageDto(
                 page.Items.Select(j => JobDto.From(j, forOperator: false, members: members)).ToList(), page.NextCursor));
         }).RequireAuthorization()
@@ -190,6 +192,7 @@ public static class JobEndpoints
         app.MapGet(tenantRoot + "/{id:guid}", async (
             Guid id, JobsDbContext db, TenancyDbContext tenancy, ITenantContext ctx, CurrentUser me, IPermissionResolver resolver, CancellationToken ct) =>
         {
+            if (ctx.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a tenant first." });
             var visible = await VisibleAsync(ctx, me, resolver, ct);
             var job = await db.Jobs.AsNoTracking().Where(visible).FirstOrDefaultAsync(j => j.Id == id, ct);
             if (job is null)
@@ -198,7 +201,7 @@ public static class JobEndpoints
             }
             var children = await db.Jobs.AsNoTracking().Where(j => j.ParentId == id)
                 .OrderBy(j => j.CreatedAt).ToListAsync(ct);
-            var members = await MemberEmailsAsync(tenancy, ctx.TenantId!.Value, [job, .. children], ct);
+            var members = await MemberEmailsAsync(tenancy, tenantId, [job, .. children], ct);
             return Results.Ok(new JobDetailDto(JobDto.From(job, false, members: members),
                 children.Select(c => JobDto.From(c, false, members: members)).ToList()));
         }).RequireAuthorization()
