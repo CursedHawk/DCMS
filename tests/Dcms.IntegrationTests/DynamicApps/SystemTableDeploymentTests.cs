@@ -172,7 +172,7 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
     }
 
     [DockerFact]
-    public async Task A_system_table_looks_up_only_system_tables_and_is_held_to_its_row_limit()
+    public async Task A_system_table_requires_lookups_only_to_system_tables_and_is_held_to_its_row_limit()
     {
         var ct = TestContext.Current.CancellationToken;
         var app = await AppHarness.CreateAsync(fixture, ct);
@@ -180,17 +180,23 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
         var env = await Env.CreateAsync(app, fixture, ct);
         var prod = app.Tenant;
 
-        // leave_types looks up categories: a system leave_types needs a system categories.
-        var hash = (await env.As(HttpMethod.Get, "/api/admin/plugins/crm/_model", prod)).GetProperty("hash").GetString();
-        var draft = await env.As(HttpMethod.Post, "/api/admin/plugins/crm/_model/draft/changes", prod, new
+        // leave_types looks up categories, optionally: a system leave_types may (an empty lookup, or
+        // a row every environment has); made required, it would tie each row to one environment.
+        async Task<HttpResponseMessage> PublishAsync(string operations)
         {
-            expectedHash = hash,
-            operations = AppHarness.Operations("""[ { "op": "update", "type": "table", "target": "leave_types", "value": { "system": true } } ]"""),
-        });
-        var publish = await env.Send(HttpMethod.Post, "/api/admin/plugins/crm/_model/draft/publish", prod,
-            new { expectedHash = draft.GetProperty("draft").GetProperty("hash").GetString() });
-        publish.IsSuccessStatusCode.Should().BeFalse();
-        (await publish.Content.ReadAsStringAsync(ct)).Should().Contain("may only point at system tables");
+            var hash = (await env.As(HttpMethod.Get, "/api/admin/plugins/crm/_model", prod)).GetProperty("hash").GetString();
+            var draft = await env.As(HttpMethod.Post, "/api/admin/plugins/crm/_model/draft/changes", prod,
+                new { expectedHash = hash, operations = AppHarness.Operations(operations) });
+            return await env.Send(HttpMethod.Post, "/api/admin/plugins/crm/_model/draft/publish", prod,
+                new { expectedHash = draft.GetProperty("draft").GetProperty("hash").GetString() });
+        }
+        (await PublishAsync("""[ { "op": "update", "type": "table", "target": "leave_types", "value": { "system": true } } ]"""))
+            .IsSuccessStatusCode.Should().BeTrue("an optional lookup to an ordinary table can stay empty");
+        var required = await PublishAsync("""
+            [ { "op": "update", "type": "relationship", "target": "leave_types.category", "value": { "required": true, "onDelete": "restrict" } } ]
+            """);
+        required.IsSuccessStatusCode.Should().BeFalse();
+        (await required.Content.ReadAsStringAsync(ct)).Should().Contain("a required lookup may only point at a system table");
 
         // The limit holds when a table becomes one, and for every row added after.
         await using (var scope = fixture.Admin.Services.CreateAsyncScope())

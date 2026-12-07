@@ -369,7 +369,9 @@ public sealed class RecordService(
             }
             else
             {
-                errors[name] = $"the {target?.ApiName ?? "target"} row it points at is not here; deploy it too.";
+                errors[name] = target is { Def.System: false }
+                    ? $"the {target.ApiName} row it points at is not here: {target.ApiName} is not a system table, so its rows do not deploy. Leave the lookup empty, or point it at a row this environment has too."
+                    : $"the {target?.ApiName ?? "target"} row it points at is not here; deploy it too.";
             }
         }
         return errors.Count > 0 ? throw new RecordValidationException(errors) : local;
