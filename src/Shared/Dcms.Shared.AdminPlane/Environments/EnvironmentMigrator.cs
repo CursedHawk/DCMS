@@ -642,12 +642,17 @@ public sealed class EnvironmentMigrator(
             throw new EnvironmentMigrationException("environments.errors.withdrawNotCutHere");
         }
         // Deployed somewhere (or copied with a new environment), it is that environment's history now.
-        var elsewhere = await db.EnvironmentMigrations.IgnoreTenantFilter()
-            .AnyAsync(m => m.TenantId == environment.TenantId && m.MigrationId == migrationId
-                           && m.EnvironmentId != environment.Id && m.RolledBackAt == null, ct);
-        if (elsewhere)
+        // Row security shows each environment only its own history: ask each in its own scope.
+        var others = await db.Environments.IgnoreTenantFilter().AsNoTracking()
+            .Where(e => e.TenantId == environment.TenantId && e.Id != environment.Id).ToListAsync(ct);
+        foreach (var other in others)
         {
-            throw new EnvironmentMigrationException("environments.errors.withdrawDeployed");
+            using var scope = other.Scope();
+            if (await db.EnvironmentMigrations.IgnoreTenantFilter().AnyAsync(
+                    m => m.EnvironmentId == other.Id && m.MigrationId == migrationId && m.RolledBackAt == null, ct))
+            {
+                throw new EnvironmentMigrationException("environments.errors.withdrawDeployed");
+            }
         }
         var current = await ExportAsync(environment, ct);
         var baseline = await BaselineAsync(environment, current, ct);
