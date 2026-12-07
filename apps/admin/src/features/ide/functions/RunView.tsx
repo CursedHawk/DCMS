@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { RefreshCw } from 'lucide-react';
 import { Badge, Button } from '@dcms/ui';
 import { api } from '../../../lib/api';
 import { useVfs } from '../../site-source';
 import type { FunctionSpec } from './FunctionsView';
+import { RunDetailView, RunRow } from './RunsView';
+import { useRuns } from './runs';
 
 /** What a run answered: /_functions/test and /_functions/run. */
 export interface RunOutcome {
@@ -85,6 +88,9 @@ function simulation(saved: Saved, fn: string) {
  * was started by an HTTP call, a row event, a message or a schedule. It runs for real, under the
  * member's permissions (which must cover everything the code uses), so its writes happen. Inputs
  * can be kept as test-inputs/<function>/<name>.json in the repository.
+ *
+ * It follows the editor: opening a function's file picks that file's functions. Beside the form,
+ * the picked function's recorded runs: one opens in full, and Replay loads its input.
  */
 export function RunView({
   functionsApi,
@@ -105,6 +111,8 @@ export function RunView({
   });
   const specs = check.data?.specs ?? [];
 
+  const queryClient = useQueryClient();
+  const activePath = useVfs((s) => s.activePath);
   const [fn, setFn] = useState('');
   const [target, setTarget] = useState<'draft' | 'live'>('draft');
   const [kind, setKind] = useState<TriggerKind>('manual');
@@ -112,11 +120,28 @@ export function RunView({
   const [userText, setUserText] = useState('null');
   const [saveName, setSaveName] = useState('');
   const [seen, setSeen] = useState<number>();
-  const selected = fn || specs[0]?.name || '';
+  const [showAll, setShowAll] = useState(false);
+  const [seenPath, setSeenPath] = useState(activePath);
+  const [opened, setOpened] = useState<string | null>(null);
+
+  // The file in the editor picks the function: its own functions only (a C# file may hold several).
+  const inFile = specs.filter((s) => s.file === activePath);
+  if (activePath !== seenPath) {
+    setSeenPath(activePath);
+    if (inFile.length > 0) {
+      setFn('');
+      setShowAll(false);
+      setOpened(null);
+    }
+  }
+  const options = inFile.length > 0 && !showAll ? inFile : specs;
+  const selected = options.some((s) => s.name === fn) ? fn : (options[0]?.name ?? '');
   const spec = specs.find((s) => s.name === selected);
 
   const load = (saved: Saved, name = selected) => {
     setFn(name);
+    // A replayed function from another file is listed, not swapped for this file's.
+    if (!inFile.some((s) => s.name === name)) setShowAll(true);
     setKind(saved.trigger);
     setInputText(JSON.stringify(saved.input ?? null, null, 2));
     setUserText(JSON.stringify(saved.user ?? null, null, 2));
@@ -125,6 +150,8 @@ export function RunView({
     setSeen(initial.nonce);
     load(initial.saved, initial.fn);
   }
+
+  const history = useRuns(functionsApi, { function: selected }, !!selected);
 
   const savedInputs = useMemo(
     () => Object.keys(files).filter((p) => p.startsWith(`${INPUTS_DIR}/${selected}/`) && p.endsWith('.json')).sort(),
@@ -147,7 +174,12 @@ export function RunView({
         ? api.post<RunOutcome>(`${functionsApi}/test`, { files: useVfs.getState().files, function: selected, input: saved.input, simulate })
         : api.post<RunOutcome>(`${functionsApi}/run`, { function: selected, input: saved.input, simulate });
     },
-    onSuccess: (outcome) => onRan?.(outcome),
+    onSuccess: (outcome) => {
+      setOpened(null);
+      onRan?.(outcome);
+      // A live run is recorded: show it in the history.
+      void queryClient.invalidateQueries({ queryKey: ['functions-runs', functionsApi] });
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -168,14 +200,30 @@ export function RunView({
       <div className="flex w-[22rem] shrink-0 flex-col gap-2 overflow-y-auto border-r p-2">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">{t('ide.run.function')}</span>
-          <select className="rounded border bg-background px-2 py-1" value={selected} onChange={(e) => setFn(e.target.value)} aria-label={t('ide.run.function')}>
-            {specs.map((s) => (
+          <select
+            className="rounded border bg-background px-2 py-1"
+            value={selected}
+            onChange={(e) => {
+              setFn(e.target.value);
+              setOpened(null);
+            }}
+            aria-label={t('ide.run.function')}
+          >
+            {options.map((s) => (
               <option key={s.name} value={s.name}>
                 {s.name} ({s.runtime === 'dotnet' ? 'C#' : 'TS'})
               </option>
             ))}
           </select>
         </label>
+        {inFile.length > 0 && (
+          <p className="flex items-center gap-1 text-2xs text-muted-foreground" data-testid="run-scope">
+            <span className="min-w-0 flex-1 truncate">{showAll ? t('ide.run.allListed') : t('ide.run.inFile', { file: activePath })}</span>
+            <button type="button" className="shrink-0 underline" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? t('ide.run.onlyFile') : t('ide.run.showAll')}
+            </button>
+          </p>
+        )}
         <div className="flex gap-2">
           <label className="flex flex-1 flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('ide.run.target')}</span>
@@ -258,8 +306,46 @@ export function RunView({
           </ul>
         )}
       </div>
+      <div className="flex w-60 shrink-0 flex-col border-r" data-testid="run-history">
+        <div className="flex h-8 shrink-0 items-center gap-1 border-b px-2">
+          <span className="min-w-0 flex-1 truncate text-xs font-medium">{t('ide.run.history')}</span>
+          <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={t('ide.runs.refresh')} onClick={() => void history.refetch()} disabled={!selected || history.isFetching}>
+            <RefreshCw className={history.isFetching ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
+          </Button>
+        </div>
+        <ul className="min-h-0 flex-1 overflow-y-auto">
+          {history.isError && <li className="p-2 text-xs text-destructive">{(history.error as Error).message}</li>}
+          {history.data?.items.length === 0 && <li className="p-2 text-xs text-muted-foreground">{t('ide.run.historyEmpty')}</li>}
+          {(history.data?.items ?? []).map((r) => (
+            <li key={r.id}>
+              <RunRow run={r} active={opened === r.id} showFunction={false} onOpen={() => setOpened(r.id)} />
+            </li>
+          ))}
+        </ul>
+      </div>
       <div className="min-w-0 flex-1 overflow-y-auto p-2">
-        {outcome ? <OutcomeView outcome={outcome} /> : <p className="text-muted-foreground">{t('ide.run.nothingYet')}</p>}
+        {opened ? (
+          <div className="space-y-2">
+            {outcome && (
+              <button type="button" className="text-xs underline" onClick={() => setOpened(null)}>
+                {t('ide.run.lastResult')}
+              </button>
+            )}
+            <RunDetailView
+              functionsApi={functionsApi}
+              id={opened}
+              onReplay={(replay) => {
+                load(replay.saved, replay.fn);
+                setTarget('draft');
+                toast.success(t('ide.run.replayLoaded'));
+              }}
+            />
+          </div>
+        ) : outcome ? (
+          <OutcomeView outcome={outcome} />
+        ) : (
+          <p className="text-muted-foreground">{t('ide.run.nothingYet')}</p>
+        )}
       </div>
     </div>
   );

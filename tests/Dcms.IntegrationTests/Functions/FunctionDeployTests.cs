@@ -938,6 +938,14 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         // The history, for those who may read what runs carry.
         var page = await Json(await client.SendAsync(Req(HttpMethod.Get, $"{api}/runs?function=greet", slug, owner), ct), ct);
         var greetId = page.GetProperty("items").EnumerateArray().Single().GetProperty("id").GetGuid();
+        // Searched by part of the name, in any case, or by the file it is in.
+        async Task<string[]> Found(string search) =>
+            (await Json(await client.SendAsync(Req(HttpMethod.Get, $"{api}/runs?search={Uri.EscapeDataString(search)}", slug, owner), ct), ct))
+                .GetProperty("items").EnumerateArray().Select(r => r.GetProperty("function").GetString()!).Distinct().ToArray();
+        (await Found("REE")).Should().BeEquivalentTo(["greet"]);
+        (await Found("functions/tick.ts")).Should().BeEquivalentTo(["tick"]);
+        (await Found("come wel")).Should().BeEquivalentTo(["welcome"], "every word, in any order");
+        (await Found("%")).Should().BeEmpty("a wildcard is searched as itself");
         var detail = await Json(await client.SendAsync(Req(HttpMethod.Get, $"{api}/runs/{greetId}", slug, owner), ct), ct);
         detail.GetProperty("input").GetProperty("name").GetString().Should().Be("Acme");
         (await client.SendAsync(Req(HttpMethod.Get, $"{api}/runs", slug, member), ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);

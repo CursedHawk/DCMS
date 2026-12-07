@@ -19,7 +19,7 @@ export function RunsScreen({ instance }: PluginScreenProps) {
   const [fn, setFn] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const runs = useRuns(slug, { function: fn.trim() || undefined, status: status || undefined, page });
+  const runs = useRuns(slug, { search: fn.trim() || undefined, status: status || undefined, page });
   const [open, setOpen] = useState<string | null>(null);
   const run = useRun(slug, open);
   const host = usePluginHost();

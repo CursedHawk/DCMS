@@ -134,10 +134,10 @@ export function useDeploymentActions(slug: string) {
   };
 }
 
-export function useRuns(slug: string, filter: { function?: string; status?: string; page: number }) {
+export function useRuns(slug: string, filter: { search?: string; status?: string; page: number }) {
   const api = usePluginApi();
   const qs = new URLSearchParams({ page: String(filter.page) });
-  if (filter.function) qs.set('function', filter.function);
+  if (filter.search) qs.set('search', filter.search);
   if (filter.status) qs.set('status', filter.status);
   return useQuery({
     queryKey: key(slug, 'runs', filter),

@@ -87,10 +87,10 @@ internal static class AdminEndpoints
             .Cli("build", "Builds a deployment from the release branch now.", OpRisk.Safe);
 
         // The run history: inputs, results and logs are the tenant's data, so the logs permission.
-        endpoints.MapGet("/_functions/runs", (string? function, string? status, int? page, DeploymentService deployments, CancellationToken ct) =>
-                Run(async () => Results.Ok(await deployments.RunsAsync(function, status, page ?? 1, ct))))
+        endpoints.MapGet("/_functions/runs", (string? function, string? search, string? status, int? page, DeploymentService deployments, CancellationToken ct) =>
+                Run(async () => Results.Ok(await deployments.RunsAsync(function, status, page ?? 1, ct, search))))
             .RequirePluginPermission("logs")
-            .Cli("runs", "Function runs, newest first, by function or status.", OpRisk.Read, externalText: true);
+            .Cli("runs", "Function runs, newest first, by function (exact), search (part of a name or file) or status.", OpRisk.Read, externalText: true);
 
         endpoints.MapGet("/_functions/runs/{id:guid}", (Guid id, DeploymentService deployments, CancellationToken ct) =>
                 Run(async () => await deployments.RunAsync(id, ct) is { } run

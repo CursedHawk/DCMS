@@ -64,7 +64,7 @@
     "trigger": "Spouštěč",
     "duration": "Trvání",
     "when": "Spuštěno",
-    "filterFunction": "Název funkce",
+    "filterFunction": "Hledat funkci nebo soubor",
     "anyStatus": "Jakýkoli stav",
     "empty": "Zatím žádné běhy.",
     "newer": "Novější",

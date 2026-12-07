@@ -61,7 +61,7 @@ public sealed class DeployRefusedException(IReadOnlyList<string> missing)
 /// deployment live again under the set it was vouched for, which the person rolling back must
 /// hold too: nobody revives what they could not have deployed.
 /// </summary>
-public sealed class DeploymentService(
+public sealed partial class DeploymentService(
     FunctionsDbContext db, IPluginContext context, IHttpContextAccessor http, IAuthorizationService authz,
     PluginRegistry registry, FunctionRunner runner, RunQueue runs, Builder builder, PluginContextFactory contexts)
 {
@@ -228,13 +228,19 @@ public sealed class DeploymentService(
         return outcome;
     }
 
-    public async Task<RunPage> RunsAsync(string? function, string? status, int page, CancellationToken ct)
+    /// <param name="search">Words that must all appear in the function's name, in any case; a file path works too.</param>
+    public async Task<RunPage> RunsAsync(string? function, string? status, int page, CancellationToken ct, string? search = null)
     {
         const int size = 50;
         page = Math.Max(1, page);
         using var rls = Scope();
         var query = db.Runs.AsNoTracking().Where(r => r.InstanceId == InstanceId);
         if (!string.IsNullOrWhiteSpace(function)) query = query.Where(r => r.Function == function);
+        foreach (var word in SearchWords(search))
+        {
+            var like = $"%{word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            query = query.Where(r => EF.Functions.ILike(r.Function, like));
+        }
         if (Enum.TryParse<FunctionRunStatus>(status, ignoreCase: true, out var wanted)) query = query.Where(r => r.Status == wanted);
         var rows = await query.OrderByDescending(r => r.CreatedAt).Skip((page - 1) * size).Take(size + 1).ToListAsync(ct);
         return new RunPage(rows.Take(size).Select(RunSummaryOf).ToList(), page, rows.Count > size);
@@ -246,6 +252,15 @@ public sealed class DeploymentService(
         var r = await db.Runs.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.InstanceId == InstanceId, ct);
         return r is null ? null : new RunDetail(RunSummaryOf(r), Json(r.Input), Json(r.TriggerDetail), Json(r.Result), r.Logs, r.Calls, r.CorrelationId, r.Depth, Json(r.Trace));
     }
+
+    /// <summary>A name is its path under functions/, so "functions/Orders/Total.cs" searches as "Orders/Total".</summary>
+    public static IEnumerable<string> SearchWords(string? search) =>
+        (search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(w => FileParts().Replace(w, ""))
+            .Where(w => w.Length > 0);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/?functions/|\.(ts|cs|js)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex FileParts();
 
     private static RunSummary RunSummaryOf(FunctionRun r) => new(
         r.Id, r.Function, r.DeploymentNumber, r.TriggerKind, r.Status.ToString(), r.Attempts, r.Error, r.DurationMs, r.CreatedAt, r.FinishedAt);

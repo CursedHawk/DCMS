@@ -64,7 +64,7 @@
     "trigger": "Trigger",
     "duration": "Took",
     "when": "Started",
-    "filterFunction": "Function name",
+    "filterFunction": "Search function or file",
     "anyStatus": "Any status",
     "empty": "No runs yet.",
     "newer": "Newer",
