@@ -20,11 +20,13 @@ public sealed record NotificationDto(
     Guid? ActorUserId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ReadAt,
-    DateTimeOffset? DismissedAt)
+    DateTimeOffset? DismissedAt,
+    Guid EnvironmentId)
 {
     public static NotificationDto From(Notification n, NotificationRecipient r) => new(
         n.Id, n.Kind, n.Severity.ToString(), n.TitleKey, n.BodyKey, n.ParamsJson,
-        n.LinkPath, n.ResourceType, n.ResourceId, n.ActorUserId, n.CreatedAt, r.ReadAt, r.DismissedAt);
+        n.LinkPath, n.ResourceType, n.ResourceId, n.ActorUserId, n.CreatedAt, r.ReadAt, r.DismissedAt,
+        n.EnvironmentId ?? n.TenantId);
 }
 
 /// <summary>A page of notifications plus the badge number, so the bell needs one request.</summary>

@@ -15,6 +15,12 @@ export type NotificationSeverity = 'Info' | 'Success' | 'Warning' | 'Error';
  * bag, the platform one a discriminator and a facts object — so the text arrives through
  * `renderItem` rather than being read off the row.
  */
+export interface BellItemText {
+  title: string;
+  body?: string;
+  tag?: { label: string; tone: 'destructive' | 'primary' };
+}
+
 export interface BellNotification {
   id: string;
   severity: NotificationSeverity;
@@ -75,7 +81,8 @@ export function NotificationBell<T extends BellNotification>({
   isLoading?: boolean;
   labels: BellLabels;
   locale?: string;
-  renderItem: (item: T) => { title: string; body?: string };
+  /** `tag`: a short label beside the time, such as the environment it happened in. */
+  renderItem: (item: T) => BellItemText;
   onOpenItem: (item: T) => void;
   onDismiss: (item: T) => void;
   onMarkAllRead: () => void;
@@ -182,7 +189,7 @@ export function NotificationRow({
   onDismiss,
 }: {
   item: BellNotification;
-  text: { title: string; body?: string };
+  text: BellItemText;
   locale?: string;
   dismissLabel: string;
   onOpen: () => void;
@@ -205,8 +212,18 @@ export function NotificationRow({
         {text.body ? (
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{text.body}</p>
         ) : null}
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          {relativeTime(item.createdAt, locale)}
+        <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span>{relativeTime(item.createdAt, locale)}</span>
+          {text.tag ? (
+            <span
+              className={cn(
+                'truncate rounded border px-1 leading-4',
+                text.tag.tone === 'destructive' ? 'border-destructive/40 text-destructive' : 'border-primary/30 text-primary',
+              )}
+            >
+              {text.tag.label}
+            </span>
+          ) : null}
         </p>
       </button>
 

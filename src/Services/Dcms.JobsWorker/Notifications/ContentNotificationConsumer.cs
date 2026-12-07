@@ -53,8 +53,11 @@ public sealed class ContentPublishedNotificationConsumer(
         // need a lock here.
         var db = scope.GetRequiredService<NotificationsDbContext>();
         var since = DateTimeOffset.UtcNow - BurstWindow;
+        // A burst is one environment's: development's publishes are not production's news.
+        var environment = NotificationPublisher.EnvironmentOf(evt.TenantId);
         var recent = await db.Notifications.IgnoreTenantFilter() // rls: RlsScope.Tenant(evt.TenantId), set by the consumer base
-            .Where(n => n.TenantId == evt.TenantId && n.Kind == NotificationKinds.ContentPublished && n.CreatedAt >= since)
+            .Where(n => n.TenantId == evt.TenantId && n.Kind == NotificationKinds.ContentPublished && n.CreatedAt >= since
+                        && (n.EnvironmentId ?? n.TenantId) == environment)
             .OrderByDescending(n => n.CreatedAt)
             .FirstOrDefaultAsync(ct);
         if (recent is null)

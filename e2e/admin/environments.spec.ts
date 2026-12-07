@@ -260,3 +260,31 @@ test('an environment being set up shows each step and cannot be opened yet', asy
   await page.getByRole('button', { name: 'Environment: production. Switch environment' }).click();
   await expect(page.getByRole('button', { name: /^qa/ })).toBeDisabled();
 });
+
+test('a notification says which environment it came from, and opens there', async ({ page, api }) => {
+  const note = (id: string, environmentId: string, site: string, linkPath: string) => ({
+    id, kind: 'site.published', severity: 'Success',
+    titleKey: 'notifications.kinds.site_published.title', bodyKey: 'notifications.kinds.site_published.body',
+    paramsJson: JSON.stringify({ site }), linkPath, resourceType: 'site', resourceId: null, actorUserId: null,
+    createdAt: '2026-12-07T11:00:00Z', readAt: null, dismissedAt: null, environmentId,
+  });
+  api
+    .on('GET', '/api/admin/environments', ENABLED)
+    .on('GET', '/api/admin/notifications', {
+      items: [note('n1', DEV, 'dev-site', '/media'), note('n2', TENANT.tenantId, 'live-site', '/sites')],
+      unreadCount: 2, nextCursor: null,
+    });
+  await page.goto('/');
+
+  await page.getByRole('button', { name: '2 unread notifications' }).click();
+  const fromDev = page.getByRole('button', { name: /dev-site finished building/ });
+  await expect(fromDev).toContainText('development');
+  await expect(page.getByRole('button', { name: /live-site finished building/ })).toContainText('production');
+
+  // Production is open: development's opens by switching to it, onto its own link, marked read first.
+  await fromDev.click();
+  await expect(page).toHaveURL(/\/media$/);
+  expect(await page.evaluate((slug) => localStorage.getItem(`dcms.environment:${slug}`), TENANT.slug)).toBe('development');
+  expect(api.requestsTo('POST', '/api/admin/notifications/n1/read')).toHaveLength(1);
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
+});

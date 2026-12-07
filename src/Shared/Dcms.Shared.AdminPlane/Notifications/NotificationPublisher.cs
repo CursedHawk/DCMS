@@ -59,6 +59,9 @@ public sealed class NotificationPublisher(
     /// no audience. Never throws for an ordinary failure — callers raise notifications
     /// alongside business writes that must not be lost to a notification problem.
     /// </summary>
+    /// <summary>The environment in force for the tenant where the notification is raised: production (its own id) outside one.</summary>
+    public static Guid EnvironmentOf(Guid tenantId) => RlsScope.EnvironmentFor(tenantId) ?? tenantId;
+
     public async Task<int> RaiseAsync(NotificationRequest request, CancellationToken ct = default)
     {
         // Recipients are resolved and rows written for exactly this tenant, whoever calls -- a
@@ -117,6 +120,7 @@ public sealed class NotificationPublisher(
             ResourceId = request.ResourceId,
             ActorUserId = request.ActorUserId,
             DedupeKey = request.DedupeKey,
+            EnvironmentId = EnvironmentOf(request.TenantId),
             CreatedAt = DateTimeOffset.UtcNow,
         };
 

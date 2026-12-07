@@ -148,6 +148,38 @@ public class NotificationPublisherTests(AdminApiFixture fixture)
         burst.Link.Should().Be($"/content?instance={instance}&type=post");
     }
 
+    [DockerFact]
+    public async Task A_notification_records_the_environment_it_was_raised_in()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = Guid.NewGuid();
+        var (tenantId, _) = await CreateTenantAsync(fixture.Factory.CreateClient(), owner, ct);
+        var development = Guid.NewGuid();
+        NotificationRequest Request() => new(
+            TenantId: tenantId, Kind: "site.published", Severity: NotificationSeverity.Success,
+            RequiredPermission: PlatformPermissions.SitePublish, TitleKey: "t", BodyKey: "b",
+            DedupeKey: Guid.NewGuid().ToString("N"), ExtraUserIds: [owner]);
+
+        // As a consumer does for an event of that environment (EventEnvironment.Scope).
+        using (RlsScope.Environment(tenantId, development))
+        {
+            (await RaiseAsync(Request(), ct)).Should().BeGreaterThan(0);
+        }
+        (await RaiseAsync(Request(), ct)).Should().BeGreaterThan(0);
+
+        await using var conn = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """SELECT "EnvironmentId" FROM notifications.notifications WHERE "TenantId" = @t""";
+        cmd.Parameters.AddWithValue("t", tenantId);
+        var environments = new List<Guid>();
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct)) environments.Add(reader.GetGuid(0));
+        }
+        environments.Should().BeEquivalentTo([development, tenantId], "outside any environment it is production's, whose id is the tenant's");
+    }
+
     private async Task<int> RaiseAsync(NotificationRequest request, CancellationToken ct)
     {
         using var scope = fixture.Factory.Services.CreateScope();

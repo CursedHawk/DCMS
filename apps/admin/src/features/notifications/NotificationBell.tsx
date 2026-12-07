@@ -9,7 +9,8 @@ import {
   useMarkRead,
   useNotifications,
 } from './api';
-import { linkTarget } from './linkPath';
+import { useEnvironments } from '../environments/api';
+import { openNotification, placeOf } from './linkPath';
 
 /**
  * The tenant bell.
@@ -26,6 +27,7 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
   const markAllRead = useMarkAllRead();
   const dismiss = useDismiss();
   const navigate = useNavigate();
+  const environments = useEnvironments().data;
 
   return (
     <Bell<Notification>
@@ -45,11 +47,16 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
       }}
       renderItem={(n) => {
         const params = parseParams(n.paramsJson);
-        return { title: t(n.titleKey, params), body: t(n.bodyKey, params) };
+        const place = placeOf(n, environments);
+        return {
+          title: t(n.titleKey, params),
+          body: t(n.bodyKey, params),
+          tag: place ? { label: place.name, tone: place.isProduction ? 'destructive' : 'primary' } : undefined,
+        };
       }}
       onOpenItem={(n) => {
-        if (!n.readAt) markRead.mutate(n.id);
-        if (n.linkPath) void navigate(linkTarget(n.linkPath));
+        const read = n.readAt ? undefined : markRead.mutateAsync(n.id);
+        void openNotification(n, environments, navigate, read);
       }}
       onDismiss={(n) => dismiss.mutate(n.id)}
       onMarkAllRead={() => markAllRead.mutate()}

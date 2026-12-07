@@ -1,3 +1,7 @@
+import type { Environments } from '../environments/api';
+import { getCurrentEnvironment, switchEnvironment } from '../../tenants';
+import type { Notification } from './api';
+
 /**
  * Turns a notification's stored `linkPath` into something the router can actually navigate to.
  *
@@ -54,4 +58,50 @@ function legacyContentInstance(path: string): string | null {
 export function linkTarget(linkPath: string) {
   const { to, search } = resolveLinkPath(linkPath);
   return { to: to as string, search: search as never };
+}
+
+/** The link as an address for a full page load. */
+export function hrefOf(linkPath: string): string {
+  const { to, search } = resolveLinkPath(linkPath);
+  const query = new URLSearchParams(search).toString();
+  return query ? `${to}?${query}` : to;
+}
+
+/** Where a notification happened: its environment, and whether that is the one open now. */
+export interface NotificationPlace {
+  name: string;
+  isProduction: boolean;
+  here: boolean;
+}
+
+/** Null while the workspace has production alone, or the environment is gone. */
+export function placeOf(
+  n: Pick<Notification, 'environmentId'>,
+  environments: Environments | undefined,
+  current: string = getCurrentEnvironment() ?? 'production',
+): NotificationPlace | null {
+  if (!environments?.enabled) return null;
+  const env = environments.environments.find((e) => e.id === n.environmentId);
+  return env ? { name: env.name, isProduction: env.isProduction, here: env.name === current } : null;
+}
+
+/**
+ * Opens a notification's link where it happened. Another environment's is opened by switching to
+ * it, with the full load every switch is, straight onto the link (its ids are that environment's);
+ * `read` is awaited first so marking it read is not cut off by the load.
+ */
+export async function openNotification(
+  n: Pick<Notification, 'environmentId' | 'linkPath'>,
+  environments: Environments | undefined,
+  navigate: (target: ReturnType<typeof linkTarget>) => unknown,
+  read: Promise<unknown> = Promise.resolve(),
+): Promise<void> {
+  if (!n.linkPath) return;
+  const place = placeOf(n, environments);
+  if (place && !place.here) {
+    await read.catch(() => undefined);
+    switchEnvironment(place.isProduction ? null : place.name, hrefOf(n.linkPath));
+    return;
+  }
+  void navigate(linkTarget(n.linkPath));
 }

@@ -11,7 +11,8 @@ import {
   useMarkRead,
   useNotifications,
 } from './api';
-import { linkTarget } from './linkPath';
+import { useEnvironments } from '../environments/api';
+import { type NotificationPlace, openNotification, placeOf } from './linkPath';
 import { relativeTime } from '@dcms/core';
 
 const severityIcon: Record<NotificationSeverity, typeof Info> = {
@@ -20,6 +21,16 @@ const severityIcon: Record<NotificationSeverity, typeof Info> = {
   Warning: TriangleAlert,
   Error: CircleAlert,
 };
+
+/** The environment it happened in, drawn as the environment switcher draws it. */
+function PlaceBadge({ place }: { place: NotificationPlace | null }) {
+  if (!place) return null;
+  return (
+    <Badge tone="outline" className={cn('shrink-0', place.isProduction ? 'border-destructive/40 text-destructive' : 'border-primary/30 text-primary')}>
+      {place.name}
+    </Badge>
+  );
+}
 
 const severityTone: Record<NotificationSeverity, 'secondary' | 'success' | 'warning' | 'destructive'> = {
   Info: 'secondary',
@@ -99,6 +110,7 @@ function ListRow({
   const markRead = useMarkRead();
   const params = parseParams(notification.paramsJson);
   const Icon = severityIcon[notification.severity] ?? Info;
+  const place = placeOf(notification, useEnvironments().data);
 
   return (
     <button
@@ -120,8 +132,9 @@ function ListRow({
           {t(notification.bodyKey, params)}
         </span>
       </span>
-      <span className="shrink-0 text-2xs text-muted-foreground">
+      <span className="flex shrink-0 flex-col items-end gap-1 text-2xs text-muted-foreground">
         {relativeTime(notification.createdAt, i18n.language)}
+        <PlaceBadge place={place} />
       </span>
     </button>
   );
@@ -130,6 +143,7 @@ function ListRow({
 function Detail({ notification }: { notification: Notification | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const environments = useEnvironments().data;
 
   if (!notification) {
     return (
@@ -140,11 +154,13 @@ function Detail({ notification }: { notification: Notification | null }) {
   }
 
   const params = parseParams(notification.paramsJson);
+  const place = placeOf(notification, environments);
 
   return (
     <div className="rounded-lg border bg-card p-5 [overflow-wrap:anywhere]">
       <div className="mb-3 flex items-center gap-2">
         <Badge tone={severityTone[notification.severity]}>{notification.severity}</Badge>
+        <PlaceBadge place={place} />
         <span className="text-xs text-muted-foreground">
           {new Date(notification.createdAt).toLocaleString()}
         </span>
@@ -159,9 +175,9 @@ function Detail({ notification }: { notification: Notification | null }) {
         <Button
           className="mt-4"
           size="sm"
-          onClick={() => void navigate(linkTarget(notification.linkPath as string))}
+          onClick={() => void openNotification(notification, environments, navigate)}
         >
-          {t('notifications.view')}
+          {place && !place.here ? t('notifications.openIn', { name: place.name }) : t('notifications.view')}
         </Button>
       ) : null}
     </div>

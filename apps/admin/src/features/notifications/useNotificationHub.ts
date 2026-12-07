@@ -10,7 +10,8 @@ import { getCurrentTenantSlug } from '../../tenants';
 import { type Notification, notificationsKey, parseParams } from './api';
 import { applyJobChanged, jobsKey, type JobChanged } from '../jobs/api';
 import { LIVE_QUERY_MAP } from './liveMap';
-import { linkTarget } from './linkPath';
+import { type Environments, useEnvironments } from '../environments/api';
+import { linkTarget, openNotification, placeOf } from './linkPath';
 
 /**
  * Opens the hub for the signed-in user, and keeps both the bell and every open page current.
@@ -51,6 +52,9 @@ export function useNotificationHub(enabled: boolean, myUserId: string | undefine
   navigateRef.current = navigate;
   const tRef = useRef(t);
   tRef.current = t;
+  const environments = useEnvironments().data;
+  const environmentsRef = useRef(environments);
+  environmentsRef.current = environments;
 
   const slug = getCurrentTenantSlug();
 
@@ -89,7 +93,7 @@ export function useNotificationHub(enabled: boolean, myUserId: string | undefine
 
       connection.on('Notification', (n: Notification) => {
         void qc.invalidateQueries({ queryKey: notificationsKey() });
-        maybeToast(n, myUserIdRef.current, tRef.current, navigateRef.current);
+        maybeToast(n, myUserIdRef.current, tRef.current, navigateRef.current, environmentsRef.current);
       });
       // One already in the bell grew (a publish burst): refresh it, but do not toast again.
       connection.on('NotificationUpdated', () => void qc.invalidateQueries({ queryKey: notificationsKey() }));
@@ -176,19 +180,26 @@ function maybeToast(
   myUserId: string | undefined,
   t: (key: string, options?: Record<string, unknown>) => string,
   navigate: (opts: ReturnType<typeof linkTarget>) => void,
+  environments?: Environments,
 ) {
   const isSelfInflicted = !!myUserId && n.actorUserId === myUserId;
   const important = n.severity === 'Warning' || n.severity === 'Error';
   if (!important && isSelfInflicted) return;
 
   const params = parseParams(n.paramsJson);
-  const title = t(n.titleKey, params);
+  // Another environment's says where it happened, and opens there.
+  const place = placeOf(n, environments);
+  const elsewhere = place && !place.here ? place : null;
+  const title = elsewhere ? `${t(n.titleKey, params)} · ${elsewhere.name}` : t(n.titleKey, params);
   const body = t(n.bodyKey, params);
 
   const options = {
     description: body,
     action: n.linkPath
-      ? { label: t('notifications.view'), onClick: () => navigate(linkTarget(n.linkPath as string)) }
+      ? {
+          label: elsewhere ? t('notifications.openIn', { name: elsewhere.name }) : t('notifications.view'),
+          onClick: () => void openNotification(n, environments, navigate),
+        }
       : undefined,
   };
 

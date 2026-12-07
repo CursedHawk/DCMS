@@ -28,13 +28,18 @@ export function getCurrentEnvironment(): string | null {
 /**
  * Switches environment with a full load, keeping the path up to its first id
  * (`/sites/<id>/settings` lands on `/sites`, `/settings/roles` stays): the same screens exist
- * there, but an id names a row of this environment.
+ * there, but an id names a row of this environment. `to` lands on a path of the new environment
+ * instead, such as a notification's link, whose ids are that environment's.
  */
-export function switchEnvironment(name: string | null): void {
+export function switchEnvironment(name: string | null, to?: string): void {
   const slug = getCurrentTenantSlug();
   if (!slug) return;
   if (name && name !== 'production') localStorage.setItem(environmentKey(slug), name);
   else localStorage.removeItem(environmentKey(slug));
+  if (to) {
+    window.location.assign(to);
+    return;
+  }
   const segments = window.location.pathname.split('/').filter(Boolean);
   const id = segments.findIndex((s) => /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s));
   window.location.assign(`/${(id < 0 ? segments : segments.slice(0, id)).join('/')}`);

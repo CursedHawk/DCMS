@@ -57,6 +57,13 @@ public sealed class Notification : TenantEntity
     /// </summary>
     public string DedupeKey { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The environment it happened in (ADR 0028), so the bell can say so and open it there. Not a
+    /// filter: every environment's notifications reach the people who hold the permission there.
+    /// Null on rows from before it was recorded, which were all production's.
+    /// </summary>
+    public Guid? EnvironmentId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

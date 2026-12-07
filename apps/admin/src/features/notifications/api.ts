@@ -21,6 +21,8 @@ export interface Notification {
   createdAt: string;
   readAt: string | null;
   dismissedAt: string | null;
+  /** The environment it happened in (production's id is the workspace's). */
+  environmentId: string;
 }
 
 export interface NotificationPage {

@@ -1503,6 +1503,7 @@
     "markAllRead": "Označit vše jako přečtené",
     "dismiss": "Odstranit",
     "view": "Zobrazit",
+    "openIn": "Otevřít v prostředí {{name}}",
     "viewAll": "Zobrazit všechna oznámení",
     "selectPrompt": "Vyberte oznámení a přečtěte si je celé.",
     "unreadCount": "{{count}} nepřečtených oznámení",
