@@ -621,6 +621,43 @@ public sealed class EnvironmentMigrator(
         }
     }
 
+    /// <summary>
+    /// Takes back a migration this environment cut and nobody has deployed: it stops being offered,
+    /// and its changes are this environment's changes not yet cut again. Nothing in the environment
+    /// changes. Only the latest, as with a rollback, so no later migration was cut on top of it.
+    /// </summary>
+    public async Task WithdrawAsync(TenantEnvironment environment, Guid migrationId, CancellationToken ct)
+    {
+        using var rls = environment.Scope();
+        var row = await db.EnvironmentMigrations.IgnoreTenantFilter()
+            .Where(m => m.EnvironmentId == environment.Id && m.RolledBackAt == null)
+            .OrderByDescending(m => m.Order)
+            .FirstOrDefaultAsync(ct);
+        if (row is null || row.MigrationId != migrationId)
+        {
+            throw new EnvironmentMigrationException("environments.errors.withdrawNotLast");
+        }
+        if (row.OriginEnvironmentId != environment.Id)
+        {
+            throw new EnvironmentMigrationException("environments.errors.withdrawNotCutHere");
+        }
+        // Deployed somewhere (or copied with a new environment), it is that environment's history now.
+        var elsewhere = await db.EnvironmentMigrations.IgnoreTenantFilter()
+            .AnyAsync(m => m.TenantId == environment.TenantId && m.MigrationId == migrationId
+                           && m.EnvironmentId != environment.Id && m.RolledBackAt == null, ct);
+        if (elsewhere)
+        {
+            throw new EnvironmentMigrationException("environments.errors.withdrawDeployed");
+        }
+        var current = await ExportAsync(environment, ct);
+        var baseline = await BaselineAsync(environment, current, ct);
+        foreach (var change in Changes(row)) Set(baseline.Items, change.Kind, change.Key, change.Before);
+        baseline.Row.ItemsJson = Serialize(baseline.Items);
+        baseline.Row.UpdatedAt = DateTimeOffset.UtcNow;
+        db.EnvironmentMigrations.Remove(row);
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>What rolling back the target's last migration would do: its changes inverted, reviewed.</summary>
     public async Task<(EnvironmentMigration Row, List<ReviewedChange> Changes)> RollbackPlanAsync(
         TenantEnvironment target, Guid migrationId, CancellationToken ct)
@@ -636,6 +673,12 @@ public sealed class EnvironmentMigrator(
         if (row is null || row.MigrationId != migrationId)
         {
             throw new EnvironmentMigrationException("environments.errors.rollbackNotLast");
+        }
+        // Cut here, its changes are this environment's own work: inverting them would undo it.
+        // Withdraw it instead (WithdrawAsync).
+        if (row.OriginEnvironmentId == target.Id)
+        {
+            throw new EnvironmentMigrationException("environments.errors.rollbackCutHere");
         }
         var inverse = Changes(row).AsEnumerable().Reverse()
             .Select(c => c with { Before = c.After, After = c.Before })

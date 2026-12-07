@@ -146,3 +146,16 @@ test('the latest migration rolls back after its plan is shown', async ({ page, a
   await dialog.getByRole('button', { name: 'Roll back' }).click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/migrations/m1/rollback').length).toBe(1);
 });
+
+test('a migration cut here is withdrawn, never rolled back over this environment’s own work', async ({ page, api }) => {
+  api.on('GET', '/api/admin/environments/migrations', [{ ...migration('m1', 'Add editors', [change('roles/Editors', null, null, { Permissions: [] })]), cutHere: true }]);
+  api.on('POST', '/api/admin/environments/migrations/:id/withdraw', { status: 204 });
+  await page.goto('/deployments?tab=history');
+
+  await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Withdraw' }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+  await expect(dialog).toContainText('Nothing in this environment changes.');
+  await dialog.getByRole('button', { name: 'Withdraw' }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/migrations/m1/withdraw').length).toBe(1);
+});

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowRight, GitCommitHorizontal, RotateCcw } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, GitCommitHorizontal, RotateCcw, Undo2 } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +28,7 @@ import {
   TabsTrigger,
   Textarea,
   toastApiError,
+  useConfirm,
   usePermissions,
 } from '@dcms/ui';
 import { can, Perm } from '../../lib/permissions';
@@ -48,6 +49,7 @@ import {
   type Migration,
   type Resolutions,
   isResolved,
+  useWithdraw,
 } from './api';
 
 /**
@@ -147,6 +149,7 @@ export function DeploymentsPage() {
                   migration={m}
                   latest={i === (history.data ?? []).findIndex((x) => !x.rolledBackAt) && !m.rolledBackAt}
                   canRollBack={canPromote}
+                  canWithdraw={canCut}
                 />
               ))}
             </TabsContent>
@@ -309,16 +312,41 @@ function PendingFrom({ source }: { source: Environment }) {
   );
 }
 
-function HistoryRow({ migration, latest, canRollBack }: { migration: Migration; latest: boolean; canRollBack: boolean }) {
+function HistoryRow({ migration, latest, canRollBack, canWithdraw }: {
+  migration: Migration;
+  latest: boolean;
+  canRollBack: boolean;
+  canWithdraw: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const [planFor, setPlanFor] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const withdraw = useWithdraw();
+  // Cut here, it is this environment's own work: taken back, never rolled back over it.
+  const onWithdraw = async () => {
+    const ok = await confirm({
+      title: t('deployments.withdrawTitle', { name: migration.name }),
+      description: t('deployments.withdrawHint'),
+      confirmLabel: t('deployments.withdraw'),
+    });
+    if (!ok) return;
+    withdraw.mutate(migration.migrationId, {
+      onSuccess: () => toast.success(t('deployments.withdrawn')),
+      onError: (err) => toastApiError(err, t),
+    });
+  };
   return (
     <Card>
       <CardContent className="flex flex-col gap-2 pt-6">
         <div className="flex flex-wrap items-start gap-2">
           <MigrationHeading migration={migration} />
           {migration.rolledBackAt ? <Badge tone="warning">{t('deployments.rolledBack')}</Badge> : null}
-          {latest && canRollBack ? (
+          {latest && migration.cutHere && canWithdraw ? (
+            <Button variant="outline" size="sm" className="ml-auto" disabled={withdraw.isPending} onClick={() => void onWithdraw()}>
+              <Undo2 className="h-4 w-4" /> {t('deployments.withdraw')}
+            </Button>
+          ) : null}
+          {latest && !migration.cutHere && canRollBack ? (
             <Button variant="outline" size="sm" className="ml-auto" onClick={() => setPlanFor(migration.migrationId)}>
               <RotateCcw className="h-4 w-4" /> {t('deployments.rollBack')}
             </Button>

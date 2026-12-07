@@ -52,6 +52,25 @@ public static class EnvironmentMigrationEndpoints
           .WithAudit(AuditActions.EnvironmentMigrationCreated, "environment_migration")
           .Cli("environments.cut-migration", "Cuts a migration from this environment's changes, ready to deploy elsewhere.", CliRisk.Safe, crossEnvironment: true);
 
+        app.MapPost("/api/admin/environments/migrations/{migrationId:guid}/withdraw", async (
+            Guid migrationId, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            try
+            {
+                await migrator.WithdrawAsync((await environments.CurrentAsync(tenant, ct))!, migrationId, ct);
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                audit.Discard(audit.Declared!);
+                return Results.Conflict(new { error = ex.Key });
+            }
+            audit.Declared?.For("environment_migration", migrationId, null);
+            return Results.NoContent();
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+          .WithAudit(AuditActions.EnvironmentMigrationWithdrawn, "environment_migration")
+          .Cli("environments.withdraw-migration", "Takes back the last migration cut here, before anyone deploys it: its changes are uncut again, nothing else changes.", CliRisk.Safe, crossEnvironment: true);
+
         app.MapGet("/api/admin/environments/migrations", async (
             ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
             EnvironmentStore environments, CancellationToken ct) =>
@@ -182,6 +201,8 @@ public static class EnvironmentMigrationEndpoints
         description = m.Description,
         origin = m.OriginEnvironmentId,
         originName = names?.GetValueOrDefault(m.OriginEnvironmentId),
+        // Cut in the environment whose history this is: withdrawn there, never rolled back.
+        cutHere = m.OriginEnvironmentId == m.EnvironmentId,
         authorEmail = m.AuthorEmail,
         createdAt = m.CreatedAt,
         appliedAt = m.AppliedAt,

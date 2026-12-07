@@ -144,6 +144,8 @@ export interface Migration {
   description: string | null;
   origin: string;
   originName: string | null;
+  /** Cut in the environment whose history this is: withdrawn there, not rolled back. */
+  cutHere?: boolean;
   authorEmail: string | null;
   createdAt: string;
   appliedAt: string;
@@ -215,6 +217,10 @@ export const useApplyPending = () =>
   useEnvironmentMutation((body: { from: string; upTo: string; resolutions: Resolutions }) =>
     api.post<{ jobId: string }>('/admin/environments/pending/apply', body),
   );
+
+/** Takes back the last migration cut here, before anyone deploys it: its changes are uncut again. */
+export const useWithdraw = () =>
+  useEnvironmentMutation((migrationId: string) => api.post<void>(`/admin/environments/migrations/${migrationId}/withdraw`, {}));
 
 export const useRollback = () =>
   useEnvironmentMutation(({ migrationId, resolutions }: { migrationId: string; resolutions: Resolutions }) =>

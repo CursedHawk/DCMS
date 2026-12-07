@@ -118,6 +118,39 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
             .StatusCode.Should().Be(HttpStatusCode.Conflict, "that one is cut already");
     }
 
+    /// <summary>
+    /// hr-system, 2026-12-07: "Roll back" on the migration development had just cut undid
+    /// development's own work. Where a migration was cut it is withdrawn instead, changing nothing
+    /// there, and only until another environment has deployed it.
+    /// </summary>
+    [DockerFact]
+    public async Task A_migration_is_withdrawn_where_it_was_cut_never_rolled_back_there()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        (await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Created);
+        var cut = await CutAsync(client, ws, "Editors", ct);
+
+        var rollback = await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/migrations/{cut}/rollback", ws.Owner, ws.Dev), ct);
+        rollback.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await rollback.Content.ReadAsStringAsync(ct)).Should().Contain("rollbackCutHere");
+
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/migrations/{cut}/withdraw", ws.Owner, ws.Dev), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await RolePermissionsAsync(client, ws.Owner, ws.Dev, "Editors", ct)).Should().Equal(["content:read"], "withdrawing changes nothing here");
+        var changes = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Dev), ct), ct);
+        changes.EnumerateArray().Select(c => c.GetProperty("id").GetString()).Should().Equal("roles/Editors");
+        (await PendingAsync(client, ws, ct)).Should().BeEmpty("nothing is offered to production any more");
+
+        // Once deployed elsewhere it is that environment's history too, and stays.
+        var again = await CutAsync(client, ws, "Editors again", ct);
+        await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, again, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+        var refused = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/migrations/{again}/withdraw", ws.Owner, ws.Dev), ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("withdrawDeployed");
+    }
+
     [DockerFact]
     public async Task A_change_in_development_is_cut_reviewed_and_applied_in_production()
     {

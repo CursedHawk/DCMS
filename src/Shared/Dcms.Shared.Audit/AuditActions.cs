@@ -39,6 +39,7 @@ public static class AuditActions
     public const string EnvironmentLinkCalled = "environment.link.called";
     public const string EnvironmentPoliciesChanged = "environment.policies.changed";
     public const string EnvironmentMigrationCreated = "environment.migration.created";
+    public const string EnvironmentMigrationWithdrawn = "environment.migration.withdrawn";
     public const string EnvironmentMigrationApplied = "environment.migration.applied";
     public const string EnvironmentMigrationRolledBack = "environment.migration.rolled_back";
 
