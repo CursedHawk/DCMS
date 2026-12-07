@@ -82,13 +82,12 @@ internal sealed class DynamicAppsDataKind(CmsDbContext cms, PluginContextFactory
             return found;
         }
         var order = new List<int>();
-        var state = new int[writes.Count]; // 0 new, 1 visiting, 2 done
+        var seen = new bool[writes.Count]; // set on entry: a cycle stops where it started
         void Visit(int i)
         {
-            if (state[i] != 0) return;
-            state[i] = 1;
+            if (seen[i]) return;
+            seen[i] = true;
             foreach (var d in PointsAt(i).Where(d => writes[d].Value is not null)) Visit(d);
-            state[i] = 2;
             order.Add(i);
         }
         for (var i = 0; i < writes.Count; i++) if (writes[i].Value is not null) Visit(i);
