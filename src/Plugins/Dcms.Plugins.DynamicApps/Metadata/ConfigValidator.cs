@@ -190,6 +190,13 @@ public static partial class ConfigValidator
                     Error("invalid-relationship", path, "A many-to-many relationship cannot be required.");
                 }
             }
+            if (relationship.Kind != RelationshipKind.ManyToMany
+                && tables.TryGetValue(relationship.SourceTableId, out var system) && system.System
+                && tables.TryGetValue(relationship.TargetTableId, out var other) && !other.System)
+            {
+                Error("invalid-relationship", path,
+                    $"{system.ApiName} is a system table: its lookups may only point at system tables, since its rows deploy to environments where {other.ApiName}'s rows do not exist.");
+            }
             if (relationship.Required && relationship.OnDelete == DeleteBehavior.SetNull)
             {
                 Error("invalid-relationship", path, "A required lookup cannot be cleared when its target is deleted; use restrict or cascade.");

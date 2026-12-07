@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Dcms.Plugins.DynamicApps.Api;
@@ -37,7 +38,9 @@ public sealed class RecordService(
     IAuditRecorder audit,
     TimeProvider clock,
     IHttpContextAccessor http,
-    RecordCounts counts)
+    RecordCounts counts,
+    Dcms.Shared.Data.Tenancy.ITenantLimits limits,
+    IServiceProvider services)
 {
     public const int MaxBulk = 500;
 
@@ -204,10 +207,209 @@ public sealed class RecordService(
 
     // ------------------------------------------------------------------ writes
 
+    // ------------------------------------------------------------------ deployments (system tables)
+
+    /// <summary>One row of a system table as a deployment carries it (ADR 0026): every field by api
+    /// name, null when empty, and each lookup as its target's <see cref="AppRecord.Key"/>.</summary>
+    public sealed record SystemRow(string Table, Guid Key, string? Name, JsonObject Values);
+
+    /// <summary>How a deployment takes a system row away.</summary>
+    public sealed record Undeploy(bool ClearLinks);
+
+    /// <summary>Every row of this app's system tables, as a deployment would carry it.</summary>
+    public async Task<IReadOnlyList<SystemRow>> SystemRowsAsync(CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var model = await models.GetAsync(ct);
+        var tables = model?.ById.Values.Where(t => t.Def.System).ToDictionary(t => t.Id) ?? [];
+        if (tables.Count == 0) return [];
+        var instanceId = InstanceId;
+        var ids = tables.Keys.ToList();
+        var records = await db.Records.AsNoTracking().Where(r => r.InstanceId == instanceId && ids.Contains(r.TableId)).ToListAsync(ct);
+        // Lookups point only at system tables (ConfigValidator), so every target is among these.
+        var keys = records.ToDictionary(r => r.Id, r => r.Key);
+        return records.Select(r =>
+        {
+            var table = tables[r.TableId];
+            var data = JsonNode.Parse(r.Data) as JsonObject ?? [];
+            var values = new JsonObject();
+            foreach (var member in table.Members)
+            {
+                var value = data[member.Key];
+                values[member.ApiName] = member.IsLookup
+                    ? value is JsonValue v && Guid.TryParse(v.GetValue<string>(), out var target) && keys.TryGetValue(target, out var key) ? key.ToString() : null
+                    : value?.DeepClone();
+            }
+            var name = table.Primary is { } primary ? data[primary.Key]?.ToString() : null;
+            return new SystemRow(table.ApiName, r.Key, name, values);
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Writes a system row as a deployment brings it: the row with its key; else, the first time,
+    /// a row of the same name made only here (paired, so what points at it keeps pointing); else a
+    /// new one. Every check a write gets, and its events: it happened in this environment.
+    /// </summary>
+    public async Task DeployRowAsync(string tableName, Guid key, JsonObject values, CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var (model, table) = await SystemTableAsync(tableName, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var local = await LocalValuesAsync(model, table, values, ct);
+        var record = await ByKeyAsync(table, key, ct) ?? await PairAsync(table, values, ct);
+        if (record is null)
+        {
+            await EnsureSystemRoomAsync(table, 1, ct);
+            var write = RecordCodec.Write(table, local, null, RecordPlane.System);
+            var now = clock.GetUtcNow();
+            record = new AppRecord
+            {
+                Id = Guid.NewGuid(), OriginId = key, InstanceId = InstanceId, TableId = table.Id, Data = write.Data.ToJsonString(),
+                CreatedAt = now, UpdatedAt = now, CreatedBy = Actor, UpdatedBy = Actor,
+            };
+            db.Records.Add(record);
+            await ClaimKeysAsync(table, record.Id, write.Data, ct);
+            events.Add(db, model.Revision.Number, AppEvent.RowCreated, Entity(table, record.Id),
+                new JsonObject { ["record"] = RecordCodec.Read(table, record, RecordPlane.System) });
+        }
+        else
+        {
+            if (record.Key != key) record.OriginId = key;
+            await UpdateCoreAsync(model, table, record, local, RecordPlane.System, ct);
+        }
+        Declare("record.deployed", table, record.Id);
+        await SaveAsync(ct);
+        await CommitAsync(tx, ct);
+    }
+
+    /// <summary>Takes a system row away as a deployment does; nothing when it is not here.</summary>
+    /// <exception cref="RecordReferencedException">An ordinary table's records still point at it.</exception>
+    public async Task UndeployRowAsync(string tableName, Guid key, Undeploy how, CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var (model, table) = await SystemTableAsync(tableName, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await ByKeyAsync(table, key, ct) is not { } record) return;
+        var removed = new HashSet<Guid>();
+        await DeleteCoreAsync(model, table, record, removed, 0, ct, deployed: how);
+        Declare("record.deleted", table, record.Id).With("cascaded", removed.Count - 1);
+        await SaveAsync(ct);
+        await CommitAsync(tx, ct);
+    }
+
+    /// <summary>What still points at a system row from ordinary tables, as a deployment taking it
+    /// away would meet it: nothing when the row is not here.</summary>
+    public async Task<IReadOnlyList<RecordReferencedException>> ReferencesAsync(string tableName, Guid key, CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var model = await models.GetAsync(ct);
+        if (model?.Table(tableName) is not { } table || await ByKeyAsync(table, key, ct) is not { } record) return [];
+        var found = new List<RecordReferencedException>();
+        foreach (var relationship in model.Config.Relationships.Where(r => r.TargetTableId == table.Id && r.Kind != RelationshipKind.ManyToMany
+                     && r.OnDelete != DeleteBehavior.SetNull))
+        {
+            if (!model.ById.TryGetValue(relationship.SourceTableId, out var source) || source.Def.System) continue;
+            var count = await Records(source).CountAsync(r => EF.Functions.JsonContains(r.Data, Pointer(relationship.Id, record.Id)), ct);
+            if (count > 0) found.Add(new RecordReferencedException(source.ApiName, relationship.ApiName, count, relationship.Required));
+        }
+        return found;
+    }
+
+    private async Task<(RuntimeModel Model, RuntimeTable Table)> SystemTableAsync(string tableName, CancellationToken ct)
+    {
+        var (model, table) = await TableAsync(tableName, RecordPlane.System, PublicOp.Create, ct);
+        return table.Def.System ? (model, table)
+            : throw new ContractValidationException($"'{tableName}' is not a system table here: deploy the application's model first.");
+    }
+
+    private Task<AppRecord?> ByKeyAsync(RuntimeTable table, Guid key, CancellationToken ct) =>
+        Records(table).FirstOrDefaultAsync(r => r.OriginId == key || (r.OriginId == null && r.Id == key), ct);
+
+    /// <summary>A row of the same name made only here -- no other environment knows it -- to take the key.</summary>
+    private async Task<AppRecord?> PairAsync(RuntimeTable table, JsonObject values, CancellationToken ct)
+    {
+        if (table.Primary is not { } primary || values[primary.ApiName] is not JsonValue name) return null;
+        var pointer = new JsonObject { [primary.Key] = name.DeepClone() }.ToJsonString();
+        var candidates = await Records(table).Where(r => r.OriginId == null && EF.Functions.JsonContains(r.Data, pointer))
+            .OrderBy(r => r.CreatedAt).Take(10).ToListAsync(ct);
+        if (candidates.Count == 0) return null;
+        var ids = candidates.Select(c => c.Id).ToList();
+        var tenantId = context.TenantId;
+        var here = context.EnvironmentId;
+        List<Guid> known;
+        // rls: platform -- whether another environment of this tenant already holds a copy of these
+        // rows (their ids as its OriginIds); only ids are read.
+        using (RlsScope.Platform())
+        {
+            known = await db.Records.IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.TenantId == tenantId && r.EnvironmentId != here && r.OriginId != null && ids.Contains(r.OriginId.Value))
+                .Select(r => r.OriginId!.Value).Distinct().ToListAsync(ct);
+        }
+        return candidates.FirstOrDefault(c => !known.Contains(c.Id));
+    }
+
+    /// <summary>The row's values with each lookup's target key turned into the record here.</summary>
+    private async Task<JsonObject> LocalValuesAsync(RuntimeModel model, RuntimeTable table, JsonObject values, CancellationToken ct)
+    {
+        var local = new JsonObject();
+        var errors = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in values)
+        {
+            if (!table.ByName.TryGetValue(name, out var member)) continue; // a field this model no longer has
+            if (!member.IsLookup || value is null)
+            {
+                local[name] = value?.DeepClone();
+                continue;
+            }
+            var target = model.ById.GetValueOrDefault(member.Lookup!.TargetTableId);
+            var key = Guid.TryParse(value.ToString(), out var k) ? k : Guid.Empty;
+            if (target is not null && await ByKeyAsync(target, key, ct) is { } found)
+            {
+                local[name] = found.Id.ToString();
+            }
+            else
+            {
+                errors[name] = $"the {target?.ApiName ?? "target"} row it points at is not here; deploy it too.";
+            }
+        }
+        return errors.Count > 0 ? throw new RecordValidationException(errors) : local;
+    }
+
+    /// <summary>
+    /// Refuses changing a system table's rows where this environment leaves them to deployments:
+    /// they change where the app is developed, and arrive here by deployment (which writes past
+    /// this, through <see cref="DeployRowAsync"/>). Here, not on routes: flows, the site and the
+    /// assistant write through this service too.
+    /// </summary>
+    private async Task EnsureWritableAsync(RuntimeTable table, CancellationToken ct)
+    {
+        if (!table.Def.System || context.Instance?.Slug is not { } slug) return;
+        var tenancy = services.GetRequiredService<Dcms.Shared.Data.Tenancy.TenancyDbContext>();
+        if (await Dcms.Shared.Data.Tenancy.EnvironmentPolicies.IsManagedAsync(
+                tenancy, context.TenantId, context.EnvironmentId, "dynamic-apps-data", $"{slug}/{table.ApiName}", ct))
+        {
+            throw new ContractConflictException(
+                $"{table.ApiName} is a system table this environment leaves to deployments: change its rows where the app is developed, and deploy them.");
+        }
+    }
+
+    /// <summary>Refuses rows past the system-table limit: each one deploys with the app.</summary>
+    private async Task EnsureSystemRoomAsync(RuntimeTable table, int adding, CancellationToken ct)
+    {
+        if (!table.Def.System) return;
+        var cap = await limits.GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.DataSystemTableRows, ct);
+        if (cap is { } most && await db.Records.CountAsync(r => r.InstanceId == InstanceId && r.TableId == table.Id, ct) + adding > most)
+        {
+            throw new ContractConflictException(Dcms.Shared.Data.Tenancy.TenantLimits.Refusal(Dcms.Shared.Data.Tenancy.TenantLimits.DataSystemTableRows, most));
+        }
+    }
+
     public async Task<JsonObject> CreateAsync(string tableName, JsonObject values, RecordPlane plane, CancellationToken ct)
     {
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, plane, PublicOp.Create, ct);
+        await EnsureWritableAsync(table, ct);
+        await EnsureSystemRoomAsync(table, 1, ct);
         using var activity = Span("dcms.dynamicapp.mutation", model, table, "create");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -244,6 +446,7 @@ public sealed class RecordService(
     {
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, plane, PublicOp.Update, ct);
+        await EnsureWritableAsync(table, ct);
         using var activity = Span("dcms.dynamicapp.mutation", model, table, "update");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -266,6 +469,7 @@ public sealed class RecordService(
     {
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, plane, PublicOp.Delete, ct);
+        await EnsureWritableAsync(table, ct);
         using var activity = Span("dcms.dynamicapp.mutation", model, table, "delete");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -293,6 +497,7 @@ public sealed class RecordService(
         Bounded(request.Ids, maxIds);
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, RecordPlane.Admin, PublicOp.Read, ct);
+        await EnsureWritableAsync(table, ct);
         using var activity = Span("dcms.dynamicapp.mutation", model, table, "bulk-update");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -318,6 +523,7 @@ public sealed class RecordService(
         Bounded(request.Ids, maxIds);
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, RecordPlane.Admin, PublicOp.Read, ct);
+        await EnsureWritableAsync(table, ct);
         using var activity = Span("dcms.dynamicapp.mutation", model, table, "bulk-delete");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -352,6 +558,7 @@ public sealed class RecordService(
     {
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, RecordPlane.Admin, PublicOp.Create, ct);
+        await EnsureWritableAsync(table, ct);
         var rows = request switch
         {
             { Csv: { } csv, Rows: null } => CsvRows.Parse(table, csv, request.Columns, maxRows, maxCsvChars),
@@ -363,6 +570,7 @@ public sealed class RecordService(
         {
             throw new ContractValidationException($"An import takes 1 to {maxRows} rows.");
         }
+        await EnsureSystemRoomAsync(table, rows.Count, ct);
         // Checking every row is the first half of the work, writing them the second: all or
         // nothing either way, so the bar is one count over both.
         long work = rows.Count * 2L;
@@ -565,6 +773,7 @@ public sealed class RecordService(
     {
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, RecordPlane.Admin, PublicOp.Read, ct);
+        await EnsureWritableAsync(table, ct);
         var nav = ManyToMany(table, navigation);
         var other = model.ById.GetValueOrDefault(nav.OtherTableId)
                     ?? throw new ContractValidationException($"'{navigation}' leads to a table that is not enabled.");
@@ -600,6 +809,7 @@ public sealed class RecordService(
     {
         using var rls = RlsScope.Tenant(context.TenantId);
         var (model, table) = await TableAsync(tableName, RecordPlane.Admin, PublicOp.Read, ct);
+        await EnsureWritableAsync(table, ct);
         var nav = ManyToMany(table, navigation);
         var (source, target) = nav.FromSource ? (id, targetId) : (targetId, id);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -656,9 +866,12 @@ public sealed class RecordService(
     /// </summary>
     /// <param name="requested">How many records the caller asked to delete: the cascade allowance
     /// is on top of those, so a bulk delete of 600 is not mistaken for a cascade of 600.</param>
+    /// <param name="deployed">A deployment taking a system row away: null for any other delete. It never
+    /// deletes another table's records -- a restricting or cascading relationship from an ordinary
+    /// table refuses, unless <see cref="Undeploy.ClearLinks"/>, which clears the pointers instead.</param>
     private async Task DeleteCoreAsync(
         RuntimeModel model, RuntimeTable table, AppRecord record, HashSet<Guid> removed, int depth, CancellationToken ct,
-        int requested = 1)
+        int requested = 1, Undeploy? deployed = null)
     {
         if (!removed.Add(record.Id))
         {
@@ -685,7 +898,22 @@ public sealed class RecordService(
             {
                 continue;
             }
-            switch (relationship.OnDelete)
+            var behavior = relationship.OnDelete;
+            if (deployed is not null && source.Def.System)
+            {
+                // A system row pointing here is the deployment's to change or take away too; at its
+                // source it no longer points here, or this row could not have gone there.
+                if (behavior == DeleteBehavior.Restrict) behavior = DeleteBehavior.SetNull;
+            }
+            else if (deployed is not null && behavior != DeleteBehavior.SetNull)
+            {
+                if (!deployed.ClearLinks || relationship.Required)
+                {
+                    throw new RecordReferencedException(source.ApiName, relationship.ApiName, pointing.Count, relationship.Required);
+                }
+                behavior = DeleteBehavior.SetNull;
+            }
+            switch (behavior)
             {
                 case DeleteBehavior.Restrict:
                     throw new ContractConflictException(
@@ -712,7 +940,7 @@ public sealed class RecordService(
                 default:
                     foreach (var r in pointing)
                     {
-                        await DeleteCoreAsync(model, source, r, removed, depth + 1, ct, requested);
+                        await DeleteCoreAsync(model, source, r, removed, depth + 1, ct, requested, deployed);
                     }
                     break;
             }
@@ -1114,4 +1342,16 @@ public sealed class RecordService(
         }
         return activity;
     }
+}
+
+/// <summary>A deployment would take away a system row that an ordinary table's records still point at.</summary>
+public sealed class RecordReferencedException(string table, string relationship, int count, bool required)
+    : InvalidOperationException(required
+        ? $"{count} {table} record(s) must point at it through '{relationship}' (required): point them elsewhere first."
+        : $"{count} {table} record(s) still point at it through '{relationship}'.")
+{
+    public string Table { get; } = table;
+    public string Relationship { get; } = relationship;
+    public int Count { get; } = count;
+    public bool Required { get; } = required;
 }

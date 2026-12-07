@@ -1,3 +1,4 @@
+using Dcms.Shared.Data;
 using Dcms.AdminApi.Tenancy;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Caching;
@@ -22,7 +23,8 @@ public static class PluginDefaultGrants
     public static async Task<int> ApplyAsync(
         TenancyDbContext db, ICacheService cache, Guid tenantId, PluginManifest manifest, string slug, bool memberDefaults, CancellationToken ct)
     {
-        var roles = await db.TenantRoles.Include(r => r.Permissions)
+        // A deployment installs with no request, so no tenant context: name the tenant here.
+        var roles = await db.TenantRoles.IgnoreTenantFilter().Include(r => r.Permissions)
             .Where(r => r.TenantId == tenantId && r.IsSystem
                         && (r.Name == TenantProvisioning.OwnerRole || r.Name == TenantProvisioning.MemberRoleName))
             .ToListAsync(ct);

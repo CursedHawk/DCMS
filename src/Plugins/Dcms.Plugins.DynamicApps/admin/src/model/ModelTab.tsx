@@ -192,6 +192,7 @@ export function ModelTab({ slug, config, editable, onSelect }: {
               <h3 className="text-lg font-semibold">{table.displayName}</h3>
               <span className="font-mono text-sm text-muted-foreground">{table.apiName}</span>
               {!table.enabled ? <Badge tone="outline">{t('model.disabled')}</Badge> : null}
+              {table.system ? <Badge tone="secondary">{t('model.system')}</Badge> : null}
               {editable ? (
                 <div className="ml-auto flex gap-2">
                   <Button variant="outline" size="sm" onClick={() => setEditing({ kind: 'table', table })}>

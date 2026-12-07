@@ -128,6 +128,8 @@ export interface ConfigChange {
   merged?: unknown;
   /** Where both sides changed the same thing differently; an empty path is the whole item. */
   conflicts?: MergeConflict[] | null;
+  /** What the reviewer must decide before it applies here, e.g. records that still point at a row it takes away. */
+  notice?: string | null;
 }
 
 export interface MergeConflict {
@@ -160,12 +162,15 @@ export interface Reviewed {
  * `{migrationId}/{changeId}#{path}` for one conflicting path (ours or theirs): one item can change
  * in several pending migrations.
  */
-export type Resolutions = Record<string, 'overwrite' | 'skip' | 'ours' | 'theirs'>;
+export type Resolutions = Record<string, 'overwrite' | 'skip' | 'ours' | 'theirs' | 'clear-links'>;
 
 /** Whether a reviewed change can go ahead with these choices. */
 export function isResolved(migrationId: string, change: ConfigChange, resolutions: Resolutions): boolean {
+  const whole = resolutions[`${migrationId}/${change.id}`];
+  // A notice (records still point at a row it takes away) waits for the reviewer either way.
+  if (change.notice && change.outcome !== 'already' && change.outcome !== 'local') return whole === 'clear-links' || whole === 'skip';
   if (change.outcome !== 'conflict') return true;
-  if (resolutions[`${migrationId}/${change.id}`]) return true;
+  if (whole) return true;
   const conflicts = change.conflicts ?? [];
   return (
     conflicts.length > 0 &&

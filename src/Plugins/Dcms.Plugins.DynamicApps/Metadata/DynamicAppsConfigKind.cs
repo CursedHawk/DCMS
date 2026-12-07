@@ -85,8 +85,12 @@ internal sealed class DynamicAppsConfigKind(
         }
     }
 
+    private Task<IServiceScope> ScopeAsync(Guid tenantId, string slug, CancellationToken ct) =>
+        InstanceScopeAsync(contexts, services, tenantId, slug, ct);
+
     /// <summary>A scope serving <paramref name="slug"/>'s instance, as a plugin job's would.</summary>
-    private async Task<IServiceScope> ScopeAsync(Guid tenantId, string slug, CancellationToken ct)
+    internal static async Task<IServiceScope> InstanceScopeAsync(
+        PluginContextFactory contexts, IServiceProvider services, Guid tenantId, string slug, CancellationToken ct)
     {
         var instance = await contexts.FindAnyInstanceAsync(tenantId, slug, ct);
         if (instance is null || instance.PluginId != DynamicAppsPlugin.PluginId)

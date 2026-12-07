@@ -2775,6 +2775,7 @@
         "sites": "Sites and their released code.",
         "user-auth": "Site users’ roles, page rules and API access.",
         "dynamic-apps": "Dynamic Apps tables, forms and flows.",
+        "dynamic-apps-data": "Rows of Dynamic Apps system tables (the data an app needs to work).",
         "links": "What this environment uses from the others.",
         "content": "Published posts, pages and other content.",
         "functions": "Functions apps' live code, built in each environment."
@@ -2786,6 +2787,7 @@
         "sites": "Site key",
         "user-auth": "role:key or api:app, e.g. role:members",
         "dynamic-apps": "App address, e.g. crm",
+        "dynamic-apps-data": "app/table, e.g. hr/leave_types",
         "links": "kind/environment/address, e.g. app/billing/leads",
         "content": "app/type/slug, e.g. news/post/legal",
         "functions": "App address, e.g. fn"
@@ -2903,7 +2905,9 @@
     "theirs": "Deployed",
     "resolve": "What to do with this conflict",
     "skipHere": "Skip this change here",
+    "referenced": "Records here still point at this row",
     "resolutions": {
+      "clear-links": "Take it away and clear those links",
       "overwrite": "Overwrite with the deployed version",
       "skip": "Keep this environment's version",
       "ours": "Keep this environment's",
@@ -2928,6 +2932,7 @@
       "api-connections": "API connection",
       "user-auth": "User access",
       "dynamic-apps": "Dynamic app",
+      "dynamic-apps-data": "System table row",
       "content": "Published content",
       "links": "Environment link",
       "functions": "Functions"

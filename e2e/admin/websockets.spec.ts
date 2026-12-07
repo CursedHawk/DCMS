@@ -69,6 +69,8 @@ test('the channel builder writes the payload schema the settings save', async ({
   await page.getByRole('tab', { name: 'TypeScript' }).click();
   await expect(page.getByText(/sentAt\?: string/)).toBeVisible();
 
+  // A plugin that allows several instances asks what each one is for.
+  await page.locator('#plugin-description').fill('Chat between visitors');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => api.requestsTo('PUT', `/api/admin/plugins/instances/${INSTANCE.id}`).length).toBe(1);
   const put = api.requestsTo('PUT', `/api/admin/plugins/instances/${INSTANCE.id}`)[0];

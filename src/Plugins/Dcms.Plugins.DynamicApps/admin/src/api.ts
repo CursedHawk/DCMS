@@ -71,6 +71,8 @@ export interface TableDef {
   description?: string;
   primaryFieldId?: string;
   enabled: boolean;
+  /** Its rows deploy between environments with the app: data the app needs to work. */
+  system?: boolean;
   public: PublicAccess;
   fields: FieldDef[];
   indexes: IndexDef[];

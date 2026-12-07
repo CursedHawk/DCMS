@@ -204,6 +204,9 @@ namespace Dcms.Shared.Data.Migrations.DynamicApps
                     b.Property<Guid>("InstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("OriginId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("OwnerVisitorId")
                         .HasColumnType("uuid");
 
@@ -230,6 +233,9 @@ namespace Dcms.Shared.Data.Migrations.DynamicApps
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Data"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Data"), new[] { "jsonb_path_ops" });
+
+                    b.HasIndex("TenantId", "EnvironmentId", "InstanceId", "OriginId")
+                        .HasFilter("\"OriginId\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "InstanceId", "TableId", "CreatedAt");
 

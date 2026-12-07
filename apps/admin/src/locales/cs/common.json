@@ -2829,6 +2829,7 @@
         "sites": "Weby a jejich vydaný kód.",
         "user-auth": "Role uživatelů webu, pravidla stránek a přístup k API.",
         "dynamic-apps": "Tabulky, formuláře a toky Dynamic Apps.",
+        "dynamic-apps-data": "Řádky systémových tabulek Dynamic Apps (data, která aplikace potřebuje ke svému chodu).",
         "links": "Co toto prostředí používá z ostatních.",
         "content": "Publikované příspěvky, stránky a další obsah.",
         "functions": "Nasazený kód aplikací Functions, sestavený v každém prostředí."
@@ -2840,6 +2841,7 @@
         "sites": "Klíč webu",
         "user-auth": "role:klíč nebo api:aplikace, např. role:members",
         "dynamic-apps": "Adresa aplikace, např. crm",
+        "dynamic-apps-data": "aplikace/tabulka, např. hr/leave_types",
         "links": "druh/prostředí/adresa, např. app/billing/leads",
         "content": "aplikace/typ/slug, např. news/post/legal",
         "functions": "Adresa aplikace, např. fn"
@@ -2965,7 +2967,9 @@
     "theirs": "Nasazované",
     "resolve": "Co s tímto konfliktem",
     "skipHere": "Tuto změnu zde vynechat",
+    "referenced": "Na tento řádek tu stále odkazují záznamy",
     "resolutions": {
+      "clear-links": "Odebrat a tyto odkazy vymazat",
       "overwrite": "Přepsat nasazovanou verzí",
       "skip": "Ponechat verzi tohoto prostředí",
       "ours": "Ponechat z tohoto prostředí",
@@ -2990,6 +2994,7 @@
       "api-connections": "Připojení API",
       "user-auth": "Přístup uživatelů",
       "dynamic-apps": "Dynamická aplikace",
+      "dynamic-apps-data": "Řádek systémové tabulky",
       "content": "Publikovaný obsah",
       "links": "Propojení prostředí",
       "functions": "Funkce"

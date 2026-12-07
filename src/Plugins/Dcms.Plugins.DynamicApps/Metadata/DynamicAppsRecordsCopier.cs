@@ -39,6 +39,8 @@ internal sealed class DynamicAppsRecordsCopier(AppsDbContext apps) : IEnvironmen
         var count = await EnvironmentRows.CopyAsync(apps, Source(apps.Records), copy.InSource, copy.InTarget, r =>
         {
             if (!copy.Instances.TryGetValue(r.InstanceId, out var instance)) return false;
+            // The copy is the same record: a system table's row is found by it when deployed.
+            r.OriginId = r.Key;
             (r.Id, r.EnvironmentId, r.InstanceId, r.Data) = (copy.Map(r.Id), copy.TargetEnvironmentId, instance, copy.Remap(r.Data));
             r.OwnerVisitorId = r.OwnerVisitorId is { } v ? copy.Map(v) : null;
             return true;

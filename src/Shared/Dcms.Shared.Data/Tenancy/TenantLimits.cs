@@ -35,6 +35,7 @@ public static class TenantLimits
     public const string Members = "workspace.members";
     public const string DataTables = "data.tablesPerApp";
     public const string DataIndexes = "data.indexes";
+    public const string DataSystemTableRows = "data.systemTableRows";
     public const string UploadMb = "media.maxUploadMb";
 
     public const string EmailsPerHour = "messaging.emailsPerHour";
@@ -75,6 +76,7 @@ public static class TenantLimits
         new(Members, "Workspace size", "Members", "People in the workspace.", "people", null, 1, 100_000),
         new(DataTables, "Workspace size", "Tables per app", "Dynamic Apps tables one app may define.", "tables", 100, 1, 1_000),
         new(DataIndexes, "Workspace size", "Record indexes", "Dynamic Apps indexes across the whole workspace.", "indexes", 128, 0, 1_024),
+        new(DataSystemTableRows, "Workspace size", "Rows per system table", "Rows a Dynamic Apps system table may hold: each one deploys with the app.", "rows", 1_000, 1, 10_000),
         new(UploadMb, "Workspace size", "Largest upload", "The biggest single file the media library takes.", "MB", 1_024, 1, 1_024),
 
         new(EmailsPerHour, "Messaging", "Emails per hour", "Emails each app may send in an hour.", "per hour", 1_000, 0, 100_000),

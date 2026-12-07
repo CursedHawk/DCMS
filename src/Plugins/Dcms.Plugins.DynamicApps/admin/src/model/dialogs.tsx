@@ -204,9 +204,10 @@ export function TableDialog({ table, pending, onCancel, onSave }: { table?: Tabl
   const [plural, setPlural] = useState(table?.pluralName ?? '');
   const [description, setDescription] = useState(table?.description ?? '');
   const [enabled, setEnabled] = useState(table?.enabled ?? true);
+  const [system, setSystem] = useState(table?.system ?? false);
 
   const save = () => {
-    const value = { apiName: names.api, displayName: names.label.trim(), pluralName: optional(plural), description: optional(description), enabled };
+    const value = { apiName: names.api, displayName: names.label.trim(), pluralName: optional(plural), description: optional(description), enabled, system };
     onSave(table
       ? [{ op: 'update', type: 'table', target: table.id, value: patchOf(table, value) }]
       // A new table starts with the field that names its records.
@@ -219,6 +220,7 @@ export function TableDialog({ table, pending, onCancel, onSave }: { table?: Tabl
       <TextField id="table-plural" label={t('form.pluralName')} value={plural} onChange={setPlural} />
       <TextField id="table-description" label={t('form.description')} value={description} onChange={setDescription} />
       {table ? <CheckField id="table-enabled" label={t('form.enabled')} checked={enabled} onChange={setEnabled} hint={t('form.enabledHint')} /> : null}
+      <CheckField id="table-system" label={t('form.system')} checked={system} onChange={setSystem} hint={t('form.systemHint')} />
     </FormDialog>
   );
 }

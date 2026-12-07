@@ -203,6 +203,7 @@ public static class EnvironmentMigrationEndpoints
         outcome = reviewed?.Outcome.ToString().ToLowerInvariant(),
         merged = reviewed?.Outcome is ChangeOutcome.Merge or ChangeOutcome.Conflict ? reviewed.Value : null,
         conflicts = reviewed?.Conflicts.Select(c => new { path = c.Path, ours = c.Ours, theirs = c.Theirs }),
+        notice = reviewed?.Notice,
     };
 
     private const string JobAudits = "Only queues the job, which records what it applied or rolled back "

@@ -453,6 +453,23 @@ public sealed class ConfigurationService(
         var liveTables = (live?.Tables ?? []).Where(t => t.Enabled).ToDictionary(t => t.Id, t => new Data.RuntimeTable(t, live!));
         var nextTables = next.Tables.Where(t => t.Enabled).Select(t => new Data.RuntimeTable(t, next)).ToList();
 
+        // A table becoming a system table: each of its rows will deploy with the app.
+        var becoming = nextTables.Where(t => t.Def.System && populated.Contains(t.Id) && liveTables.GetValueOrDefault(t.Id)?.Def.System != true).ToList();
+        if (becoming.Count > 0)
+        {
+            var cap = await services.GetRequiredService<Dcms.Shared.Data.Tenancy.ITenantLimits>()
+                .GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.DataSystemTableRows, ct) ?? long.MaxValue;
+            foreach (var table in becoming)
+            {
+                var rows = await db.Records.CountAsync(r => r.InstanceId == instanceId && r.TableId == table.Id, ct);
+                if (rows > cap)
+                {
+                    issues.Add(new ConfigIssue(IssueSeverity.Error, "too-many-system-rows", table.ApiName,
+                        $"{table.ApiName} has {rows:N0} rows; a system table holds at most {cap:N0}, since each one deploys with the app."));
+                }
+            }
+        }
+
         // Released: unique rules the next model no longer has.
         var kept = nextTables.SelectMany(t => t.Uniques).Select(u => u.Id).ToHashSet();
         var released = liveTables.Values.SelectMany(t => t.Uniques).Select(u => u.Id).Where(id => !kept.Contains(id)).ToList();

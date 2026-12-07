@@ -462,7 +462,20 @@ function ChangeRow({
           {merges && change.merged !== undefined ? <Json label={t('deployments.merged')} value={change.merged} /> : null}
         </div>
       </details>
-      {change.outcome === 'merge' && onResolve && migrationId ? (
+      {change.notice && onResolve && migrationId && (change.outcome === 'apply' || change.outcome === 'merge' || conflict) ? (
+        // Records here still point at what it takes away: refused unless the reviewer says how.
+        <div className="mt-2 flex flex-col gap-2 rounded-md border border-warning/50 bg-warning/10 p-2 text-sm" role="alert">
+          <p>{change.notice}</p>
+          <Choices
+            name={`resolve-${migrationId}-${change.id}`}
+            legend={t('deployments.referenced')}
+            options={['clear-links', 'skip']}
+            value={resolutions?.[wholeKey]}
+            onChange={(choice) => onResolve(wholeKey, choice)}
+          />
+        </div>
+      ) : null}
+      {change.outcome === 'merge' && !change.notice && onResolve && migrationId ? (
         // A merge can still clash where git lays a site's code on; leaving it out here is a choice.
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input
@@ -473,7 +486,7 @@ function ChangeRow({
           {t('deployments.skipHere')}
         </label>
       ) : null}
-      {conflict && onResolve && migrationId ? (
+      {conflict && !change.notice && onResolve && migrationId ? (
         <div className="mt-2 flex flex-col gap-2 text-sm">
           <Choices
             name={`resolve-${migrationId}-${change.id}`}

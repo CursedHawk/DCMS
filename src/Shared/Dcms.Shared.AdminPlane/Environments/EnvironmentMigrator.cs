@@ -41,10 +41,14 @@ public enum ChangeOutcome
 /// What applying writes: the change's after, or the merge of it into <paramref name="Current"/>
 /// — for a conflict, with the migration's side taken wherever both changed.
 /// </param>
-public sealed record ReviewedChange(ConfigChange Change, ChangeOutcome Outcome, JsonElement? Current, JsonElement? Value, IReadOnlyList<MergeConflict> Conflicts);
+public sealed record ReviewedChange(ConfigChange Change, ChangeOutcome Outcome, JsonElement? Current, JsonElement? Value, IReadOnlyList<MergeConflict> Conflicts)
+{
+    /// <summary>What its kind says the reviewer must know or decide before it applies here.</summary>
+    public string? Notice { get; init; }
+}
 
 /// <summary>A change as it will be written, after the reviewer's choices.</summary>
-public sealed record ChangeWrite(ConfigChange Change, JsonElement? Value);
+public sealed record ChangeWrite(ConfigChange Change, JsonElement? Value, string? Choice = null);
 
 /// <summary>Who a deployment runs for, captured when it was asked for; checked again when it runs.</summary>
 public sealed record EnvironmentApplier(Guid? UserId, bool IsSuperAdmin);
@@ -247,7 +251,7 @@ public sealed class EnvironmentMigrator(
         var pending = new List<PendingMigration>();
         foreach (var migration in sourceHistory.Where(m => !applied.Contains(m.MigrationId)))
         {
-            var reviewed = Review(Changes(migration), current, policies, forward: true, deployed);
+            var reviewed = await NoticedAsync(target, Review(Changes(migration), current, policies, forward: true, deployed), ct);
             pending.Add(new PendingMigration(migration, reviewed));
             // Later migrations are reviewed against the target as this one will leave it.
             foreach (var r in reviewed.Where(r => r.Outcome is ChangeOutcome.Apply or ChangeOutcome.Merge or ChangeOutcome.Conflict))
@@ -456,8 +460,13 @@ public sealed class EnvironmentMigrator(
             {
                 // Any change may be left out here by the reviewer: a site whose code clashes only
                 // shows when git lays it on, and need not hold back everything after it.
-                if (resolutions.GetValueOrDefault($"{migrationId}/{r.Change.Id}") == "skip") chosen[r.Change.Id] = "skip";
-                else writes.Add(new ChangeWrite(r.Change, r.Value));
+                var choice = resolutions.GetValueOrDefault($"{migrationId}/{r.Change.Id}");
+                if (choice == "skip") chosen[r.Change.Id] = "skip";
+                else
+                {
+                    if (choice == ClearLinks) chosen[r.Change.Id] = ClearLinks;
+                    writes.Add(new ChangeWrite(r.Change, r.Value, choice == ClearLinks ? ClearLinks : null));
+                }
                 continue;
             }
             if (r.Outcome != ChangeOutcome.Conflict) continue;
@@ -466,9 +475,9 @@ public sealed class EnvironmentMigrator(
                 ?? (Ownership(policies, r.Change.Kind, r.Change.Key) == EnvironmentOwnership.Managed ? "overwrite" : null);
             if (whole is not null)
             {
-                if (whole is not ("overwrite" or "skip")) throw new EnvironmentMigrationException("environments.errors.conflictUnresolved", r.Change.Id);
+                if (whole is not ("overwrite" or "skip" or ClearLinks)) throw new EnvironmentMigrationException("environments.errors.conflictUnresolved", r.Change.Id);
                 chosen[r.Change.Id] = whole;
-                if (whole == "overwrite") writes.Add(new ChangeWrite(r.Change, r.Value));
+                if (whole != "skip") writes.Add(new ChangeWrite(r.Change, r.Value, whole == ClearLinks ? ClearLinks : null));
                 continue;
             }
             // The item as a whole (added on both sides, deleted on one) has no paths to choose between.
@@ -496,6 +505,25 @@ public sealed class EnvironmentMigrator(
     }
 
     private static JsonNode? Node(JsonElement? element) => element is { } e ? JsonNode.Parse(e.GetRawText()) : null;
+
+    /// <summary>A change's resolution: apply it, and clear what still points at what it takes away.</summary>
+    public const string ClearLinks = "clear-links";
+
+    /// <summary>The reviewed changes with what each kind says the reviewer must know first.</summary>
+    private async Task<List<ReviewedChange>> NoticedAsync(TenantEnvironment target, List<ReviewedChange> reviewed, CancellationToken ct)
+    {
+        for (var i = 0; i < reviewed.Count; i++)
+        {
+            var r = reviewed[i];
+            if (r.Outcome is not (ChangeOutcome.Apply or ChangeOutcome.Merge or ChangeOutcome.Conflict)) continue;
+            using var rls = target.Scope();
+            if (await KindOf(r.Change.Kind).NoticeAsync(target.TenantId, r.Change.Key, r.Value, ct) is { } notice)
+            {
+                reviewed[i] = r with { Notice = notice };
+            }
+        }
+        return reviewed;
+    }
 
     /// <summary>"theirs" for a top-level property the kind merges itself, else no say.</summary>
     private Func<string, string?> SelfMerged(string kind)
@@ -563,17 +591,33 @@ public sealed class EnvironmentMigrator(
 
     private async Task WriteAsync(TenantEnvironment target, IEnumerable<ChangeWrite> writes, EnvironmentApplyContext context, CancellationToken ct)
     {
-        foreach (var w in writes)
+        foreach (var w in InKindOrder(writes))
         {
             using var rls = target.Scope();
             try
             {
-                await KindOf(w.Change.Kind).ApplyAsync(target.TenantId, w.Change.Key, w.Value, context with { Before = w.Change.Before }, ct);
+                await KindOf(w.Change.Kind).ApplyAsync(target.TenantId, w.Change.Key, w.Value, context with { Before = w.Change.Before, Choice = w.Choice }, ct);
             }
             catch (EnvironmentConfigException ex)
             {
                 throw new EnvironmentMigrationException("environments.errors.cannotApply", $"{w.Change.Id}: {ex.Message}");
             }
+        }
+    }
+
+    /// <summary>Each run of one kind's writes in the order that kind applies them (ApplyOrder).</summary>
+    private IEnumerable<ChangeWrite> InKindOrder(IEnumerable<ChangeWrite> writes)
+    {
+        var run = new List<ChangeWrite>();
+        foreach (var w in writes.Append(null))
+        {
+            if (run.Count > 0 && w?.Change.Kind != run[0].Change.Kind)
+            {
+                var order = KindOf(run[0].Change.Kind).ApplyOrder([.. run.Select(r => (r.Change.Key, r.Value))]);
+                foreach (var i in order) yield return run[i];
+                run.Clear();
+            }
+            if (w is not null) run.Add(w);
         }
     }
 
@@ -598,7 +642,7 @@ public sealed class EnvironmentMigrator(
             .ToList();
         var current = await ExportAsync(target, ct);
         var policies = await PoliciesAsync(target, ct);
-        return (row, Review(inverse, current, policies, forward: false));
+        return (row, await NoticedAsync(target, Review(inverse, current, policies, forward: false), ct));
     }
 
     private async Task RecordAsync(

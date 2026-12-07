@@ -60,6 +60,20 @@ public interface IEnvironmentConfigKind
     /// </summary>
     IReadOnlyCollection<string> SelfMergedProperties => [];
 
+    /// <summary>
+    /// What the reviewer must know, or decide, before <paramref name="value"/> is applied here as
+    /// it stands -- records that still point at a row being taken away -- or null. Shown with the
+    /// change; the reviewer's answer comes back as <see cref="EnvironmentApplyContext.Choice"/>.
+    /// </summary>
+    Task<string?> NoticeAsync(Guid tenantId, string key, JsonElement? value, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// The order to apply one deployment's run of writes of this kind in, as indexes into
+    /// <paramref name="writes"/> (a null value deletes): as given, by default. A kind whose items
+    /// point at each other puts each after what it points at, and takes items away the other way round.
+    /// </summary>
+    IReadOnlyList<int> ApplyOrder(IReadOnlyList<(string Key, JsonElement? Value)> writes) => [.. Enumerable.Range(0, writes.Count)];
+
     /// <summary>Every item of this kind the tenant has.</summary>
     Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct);
 
@@ -87,6 +101,12 @@ public sealed record EnvironmentApplyContext(IReadOnlySet<string>? Held)
 
     /// <summary>The deployer, when a person is behind the write.</summary>
     public Guid? UserId { get; init; }
+
+    /// <summary>
+    /// What the reviewer chose for this change beyond taking it or leaving it out, in answer to its
+    /// <see cref="IEnvironmentConfigKind.NoticeAsync"/>: <c>clear-links</c>. Null when nothing.
+    /// </summary>
+    public string? Choice { get; init; }
 }
 
 /// <param name="Key">The natural key, the same in every environment.</param>

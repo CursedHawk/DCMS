@@ -44,6 +44,13 @@ public sealed record TableDef
 
     public bool Enabled { get; init; } = true;
 
+    /// <summary>
+    /// A system table: data the application needs to work (types, categories, settings rows). Its
+    /// rows deploy between environments with the application; every other table's rows stay
+    /// where they were made.
+    /// </summary>
+    public bool System { get; init; }
+
     /// <summary>What the public site may do with this table's records. Nothing, by default.</summary>
     public PublicAccess Public { get; init; } = new();
 

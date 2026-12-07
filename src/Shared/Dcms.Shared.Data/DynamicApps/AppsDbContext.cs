@@ -165,6 +165,16 @@ public sealed class AppRecord : EnvironmentEntity
 
     /// <summary>The site visitor who created it from the public site, for "own records" access.</summary>
     public Guid? OwnerVisitorId { get; set; }
+
+    /// <summary>
+    /// The record's identity in every environment: the id it was made with, wherever that was.
+    /// Null for one made here (its <see cref="EnvironmentEntity.Id"/> is its identity); set when
+    /// an environment copy or a deployment brings it, so a system table's row is found again.
+    /// </summary>
+    public Guid? OriginId { get; set; }
+
+    /// <summary>What every environment knows this record by.</summary>
+    public Guid Key => OriginId ?? Id;
 }
 
 /// <summary>One link of a many-to-many relationship.</summary>
@@ -336,6 +346,8 @@ public class AppsDbContext(DbContextOptions<AppsDbContext> options) : ScopedDbCo
             e.Property(r => r.CreatedBy).HasMaxLength(128);
             e.Property(r => r.UpdatedBy).HasMaxLength(128);
             e.HasIndex(r => new { r.TenantId, r.InstanceId, r.TableId, r.CreatedAt });
+            e.Ignore(r => r.Key);
+            e.HasIndex(r => new { r.TenantId, r.EnvironmentId, r.InstanceId, r.OriginId }).HasFilter("\"OriginId\" IS NOT NULL");
             // Lookups and filters by containment: Data @> {"<relationshipId>": "<targetId>"}.
             e.HasIndex(r => r.Data).HasMethod("gin").HasOperators("jsonb_path_ops");
             e.HasQueryFilter(QueryFilters.Tenant, r => r.TenantId == CurrentTenantId)

@@ -142,6 +142,7 @@ public sealed class DynamicAppsPlugin : IPlugin
         {
             // Applications' configuration moves between a workspace's environments (ADR 0026).
             services.AddScoped<IEnvironmentConfigKind, Metadata.DynamicAppsConfigKind>();
+            services.AddScoped<IEnvironmentConfigKind, Metadata.DynamicAppsDataKind>();
             services.AddScoped<IEnvironmentDataCopier, Metadata.DynamicAppsRecordsCopier>();
             services.AddScoped<IEnvironmentLinkTables, Metadata.DynamicAppsLinkTables>();
         }
