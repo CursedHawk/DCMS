@@ -26,6 +26,19 @@ export function getCurrentEnvironment(): string | null {
 }
 
 /**
+ * `to` as a path of this console, or null when it leads anywhere else (`//host`, `/\\host`,
+ * `https:`…): a notification's link can come from a plugin or a tenant function.
+ */
+export function sameOriginPath(to: string, origin: string): string | null {
+  try {
+    const url = new URL(to, origin);
+    return url.origin === origin ? url.pathname + url.search : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Switches environment with a full load, keeping the path up to its first id
  * (`/sites/<id>/settings` lands on `/sites`, `/settings/roles` stays): the same screens exist
  * there, but an id names a row of this environment. `to` lands on a path of the new environment
@@ -36,8 +49,9 @@ export function switchEnvironment(name: string | null, to?: string): void {
   if (!slug) return;
   if (name && name !== 'production') localStorage.setItem(environmentKey(slug), name);
   else localStorage.removeItem(environmentKey(slug));
-  if (to) {
-    window.location.assign(to);
+  const target = to ? sameOriginPath(to, window.location.origin) : null;
+  if (target) {
+    window.location.assign(target);
     return;
   }
   const segments = window.location.pathname.split('/').filter(Boolean);

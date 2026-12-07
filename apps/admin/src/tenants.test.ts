@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { adoptTenantFromUrl, getCurrentEnvironment, getCurrentTenantSlug } from './tenants';
+import { adoptTenantFromUrl, getCurrentEnvironment, getCurrentTenantSlug, sameOriginPath } from './tenants';
 
 describe('adoptTenantFromUrl', () => {
   afterEach(() => {
@@ -27,5 +27,17 @@ describe('adoptTenantFromUrl', () => {
     window.history.replaceState({}, '', '/media?tenant=acme');
     adoptTenantFromUrl();
     expect(getCurrentEnvironment()).toBe('staging');
+  });
+});
+
+describe('sameOriginPath', () => {
+  const origin = 'https://admin.example.test';
+  it('keeps a path of this console, with its query', () => {
+    expect(sameOriginPath('/content?instance=a&type=b', origin)).toBe('/content?instance=a&type=b');
+  });
+  it('refuses anything that leaves it', () => {
+    for (const to of ['//evil.test/x', '/\\evil.test/x', 'https://evil.test/', 'javascript:alert(1)', '\t//evil.test']) {
+      expect(sameOriginPath(to, origin), to).toBeNull();
+    }
   });
 });
