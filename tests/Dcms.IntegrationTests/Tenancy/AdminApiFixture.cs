@@ -76,6 +76,11 @@ public sealed class AdminApiFixture : IAsyncLifetime
     /// <summary>Raw Postgres connection string (as the owner) — used by the RLS isolation test.</summary>
     public string PostgresConnectionString => _postgres.GetConnectionString();
 
+    /// <summary>For a second service on the same stack (platform-api in its settings tests).</summary>
+    public string RedisConnectionString => _redis.GetConnectionString();
+
+    public string NatsUrl => _nats.GetConnectionString();
+
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _nats.StartAsync(), _minio.StartAsync());

@@ -145,6 +145,41 @@ public sealed class TenantUsageTests(ContentFlowFixture fixture)
         (await app.Admin.SendAsync(
             AppHarness.Req(HttpMethod.Post, $"/api/admin/tenants/{Guid.NewGuid()}/domains/{domainId}/certificate/reissue", SuperAdmin, "", "SuperAdmin"), ct))
             .StatusCode.Should().Be(HttpStatusCode.NotFound, "the domain is another tenant's");
+        (await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{Guid.NewGuid()}/domains", SuperAdmin, "", "SuperAdmin"), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound, "no such tenant");
+        (await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{tenantId}/domains?environment={tenantId}", SuperAdmin, "", "SuperAdmin"), ct))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        // A verified domain with no certificate yet: the console asks the edge for one.
+        var reissued = await app.Admin.SendAsync(
+            AppHarness.Req(HttpMethod.Post, $"/api/admin/tenants/{tenantId}/domains/{domainId}/certificate/reissue", SuperAdmin, "", "SuperAdmin"), ct);
+        reissued.StatusCode.Should().Be(HttpStatusCode.Accepted, await reissued.Content.ReadAsStringAsync(ct));
+
+        // Features (ADR 0043): what the workspace may use, each with the platform default and its choices.
+        var featuresUrl = $"/api/admin/tenants/{tenantId}/features";
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, featuresUrl, app.Owner, app.Tenant), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, $"/api/admin/tenants/{Guid.NewGuid()}/features", SuperAdmin, "", "SuperAdmin"), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, featuresUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, object> { ["domains.custom"] = "yes" } }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, featuresUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, object> { ["domains.custom"] = false } }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var features = (await (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, featuresUrl, SuperAdmin, "", "SuperAdmin"), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct)).EnumerateArray().ToList();
+        var custom = features.Single(f => f.GetProperty("key").GetString() == "domains.custom");
+        custom.GetProperty("kind").GetString().Should().Be("bool");
+        custom.GetProperty("value").GetBoolean().Should().BeFalse();
+        var denied = features.Single(f => f.GetProperty("key").GetString() == "plugins.denied");
+        denied.GetProperty("kind").GetString().Should().Be("list");
+        denied.GetProperty("choices").GetArrayLength().Should().BeGreaterThan(0, "every installed plugin can be denied");
+        denied.GetProperty("value").ValueKind.Should().Be(JsonValueKind.Null, "not set here: the platform default");
+        (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, featuresUrl, SuperAdmin, "", "SuperAdmin",
+            new { overrides = new Dictionary<string, object>() }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         // Limits (ADR 0042): defaults until an override; the console replaces the overrides whole.
         var limitsUrl = $"/api/admin/tenants/{tenantId}/limits";

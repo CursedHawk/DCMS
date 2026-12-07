@@ -56,4 +56,32 @@ public sealed class PlatformSettingsTests
         var read = () => new PlatformSettingsSnapshot().Bool(PlatformSettings.DeletionGraceDays);
         read.Should().Throw<InvalidOperationException>();
     }
+
+    [Fact]
+    public void Text_and_list_settings_refuse_the_wrong_shape_and_an_unknown_key_is_named()
+    {
+        PlatformSettings.Validate(PlatformSettings.MaintenanceMessage, J(5)).Should().Contain("must be text");
+        PlatformSettings.Validate(PlatformSettings.MaintenanceMessage, J(new string('x', 501))).Should().Contain("at most 500");
+        PlatformSettings.Validate(PlatformSettings.SignupAllowedDomains, J(new object[] { "a.test", 3 })).Should().Contain("list of text");
+        PlatformSettings.Validate(PlatformSettings.SignupAllowedDomains, J(new[] { "" })).Should().Contain("1-256 characters");
+        PlatformSettings.Validate(PlatformSettings.AiProviderKinds, J(new[] { "nope" })).Should().Contain("not one of");
+        PlatformSettings.Validate("no.such", J(1)).Should().Contain("no setting");
+        PlatformSettings.Exists(PlatformSettings.SignupMode).Should().BeTrue();
+
+        var get = () => PlatformSettings.Get("no.such");
+        get.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void A_workspaces_stored_features_keep_only_what_is_still_valid()
+    {
+        Dcms.Shared.Data.Tenancy.TenantFeatures.Exists(Dcms.Shared.Data.Tenancy.TenantFeatures.CustomDomains).Should().BeTrue();
+        Dcms.Shared.Data.Tenancy.TenantFeatures.Validate("no.such", J(true)).Should().Contain("no feature");
+
+        Dcms.Shared.Data.Tenancy.TenantFeatures.Parse(null).Should().BeEmpty();
+        Dcms.Shared.Data.Tenancy.TenantFeatures.Parse("[]").Should().BeEmpty("not an object");
+        Dcms.Shared.Data.Tenancy.TenantFeatures.Parse("{broken").Should().BeEmpty("not JSON at all");
+        var parsed = Dcms.Shared.Data.Tenancy.TenantFeatures.Parse("""{"domains.custom": false, "ai.platformKey": "yes", "gone": true}""");
+        parsed.Should().ContainSingle().Which.Key.Should().Be("domains.custom");
+    }
 }

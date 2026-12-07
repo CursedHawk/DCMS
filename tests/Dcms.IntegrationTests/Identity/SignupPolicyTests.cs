@@ -144,4 +144,32 @@ public sealed class SignupGateTests
     [InlineData("closed", "", "a@x.test", true, SignupRefusal.Closed)]
     public void The_gate_decides_by_mode_domain_and_invitation(string mode, string domains, string email, bool invited, SignupRefusal expected) =>
         SignupGate.Decide(mode, domains.Length == 0 ? [] : domains.Split(','), email, invited).Should().Be(expected);
+
+    private static Dcms.Shared.Data.Platform.PlatformSettingsSnapshot Settings(params (string Key, string Json)[] rows)
+    {
+        var s = new Dcms.Shared.Data.Platform.PlatformSettingsSnapshot();
+        s.Replace(rows);
+        return s;
+    }
+
+    [Fact]
+    public void The_notice_says_why_and_invite_mode_needs_a_confirmed_address()
+    {
+        var open = Settings();
+        SignupGate.Notice(open).Should().BeNull();
+        SignupGate.Closed(open).Should().BeFalse();
+        SignupGate.Message(SignupRefusal.None, open).Should().BeEmpty();
+
+        var closed = Settings((Dcms.Shared.Data.Platform.PlatformSettings.SignupMode, "\"closed\""));
+        SignupGate.Closed(closed).Should().BeTrue();
+        SignupGate.Notice(closed).Should().Contain("closed");
+
+        var invite = Settings((Dcms.Shared.Data.Platform.PlatformSettings.SignupMode, "\"invite\""));
+        SignupGate.Notice(invite).Should().Contain("invitation");
+        SignupGate.ConfirmationRequired(invite).Should().BeTrue();
+
+        var domains = Settings((Dcms.Shared.Data.Platform.PlatformSettings.SignupAllowedDomains, """["corp.test"]"""));
+        SignupGate.Notice(domains).Should().Contain("corp.test");
+        SignupGate.ConfirmationRequired(domains).Should().BeFalse();
+    }
 }

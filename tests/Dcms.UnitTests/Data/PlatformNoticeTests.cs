@@ -2,7 +2,9 @@ using System.Security.Claims;
 using Dcms.Edge;
 using Dcms.Edge.Protection;
 using Dcms.Shared.Data.Platform;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.UnitTests.Data;
 
@@ -64,5 +66,38 @@ public sealed class PlatformNoticeTests
 
         Maintenance.Refuses(http, Settings((PlatformSettings.MaintenanceEnabled, "true")), new EdgeOptions()).Should().Be(refused);
         Maintenance.Refuses(http, Settings(), new EdgeOptions()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_middleware_answers_a_refused_change_with_503_and_the_platforms_message()
+    {
+        var settings = Settings((PlatformSettings.MaintenanceEnabled, "true"), (PlatformSettings.MaintenanceMessage, "\"Back at noon.\""));
+        var services = new ServiceCollection()
+            .AddSingleton<IPlatformSettings>(settings)
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new EdgeOptions()))
+            .BuildServiceProvider();
+        var app = new ApplicationBuilder(services);
+        app.UseMaintenanceMode();
+        app.Run(http => { http.Response.StatusCode = StatusCodes.Status204NoContent; return Task.CompletedTask; });
+        var pipeline = app.Build();
+
+        async Task<HttpContext> Send(string method)
+        {
+            var http = new DefaultHttpContext { RequestServices = services };
+            http.Request.Method = method;
+            http.Request.Host = new HostString("admin.highgeek.eu");
+            http.Request.Path = "/api/admin/sites";
+            http.Response.Body = new MemoryStream();
+            await pipeline(http);
+            return http;
+        }
+
+        var refused = await Send("POST");
+        refused.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        refused.Response.Headers.RetryAfter.ToString().Should().Be("300");
+        refused.Response.Body.Position = 0;
+        (await new StreamReader(refused.Response.Body).ReadToEndAsync(TestContext.Current.CancellationToken)).Should().Contain("Back at noon.").And.Contain("\"maintenance\":true");
+
+        (await Send("GET")).Response.StatusCode.Should().Be(StatusCodes.Status204NoContent);
     }
 }

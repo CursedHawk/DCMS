@@ -80,6 +80,29 @@ public sealed class SessionRevocationTests : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task Support_can_sign_an_account_out_everywhere_and_refuses_a_reset_without_a_password()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (userId, stampBefore) = await CreateUserWithLiveSessionAsync(password: null, ct);
+
+        (await SupportAsync($"/api/identity/users/{userId}/sign-out", ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertSessionEndedAsync(userId, stampBefore, ct);
+
+        (await SupportAsync($"/api/identity/users/{userId}/password-reset", ct)).StatusCode
+            .Should().Be(HttpStatusCode.Conflict, "the account has no password to reset");
+        (await SupportAsync($"/api/identity/users/{Guid.NewGuid()}/password-reset", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await SupportAsync($"/api/identity/users/{Guid.NewGuid()}/sign-out", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private Task<HttpResponseMessage> SupportAsync(string path, CancellationToken ct)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, path);
+        req.Headers.Add("X-Test-Sub", Guid.NewGuid().ToString());
+        req.Headers.Add("X-Test-Roles", GlobalRoles.SuperAdmin);
+        return _factory.CreateClient().SendAsync(req, ct);
+    }
+
+    [DockerFact]
     public async Task Changing_the_password_revokes_tokens_minted_under_the_old_one()
     {
         var ct = TestContext.Current.CancellationToken;
