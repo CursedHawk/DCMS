@@ -42,6 +42,7 @@ export function RunsScreen({ instance }: PluginScreenProps) {
               <Button variant="outline" size="sm" onClick={() => openInEditor(run.data!.run.function)}>{t('runs.openInEditor')}</Button>
             ) : null}
           </div>
+          {run.data.run.runBy ? <p className="text-xs text-muted-foreground">{t('runs.runBy', { who: run.data.run.runBy })}</p> : null}
           {run.data.run.error ? <p className="text-sm text-destructive">{run.data.run.error}</p> : null}
           <Block title={t('runs.input')} value={run.data.input} />
           <Block title={t('runs.result')} value={run.data.result} />

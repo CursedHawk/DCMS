@@ -69,7 +69,8 @@
     "logs": "Log",
     "noLogs": "Nic nezalogováno.",
     "meta": "Pokus {{attempts}} · {{calls}} volání hostitele · hloubka {{depth}}",
-    "openInEditor": "Otevřít v editoru"
+    "openInEditor": "Otevřít v editoru",
+    "runBy": "Spustil {{who}}"
   },
   "keys": {
     "hint": "Externí volající posílají klíč v hlavičce X-Api-Key funkcím, jejichž přístup zahrnuje API klíče.",
@@ -106,8 +107,8 @@
     "text": "Text ve vstupu, výsledku, chybě nebo logu",
     "status": "Stav",
     "anyStatus": "Jakýkoli stav",
-    "trigger": "Spuštěno",
-    "anyTrigger": "Spuštěno čímkoli",
+    "trigger": "Spouštěč",
+    "anyTrigger": "Jakýkoli spouštěč",
     "from": "Od",
     "to": "Do",
     "deployment": "Nasazení (0 = koncept)",
@@ -139,10 +140,14 @@
     "columns": {
       "function": "Funkce",
       "status": "Stav",
-      "trigger": "Spuštěno",
+      "trigger": "Spouštěč",
       "deployment": "Nasazení",
       "duration": "Trvání",
-      "when": "Začátek"
-    }
+      "when": "Začátek",
+      "runBy": "Spustil"
+    },
+    "runBy": "Spustil (e-mail nebo klíč)",
+    "anonymous": "Anonymně",
+    "automatic": "Automaticky"
   }
 }

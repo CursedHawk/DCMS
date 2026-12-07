@@ -257,6 +257,13 @@ namespace Dcms.Shared.Data.Migrations.Functions
                     b.Property<string>("Result")
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("RunBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("RunById")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 

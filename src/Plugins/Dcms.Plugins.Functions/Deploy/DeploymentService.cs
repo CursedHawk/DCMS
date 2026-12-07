@@ -8,10 +8,12 @@ using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.PluginSdk.Abstractions.Platform;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.Rls;
+using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Security.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.Plugins.Functions.Deploy;
 
@@ -21,7 +23,7 @@ public sealed record DeploymentSummary(
 
 public sealed record RunSummary(
     Guid Id, string Function, int Deployment, string Trigger, string Status, int Attempts, string? Error,
-    long DurationMs, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt);
+    long DurationMs, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt, string? RunBy = null);
 
 public sealed record RunDetail(RunSummary Run, JsonElement? Input, JsonElement? Trigger, JsonElement? Result, string? Logs, int Calls, Guid CorrelationId, int Depth,
     JsonElement? Trace = null);
@@ -37,9 +39,10 @@ public sealed record RunPage(IReadOnlyList<RunSummary> Items, int Page, bool Mor
 /// <param name="To">Started before.</param>
 /// <param name="Deployment">The deployment's number; 0 is the editor's draft.</param>
 /// <param name="MinMs">Took at least this long.</param>
+/// <param name="RunBy">Part of who ran it: a member's email or name, or an API key's name.</param>
 public sealed record RunFilter(
     string? Function = null, string? Search = null, string? Text = null, string? Status = null, string? Trigger = null,
-    DateTimeOffset? From = null, DateTimeOffset? To = null, int? Deployment = null, long? MinMs = null);
+    DateTimeOffset? From = null, DateTimeOffset? To = null, int? Deployment = null, long? MinMs = null, string? RunBy = null);
 
 /// <summary>
 /// What a test or manual run tells the function started it (workbench W2): a row event, a
@@ -236,9 +239,18 @@ public sealed partial class DeploymentService(
             simulate?.Request, simulate?.User, simulatedTrigger: simulate?.Trigger);
         using (Scope())
         {
-            await runs.RecordAsync(target, "manual", input, outcome, ct, Started(simulate));
+            await runs.RecordAsync(target, "manual", input, outcome, ct, Started(simulate), RunByMember());
         }
         return outcome;
+    }
+
+    /// <summary>The member running it from the editor (or the CLI, or the assistant on their behalf).</summary>
+    private RunStarter? RunByMember()
+    {
+        var actor = http.HttpContext?.RequestServices.GetService<ICurrentActor>();
+        var id = actor?.Id ?? context.Actor.Id;
+        var display = actor?.Display ?? actor?.Key ?? context.Actor.Key ?? id?.ToString();
+        return display is null ? null : new RunStarter(id, display);
     }
 
     /// <summary>What a run from the editor said started it, kept so a replay says the same.</summary>
@@ -276,6 +288,11 @@ public sealed partial class DeploymentService(
         if (filter.To is { } to) query = query.Where(r => r.CreatedAt < to);
         if (filter.Deployment is { } number) query = query.Where(r => r.DeploymentNumber == number);
         if (filter.MinMs is { } ms) query = query.Where(r => r.DurationMs >= ms);
+        if (!string.IsNullOrWhiteSpace(filter.RunBy))
+        {
+            var who = Like(filter.RunBy);
+            query = query.Where(r => r.RunBy != null && EF.Functions.ILike(r.RunBy, who));
+        }
         var rows = await query.OrderByDescending(r => r.CreatedAt).Skip((page - 1) * size).Take(size + 1).ToListAsync(ct);
         return new RunPage(rows.Take(size).Select(RunSummaryOf).ToList(), page, rows.Count > size);
     }
@@ -300,7 +317,7 @@ public sealed partial class DeploymentService(
     private static partial System.Text.RegularExpressions.Regex FileParts();
 
     private static RunSummary RunSummaryOf(FunctionRun r) => new(
-        r.Id, r.Function, r.DeploymentNumber, r.TriggerKind, r.Status.ToString(), r.Attempts, r.Error, r.DurationMs, r.CreatedAt, r.FinishedAt);
+        r.Id, r.Function, r.DeploymentNumber, r.TriggerKind, r.Status.ToString(), r.Attempts, r.Error, r.DurationMs, r.CreatedAt, r.FinishedAt, r.RunBy);
 
     private static JsonElement? Json(string? json) => json is null ? null : JsonDocument.Parse(json).RootElement.Clone();
 
@@ -359,7 +376,7 @@ public sealed partial class DeploymentService(
         // Kept with the history as an editor's test of the draft: deployment 0, trigger "test".
         using (Scope())
         {
-            await runs.RecordAsync(target, "test", input, outcome, ct, Started(simulate, test: true));
+            await runs.RecordAsync(target, "test", input, outcome, ct, Started(simulate, test: true), RunByMember());
         }
         return outcome;
     }

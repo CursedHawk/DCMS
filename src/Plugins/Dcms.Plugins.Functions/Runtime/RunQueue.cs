@@ -21,6 +21,9 @@ public sealed record RunOrigin(Guid CorrelationId, Guid? CausationId, int Depth)
 /// (instance, trigger event, function), and enforces the cascade limits flows had, recording a run
 /// it refuses as terminated so the history says why. Callers hold the run's environment scope.
 /// </summary>
+/// <summary>Who ran a run by hand or by calling it: a member (by id, shown as their email or name then) or an API key.</summary>
+public sealed record RunStarter(Guid? Id, string Display);
+
 public sealed class RunQueue(FunctionsDbContext db)
 {
     /// <summary>How many runs deep one original action may cascade.</summary>
@@ -72,7 +75,8 @@ public sealed class RunQueue(FunctionsDbContext db)
     }
 
     /// <summary>Records a run that ran at once (manual, job, HTTP), for the history.</summary>
-    public async Task RecordAsync(RunTarget target, string kind, JsonNode? input, RunOutcome outcome, CancellationToken ct, JsonNode? detail = null)
+    public async Task RecordAsync(RunTarget target, string kind, JsonNode? input, RunOutcome outcome, CancellationToken ct, JsonNode? detail = null,
+        RunStarter? by = null)
     {
         var now = DateTimeOffset.UtcNow;
         db.Runs.Add(Finish(new FunctionRun
@@ -88,6 +92,8 @@ public sealed class RunQueue(FunctionsDbContext db)
             TriggerEventId = Guid.CreateVersion7(),
             Input = Cap(input?.ToJsonString()),
             TriggerDetail = detail?.ToJsonString(),
+            RunById = by?.Id,
+            RunBy = by?.Display is { Length: > 256 } shown ? shown[..256] : by?.Display,
             Attempts = 1,
             CorrelationId = Guid.NewGuid(),
             CreatedAt = now.AddMilliseconds(-outcome.DurationMs),

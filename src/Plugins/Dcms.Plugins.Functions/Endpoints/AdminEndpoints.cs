@@ -88,12 +88,12 @@ internal static class AdminEndpoints
 
         // The run history: inputs, results and logs are the tenant's data, so the logs permission.
         endpoints.MapGet("/_functions/runs", (string? function, string? search, string? text, string? status, string? trigger,
-                DateTimeOffset? from, DateTimeOffset? to, int? deployment, long? minMs, int? page, DeploymentService deployments, CancellationToken ct) =>
+                DateTimeOffset? from, DateTimeOffset? to, int? deployment, long? minMs, string? runBy, int? page, DeploymentService deployments, CancellationToken ct) =>
                 Run(async () => Results.Ok(await deployments.RunsAsync(
-                    new RunFilter(function, search, text, status, trigger, from, to, deployment, minMs), page ?? 1, ct))))
+                    new RunFilter(function, search, text, status, trigger, from, to, deployment, minMs, runBy), page ?? 1, ct))))
             .RequirePluginPermission("logs")
             .Cli("runs", "Function runs, newest first: by function (exact) or search (part of a name or file), text in the input, result, error or log, "
-                + "status, trigger (test = the editor's draft), from/to, deployment (0 = draft) and minMs.", OpRisk.Read, externalText: true);
+                + "status, trigger (test = the editor's draft), from/to, deployment (0 = draft), minMs and runBy (part of who ran it).", OpRisk.Read, externalText: true);
 
         endpoints.MapGet("/_functions/runs/{id:guid}", (Guid id, DeploymentService deployments, CancellationToken ct) =>
                 Run(async () => await deployments.RunAsync(id, ct) is { } run

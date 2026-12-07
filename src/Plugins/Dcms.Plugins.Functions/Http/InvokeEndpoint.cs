@@ -107,10 +107,11 @@ public static class InvokeEndpoint
 
         var http = target.Function.Http;
         var caller = body.Caller;
+        string? keyName = null;
         var allowed = http.Contains("public")
                       || (caller.User is not null && http.Contains("user"))
                       || (caller.User is not null && caller.RoleGranted && http.Contains("role"))
-                      || (http.Contains("apiKey") && await ApiKeyService.VerifyAsync(db, body.InstanceId, caller.ApiKey, body.Function, ct));
+                      || (http.Contains("apiKey") && (keyName = await ApiKeyService.VerifyAsync(db, body.InstanceId, caller.ApiKey, body.Function, ct)) is not null);
         if (!allowed)
         {
             var offered = caller.User is not null || caller.ApiKey is not null;
@@ -163,7 +164,11 @@ public static class InvokeEndpoint
         }
 
         // Every call is in the history; RunWorker keeps a function's newest successful HTTP runs only.
-        await sp.GetRequiredService<RunQueue>().RecordAsync(target, "http", input, outcome, ct);
+        // Who called: the signed-in user, else the key; an anonymous call to a public function is nobody's.
+        var by = caller.User is { } who ? new RunStarter(who.Id, who.Email ?? who.Id.ToString())
+            : keyName is not null ? new RunStarter(null, $"API key: {keyName}")
+            : null;
+        await sp.GetRequiredService<RunQueue>().RecordAsync(target, "http", input, outcome, ct, by: by);
         return outcome.Succeeded
             ? Results.Ok(Answer(outcome.Result))
             : Results.Json(new { error = "The function failed." }, statusCode: StatusCodes.Status500InternalServerError);

@@ -21,6 +21,8 @@ export interface RunSummary {
   durationMs: number;
   createdAt: string;
   finishedAt?: string | null;
+  /** Who ran it: a member's email or name then, or "API key: …"; null when a trigger started it or nobody signed in. */
+  runBy?: string | null;
 }
 
 /** What the search bar holds, as typed: every part optional, all of them together. */
@@ -36,9 +38,11 @@ export interface RunFilter {
   to: string;
   deployment: string;
   minMs: string;
+  /** Part of who ran it: an email, a name or an API key's name. */
+  runBy: string;
 }
 
-export const NO_FILTER: RunFilter = { search: '', text: '', status: '', trigger: '', from: '', to: '', deployment: '', minMs: '' };
+export const NO_FILTER: RunFilter = { search: '', text: '', status: '', trigger: '', from: '', to: '', deployment: '', minMs: '', runBy: '' };
 
 export const RUN_STATUSES: RunStatus[] = ['Pending', 'Running', 'Succeeded', 'Failed', 'Terminated'];
 
@@ -66,6 +70,7 @@ export function runsQuery(filter: RunFilter, page: number, fn?: string): string 
   set('text', filter.text);
   set('status', filter.status);
   set('trigger', filter.trigger);
+  set('runBy', filter.runBy);
   for (const [name, value] of [['from', filter.from], ['to', filter.to]] as const) {
     const at = value ? new Date(value) : null;
     if (at && !Number.isNaN(at.getTime())) query.set(name, at.toISOString());
@@ -77,14 +82,14 @@ export function runsQuery(filter: RunFilter, page: number, fn?: string): string 
 
 /** How many filters besides the search box are narrowing the list. */
 export function activeFilters(filter: RunFilter): number {
-  return (['text', 'status', 'trigger', 'from', 'to', 'deployment', 'minMs'] as const).filter((k) => filter[k].trim() !== '').length;
+  return (['text', 'status', 'trigger', 'runBy', 'from', 'to', 'deployment', 'minMs'] as const).filter((k) => filter[k].trim() !== '').length;
 }
 
 export function triggerLabel(t: Translate, trigger: string): string {
   return t(`triggers.${trigger}`, { defaultValue: trigger });
 }
 
-/** The search: name or file, text anywhere in a run, status, what started it, when, deployment, how slow. */
+/** The search: name or file, text anywhere in a run, status, what started it, who ran it, when, deployment, how slow. */
 export function RunFilterBar({ value, onChange, t, children, className }: {
   value: RunFilter;
   onChange: (next: RunFilter) => void;
@@ -122,6 +127,7 @@ export function RunFilterBar({ value, onChange, t, children, className }: {
           </option>
         ))}
       </select>
+      <Input className="w-44" type="search" placeholder={t('runBy')} aria-label={t('runBy')} value={value.runBy} onChange={(e) => set({ runBy: e.target.value })} />
       <label className="flex items-center gap-1 text-xs text-muted-foreground">
         {t('from')}
         <Input className="w-48" type="datetime-local" aria-label={t('from')} value={value.from} onChange={(e) => set({ from: e.target.value })} />
@@ -147,6 +153,12 @@ export function runColumns(t: Translate, locale: string, { showFunction = true }
       id: 'trigger',
       header: t('columns.trigger'),
       cell: (r) => (r.trigger === 'test' ? <Badge tone="outline">{triggerLabel(t, 'test')}</Badge> : triggerLabel(t, r.trigger)),
+    },
+    {
+      id: 'runBy',
+      header: t('columns.runBy'),
+      cell: (r) => r.runBy ?? <span className="text-muted-foreground">{t(r.trigger === 'http' ? 'anonymous' : 'automatic')}</span>,
+      sortValue: (r) => r.runBy ?? null,
     },
     { id: 'deployment', header: t('columns.deployment'), align: 'right', cell: (r) => (r.deployment === 0 ? t('draft') : `#${r.deployment}`) },
     { id: 'duration', header: t('columns.duration'), align: 'right', cell: (r) => `${r.durationMs} ms`, sortValue: (r) => r.durationMs },

@@ -258,6 +258,14 @@ public sealed class FunctionHttpTests(ContentFlowFixture fixture, DenoBinary den
         var listed = await (await adminClient.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/fn/_functions/keys", owner, tenant), ct))
             .Content.ReadAsStringAsync(ct);
         listed.Should().Contain("Partner").And.NotContain(secret, "a key is shown once");
+        // Who ran it: the key, by its name; an anonymous call to a public function is nobody's.
+        var byKey = await (await adminClient.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/fn/_functions/runs?runBy=partner", owner, tenant), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct);
+        byKey.GetProperty("items").EnumerateArray().Select(r => (r.GetProperty("function").GetString(), r.GetProperty("runBy").GetString()))
+            .Should().Equal([("partner", "API key: Partner")]);
+        var publicRuns = await (await adminClient.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/fn/_functions/runs?function=hello", owner, tenant), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct);
+        publicRuns.GetProperty("items").EnumerateArray().Should().NotBeEmpty().And.OnlyContain(r => r.GetProperty("runBy").ValueKind == JsonValueKind.Null);
 
         var scoped = await (await adminClient.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/fn/_functions/keys", owner, tenant,
             new { name = "Hello only", functions = new[] { "hello" } }), ct)).Content.ReadFromJsonAsync<JsonElement>(ct);

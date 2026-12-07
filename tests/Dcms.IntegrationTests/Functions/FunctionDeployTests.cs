@@ -642,8 +642,13 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         var tests = await Runs("trigger=test");
         Names(tests).Should().Equal("caller", "thrower", "who-calls");
         tests.Should().OnlyContain(r => r.GetProperty("deployment").GetInt32() == 0 && r.GetProperty("trigger").GetString() == "test");
+        // Who ran each: the member, by the email they had then; and a search by part of it.
+        tests.Should().OnlyContain(r => r.GetProperty("runBy").GetString() == $"{owner:N}@dcms.test");
+        (await Runs($"runBy={owner.ToString("N")[..8].ToUpperInvariant()}")).Should().HaveCount(3);
+        (await Runs("runBy=nobody-like-this")).Should().BeEmpty();
         Names(await Runs("text=kaput")).Should().Equal("thrower");
-        Names(await Runs("text=ADA%40example")).Should().Equal("who-calls", "the text is searched in the result too, in any case");
+        // The text is searched in the result too, in any case.
+        Names(await Runs("text=ADA%40example")).Should().Equal("who-calls");
         Names(await Runs("deployment=0&status=Failed")).Should().Equal("thrower");
         Names(await Runs("search=call&trigger=test")).Should().Equal("caller", "who-calls");
         (await Runs($"from={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(5).ToString("O"))}")).Should().BeEmpty();
@@ -1283,6 +1288,7 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
     {
         var req = new HttpRequestMessage(method, url);
         req.Headers.Add("X-Test-Sub", (user == Guid.Empty ? Guid.NewGuid() : user).ToString());
+        req.Headers.Add("X-Test-Email", $"{user:N}@dcms.test");
         if (superAdmin) req.Headers.Add("X-Test-Roles", "SuperAdmin");
         // "{tenant}/{environment}" names an environment other than production.
         var parts = slug.Split('/', 2);

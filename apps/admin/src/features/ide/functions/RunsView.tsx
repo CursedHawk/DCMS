@@ -51,7 +51,7 @@ export function RunRow({ run, active, showFunction = true, onOpen }: { run: RunS
         {showFunction && <span className="truncate font-mono text-xs">{run.function}</span>}
       </span>
       <span className="text-2xs text-muted-foreground">
-        {t(`ide.runsTable.triggers.${run.trigger}`, { defaultValue: run.trigger })} · {new Date(run.createdAt).toLocaleString(i18n.language)} · {run.durationMs} ms
+        {t(`ide.runsTable.triggers.${run.trigger}`, { defaultValue: run.trigger })}{run.runBy ? ` · ${run.runBy}` : ''} · {new Date(run.createdAt).toLocaleString(i18n.language)} · {run.durationMs} ms
       </span>
     </button>
   );
@@ -74,6 +74,7 @@ export function RunDetailView({ functionsApi, id, onReplay }: { functionsApi: st
     <div className="space-y-2" data-testid="run-detail-body">
       <div className="font-mono text-xs font-medium">{run.function}</div>
       <div className="text-2xs text-muted-foreground">{t('ide.runs.meta', { deployment: run.deployment, trigger: run.trigger, attempts: run.attempts })}</div>
+      {run.runBy && <div className="text-2xs text-muted-foreground">{t('ide.runs.runBy', { who: run.runBy })}</div>}
       <Button
         size="sm"
         variant="outline"

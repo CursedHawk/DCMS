@@ -26,8 +26,8 @@ const spec = (name: string, file: string, runtime = 'node'): FunctionSpec => ({
   name, file, runtime, triggers: [], http: [], uses: { tables: {}, contracts: [], egress: [], secrets: [], emits: [] },
 });
 const specs = [spec('orders/total', 'functions/Orders/Orders.cs', 'dotnet'), spec('orders/refund', 'functions/Orders/Orders.cs', 'dotnet'), spec('hello', 'functions/hello.ts')];
-const failed = { id: 'r1', function: 'orders/refund', deployment: 3, trigger: 'http', status: 'Failed', attempts: 1, error: 'boom', durationMs: 12, createdAt: '2026-12-07T10:00:00Z' };
-const tested = { ...failed, id: 'r2', deployment: 0, trigger: 'test', status: 'Succeeded', error: null };
+const failed = { id: 'r1', function: 'orders/refund', deployment: 3, trigger: 'http', status: 'Failed', attempts: 1, error: 'boom', durationMs: 12, createdAt: '2026-12-07T10:00:00Z', runBy: 'ada@example.com' };
+const tested = { ...failed, id: 'r2', deployment: 0, trigger: 'test', status: 'Succeeded', error: null, runBy: null };
 
 function renderRun() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -83,6 +83,9 @@ describe('RunView', () => {
     // Deployment 0 and "IDE test": the draft's test, as the table shows it (the filter's option aside).
     expect((await screen.findAllByText('ide.runsTable.draft')).length).toBeGreaterThan(0);
     expect(cells('ide.runsTable.triggers.test').length).toBeGreaterThan(0);
+    // Who ran each: the member's email; a run nobody ran by hand says so.
+    expect(screen.getAllByText('ada@example.com').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('ide.runsTable.automatic').length).toBeGreaterThan(0);
 
     fireEvent.click(cells('ide.runsTable.statuses.Failed')[0]);
     expect(await screen.findByText('log line')).toBeInTheDocument();
@@ -104,13 +107,14 @@ describe('RunView', () => {
     fireEvent.change(screen.getByLabelText('ide.runsTable.text'), { target: { value: 'kaput' } });
     fireEvent.change(screen.getByLabelText('ide.runsTable.trigger'), { target: { value: 'test' } });
     fireEvent.change(screen.getByLabelText('ide.runsTable.minMs'), { target: { value: '250' } });
+    fireEvent.change(screen.getByLabelText('ide.runsTable.runBy'), { target: { value: 'ada' } });
     fireEvent.change(screen.getByLabelText('ide.runsTable.from'), { target: { value: '2026-12-01T08:00' } });
-    await waitFor(() => expect(asked().at(-1)).toBe('/api/admin/plugins/fns/runs?page=1&function=orders%2Ftotal&text=kaput&trigger=test'
+    await waitFor(() => expect(asked().at(-1)).toBe('/api/admin/plugins/fns/runs?page=1&function=orders%2Ftotal&text=kaput&trigger=test&runBy=ada'
       + `&from=${encodeURIComponent(new Date('2026-12-01T08:00').toISOString())}&minMs=250`));
 
     fireEvent.click(screen.getByLabelText('ide.run.onlySelected {"fn":"orders/total"}'));
     await waitFor(() => expect(asked().at(-1)).not.toContain('function='));
-    // Four filters narrow it, besides the search: one click clears them.
+    // Five filters narrow it, besides the search: one click clears them.
     fireEvent.click(screen.getByRole('button', { name: /ide\.runsTable\.clear/ }));
     await waitFor(() => expect(asked().at(-1)).toBe('/api/admin/plugins/fns/runs?page=1'));
   });

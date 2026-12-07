@@ -87,18 +87,21 @@ public sealed class ApiKeyService(FunctionsDbContext db, IPluginContext context,
     /// Whether <paramref name="secret"/> is a live key of the instance, in the environment in
     /// scope, that may invoke <paramref name="function"/>.
     /// </summary>
-    public static async Task<bool> VerifyAsync(FunctionsDbContext db, Guid instanceId, string? secret, string function, CancellationToken ct)
+    /// <returns>The key's name when it may call <paramref name="function"/>; null otherwise.</returns>
+    public static async Task<string?> VerifyAsync(FunctionsDbContext db, Guid instanceId, string? secret, string function, CancellationToken ct)
     {
         if (secret is not { Length: > PrefixLength and <= 200 } || !secret.StartsWith(Marker, StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
         var prefix = secret[..PrefixLength];
         var key = await db.ApiKeys.AsNoTracking()
             .FirstOrDefaultAsync(k => k.Prefix == prefix && k.InstanceId == instanceId && k.RevokedAt == null, ct);
         return key is not null
                && CryptographicOperations.FixedTimeEquals(Convert.FromHexString(key.Hash), SHA256.HashData(Encoding.UTF8.GetBytes(secret)))
-               && (key.Functions.Count == 0 || key.Functions.Contains(function));
+               && (key.Functions.Count == 0 || key.Functions.Contains(function))
+            ? key.Name
+            : null;
     }
 
     private static string Hash(string secret) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));

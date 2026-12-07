@@ -1119,7 +1119,8 @@
       "meta": "nasazení {{deployment}} · {{trigger}} · pokus {{attempts}}",
       "replay": "Přehrát na konceptu",
       "input": "Vstup",
-      "refresh": "Obnovit"
+      "refresh": "Obnovit",
+      "runBy": "Spustil {{who}}"
     },
     "editorTheme": {
       "label": "Barevný motiv editoru",
@@ -1180,8 +1181,8 @@
       "text": "Text ve vstupu, výsledku, chybě nebo logu",
       "status": "Stav",
       "anyStatus": "Jakýkoli stav",
-      "trigger": "Spuštěno",
-      "anyTrigger": "Spuštěno čímkoli",
+      "trigger": "Spouštěč",
+      "anyTrigger": "Jakýkoli spouštěč",
       "from": "Od",
       "to": "Do",
       "deployment": "Nasazení (0 = koncept)",
@@ -1213,11 +1214,15 @@
       "columns": {
         "function": "Funkce",
         "status": "Stav",
-        "trigger": "Spuštěno",
+        "trigger": "Spouštěč",
         "deployment": "Nasazení",
         "duration": "Trvání",
-        "when": "Začátek"
-      }
+        "when": "Začátek",
+        "runBy": "Spustil"
+      },
+      "runBy": "Spustil (e-mail nebo klíč)",
+      "anonymous": "Anonymně",
+      "automatic": "Automaticky"
     }
   },
   "openapi": {

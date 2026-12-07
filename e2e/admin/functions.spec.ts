@@ -123,12 +123,13 @@ test('a run opens with its input, result and log', async ({ page, api }) => {
   await expect(page.getByText('Hello, Ada!')).toBeVisible();
   await expect(page.getByText('[info] hello Ada')).toBeVisible();
 
-  // The search: text anywhere in a run, what started it (the editor's tests of the draft), how slow.
+  // The search: text anywhere in a run, what started it (the editor's tests of the draft), who ran it, how slow.
   await page.getByLabel('Text in input, result, error or log').fill('Ada');
-  await page.getByLabel('Started by', { exact: true }).selectOption('test');
+  await page.getByLabel('Trigger', { exact: true }).selectOption('test');
+  await page.getByLabel('Run by (email or key)').fill('ada');
   await page.getByLabel('Slower than (ms)').fill('50');
   await expect.poll(() => api.requestsTo('GET', '/api/admin/plugins/fn/_functions/runs').at(-1)?.query.toString())
-    .toBe('page=1&text=Ada&trigger=test&minMs=50');
+    .toBe('page=1&text=Ada&trigger=test&runBy=ada&minMs=50');
   await page.getByRole('button', { name: /Clear filters/ }).click();
   await expect.poll(() => api.requestsTo('GET', '/api/admin/plugins/fn/_functions/runs').at(-1)?.query.toString()).toBe('page=1');
 

@@ -123,9 +123,15 @@ public sealed class FunctionRun : EnvironmentEntity
     public Guid DeploymentId { get; set; }
     public int DeploymentNumber { get; set; }
 
-    /// <summary><c>row</c>, <c>relation</c>, <c>message</c>, <c>schedule</c>, <c>event</c>, <c>job</c>, <c>manual</c>, <c>http</c>.</summary>
+    /// <summary><c>row</c>, <c>relation</c>, <c>message</c>, <c>schedule</c>, <c>event</c>, <c>job</c>, <c>manual</c>, <c>http</c>, or <c>test</c> (the editor, on the draft).</summary>
     public string TriggerKind { get; set; } = string.Empty;
     public Guid TriggerEventId { get; set; }
+
+    /// <summary>The member who ran it (the editor's Run, a signed-in HTTP caller); null for a key or a trigger.</summary>
+    public Guid? RunById { get; set; }
+
+    /// <summary>Who ran it, as shown: their email or name then, or "API key …"; null when a trigger started it.</summary>
+    public string? RunBy { get; set; }
 
     /// <summary>What the function receives as input (JSON).</summary>
     [AuditIgnore]
@@ -263,6 +269,7 @@ public class FunctionsDbContext(DbContextOptions<FunctionsDbContext> options) : 
             e.Property(r => r.Trace).HasColumnType("jsonb");
             e.Property(r => r.Error).HasMaxLength(4000);
             e.Property(r => r.TraceParent).HasMaxLength(64);
+            e.Property(r => r.RunBy).HasMaxLength(256);
             e.HasIndex(r => new { r.TenantId, r.EnvironmentId, r.InstanceId, r.TriggerEventId, r.Function }).IsUnique();
             e.HasIndex(r => new { r.TenantId, r.EnvironmentId, r.InstanceId, r.CreatedAt });
             e.HasIndex(r => r.CorrelationId);

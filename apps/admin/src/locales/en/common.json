@@ -1089,7 +1089,8 @@
       "meta": "deployment {{deployment}} · {{trigger}} · attempt {{attempts}}",
       "replay": "Replay against the draft",
       "input": "Input",
-      "refresh": "Refresh"
+      "refresh": "Refresh",
+      "runBy": "Run by {{who}}"
     },
     "editorTheme": {
       "label": "Editor colour theme",
@@ -1150,8 +1151,8 @@
       "text": "Text in input, result, error or log",
       "status": "Status",
       "anyStatus": "Any status",
-      "trigger": "Started by",
-      "anyTrigger": "Started by anything",
+      "trigger": "Trigger",
+      "anyTrigger": "Any trigger",
       "from": "From",
       "to": "To",
       "deployment": "Deployment (0 = draft)",
@@ -1183,11 +1184,15 @@
       "columns": {
         "function": "Function",
         "status": "Status",
-        "trigger": "Started by",
+        "trigger": "Trigger",
         "deployment": "Deployment",
         "duration": "Took",
-        "when": "Started"
-      }
+        "when": "Started",
+        "runBy": "Run by"
+      },
+      "runBy": "Run by (email or key)",
+      "anonymous": "Anonymous",
+      "automatic": "Automatic"
     }
   },
   "openapi": {
