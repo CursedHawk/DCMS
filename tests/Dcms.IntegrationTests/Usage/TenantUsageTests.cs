@@ -167,7 +167,7 @@ public sealed class TenantUsageTests(ContentFlowFixture fixture)
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, featuresUrl, SuperAdmin, "", "SuperAdmin",
             new { overrides = new Dictionary<string, object> { ["domains.custom"] = false } }), ct))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK, "it says how many apps switched");
         var features = (await (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, featuresUrl, SuperAdmin, "", "SuperAdmin"), ct))
             .Content.ReadFromJsonAsync<JsonElement>(ct)).EnumerateArray().ToList();
         var custom = features.Single(f => f.GetProperty("key").GetString() == "domains.custom");
@@ -179,7 +179,7 @@ public sealed class TenantUsageTests(ContentFlowFixture fixture)
         denied.GetProperty("value").ValueKind.Should().Be(JsonValueKind.Null, "not set here: the platform default");
         (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Put, featuresUrl, SuperAdmin, "", "SuperAdmin",
             new { overrides = new Dictionary<string, object>() }), ct))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Limits (ADR 0042): defaults until an override; the console replaces the overrides whole.
         var limitsUrl = $"/api/admin/tenants/{tenantId}/limits";
