@@ -25,6 +25,37 @@ public class ContractResolutionTests
         new TestPlugin("stranger"),
     ]);
 
+    /// <summary>
+    /// hr-system, 2026-12-07: a deployment reads two environments in one scope; the instances one
+    /// had enabled answered the other's contract calls ("No enabled instance ... provides").
+    /// </summary>
+    [Fact]
+    public async Task Enabled_instances_are_read_for_each_environment_a_scope_enters()
+    {
+        Guid dev = Guid.NewGuid(), staging = Guid.NewGuid();
+        var store = new PerEnvironmentStore(new()
+        {
+            [dev] = [Instances.Of(Tenant, "greeter", "dev-hi")],
+            [staging] = [Instances.Of(Tenant, "greeter", "staging-hi")],
+        });
+        var factory = new PluginContextFactory(GreeterAndConsumer(), store, new ServiceCollection().BuildServiceProvider());
+        using (Dcms.Shared.Data.Rls.RlsScope.Environment(Tenant, dev))
+        {
+            (await factory.EnabledInstancesAsync(Tenant, CancellationToken.None)).Select(i => i.Slug).Should().Equal("dev-hi");
+        }
+        using (Dcms.Shared.Data.Rls.RlsScope.Environment(Tenant, staging))
+        {
+            (await factory.EnabledInstancesAsync(Tenant, CancellationToken.None)).Select(i => i.Slug).Should().Equal("staging-hi");
+        }
+    }
+
+    private sealed class PerEnvironmentStore(Dictionary<Guid, Dcms.PluginSdk.Abstractions.PluginInstanceContext[]> byEnvironment) : IPluginInstanceStore
+    {
+        public Task<IReadOnlyList<Dcms.PluginSdk.Abstractions.PluginInstanceContext>> ListEnabledAsync(Guid tenantId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Dcms.PluginSdk.Abstractions.PluginInstanceContext>>(
+                byEnvironment[Dcms.Shared.Data.Rls.RlsScope.EnvironmentFor(tenantId)!.Value]);
+    }
+
     [Fact]
     public async Task Undeclared_contract_is_refused_even_in_process()
     {

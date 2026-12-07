@@ -82,7 +82,9 @@ internal sealed class FunctionsConfigKind(
             throw new EnvironmentConfigException($"there is no Functions app '{key}' here");
         }
         using var scope = services.CreateScope();
-        var plugin = await contexts.CreateAsync(tenantId, FunctionsPlugin.PluginId, instance, PluginActor.System, ct);
+        // The new scope's factory: this deployment may have just enabled the apps the build reads.
+        var plugin = await scope.ServiceProvider.GetRequiredService<PluginContextFactory>()
+            .CreateAsync(tenantId, FunctionsPlugin.PluginId, instance, PluginActor.System, ct);
         scope.ServiceProvider.GetRequiredService<PluginContextAccessor>().Current = plugin;
         var repos = plugin.Contracts.Get<IPluginRepos>();
 

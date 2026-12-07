@@ -30,15 +30,17 @@ public interface IPluginInstanceStore
 /// </summary>
 public sealed class PluginContextFactory(PluginRegistry registry, IPluginInstanceStore store, IServiceProvider services)
 {
-    private Guid? _loadedFor;
+    private (Guid Tenant, Guid Environment)? _loadedFor;
     private IReadOnlyList<PluginInstanceContext> _enabled = [];
 
     public async Task<IReadOnlyList<PluginInstanceContext>> EnabledInstancesAsync(Guid tenantId, CancellationToken ct)
     {
-        if (_loadedFor != tenantId)
+        // Per environment too: one scope (an environment deployment) reads several.
+        var key = (tenantId, RlsScope.EnvironmentFor(tenantId) ?? tenantId);
+        if (_loadedFor != key)
         {
             _enabled = await store.ListEnabledAsync(tenantId, ct);
-            _loadedFor = tenantId;
+            _loadedFor = key;
         }
         return _enabled;
     }

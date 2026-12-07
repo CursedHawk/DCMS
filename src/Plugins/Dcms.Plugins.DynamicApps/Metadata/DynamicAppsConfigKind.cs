@@ -98,8 +98,10 @@ internal sealed class DynamicAppsConfigKind(
             throw new EnvironmentConfigException($"there is no Dynamic Apps app '{slug}' here");
         }
         var scope = services.CreateScope();
+        // The new scope's factory: this deployment may have just enabled the instances it reaches.
         scope.ServiceProvider.GetRequiredService<PluginContextAccessor>().Current =
-            await contexts.CreateAsync(tenantId, DynamicAppsPlugin.PluginId, instance, PluginActor.System, ct);
+            await scope.ServiceProvider.GetRequiredService<PluginContextFactory>()
+                .CreateAsync(tenantId, DynamicAppsPlugin.PluginId, instance, PluginActor.System, ct);
         return scope;
     }
 }
