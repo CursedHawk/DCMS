@@ -111,7 +111,7 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
     }
 
 
-    private async Task DockerOrThrowAsync(string[] argv, CancellationToken ct)
+    private static async Task DockerOrThrowAsync(string[] argv, CancellationToken ct)
     {
         var (exit, _, error) = await DockerAsync(argv, ct);
         if (exit != 0)
@@ -135,13 +135,19 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
 
 
 
+    // The image installs the CLI in /usr/local/bin; a dev box usually has it in /usr/bin.
+    private static readonly string DockerPath = File.Exists("/usr/local/bin/docker") ? "/usr/local/bin/docker" : "/usr/bin/docker";
+
+    // The CLI keeps its config under HOME: a directory only this process can write, not /tmp itself.
+    private static readonly string DockerHome = Directory.CreateTempSubdirectory("dcms-docker-").FullName;
+
     /// <summary>One `docker` CLI call with a bare environment, stdin/stdout optionally streamed.
     /// Returns the exit code, stdout when captured, and stderr.</summary>
     internal static async Task<(int Exit, string Output, string Error)> DockerAsync(string[] argv, CancellationToken ct,
         Func<Stream, CancellationToken, Task>? stdin = null, Func<Stream, CancellationToken, Task>? stdout = null,
         bool captureOutput = false)
     {
-        var startInfo = new ProcessStartInfo("docker")
+        var startInfo = new ProcessStartInfo(DockerPath)
         {
             RedirectStandardInput = stdin is not null,
             RedirectStandardOutput = true,
@@ -154,7 +160,7 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
         }
         startInfo.Environment.Clear();
         startInfo.Environment["PATH"] = "/usr/local/bin:/usr/bin:/bin";
-        startInfo.Environment["HOME"] = Path.GetTempPath();
+        startInfo.Environment["HOME"] = DockerHome;
 
         using var process = Process.Start(startInfo)!;
         try

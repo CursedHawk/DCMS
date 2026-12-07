@@ -110,7 +110,7 @@ public sealed class SandboxWarmer(IServiceProvider services, PluginHandlerRunner
                     // a bundle per function: the first one called over HTTP, else the first.
                     var function = artifacts.Functions.FirstOrDefault(f => f.Runtime == FunctionManifest.Dotnet)
                                    ?? artifacts.Functions.FirstOrDefault(f => f.Http.Count > 0)
-                                   ?? artifacts.Functions.FirstOrDefault();
+                                   ?? (artifacts.Functions.Count > 0 ? artifacts.Functions[0] : null);
                     if (function is null || RunTargets.Of(deployment, artifacts, function.Name, deployment.VouchedPermissions) is not { } target)
                     {
                         return;

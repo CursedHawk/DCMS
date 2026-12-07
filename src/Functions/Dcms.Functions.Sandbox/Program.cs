@@ -9,7 +9,6 @@ var options = new AgentOptions
     SessionHarnessPath = "/opt/dcms/session-harness.js",
     DotnetPath = "dotnet",
     WorkerPath = "/opt/dcms/worker/Dcms.Functions.Worker.dll",
-    EgressDirectory = "/tmp/egress",
     // Which sandbox this is, as sandbox-runner started it: what script-runner checks on connecting.
     SandboxKey = Environment.GetEnvironmentVariable("DCMS_SANDBOX_KEY") is { Length: > 0 } key
         ? key : throw new InvalidOperationException("DCMS_SANDBOX_KEY is not set."),

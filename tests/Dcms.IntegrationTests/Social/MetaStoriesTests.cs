@@ -160,7 +160,8 @@ public class MetaStoriesTests(ContentFlowFixture fixture)
     private async Task<Tenant> ConnectedInstanceAsync(bool showStories, CancellationToken ct)
     {
         var admin = fixture.Admin.CreateClient(
-            new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+            { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") }); // the state cookie is Secure
 
         var owner = Guid.NewGuid();
         var slug = "story-" + Guid.NewGuid().ToString("N")[..8];

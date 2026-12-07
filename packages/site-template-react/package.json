@@ -13,7 +13,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "4.1.12",
-    "dompurify": "3.4.18",
+    "dompurify": "3.5.0",
     "jsdom": "^27",
     "react": "^19",
     "react-dom": "^19",

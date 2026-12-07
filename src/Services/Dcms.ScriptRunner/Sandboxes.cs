@@ -130,5 +130,6 @@ public sealed class LocalSandboxes(IOptions<ScriptRunnerOptions> options, ILogge
         _stop.Cancel();
         foreach (var lazy in _agents.Values.Where(a => a.IsValueCreated)) lazy.Value.Agent.Dispose();
         _root.Delete(recursive: true);
+        _stop.Dispose();
     }
 }

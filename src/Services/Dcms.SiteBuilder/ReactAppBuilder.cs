@@ -414,7 +414,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
     /// process) is deliberately excluded. PATH is preserved so the package manager
     /// resolves; HOME is redirected into the (discarded) work dir.
     /// </summary>
-    private Dictionary<string, string> SandboxEnv(bool includeRegistry)
+    private static Dictionary<string, string> SandboxEnv(bool includeRegistry)
     {
         // HOME is set by the caller per execution path (/work in the sandbox, the
         // work dir for the dev direct path).

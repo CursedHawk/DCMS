@@ -31,7 +31,7 @@ public sealed class LineReader(Stream stream, int max)
             var stop = newline < 0 ? _end : newline;
             if (line.Length <= max)
             {
-                line.Write(_buffer, _start, (int)Math.Min(stop - _start, max + 1 - line.Length));
+                await line.WriteAsync(_buffer.AsMemory(_start, (int)Math.Min(stop - _start, max + 1 - line.Length)));
             }
             _start = newline < 0 ? _end : newline + 1;
             if (newline >= 0)

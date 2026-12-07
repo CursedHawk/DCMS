@@ -183,7 +183,8 @@ public class MetaSyncTests(AdminApiFixture fixture)
     private sealed record Tenant(Guid Owner, string Slug, Guid ConnectionId, Guid InstanceId);
 
     private HttpClient Client() => fixture.Factory.CreateClient(
-        new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+            { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") }); // the state cookie is Secure
 
     /// <summary>
     /// A tenant with a connected Instagram account and an installed, configured instance,

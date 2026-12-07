@@ -243,7 +243,7 @@ public interface IPlatformSettings
 /// <summary>The snapshot behind <see cref="IPlatformSettings"/>: replaced whole, read without locks.</summary>
 public sealed class PlatformSettingsSnapshot : IPlatformSettings
 {
-    private volatile IReadOnlyDictionary<string, JsonElement> _overrides = new Dictionary<string, JsonElement>();
+    private volatile Dictionary<string, JsonElement> _overrides = [];
 
     /// <summary>When the overrides were last read from the database; null until the first read.</summary>
     public DateTimeOffset? LoadedAt { get; private set; }

@@ -82,7 +82,8 @@ public static class MetaOAuthEndpoints
             {
                 HttpOnly = true,
                 SameSite = SameSiteMode.Lax,
-                Secure = http.Request.IsHttps,
+                // Always: the console is only served over https (the edge terminates TLS).
+                Secure = true,
                 Path = StateCookiePath,
                 MaxAge = StateLifetime,
             });
@@ -107,7 +108,8 @@ public static class MetaOAuthEndpoints
 
             // One attempt per started consent, whatever its outcome.
             var started = http.Request.Cookies[StateCookie];
-            http.Response.Cookies.Delete(StateCookie, new CookieOptions { Path = StateCookiePath });
+            http.Response.Cookies.Delete(StateCookie,
+                new CookieOptions { Path = StateCookiePath, HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
 
             if (!string.IsNullOrEmpty(error))
             {

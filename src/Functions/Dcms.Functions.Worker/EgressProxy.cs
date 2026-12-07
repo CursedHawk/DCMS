@@ -8,6 +8,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Dcms.Functions;
 
+namespace Dcms.Functions.Worker;
+
 /// <summary>
 /// Every <c>new HttpClient()</c> of a function or its packages, through the broker (ADR 0031). The
 /// sandbox has no network, so the only way out is the run's <c>http.fetch</c> host call; this is a
@@ -76,10 +78,17 @@ internal static class EgressProxy
 
     private static async Task AcceptAsync(TcpListener listener)
     {
-        while (true)
+        try
         {
-            var client = await listener.AcceptTcpClientAsync();
-            _ = ServeAsync(client);
+            while (true)
+            {
+                var client = await listener.AcceptTcpClientAsync();
+                _ = ServeAsync(client);
+            }
+        }
+        catch (Exception e) when (e is ObjectDisposedException or SocketException)
+        {
+            // The listener was stopped: nothing more to accept.
         }
     }
 
@@ -210,7 +219,7 @@ internal static class EgressProxy
                     return body.ToArray();
                 }
                 if (body.Length + size > MaxBodyBytes) throw new InvalidDataException("The body is too large.");
-                body.Write(await reader.ReadExactlyAsync(size));
+                await body.WriteAsync(await reader.ReadExactlyAsync(size));
                 await reader.ReadLineAsync();
             }
         }

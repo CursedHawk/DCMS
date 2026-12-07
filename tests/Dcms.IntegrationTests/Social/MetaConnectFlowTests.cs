@@ -151,7 +151,12 @@ public class MetaConnectFlowTests(AdminApiFixture fixture)
     // ---------- helpers ----------
 
     private HttpClient Client() => fixture.Factory.CreateClient(
-        new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            // https: the state cookie is Secure, and a cookie jar sends that only over https.
+            BaseAddress = new Uri("https://localhost"),
+        });
 
     private static async Task<(Guid Owner, string Slug)> ProvisionTenantAsync(HttpClient client, CancellationToken ct)
     {
