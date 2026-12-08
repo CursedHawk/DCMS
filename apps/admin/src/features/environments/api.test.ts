@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isResolved, textPaths, type ConfigChange } from './api';
+import { codeLeftBehind, isResolved, textPaths, type ConfigChange } from './api';
 
 const change = (patch: Partial<ConfigChange>): ConfigChange => ({
   id: 'dynamic-apps-data/hr/leave_types/k1', kind: 'dynamic-apps-data', key: 'hr/leave_types/k1', label: 'HR · leave_types · Sick leave',
@@ -26,5 +26,17 @@ describe('textPaths', () => {
     expect(
       textPaths({ BaseUrl: 'https://x', n: 3, tags: ['a', 2], 'a/b': { '~c': 'y' }, $secrets: { key: '${{ secrets.K }}' } }),
     ).toEqual(['/BaseUrl', '/tags/0', '/a~1b/~0c']);
+  });
+});
+
+describe('codeLeftBehind', () => {
+  const base = { kind: 'sites', key: 'k', name: 'n', id: 'i', live: 'a', built: 'a', unbuilt: false, drafts: [] as string[] };
+  it('names only code with uncommitted drafts or an unbuilt live commit', () => {
+    const left = codeLeftBehind([
+      base,
+      { ...base, key: 'drafts', drafts: ['main'] },
+      { ...base, key: 'unbuilt', unbuilt: true },
+    ]);
+    expect(left.map((s) => s.key)).toEqual(['drafts', 'unbuilt']);
   });
 });

@@ -28,6 +28,32 @@ const migration = (migrationId: string, name: string, changes: unknown[]) => ({
 test.beforeEach(({ api }) => {
   api.on('GET', '/api/admin/environments', ENVIRONMENTS);
   api.on('GET', '/api/admin/environments/pending', []);
+  api.on('GET', '/api/admin/environments/code-status', []);
+});
+
+test('deploying asks first when code is not committed or built, naming each', async ({ page, api }) => {
+  api.on('GET', '/api/admin/environments/pending', [{
+    migration: migration('m5', 'Shop code', []),
+    changes: [change('sites/shop', null, { Name: 'Shop' }, { Name: 'Shop 2' })],
+  }]);
+  api.on('GET', '/api/admin/environments/code-status', [
+    { kind: 'sites', key: 'shop', name: 'Shop', id: 's1', live: 'a', built: 'a', unbuilt: false, drafts: ['main'] },
+    { kind: 'functions', key: 'orders', name: 'Orders', id: 'b1', live: 'b', built: 'a', unbuilt: true, drafts: [] },
+    { kind: 'sites', key: 'blog', name: 'Blog', id: 's2', live: 'c', built: 'c', unbuilt: false, drafts: [] },
+  ]);
+  api.on('POST', '/api/admin/environments/pending/apply', { jobId: 'j5' });
+  await page.goto('/deployments');
+
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+  await expect(dialog.getByText('Shop: edits not committed on main')).toBeVisible();
+  await expect(dialog.getByText('Orders: its latest commit is not built yet')).toBeVisible();
+  await expect(dialog.getByText('Blog')).toHaveCount(0);
+  // It asks about the code of the environment the deployment comes from.
+  expect(api.requestsTo('GET', '/api/admin/environments/code-status').map((r) => r.query.get('of'))).toContain(DEV);
+  await dialog.getByRole('button', { name: 'Go on with the last committed code' }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/pending/apply').map((r) => r.body))
+    .toEqual([{ from: DEV, upTo: 'm5', resolutions: {} }]);
 });
 
 test('unpublished changes become a named migration', async ({ page, api }) => {

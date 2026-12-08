@@ -373,6 +373,26 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         var (prodNow, devNow) = (await Env(tenantId), await Env(devId));
         await Engine(m => m.ApplyAsync(prodNow, devNow, again, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
         (await Exported(await Env(tenantId))).Should().Contain("\"Indexable\":false");
+
+        // GC3.7: before deploying development, what of its code a deployment would leave behind --
+        // someone's IDE edits not committed -- asked from production's console about development.
+        using (var scope = host.Services.CreateScope())
+        using (RlsScope.Environment(tenantId, devId))
+        {
+            var git = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.SiteGitService>();
+            var head = await git.HeadShaAsync(shared, "main", ct);
+            var db = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>();
+            db.Drafts.Add(new Dcms.Shared.Data.Sites.SiteDraft
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, EnvironmentId = devId, SiteId = site, UserId = owner, Branch = "main",
+                BaseSha = head, DefinitionJson = """{"files":{"index.html":"<p>not committed</p>"}}""",
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        var status = await Json(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/code-status?of={devId}", owner, slug), ct), ct);
+        var marketing = status.EnumerateArray().Single(x => x.GetProperty("kind").GetString() == "sites");
+        marketing.GetProperty("id").GetGuid().Should().Be(site);
+        marketing.GetProperty("drafts").EnumerateArray().Select(x => x.GetString()).Should().Equal("main");
     }
 }
 

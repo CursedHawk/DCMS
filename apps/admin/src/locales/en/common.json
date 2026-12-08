@@ -3015,7 +3015,13 @@
     "committed": "Committed. Environments that deploy from here will see it as pending.",
     "commitMessage": "Commit message",
     "commit_one": "Commit {{count}} change",
-    "commit_other": "Commit {{count}} changes"
+    "commit_other": "Commit {{count}} changes",
+    "codeLeft": {
+      "title": "Some code is not committed or built yet",
+      "drafts": "edits not committed on {{branches}}",
+      "unbuilt": "its latest commit is not built yet",
+      "goOn": "Go on with the last committed code"
+    }
   },
   "knowledge": {
     "title": "AI knowledge",

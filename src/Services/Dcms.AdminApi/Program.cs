@@ -257,6 +257,7 @@ app.MapTenantConsoleLifecycleEndpoints();
 app.MapEnvironmentEndpoints();
 app.MapEnvironmentMigrationEndpoints();
 app.MapEnvironmentVariableEndpoints();
+app.MapCodeStatusEndpoints();
 app.MapTenantUsageEndpoints();
 app.MapConsoleDomainEndpoints();
 app.MapTenantLimitEndpoints();

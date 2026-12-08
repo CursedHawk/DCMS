@@ -37,6 +37,9 @@ import { getCurrentEnvironment } from '../../tenants';
 import {
   useApplyPending,
   useCutMigration,
+  codeLeftBehind,
+  fetchCodeStatus,
+  type CodeStatus,
   useEnvironments,
   useHistory,
   usePending,
@@ -160,10 +163,49 @@ export function DeploymentsPage() {
   );
 }
 
+/**
+ * ADR 0044 GC3.7: configuration points at committed code only. Before committing or deploying,
+ * asks whether to go on with the last committed code when someone's IDE edits are not committed
+ * or a live commit is not built yet. True to go on.
+ */
+function useCodeCheck() {
+  const { t } = useTranslation();
+  const confirm = useConfirm();
+  return async (of?: string) => {
+    let left: CodeStatus[] = [];
+    try {
+      left = codeLeftBehind(await fetchCodeStatus(of));
+    } catch {
+      return true; // the check is advice: a failure to read it never blocks the work
+    }
+    if (left.length === 0) return true;
+    return confirm({
+      title: t('deployments.codeLeft.title'),
+      description: (
+        <ul className="list-disc pl-5 text-sm">
+          {left.map((s) => (
+            <li key={`${s.kind}/${s.key}`}>
+              {s.name}:{' '}
+              {[
+                s.drafts.length > 0 ? t('deployments.codeLeft.drafts', { branches: s.drafts.join(', ') }) : null,
+                s.unbuilt ? t('deployments.codeLeft.unbuilt') : null,
+              ]
+                .filter(Boolean)
+                .join('; ')}
+            </li>
+          ))}
+        </ul>
+      ),
+      confirmLabel: t('deployments.codeLeft.goOn'),
+    });
+  };
+}
+
 function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolean }) {
   const { t } = useTranslation();
   const changes = useUnpublished(true);
   const cut = useCutMigration();
+  const checkCode = useCodeCheck();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   // The changes ticked by hand the other way from their default: configuration starts in the
@@ -207,8 +249,9 @@ function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolea
             ))}
             <form
               className="mt-2 flex flex-col gap-2"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
+                if (!(await checkCode())) return;
                 cut.mutate(
                   {
                     name: name.trim(),
@@ -250,14 +293,17 @@ function PendingFrom({ source }: { source: Environment }) {
   const { t } = useTranslation();
   const pending = usePending(source.id, true);
   const apply = useApplyPending();
+  const checkCode = useCodeCheck();
   const [resolutions, setResolutions] = useState<Resolutions>({});
   const list = pending.data ?? [];
 
-  const deploy = (upTo: string) =>
+  const deploy = async (upTo: string) => {
+    if (!(await checkCode(source.id))) return;
     apply.mutate(
       { from: source.id, upTo, resolutions },
       { onSuccess: () => toast.success(t('deployments.queued')), onError: (err) => toastApiError(err, t) },
     );
+  };
 
   return (
     <section className="flex flex-col gap-3">
@@ -267,7 +313,7 @@ function PendingFrom({ source }: { source: Environment }) {
         actions={
           list.length > 1 ? (
             <Button
-              onClick={() => deploy(list[list.length - 1].migration.migrationId)}
+              onClick={() => void deploy(list[list.length - 1].migration.migrationId)}
               disabled={apply.isPending || list.some((p) => p.changes.some((c) => !isResolved(p.migration.migrationId, c, resolutions)))}
             >
               <ArrowDownToLine className="h-4 w-4" /> {t('deployments.deployAll', { count: list.length })}
@@ -298,7 +344,7 @@ function PendingFrom({ source }: { source: Environment }) {
                 />
               ))}
               <div className="mt-2 flex flex-wrap items-center gap-3">
-                <Button onClick={() => deploy(migration.migrationId)} disabled={unresolved || apply.isPending}>
+                <Button onClick={() => void deploy(migration.migrationId)} disabled={unresolved || apply.isPending}>
                   <ArrowDownToLine className="h-4 w-4" />
                   {index === 0 ? t('deployments.deploy') : t('deployments.deployUpTo', { count: index + 1 })}
                 </Button>

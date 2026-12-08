@@ -423,3 +423,24 @@ export function textPaths(value: unknown, path = ''): string[] {
   }
   return [];
 }
+
+/** A site's or app's code before configuration is committed or deployed (ADR 0044 GC3.7). */
+export interface CodeStatus {
+  kind: string;
+  key: string;
+  name: string;
+  id: string;
+  live: string | null;
+  built: string | null;
+  /** Its live commit is not built (a site) or not deployed (an app) yet. */
+  unbuilt: boolean;
+  /** Branches someone has IDE edits on that are not committed. */
+  drafts: string[];
+}
+
+/** What of an environment's code is not committed or not built; `of` another environment of the workspace. */
+export const fetchCodeStatus = (of?: string) =>
+  api.get<CodeStatus[]>(`/admin/environments/code-status${of ? `?of=${encodeURIComponent(of)}` : ''}`);
+
+/** The sites and apps a commit or deployment would leave code behind for. */
+export const codeLeftBehind = (status: CodeStatus[]) => status.filter((s) => s.drafts.length > 0 || s.unbuilt);

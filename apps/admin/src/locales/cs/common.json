@@ -3086,7 +3086,13 @@
     "commit_one": "Commitnout {{count}} změnu",
     "commit_few": "Commitnout {{count}} změny",
     "commit_other": "Commitnout {{count}} změn",
-    "commit_many": "Commitnout {{count}} změn"
+    "commit_many": "Commitnout {{count}} změn",
+    "codeLeft": {
+      "title": "Část kódu není commitnutá nebo sestavená",
+      "drafts": "necommitnuté úpravy na {{branches}}",
+      "unbuilt": "poslední commit ještě není sestavený",
+      "goOn": "Pokračovat s posledním commitnutým kódem"
+    }
   },
   "knowledge": {
     "title": "Znalosti AI",
