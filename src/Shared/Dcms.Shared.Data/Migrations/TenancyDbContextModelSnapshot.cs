@@ -204,6 +204,10 @@ namespace Dcms.Shared.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CommitSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<Guid>("EnvironmentId")
                         .HasColumnType("uuid");
 
@@ -613,6 +617,13 @@ namespace Dcms.Shared.Data.Migrations
                         .HasMaxLength(36)
                         .HasColumnType("character varying(36)");
 
+                    b.Property<string>("ConfigRepoFullName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("ConfigRepoId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -622,6 +633,9 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<string>("FeaturesJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("Features");
+
+                    b.Property<DateTimeOffset?>("GitConfigAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Identifier")
                         .IsRequired()
@@ -658,14 +672,30 @@ namespace Dcms.Shared.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Branch")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CodeBranch")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("DeleteWhenMerged")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("ForkCommit")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<Guid?>("ForkedFrom")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("HeadCommit")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<bool>("MergesOwnChangesOnly")
                         .HasColumnType("boolean");
@@ -699,6 +729,10 @@ namespace Dcms.Shared.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Branch")
+                        .IsUnique()
+                        .HasFilter("\"Branch\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "Name")
                         .IsUnique();

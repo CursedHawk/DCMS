@@ -48,6 +48,9 @@ public sealed class EnvironmentBaseline : EnvironmentEntity
     /// each baseline key was, so a key that changed reads as a rename, not a removal and an add.
     /// </summary>
     public string IdsJson { get; set; } = "{}";
+
+    /// <summary>The commit these items are (ADR 0044): HEAD of the environment's branch. Null before git.</summary>
+    public string? CommitSha { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

@@ -45,6 +45,20 @@ public sealed class TenantEnvironment : TenantEntity
 
     public bool IsReady => ReadyAt is not null;
 
+    /// <summary>The configuration repository's branch this environment follows (ADR 0044); its name when unset.</summary>
+    public string? Branch { get; set; }
+
+    /// <summary>The commit its configuration was last committed or deployed as: its branch's head, as this environment knows it.</summary>
+    public string? HeadCommit { get; set; }
+
+    /// <summary>A feature environment's starting commit: what "its own changes" are measured from.</summary>
+    public string? ForkCommit { get; set; }
+
+    /// <summary>The branch of each code repository this environment builds (ADR 0044): <c>release</c> in production.</summary>
+    public string? CodeBranch { get; set; }
+
+    public string BranchName => Branch ?? Name;
+
     public bool IsProduction => Id == TenantId;
 
     /// <summary>Act as this environment until disposed (<see cref="Rls.RlsScope.Environment"/>).</summary>

@@ -39,6 +39,18 @@ public sealed class Tenant : ITenantInfo
     /// <summary>The workspace's feature overrides (ADR 0043) as jsonb, <c>{ "key": value }</c>; absent keys are the platform's defaults.</summary>
     public string? FeaturesJson { get; set; }
 
+    /// <summary>The workspace's configuration repository in Forgejo (<c>org/configuration</c>, ADR 0044); null until made.</summary>
+    public string? ConfigRepoFullName { get; set; }
+
+    /// <summary>Forgejo's id for it, which a rename does not change.</summary>
+    public long? ConfigRepoId { get; set; }
+
+    /// <summary>
+    /// When the workspace moved to git-held configuration (ADR 0044). Null: deployments still work
+    /// from migrations and baselines in the database, as before.
+    /// </summary>
+    public DateTimeOffset? GitConfigAt { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

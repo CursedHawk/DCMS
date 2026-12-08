@@ -62,6 +62,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Property(t => t.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(t => t.LimitsJson).HasColumnName("Limits").HasColumnType("jsonb");
             e.Property(t => t.FeaturesJson).HasColumnName("Features").HasColumnType("jsonb");
+            e.Property(t => t.ConfigRepoFullName).HasMaxLength(200);
         });
 
         builder.Entity<Domain>(e =>
@@ -228,6 +229,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.HasKey(b => b.Id);
             e.Property(b => b.ItemsJson).HasColumnType("jsonb");
             e.Property(b => b.IdsJson).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
+            e.Property(b => b.CommitSha).HasMaxLength(64);
             e.HasIndex(b => new { b.TenantId, b.EnvironmentId }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, b => b.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, b => CurrentEnvironmentId == null || b.EnvironmentId == CurrentEnvironmentId);
@@ -258,7 +260,13 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Property(x => x.PromotesFrom).HasDefaultValueSql("'{}'::uuid[]");
             e.Ignore(x => x.IsProduction);
             e.Ignore(x => x.IsReady);
+            e.Ignore(x => x.BranchName);
             e.Property(x => x.SetupJson).HasColumnType("jsonb");
+            e.Property(x => x.Branch).HasMaxLength(200);
+            e.Property(x => x.CodeBranch).HasMaxLength(200);
+            e.Property(x => x.HeadCommit).HasMaxLength(64);
+            e.Property(x => x.ForkCommit).HasMaxLength(64);
+            e.HasIndex(x => new { x.TenantId, x.Branch }).IsUnique().HasFilter("\"Branch\" IS NOT NULL");
             e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
         });

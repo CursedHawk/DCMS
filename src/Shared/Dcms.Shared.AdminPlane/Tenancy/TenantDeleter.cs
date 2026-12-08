@@ -182,6 +182,11 @@ public sealed class TenantDeleter(
             }
         }
 
+        // Forgejo keeps an org that still owns a repository: the configuration repository (ADR 0044) goes first.
+        if (tenant.ConfigRepoFullName is { } configRepo)
+        {
+            try { await git.DeleteRepoAsync(configRepo, ct); } catch { /* best effort, as above */ }
+        }
         var orgDeleted = await git.DeleteOrgAsync(slug, ct);
 
         // The tenant's realm in identity (ADR 0022): its site users, their logins, its sign-in

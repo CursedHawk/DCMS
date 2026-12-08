@@ -245,6 +245,7 @@ public static class AdminPlaneHostingExtensions
                 client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("token", opts.Token);
         });
         builder.Services.AddScoped<Dcms.AdminApi.Sites.Git.SiteGitService>();
+        builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.ConfigRepository>();
         builder.Services.AddScoped<Dcms.AdminApi.Sites.Git.RepoAccessReconciler>();
         builder.Services.AddScoped<Dcms.AdminApi.Sites.SiteDeleter>();
         // Live deployment/commit fan-out to everyone with a site open in the IDE. Singleton because

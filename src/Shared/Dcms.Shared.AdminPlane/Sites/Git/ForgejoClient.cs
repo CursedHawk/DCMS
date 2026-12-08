@@ -85,10 +85,10 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
 
     /// <summary>Create an auto-initialised repo in the org and return it. Idempotent-ish:
     /// callers should check <see cref="RepoExistsAsync"/> first for the fast path.</summary>
-    public async Task<RepoInfo> CreateRepoAsync(string org, string repo, string defaultBranch, CancellationToken ct)
+    public async Task<RepoInfo> CreateRepoAsync(string org, string repo, string defaultBranch, CancellationToken ct, bool autoInit = true)
     {
         using var res = await http.PostAsJsonAsync($"/api/v1/orgs/{Uri.EscapeDataString(org)}/repos",
-            new CreateRepoOption(repo, Private: true, AutoInit: true, DefaultBranch: defaultBranch), Json, ct);
+            new CreateRepoOption(repo, Private: true, AutoInit: autoInit, DefaultBranch: defaultBranch), Json, ct);
         if (res.StatusCode != HttpStatusCode.Created) await ThrowFor(res, ct);
         return (await res.Content.ReadFromJsonAsync<RepoInfo>(Json, ct))!;
     }
