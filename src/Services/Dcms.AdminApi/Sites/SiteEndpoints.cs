@@ -1017,7 +1017,10 @@ public static class SiteEndpoints
         (branch, sha, message, author, actor, ct) => AnnounceCommitAsync(live, site, branch, sha, message, author, actor, ct),
         (update, ct) => live.DraftChangedAsync(site.TenantId, update, ct),
         ct => Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct),
-        site.GitReleaseBranch);
+        site.GitReleaseBranch,
+        ct => site.GitRepoFullName is { } repo
+            ? Dcms.AdminApi.Sites.Git.SharedRepoBranches.OthersAsync(services.GetRequiredService<SitesDbContext>(), repo, site.EnvironmentId, ct)
+            : Task.FromResult(new HashSet<string>()));
 
     /// <summary>The effective branch for an IDE/git request: the given branch, else the
     /// site's default branch, else <c>main</c>.</summary>

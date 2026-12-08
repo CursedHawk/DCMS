@@ -354,6 +354,10 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
             (await http.GetFromJsonAsync<JsonElement>($"/api/v1/repos/{devRepo}", ct)).GetProperty("archived").GetBoolean()
                 .Should().BeTrue("the old repository is kept, archived");
+            var protectedBranches = (await http.GetFromJsonAsync<JsonElement>($"/api/v1/repos/{shared}/branch_protections", ct))
+                .EnumerateArray().Select(p => p.GetProperty("rule_name").GetString()).ToList();
+            protectedBranches.Should().Contain(["release", "env/development"],
+                "every branch an environment builds from takes pushes from the platform only, once shared");
         }
 
         // Done once; and a deployment afterwards still finds the site's code.

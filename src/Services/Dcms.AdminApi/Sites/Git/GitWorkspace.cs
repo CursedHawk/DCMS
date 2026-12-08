@@ -23,7 +23,8 @@ public sealed record GitWorkspace(
     Func<string, string?, string?, string?, Guid?, CancellationToken, Task> Announce,
     Func<DraftUpdate, CancellationToken, Task>? AnnounceDraft = null,
     Func<CancellationToken, Task<IResult?>>? RefuseRelease = null,
-    string LiveBranch = SiteGitService.ReleaseBranch)
+    string LiveBranch = SiteGitService.ReleaseBranch,
+    Func<CancellationToken, Task<HashSet<string>>>? OtherEnvironmentBranches = null)
 {
     /// <summary>The effective branch of a request: the given one, else the workspace's default.</summary>
     public string Branch(string? branch) => string.IsNullOrWhiteSpace(branch) ? DefaultBranch : branch.Trim();
@@ -35,11 +36,17 @@ public sealed record GitWorkspace(
     public string Live(string? branch) =>
         string.IsNullOrWhiteSpace(branch) || branch.Trim() == SiteGitService.ReleaseBranch ? LiveBranch : branch.Trim();
 
-    /// <summary>Another environment's live branch: it moves only by a deployment, never from this one's IDE.</summary>
-    public IResult? RefuseOtherEnvironment(string branch) =>
-        branch != LiveBranch && (branch == SiteGitService.ReleaseBranch || branch.StartsWith("env/", StringComparison.Ordinal))
-            ? Results.Conflict(new { error = "That is another environment's code: it moves only by a deployment." })
-            : null;
+    /// <summary>
+    /// A branch another environment builds or publishes from (in a shared repository): it moves only
+    /// by a deployment there, never from this one's IDE.
+    /// </summary>
+    public async Task<IResult?> RefuseOtherEnvironmentAsync(string branch, CancellationToken ct)
+    {
+        if (branch == LiveBranch) return null;
+        var foreign = branch == SiteGitService.ReleaseBranch || branch.StartsWith("env/", StringComparison.Ordinal)
+                      || (OtherEnvironmentBranches is { } others && (await others(ct)).Contains(branch));
+        return foreign ? Results.Conflict(new { error = "That is another environment's code: it moves only by a deployment." }) : null;
+    }
 }
 
 public sealed record SaveFilesRequest(int? BaseVersion, Dictionary<string, FileWrite>? Put, DeleteEntry[]? Delete, string? ClientId, string? Origin);
@@ -296,7 +303,7 @@ public static class GitWorkspaces
         // platform commits as a git admin, past the branch's protection. Checked whichever way
         // the request names it: "creating" release reuses the branch there.
         if (target == SiteGitService.ReleaseBranch) target = ws.LiveBranch;
-        if (ws.RefuseOtherEnvironment(target) is { } other) return other;
+        if (await ws.RefuseOtherEnvironmentAsync(target, ct) is { } other) return other;
         if (target == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
         {
             return refused;
@@ -433,7 +440,7 @@ public static class GitWorkspaces
             return Results.BadRequest(new { error = "This workspace has no git repository." });
 
         var @base = ws.Live(body.Base);
-        if (ws.RefuseOtherEnvironment(@base) is { } other) return other;
+        if (await ws.RefuseOtherEnvironmentAsync(@base, ct) is { } other) return other;
         if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         // Re-assert the webhook when shipping to release (recovers a repo whose initial hook
@@ -476,7 +483,7 @@ public static class GitWorkspaces
             return Results.BadRequest(new { error = "This workspace has no git repository." });
 
         var @base = ws.Live(body.Base);
-        if (ws.RefuseOtherEnvironment(@base) is { } other) return other;
+        if (await ws.RefuseOtherEnvironmentAsync(@base, ct) is { } other) return other;
         if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         var sha = await git.ResolveMergeAsync(

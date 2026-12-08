@@ -28,45 +28,31 @@ public sealed class RepoAccessReconciler(
     IAuditRecorder audit,
     ILogger<RepoAccessReconciler> logger)
 {
-    /// <summary>Reconcile the user's access to every Mode B site repo in the tenant.</summary>
+    /// <summary>Reconcile the user's access to every site and plugin repository in the tenant.</summary>
     public async Task ReconcileUserAsync(
         Guid tenantId, Guid userId, string email, CancellationToken ct, bool isSuperAdmin = false)
     {
         if (!git.Enabled) return;
         try
         {
-            var perms = await permissions.GetPermissionsAsync(tenantId, userId, ct);
-            // A provisioned repo implies a git-backed render mode (A or B), so the
-            // repo name is the only filter needed — and it stays correct if another
-            // mode gains a repo later.
-            var repos = await sites.Sites
-                .Where(s => s.GitRepoFullName != null)
-                .Select(s => new { s.Id, s.GitRepoFullName })
-                .ToListAsync(ct);
-            // A plugin's repositories (ADR 0029: Functions), one per environment, each by the
-            // permissions its binding names, as the user holds them in that environment.
-            var bindings = await sites.RepoBindings.IgnoreTenantFilter().AsNoTracking()
-                .Where(b => b.TenantId == tenantId).ToListAsync(ct);
-            if (repos.Count == 0 && bindings.Count == 0) return;
+            List<string> repos;
+            // rls: platform -- the names of this tenant's site and plugin repositories, in every environment.
+            using (RlsScope.Platform())
+            {
+                repos = await sites.Sites.IgnoreQueryFilters().AsNoTracking()
+                    .Where(s => s.TenantId == tenantId && s.GitRepoFullName != null).Select(s => s.GitRepoFullName!)
+                    .Concat(sites.RepoBindings.IgnoreQueryFilters().AsNoTracking().Where(b => b.TenantId == tenantId).Select(b => b.RepoFullName))
+                    .Distinct().ToListAsync(ct);
+            }
+            if (repos.Count == 0) return;
 
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return; // not provisioned yet; reconcile later
 
+            var held = new Dictionary<Guid, IReadOnlySet<string>>();
             foreach (var repo in repos)
             {
-                await ApplyAsync(repo.GitRepoFullName!, repo.Id, username, perms, isSuperAdmin, ct);
-            }
-            foreach (var group in bindings.GroupBy(b => b.EnvironmentId))
-            {
-                IReadOnlySet<string> held;
-                using (RlsScope.Environment(tenantId, group.Key))
-                {
-                    held = await permissions.GetPermissionsAsync(tenantId, userId, ct);
-                }
-                foreach (var binding in group)
-                {
-                    await ApplyBindingAsync(binding, username, held, isSuperAdmin, ct);
-                }
+                await ApplyRepoAsync(tenantId, userId, repo, username, isSuperAdmin, held, ct);
             }
         }
         catch (Exception ex)
@@ -93,10 +79,9 @@ public sealed class RepoAccessReconciler(
         if (!git.Enabled || !site.RenderMode.IsGitBacked() || site.GitRepoFullName is null) return;
         try
         {
-            var perms = await permissions.GetPermissionsAsync(tenantId, userId, ct);
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return;
-            await ApplyAsync(site.GitRepoFullName, site.Id, username, perms, isSuperAdmin, ct);
+            await ApplyRepoAsync(tenantId, userId, site.GitRepoFullName, username, isSuperAdmin, [], ct);
         }
         catch (Exception ex)
         {
@@ -111,20 +96,67 @@ public sealed class RepoAccessReconciler(
         if (!git.Enabled) return;
         try
         {
-            IReadOnlySet<string> held;
-            using (RlsScope.Environment(tenantId, binding.EnvironmentId))
-            {
-                held = await permissions.GetPermissionsAsync(tenantId, userId, ct);
-            }
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return;
-            await ApplyBindingAsync(binding, username, held, isSuperAdmin, ct);
+            await ApplyRepoAsync(tenantId, userId, binding.RepoFullName, username, isSuperAdmin, [], ct);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Repo-access reconcile failed for user {UserId} on repository {Repo}.", userId, binding.RepoFullName);
         }
     }
+
+    /// <summary>
+    /// One repository: the best access the user's permissions give them in any environment that uses
+    /// it (ADR 0044: environments share one repository per site and app). Safe because every branch
+    /// an environment builds or publishes from in a shared repository takes pushes from the platform
+    /// only: write there moves nothing live. A plugin repository's release is locked before anyone gets write.
+    /// </summary>
+    private async Task ApplyRepoAsync(Guid tenantId, Guid userId, string repoFullName, string username, bool isSuperAdmin,
+        Dictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct)
+    {
+        List<(Guid Id, Guid EnvironmentId)> siteRows;
+        List<RepoBinding> bindingRows;
+        // rls: platform -- the rows of this tenant that use this one repository, in each environment.
+        using (RlsScope.Platform())
+        {
+            siteRows = (await sites.Sites.IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.TenantId == tenantId && s.GitRepoFullName == repoFullName)
+                .Select(s => new { s.Id, s.EnvironmentId }).ToListAsync(ct)).Select(s => (s.Id, s.EnvironmentId)).ToList();
+            bindingRows = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
+                .Where(b => b.TenantId == tenantId && b.RepoFullName == repoFullName).ToListAsync(ct);
+        }
+        async Task<IReadOnlySet<string>> Held(Guid environmentId)
+        {
+            if (held.TryGetValue(environmentId, out var found)) return found;
+            using (RlsScope.Environment(tenantId, environmentId))
+            {
+                return held[environmentId] = await permissions.GetPermissionsAsync(tenantId, userId, ct);
+            }
+        }
+        string? desired = null;
+        foreach (var (siteId, environmentId) in siteRows)
+        {
+            desired = Best(desired, SiteAccess(siteId, await Held(environmentId), isSuperAdmin));
+        }
+        foreach (var binding in bindingRows)
+        {
+            desired = Best(desired, AccessFor(binding, await Held(binding.EnvironmentId), isSuperAdmin));
+        }
+
+        var (org, repo) = SplitRepo(repoFullName);
+        if (desired == "write")
+        {
+            // No one's write without the lock: a push to a plugin's release builds, which only publish may cause.
+            foreach (var binding in bindingRows) await git.LockReleaseAsync(binding.RepoFullName, locked: true, ct, binding.ReleaseBranch);
+        }
+        if (desired is not null)
+            await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
+        else
+            await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
+    }
+
+    private static string? Best(string? a, string? b) => a == "write" || b == "write" ? "write" : a ?? b;
 
     /// <summary>
     /// What a user may do with a plugin repository from their own git: what its binding's
@@ -136,23 +168,6 @@ public sealed class RepoAccessReconciler(
         : null;
 
     /// <summary>
-    /// A plugin repository: write for who may edit it, read for who may read it, nothing else.
-    /// Its release branch takes pushes from the platform only (<see cref="AdminPluginRepos"/>), so
-    /// write never ships: releasing is a merge the platform makes for who may publish.
-    /// </summary>
-    private async Task ApplyBindingAsync(RepoBinding binding, string username, IReadOnlySet<string> held, bool isSuperAdmin, CancellationToken ct)
-    {
-        var (org, repo) = SplitRepo(binding.RepoFullName);
-        var desired = AccessFor(binding, held, isSuperAdmin);
-        // No one's write without the lock: a push to release builds, which only publish may cause.
-        if (desired == "write") await git.LockReleaseAsync(binding.RepoFullName, locked: true, ct, binding.ReleaseBranch);
-        if (desired is not null)
-            await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
-        else
-            await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
-    }
-
-    /// <summary>
     /// Desired Forgejo access for a user on one site repo. Site editors get push
     /// access to every Mode B repo: the permission "needed" to work on a site
     /// (<see cref="PlatformPermissions.SiteEdit"/> / <see cref="PlatformPermissions.SitePublish"/>,
@@ -161,22 +176,15 @@ public sealed class RepoAccessReconciler(
     /// write too. Explicit per-site <c>repo:{siteId}:read|write</c> grants still
     /// apply for finer-grained, non-editor access. Anything else → no collaborator.
     /// </summary>
-    private async Task ApplyAsync(
-        string repoFullName, Guid siteId, string username, IReadOnlySet<string> perms, bool isSuperAdmin, CancellationToken ct)
+    private static string? SiteAccess(Guid siteId, IReadOnlySet<string> perms, bool isSuperAdmin)
     {
-        var (org, repo) = SplitRepo(repoFullName);
         var canWrite = isSuperAdmin
             || perms.Contains(PlatformPermissions.SiteEdit)
             || perms.Contains(PlatformPermissions.SitePublish)
             || perms.Contains(PlatformPermissions.RepoWrite(siteId));
-        var desired = canWrite ? "write"
+        return canWrite ? "write"
             : perms.Contains(PlatformPermissions.RepoRead(siteId)) || perms.Contains(PlatformPermissions.CodeRead) ? "read"
             : null;
-
-        if (desired is not null)
-            await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
-        else
-            await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
     }
 
     private static (string Org, string Repo) SplitRepo(string fullName)

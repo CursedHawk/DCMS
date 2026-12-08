@@ -413,8 +413,10 @@ public static class EnvironmentEndpoints
                                      || EnvironmentPolicies.Ownership(wanted, kind, key) == EnvironmentOwnership.Managed;
                         try
                         {
-                            // A branch shared environments build from (env/…) is the platform's alone, always.
-                            await git.LockReleaseAsync(repo, locked || branch.StartsWith("env/", StringComparison.Ordinal), ct, branch);
+                            // A branch an environment builds from in a repository environments share is the
+                            // platform's alone, always: another environment's editors have write there.
+                            var shared = await Dcms.AdminApi.Sites.Git.SharedRepoBranches.IsSharedAsync(sites, repo, ct);
+                            await git.LockReleaseAsync(repo, locked || shared, ct, branch);
                         }
                         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
                         {

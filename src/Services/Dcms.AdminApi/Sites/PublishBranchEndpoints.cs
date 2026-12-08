@@ -70,12 +70,21 @@ public static partial class PublishBranchEndpoints
                 return Results.BadRequest(new { error = "That is not a branch name." });
             if (await db.PublishBranches.AnyAsync(p => p.SiteId == id && p.Branch == branch, ct))
                 return Results.Conflict(new { error = $"The branch {branch} already publishes." });
+            // ADR 0044: in a repository environments share, another environment's branch stays its own.
+            if (branch == site.GitReleaseBranch || branch.StartsWith("env/", StringComparison.Ordinal)
+                || (await Dcms.AdminApi.Sites.Git.SharedRepoBranches.OthersAsync(db, site.GitRepoFullName, site.EnvironmentId, ct)).Contains(branch))
+                return Results.Conflict(new { error = $"The branch {branch} is another environment's: it publishes there." });
             if (await git.HeadShaAsync(site.GitRepoFullName, branch, ct) is null)
                 return Results.BadRequest(new { error = $"The site's repository has no branch {branch}." });
 
             db.PublishBranches.Add(new SitePublishBranch { Id = Guid.NewGuid(), TenantId = site.TenantId, SiteId = id, Branch = branch });
             await db.SaveChangesAsync(ct);
             try { await git.EnsureWebhookAsync(site.GitRepoFullName, ct); } catch { /* best effort, as for release */ }
+            // Shared, it takes pushes from the platform only: write to the repository moves no environment's live code.
+            if (await Dcms.AdminApi.Sites.Git.SharedRepoBranches.IsSharedAsync(db, site.GitRepoFullName, ct))
+            {
+                await git.LockReleaseAsync(site.GitRepoFullName, locked: true, ct, branch);
+            }
 
             var buildId = await SiteBuilds.EnqueueBranchBuildAsync(db, cms, events, git, site, live, user.UserId, branch, ct);
             scope.Declared?.For("site", site.Id, site.Name).With("branch", branch).With("build_id", buildId);

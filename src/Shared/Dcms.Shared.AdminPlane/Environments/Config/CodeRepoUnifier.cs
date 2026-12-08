@@ -204,9 +204,18 @@ public sealed partial class CodeRepoUnifier(
             binding.RepoFullName = repo;
         }
         await sites.SaveChangesAsync(ct);
-        if (codeBranch is not null)
+        // Every branch an environment builds or publishes from takes pushes from the platform only,
+        // production's too: write to a shared repository moves nothing live anywhere.
+        var live = new List<string> { codeBranch ?? (group.IsSite
+            ? (await sites.Sites.IgnoreTenantFilter().AsNoTracking().Where(s => s.Id == row.Id).Select(s => s.GitReleaseBranch).FirstAsync(ct))
+            : (await sites.RepoBindings.IgnoreTenantFilter().AsNoTracking().Where(b => b.Id == row.Id).Select(b => b.ReleaseBranch).FirstAsync(ct))) };
+        if (group.IsSite)
         {
-            await git.LockReleaseAsync(repo, locked: true, ct, codeBranch);
+            live.AddRange(await sites.PublishBranches.IgnoreTenantFilter().AsNoTracking().Where(p => p.SiteId == row.Id).Select(p => p.Branch).ToListAsync(ct));
+        }
+        foreach (var branch in live)
+        {
+            await git.LockReleaseAsync(repo, locked: true, ct, branch);
         }
     }
 }

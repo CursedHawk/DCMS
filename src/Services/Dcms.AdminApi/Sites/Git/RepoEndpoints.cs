@@ -179,7 +179,9 @@ public static class RepoEndpoints
                     ? null
                     : Results.Forbid();
             },
-            LiveBranch: binding.ReleaseBranch);
+            LiveBranch: binding.ReleaseBranch,
+            OtherEnvironmentBranches: token => SharedRepoBranches.OthersAsync(
+                services.GetRequiredService<SitesDbContext>(), binding.RepoFullName, binding.EnvironmentId, token));
         return await handle(binding, workspace);
     }
 
