@@ -51,6 +51,9 @@ public sealed class Tenant : ITenantInfo
     /// </summary>
     public DateTimeOffset? GitConfigAt { get; set; }
 
+    /// <summary>When each site and functions app's per-environment repositories became one, shared by every environment (ADR 0044 GC3.5).</summary>
+    public DateTimeOffset? CodeReposUnifiedAt { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

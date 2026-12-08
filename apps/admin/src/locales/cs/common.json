@@ -1739,6 +1739,9 @@
       },
       "environmentGitReconcile": {
         "title": "Kontrola větví konfigurace"
+      },
+      "codeUnify": {
+        "title": "Sloučení kódu webů a aplikací do jednoho repozitáře"
       }
     },
     "stages": {

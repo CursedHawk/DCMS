@@ -157,6 +157,13 @@ public sealed partial class SiteGitService
             var head = (await RunGitAsync(work, null, ct, "rev-parse", "HEAD")).Trim();
             var tree = (await RunGitAsync(work, null, ct, "rev-parse", sha + "^{tree}")).Trim();
             if ((await RunGitAsync(work, null, ct, "rev-parse", "HEAD^{tree}")).Trim() == tree) return head;
+            // The commit itself where the branch is behind it (ADR 0044: environments sharing one
+            // repository then hold the very same commit); a new commit with its files otherwise.
+            if ((await RunGitRawAsync(work, null, ct, "merge-base", "--is-ancestor", "HEAD", sha)).ExitCode == 0)
+            {
+                await RunGitAsync(work, null, ct, "push", "--quiet", "origin", $"{sha}:refs/heads/{branch}");
+                return sha;
+            }
             var env = CommitEnv(_opts.CommitterName, _opts.CommitterEmail, _opts.CommitterName, _opts.CommitterEmail);
             var commit = (await RunGitAsync(work, env, ct, "commit-tree", tree, "-p", head, "-m", message)).Trim();
             await RunGitAsync(work, null, ct, "push", "--quiet", "origin", $"{commit}:refs/heads/{branch}");

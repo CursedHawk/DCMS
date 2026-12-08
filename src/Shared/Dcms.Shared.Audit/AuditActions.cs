@@ -43,6 +43,7 @@ public static class AuditActions
     public const string EnvironmentMigrationApplied = "environment.migration.applied";
     public const string EnvironmentMigrationRolledBack = "environment.migration.rolled_back";
     public const string EnvironmentsConverted = "environments.converted";
+    public const string CodeReposUnified = "code.repos_unified";
     public const string EnvironmentVariableSet = "environment.variable.set";
     public const string EnvironmentVariableDeleted = "environment.variable.deleted";
     public const string EnvironmentVariableBound = "environment.variable.bound";

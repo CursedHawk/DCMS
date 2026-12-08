@@ -18,6 +18,9 @@ public sealed class RepoBinding : EnvironmentEntity
 
     public string DefaultBranch { get; set; } = "main";
 
+    /// <summary>The branch this environment builds and runs from (ADR 0044): <c>release</c>, or its code branch once shared.</summary>
+    public string ReleaseBranch { get; set; } = "release";
+
     /// <summary>Full permission keys (<c>plugin:functions:read</c>).</summary>
     public string ReadPermission { get; set; } = string.Empty;
     public string EditPermission { get; set; } = string.Empty;

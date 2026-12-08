@@ -237,10 +237,10 @@ public sealed partial class SiteGitService(
     /// Whether people may push to a site's <c>release</c> themselves: not where the environment
     /// leaves the site to deployments (ADR 0026), whose code arrives only by a deployment's push.
     /// </summary>
-    public Task LockReleaseAsync(string repoFullName, bool locked, CancellationToken ct)
+    public Task LockReleaseAsync(string repoFullName, bool locked, CancellationToken ct, string branch = ReleaseBranch)
     {
         var (org, repo) = Split(repoFullName);
-        return forgejo.ProtectBranchAsync(org, repo, ReleaseBranch, locked, ct);
+        return forgejo.ProtectBranchAsync(org, repo, branch, locked, ct);
     }
 
     /// <summary>HTTP + SSH clone URLs for the IDE clone panel.</summary>
@@ -266,15 +266,15 @@ public sealed partial class SiteGitService(
     /// <summary>Ensure the release branch exists (create it off the default branch if
     /// missing). Idempotent and best-effort — used to back-fill repos provisioned
     /// before the release-branch model existed. Returns the release HEAD sha (or null).</summary>
-    public async Task<string?> EnsureReleaseBranchAsync(string repoFullName, CancellationToken ct)
+    public async Task<string?> EnsureReleaseBranchAsync(string repoFullName, CancellationToken ct, string branch = ReleaseBranch)
     {
         if (!Enabled) return null;
         var (org, repo) = Split(repoFullName);
-        var head = await forgejo.GetBranchHeadAsync(org, repo, ReleaseBranch, ct);
+        var head = await forgejo.GetBranchHeadAsync(org, repo, branch, ct);
         if (head is not null) return head;
-        try { await forgejo.CreateBranchAsync(org, repo, ReleaseBranch, DefaultBranch, ct); }
+        try { await forgejo.CreateBranchAsync(org, repo, branch, DefaultBranch, ct); }
         catch (Exception ex) { logger.LogWarning(ex, "Release-branch ensure failed for {Repo}", repoFullName); }
-        return await forgejo.GetBranchHeadAsync(org, repo, ReleaseBranch, ct);
+        return await forgejo.GetBranchHeadAsync(org, repo, branch, ct);
     }
 
     public Task<IReadOnlyList<ForgejoClient.CommitInfo>> HistoryAsync(string repoFullName, string branch, int limit, CancellationToken ct)
@@ -303,8 +303,8 @@ public sealed partial class SiteGitService(
         string repoFullName, string @base, string head, CancellationToken ct)
     {
         if (!Enabled) return new MergeOutcome(false, null, false, []);
-        if (string.Equals(@base, ReleaseBranch, StringComparison.Ordinal))
-            await EnsureReleaseBranchAsync(repoFullName, ct);
+        if (string.Equals(@base, ReleaseBranch, StringComparison.Ordinal) || @base.StartsWith("env/", StringComparison.Ordinal))
+            await EnsureReleaseBranchAsync(repoFullName, ct, @base);
 
         var result = await MergeViaGitAsync(repoFullName, @base, head, resolutions: null, null, null, ct)
             ?? new GitMergeResult(false, null, []);

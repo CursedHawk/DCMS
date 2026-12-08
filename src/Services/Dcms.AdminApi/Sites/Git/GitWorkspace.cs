@@ -22,10 +22,24 @@ public sealed record GitWorkspace(
     string DefaultBranch,
     Func<string, string?, string?, string?, Guid?, CancellationToken, Task> Announce,
     Func<DraftUpdate, CancellationToken, Task>? AnnounceDraft = null,
-    Func<CancellationToken, Task<IResult?>>? RefuseRelease = null)
+    Func<CancellationToken, Task<IResult?>>? RefuseRelease = null,
+    string LiveBranch = SiteGitService.ReleaseBranch)
 {
     /// <summary>The effective branch of a request: the given one, else the workspace's default.</summary>
     public string Branch(string? branch) => string.IsNullOrWhiteSpace(branch) ? DefaultBranch : branch.Trim();
+
+    /// <summary>
+    /// The branch a request means: <c>release</c> (or nothing) is this environment's live branch,
+    /// whatever it is named where environments share the repository (ADR 0044).
+    /// </summary>
+    public string Live(string? branch) =>
+        string.IsNullOrWhiteSpace(branch) || branch.Trim() == SiteGitService.ReleaseBranch ? LiveBranch : branch.Trim();
+
+    /// <summary>Another environment's live branch: it moves only by a deployment, never from this one's IDE.</summary>
+    public IResult? RefuseOtherEnvironment(string branch) =>
+        branch != LiveBranch && (branch == SiteGitService.ReleaseBranch || branch.StartsWith("env/", StringComparison.Ordinal))
+            ? Results.Conflict(new { error = "That is another environment's code: it moves only by a deployment." })
+            : null;
 }
 
 public sealed record SaveFilesRequest(int? BaseVersion, Dictionary<string, FileWrite>? Put, DeleteEntry[]? Delete, string? ClientId, string? Origin);
@@ -281,7 +295,9 @@ public static class GitWorkspaces
         // A release this environment leaves to deployments moves by a deployment only; the
         // platform commits as a git admin, past the branch's protection. Checked whichever way
         // the request names it: "creating" release reuses the branch there.
-        if (target == SiteGitService.ReleaseBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
+        if (target == SiteGitService.ReleaseBranch) target = ws.LiveBranch;
+        if (ws.RefuseOtherEnvironment(target) is { } other) return other;
+        if (target == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
         {
             return refused;
         }
@@ -395,7 +411,7 @@ public static class GitWorkspaces
     {
         if (ws.RepoFullName is null || !git.Enabled || string.IsNullOrWhiteSpace(head))
             return Results.Ok(new { totalCommits = 0, files = Array.Empty<object>() });
-        var b = string.IsNullOrWhiteSpace(@base) ? SiteGitService.ReleaseBranch : @base!.Trim();
+        var b = ws.Live(@base);
         var cmp = await git.CompareAsync(ws.RepoFullName, b, head.Trim(), ct);
         return Results.Ok(new
         {
@@ -416,12 +432,13 @@ public static class GitWorkspaces
         if (ws.RepoFullName is null)
             return Results.BadRequest(new { error = "This workspace has no git repository." });
 
-        var @base = string.IsNullOrWhiteSpace(body.Base) ? SiteGitService.ReleaseBranch : body.Base!.Trim();
-        if (@base == SiteGitService.ReleaseBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
+        var @base = ws.Live(body.Base);
+        if (ws.RefuseOtherEnvironment(@base) is { } other) return other;
+        if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         // Re-assert the webhook when shipping to release (recovers a repo whose initial hook
         // registration failed — otherwise the merge would never build).
-        if (@base == SiteGitService.ReleaseBranch)
+        if (@base == ws.LiveBranch)
             try { await git.EnsureWebhookAsync(ws.RepoFullName, ct); } catch { /* best effort */ }
 
         var outcome = await git.MergeAsync(ws.RepoFullName, @base, body.Head!.Trim(), ct);
@@ -458,8 +475,9 @@ public static class GitWorkspaces
         if (ws.RepoFullName is null)
             return Results.BadRequest(new { error = "This workspace has no git repository." });
 
-        var @base = string.IsNullOrWhiteSpace(body.Base) ? SiteGitService.ReleaseBranch : body.Base!.Trim();
-        if (@base == SiteGitService.ReleaseBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
+        var @base = ws.Live(body.Base);
+        if (ws.RefuseOtherEnvironment(@base) is { } other) return other;
+        if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         var sha = await git.ResolveMergeAsync(
             ws.RepoFullName, @base, body.Head!.Trim(), body.Resolutions ?? new Dictionary<string, string?>(), user.Name, user.Email, ct);

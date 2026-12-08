@@ -98,6 +98,13 @@ namespace Dcms.Shared.Data.Migrations.Sites
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("ReleaseBranch")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasDefaultValue("release");
+
                     b.Property<string>("RepoFullName")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -149,6 +156,13 @@ namespace Dcms.Shared.Data.Migrations.Sites
 
                     b.Property<DateTimeOffset?>("GitProvisionedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GitReleaseBranch")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasDefaultValue("release");
 
                     b.Property<string>("GitRepoFullName")
                         .HasMaxLength(512)

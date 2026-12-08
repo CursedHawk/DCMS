@@ -314,6 +314,32 @@ public static class EnvironmentEndpoints
           .AuditExempt("Queues a job; the job records the conversion when it is done.")
           .Cli("environments.git-convert", "Moves the workspace's configuration into its git repository, one branch per environment.", CliRisk.Dangerous, crossEnvironment: true);
 
+        // ADR 0044 GC3.5: one repository per site and Functions app, shared by every environment.
+        app.MapGet("/api/admin/environments/git/unify-code", async (
+            ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, TenancyDbContext db, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var row = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            return Results.Ok(new { unifiedAt = row.CodeReposUnifiedAt });
+        }).RequireAuthorization().PermissionExempt(ProductionGate)
+          .Cli("environments.unify-code-status", "Whether each site's and Functions app's code is already one repository shared by every environment.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPost("/api/admin/environments/git/unify-code", async (
+            ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var job = await jobs.EnqueueAsync(new JobSpec(
+                EnvironmentJobKinds.UnifyCode, tenantId, new CodeUnifyPayload(me.UserId),
+                "jobs.kinds.codeUnify.title",
+                RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 1,
+                LinkPath: "/settings/environments"), ct);
+            return Results.Accepted(value: new { jobId = job.Id });
+        }).RequireAuthorization().PermissionExempt(ProductionGate)
+          .AuditExempt("Queues a job; the job records the change when it is done.")
+          .Cli("environments.unify-code", "Makes each site's and Functions app's per-environment repositories one, shared by every environment (environments become its branches).", CliRisk.Dangerous, crossEnvironment: true);
+
         // Who owns each kind of configuration in an environment, or one item of it (ADR 0026).
         app.MapGet("/api/admin/environments/{id:guid}/policies", async (
             Guid id, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, CancellationToken ct) =>
@@ -367,7 +393,7 @@ public static class EnvironmentEndpoints
                 {
                     var repos = (await sites.Sites.IgnoreTenantFilter().AsNoTracking()
                             .Where(s => s.TenantId == target.TenantId && s.GitRepoFullName != null).ToListAsync(ct))
-                        .Select(s => (Repo: s.GitRepoFullName!, Kind: "sites", Key: s.KeyAcrossEnvironments))
+                        .Select(s => (Repo: s.GitRepoFullName!, Kind: "sites", Key: s.KeyAcrossEnvironments, Branch: s.GitReleaseBranch))
                         .ToList();
                     // A plugin's repository (ADR 0029) is deployed by the plugin's own kind (its id), keyed by instance slug.
                     var bindings = await sites.RepoBindings.IgnoreTenantFilter().AsNoTracking()
@@ -377,9 +403,9 @@ public static class EnvironmentEndpoints
                         .Where(p => p.TenantId == target.TenantId && instanceIds.Contains(p.Id))
                         .ToDictionaryAsync(p => p.Id, p => p.Slug, ct);
                     repos.AddRange(bindings.Where(b => slugs.ContainsKey(b.InstanceId))
-                        .Select(b => (Repo: b.RepoFullName, Kind: b.PluginId, Key: slugs[b.InstanceId])));
+                        .Select(b => (Repo: b.RepoFullName, Kind: b.PluginId, Key: slugs[b.InstanceId], Branch: b.ReleaseBranch)));
                     var pluginRepos = bindings.Select(b => b.RepoFullName).ToHashSet();
-                    foreach (var (repo, kind, key) in repos)
+                    foreach (var (repo, kind, key, branch) in repos)
                     {
                         // A plugin's release takes pushes from the platform only, managed or not:
                         // its editors may push their own git, and merging into release is a publish.
@@ -387,7 +413,8 @@ public static class EnvironmentEndpoints
                                      || EnvironmentPolicies.Ownership(wanted, kind, key) == EnvironmentOwnership.Managed;
                         try
                         {
-                            await git.LockReleaseAsync(repo, locked, ct);
+                            // A branch shared environments build from (env/…) is the platform's alone, always.
+                            await git.LockReleaseAsync(repo, locked || branch.StartsWith("env/", StringComparison.Ordinal), ct, branch);
                         }
                         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
                         {

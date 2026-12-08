@@ -145,7 +145,7 @@ public sealed class RepoAccessReconciler(
         var (org, repo) = SplitRepo(binding.RepoFullName);
         var desired = AccessFor(binding, held, isSuperAdmin);
         // No one's write without the lock: a push to release builds, which only publish may cause.
-        if (desired == "write") await git.LockReleaseAsync(binding.RepoFullName, locked: true, ct);
+        if (desired == "write") await git.LockReleaseAsync(binding.RepoFullName, locked: true, ct, binding.ReleaseBranch);
         if (desired is not null)
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
         else

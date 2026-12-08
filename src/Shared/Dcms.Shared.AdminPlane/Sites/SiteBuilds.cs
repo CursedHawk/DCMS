@@ -45,7 +45,7 @@ public static class SiteBuilds
         Guid? actorUserId, string? publishBranch, CancellationToken ct)
     {
         await ReapStaleBuildsAsync(db, site.Id, ct);
-        var gitBranch = publishBranch ?? Dcms.AdminApi.Sites.Git.SiteGitService.ReleaseBranch;
+        var gitBranch = publishBranch ?? site.GitReleaseBranch;
         var head = await git.HeadShaAsync(site.GitRepoFullName!, gitBranch, ct);
         var files = await git.ReadFilesAsync(site.GitRepoFullName!, gitBranch, ct);
         var build = new SiteBuild
@@ -121,7 +121,7 @@ public static class SiteBuilds
                 !await db.PublishBranches.IgnoreTenantFilter().AnyAsync(p => p.SiteId == site.Id && p.Branch == publishBranch, ct))
                 return;
 
-            var release = publishBranch ?? Dcms.AdminApi.Sites.Git.SiteGitService.ReleaseBranch;
+            var release = publishBranch ?? site.GitReleaseBranch;
             var head = await git.HeadShaAsync(site.GitRepoFullName, release, ct);
             if (string.IsNullOrEmpty(head) ||
                 string.Equals(head, builtSha, StringComparison.OrdinalIgnoreCase))

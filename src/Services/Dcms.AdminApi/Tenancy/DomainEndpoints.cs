@@ -209,15 +209,16 @@ public static class DomainEndpoints
             {
                 return Results.NotFound();
             }
-            if (body.SiteId is { } target && !await sites.Sites.AnyAsync(s => s.Id == target, ct))
+            var targetSite = body.SiteId is { } target ? await sites.Sites.FirstOrDefaultAsync(s => s.Id == target, ct) : null;
+            if (body.SiteId is not null && targetSite is null)
             {
                 return Results.BadRequest(new { error = "Unknown site." });
             }
 
             // A domain serves release (null) or one of the site's publishing branches (#277).
-            var branch = body.SiteId is null || string.IsNullOrWhiteSpace(body.Branch)
+            var branch = targetSite is null || string.IsNullOrWhiteSpace(body.Branch)
                 ? null
-                : Dcms.AdminApi.Sites.SiteEndpoints.PublishBranchKey(body.Branch.Trim());
+                : Dcms.AdminApi.Sites.SiteEndpoints.PublishBranchKey(targetSite, body.Branch.Trim());
             if (branch is not null &&
                 !await sites.PublishBranches.AnyAsync(p => p.SiteId == body.SiteId && p.Branch == branch, ct))
             {

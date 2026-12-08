@@ -43,6 +43,7 @@ public class SitesDbContext(DbContextOptions<SitesDbContext> options)
             e.Property(s => s.StaticBundleName).HasMaxLength(512);
             e.Property(s => s.GitRepoFullName).HasMaxLength(512);
             e.Property(s => s.GitDefaultBranch).HasMaxLength(256);
+            e.Property(s => s.GitReleaseBranch).HasMaxLength(256).HasDefaultValue("release");
             e.Property(s => s.EnvironmentKey).HasMaxLength(64);
             e.HasIndex(s => new { s.TenantId, s.EnvironmentKey });
             e.Ignore(s => s.KeyAcrossEnvironments);
@@ -92,6 +93,7 @@ public class SitesDbContext(DbContextOptions<SitesDbContext> options)
             e.Property(r => r.PluginId).HasMaxLength(64);
             e.Property(r => r.RepoFullName).HasMaxLength(256);
             e.Property(r => r.DefaultBranch).HasMaxLength(256);
+            e.Property(r => r.ReleaseBranch).HasMaxLength(256).HasDefaultValue("release");
             e.Property(r => r.ReadPermission).HasMaxLength(128);
             e.Property(r => r.EditPermission).HasMaxLength(128);
             e.Property(r => r.PublishPermission).HasMaxLength(128);

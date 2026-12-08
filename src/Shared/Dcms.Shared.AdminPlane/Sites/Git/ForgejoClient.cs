@@ -327,6 +327,20 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         if (created.StatusCode != HttpStatusCode.Created) await ThrowFor(created, ct);
     }
 
+    /// <summary>Archives a repository: read-only, kept, out of the way (ADR 0044: a per-environment repository once unified).</summary>
+    public async Task ArchiveRepoAsync(string owner, string repo, CancellationToken ct)
+    {
+        using var res = await http.PatchAsJsonAsync($"/api/v1/repos/{owner}/{repo}", new { archived = true }, Json, ct);
+        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
+    }
+
+    /// <summary>Renames a repository within its owner; Forgejo redirects the old address.</summary>
+    public async Task RenameRepoAsync(string owner, string repo, string newName, CancellationToken ct)
+    {
+        using var res = await http.PatchAsJsonAsync($"/api/v1/repos/{owner}/{repo}", new { name = newName }, Json, ct);
+        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
+    }
+
     // ---------- users / collaborators (repo authorization) ----------
 
     /// <summary>Resolve a Forgejo username from an exact email match, or null if no

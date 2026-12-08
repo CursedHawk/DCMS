@@ -1,0 +1,212 @@
+using System.Text.RegularExpressions;
+using Dcms.AdminApi.Sites.Git;
+using Dcms.Shared.Data;
+using Dcms.Shared.Data.Cms;
+using Dcms.Shared.Data.Rls;
+using Dcms.Shared.Data.Sites;
+using Dcms.Shared.Data.Tenancy;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace Dcms.AdminApi.Environments.Config;
+
+/// <summary>
+/// ADR 0044 GC3.5: each site's and each Functions app's per-environment repositories become one,
+/// shared by every environment. Production's repository is kept (its id, webhook and history) and
+/// renamed to a readable name; every other environment's branches are fetched into it:
+/// <list type="bullet">
+/// <item><c>release</c> → that environment's code branch (<c>env/&lt;name&gt;</c>), the platform's alone;</item>
+/// <item>its publishing branches → <c>&lt;env&gt;/&lt;branch&gt;</c>, with their domains;</item>
+/// <item>anything else → <c>import/&lt;env&gt;/&lt;branch&gt;</c>, with its IDE drafts;</item>
+/// </list>
+/// then the rows point at it and the old repositories are archived, never deleted. Each branch
+/// keeps its commits, so what every environment exports (its live commit) is unchanged. Idempotent:
+/// a branch already where it should be is left alone, and a workspace done once is done.
+/// </summary>
+public sealed partial class CodeRepoUnifier(
+    TenancyDbContext tenancy, SitesDbContext sites, CmsDbContext cms, ConfigRepository repository, ForgejoClient forgejo,
+    SiteGitService git, ILogger<CodeRepoUnifier> logger)
+{
+    private sealed record Row(TenantEnvironment Environment, Guid Id, string Repo);
+
+    /// <param name="Name">What the repository is named after: the app's slug, the site's key or, where that is its id, its name.</param>
+    private sealed record Group(bool IsSite, string Name, List<Row> Rows);
+
+    public async Task<bool> UnifyAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (!repository.Enabled) throw new InvalidOperationException("Git is not configured here (no Forgejo token).");
+        Tenant tenant;
+        List<TenantEnvironment> environments;
+        using (RlsScope.Tenant(tenantId))
+        {
+            tenant = await tenancy.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            environments = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
+        }
+        if (tenant.CodeReposUnifiedAt is not null) return false;
+
+        var groups = new List<Group>();
+        // rls: platform -- this tenant's site and plugin repositories in each of its environments, by
+        // their key across environments; nothing else is read.
+        using (RlsScope.Platform())
+        {
+            var siteRows = await sites.Sites.IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.TenantId == tenantId && s.GitRepoFullName != null).ToListAsync(ct);
+            groups.AddRange(siteRows.GroupBy(s => s.KeyAcrossEnvironments).Select(g => new Group(true,
+                Guid.TryParse(g.Key, out _) ? (g.FirstOrDefault(s => s.EnvironmentId == tenantId) ?? g.First()).Name : g.Key,
+                [.. g.Select(s => new Row(environments.First(e => e.Id == s.EnvironmentId), s.Id, s.GitRepoFullName!))])));
+            var bindings = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking().Where(b => b.TenantId == tenantId).ToListAsync(ct);
+            var ids = bindings.Select(b => b.InstanceId).ToList();
+            var slugs = await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.TenantId == tenantId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Slug, ct);
+            groups.AddRange(bindings.Where(b => slugs.ContainsKey(b.InstanceId)).GroupBy(b => (b.PluginId, Slug: slugs[b.InstanceId]))
+                .Select(g => new Group(false, g.Key.Slug,
+                    [.. g.Select(b => new Row(environments.First(e => e.Id == b.EnvironmentId), b.Id, b.RepoFullName))])));
+        }
+
+        var archive = new List<string>();
+        foreach (var group in groups)
+        {
+            archive.AddRange(await UnifyAsync(tenantId, group, ct));
+        }
+        foreach (var old in archive.Distinct())
+        {
+            try
+            {
+                await forgejo.ArchiveRepoAsync(old[..old.IndexOf('/')], old[(old.IndexOf('/') + 1)..], ct);
+            }
+            catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
+            {
+                logger.LogWarning(e, "Could not archive {Repo}; it is no longer used.", old);
+            }
+        }
+        using (RlsScope.Tenant(tenantId))
+        {
+            var row = await tenancy.Tenants.FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            row.CodeReposUnifiedAt = DateTimeOffset.UtcNow;
+            await tenancy.SaveChangesAsync(ct);
+        }
+        return true;
+    }
+
+    /// <summary>One site or app: its environments' code into production's repository. Returns the repositories it no longer uses.</summary>
+    private async Task<List<string>> UnifyAsync(Guid tenantId, Group group, CancellationToken ct)
+    {
+        var keep = group.Rows.FirstOrDefault(r => r.Environment.IsProduction) ?? group.Rows.OrderBy(r => r.Environment.Order).First();
+        var canonical = keep.Repo;
+        var others = group.Rows.Where(r => r != keep).ToList();
+        await using (var clone = repository.Open(canonical))
+        {
+            foreach (var row in others.Where(r => r.Repo != canonical))
+            {
+                var publishing = await PublishingAsync(tenantId, group, row, ct);
+                var fetched = $"fetched/{row.Environment.Name}";
+                await clone.FetchAsync(repository.UrlFor(row.Repo), fetched, ct);
+                foreach (var (name, sha) in await clone.ListRefsAsync(fetched, ct))
+                {
+                    var target = Target(row.Environment, name, publishing);
+                    var current = await clone.ResolveAsync($"refs/heads/{target}", ct);
+                    if (current == sha) continue;
+                    if (!await clone.PushAsync(target, sha, current, ct))
+                    {
+                        throw new InvalidOperationException($"{target} of {canonical} moved while its code was being brought in; run it again.");
+                    }
+                }
+            }
+        }
+
+        var readable = await RenameAsync(canonical, group, ct);
+        foreach (var row in group.Rows)
+        {
+            await RepointAsync(tenantId, group, row, readable, row == keep, ct);
+        }
+        return [.. others.Select(r => r.Repo).Where(r => r != canonical)];
+    }
+
+    private static string CodeBranch(TenantEnvironment environment) =>
+        environment.CodeBranch ?? (environment.IsProduction ? SiteGitService.ReleaseBranch : $"env/{environment.Name}");
+
+    /// <summary>Where one of another environment's branches goes in the shared repository.</summary>
+    private static string Target(TenantEnvironment environment, string branch, IReadOnlySet<string> publishing) =>
+        branch == SiteGitService.ReleaseBranch ? CodeBranch(environment)
+        : publishing.Contains(branch) ? $"{environment.Name}/{branch}"
+        : $"import/{environment.Name}/{branch}";
+
+    private async Task<IReadOnlySet<string>> PublishingAsync(Guid tenantId, Group group, Row row, CancellationToken ct)
+    {
+        if (!group.IsSite) return new HashSet<string>();
+        using var rls = RlsScope.Environment(tenantId, row.Environment.Id);
+        return (await sites.PublishBranches.IgnoreTenantFilter().AsNoTracking()
+            .Where(p => p.SiteId == row.Id).Select(p => p.Branch).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The repository's readable name (GC3.2): the site's key or the app's slug, <c>-site</c> /
+    /// <c>-fn</c> after it where that is taken. Returns its full name, renamed or not.
+    /// </summary>
+    private async Task<string> RenameAsync(string canonical, Group group, CancellationToken ct)
+    {
+        var (org, name) = (canonical[..canonical.IndexOf('/')], canonical[(canonical.IndexOf('/') + 1)..]);
+        var wanted = NotAllowed().Replace(group.Name.ToLowerInvariant(), "-").Trim('-', '.');
+        if (wanted.Length == 0 || Guid.TryParse(wanted, out _)) return canonical;
+        foreach (var candidate in new[] { wanted, wanted + (group.IsSite ? "-site" : "-fn") })
+        {
+            if (candidate == name) return canonical;
+            if (candidate == ConfigRepository.RepoName || await forgejo.GetRepoAsync(org, candidate, ct) is not null) continue;
+            await forgejo.RenameRepoAsync(org, name, candidate, ct);
+            return $"{org}/{candidate}";
+        }
+        return canonical;
+    }
+
+    [GeneratedRegex("[^a-z0-9_.-]+")]
+    private static partial Regex NotAllowed();
+
+    /// <summary>One environment's row onto the shared repository, with its drafts, publishing branches and domains renamed as its branches were.</summary>
+    private async Task RepointAsync(Guid tenantId, Group group, Row row, string repo, bool kept, CancellationToken ct)
+    {
+        var environment = row.Environment;
+        var codeBranch = kept ? null : CodeBranch(environment);
+        using var rls = RlsScope.Environment(tenantId, environment.Id);
+        if (group.IsSite)
+        {
+            var site = await sites.Sites.IgnoreTenantFilter().FirstAsync(s => s.Id == row.Id, ct);
+            if (!kept && site.GitRepoFullName != repo)
+            {
+                var publishing = (await PublishingAsync(tenantId, group, row, ct));
+                foreach (var p in await sites.PublishBranches.IgnoreTenantFilter().Where(p => p.SiteId == site.Id).ToListAsync(ct))
+                {
+                    p.Branch = Target(environment, p.Branch, publishing);
+                }
+                foreach (var d in await tenancy.Domains.IgnoreTenantFilter().Where(d => d.SiteId == site.Id && d.Branch != null).ToListAsync(ct))
+                {
+                    d.Branch = Target(environment, d.Branch!, publishing);
+                }
+                await tenancy.SaveChangesAsync(ct);
+                foreach (var draft in await sites.Drafts.IgnoreTenantFilter().Where(d => d.SiteId == site.Id).ToListAsync(ct))
+                {
+                    draft.Branch = Target(environment, draft.Branch, publishing);
+                }
+                (site.GitReleaseBranch, site.GitDefaultBranch) = (codeBranch!, SiteGitService.DefaultBranch);
+            }
+            site.GitRepoFullName = repo;
+        }
+        else
+        {
+            var binding = await sites.RepoBindings.IgnoreTenantFilter().FirstAsync(b => b.Id == row.Id, ct);
+            if (!kept && binding.RepoFullName != repo)
+            {
+                foreach (var draft in await sites.Drafts.IgnoreTenantFilter().Where(d => d.SiteId == binding.Id).ToListAsync(ct))
+                {
+                    draft.Branch = Target(environment, draft.Branch, new HashSet<string>());
+                }
+                (binding.ReleaseBranch, binding.DefaultBranch) = (codeBranch!, SiteGitService.DefaultBranch);
+            }
+            binding.RepoFullName = repo;
+        }
+        await sites.SaveChangesAsync(ct);
+        if (codeBranch is not null)
+        {
+            await git.LockReleaseAsync(repo, locked: true, ct, codeBranch);
+        }
+    }
+}

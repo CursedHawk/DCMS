@@ -356,7 +356,7 @@ public static class SiteEndpoints
 
             // Back-fill the release branch on repos provisioned before it existed.
             if (site.GitRepoFullName is not null && git.Enabled)
-                await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct);
+                await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct, site.GitReleaseBranch);
 
             // Seeded from git HEAD, or the legacy DB draft while the repo isn't ready.
             return await GitWorkspaces.LoadDraftAsync(Workspace(site, live, services, tenant), branch,
@@ -398,9 +398,10 @@ public static class SiteEndpoints
             // the release head.
             if (site.RenderMode.IsGitBacked() && site.GitRepoFullName is not null && git.Enabled)
             {
-                var release = Dcms.AdminApi.Sites.Git.SiteGitService.ReleaseBranch;
+                var release = site.GitReleaseBranch;
                 var sourceBranch = ResolveBranch(branch, site);
-                await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct);
+                if (sourceBranch == Dcms.AdminApi.Sites.Git.SiteGitService.ReleaseBranch) sourceBranch = release;
+                await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct, release);
                 try { await git.EnsureWebhookAsync(site.GitRepoFullName, ct); } catch { /* best effort */ }
 
                 if (sourceBranch == release)
@@ -765,19 +766,31 @@ public static class SiteEndpoints
             var repoFull = repoEl.TryGetProperty("full_name", out var fn) ? fn.GetString() ?? "" : "";
             var afterSha = root.TryGetProperty("after", out var af) ? af.GetString() : null;
 
+            const string heads = "refs/heads/";
+            var pushed = gitRef.StartsWith(heads, StringComparison.Ordinal) ? gitRef[heads.Length..] : null;
+
             // A signed webhook with no tenant: the repository name is what says whose site this is,
             // so that one lookup is platform-wide and everything after it acts as the site's tenant.
-            // ReapStaleBuildsAsync and AnalyticsEnabledAsync, below, inherit that (ADR 0015).
+            // ReapStaleBuildsAsync and AnalyticsEnabledAsync, below, inherit that (ADR 0015). Once a
+            // workspace's environments share the repository (ADR 0044), the branch says which
+            // environment's site it is: its release branch, or one of its publishing branches.
             Site? site;
             RepoBinding? binding = null;
             using (RlsScope.Platform())
             {
-                site = await db.Sites.IgnoreTenantFilter()
-                    .FirstOrDefaultAsync(s => s.GitRepoFullName == repoFull, ct);
+                var sharing = await db.Sites.IgnoreTenantFilter().Where(s => s.GitRepoFullName == repoFull).ToListAsync(ct);
+                site = sharing.FirstOrDefault(s => s.GitReleaseBranch == pushed);
+                if (site is null && sharing.Count > 0)
+                {
+                    var ids = sharing.Select(s => s.Id).ToList();
+                    var owner = await db.PublishBranches.IgnoreQueryFilters()
+                        .Where(p => ids.Contains(p.SiteId) && p.Branch == pushed).Select(p => (Guid?)p.SiteId).FirstOrDefaultAsync(ct);
+                    site = sharing.FirstOrDefault(s => s.Id == owner) ?? sharing[0];
+                }
                 if (site is null)
                 {
-                    binding = await db.RepoBindings.IgnoreTenantFilter().AsNoTracking()
-                        .FirstOrDefaultAsync(r => r.RepoFullName == repoFull, ct);
+                    var bindings = await db.RepoBindings.IgnoreTenantFilter().AsNoTracking().Where(r => r.RepoFullName == repoFull).ToListAsync(ct);
+                    binding = bindings.FirstOrDefault(r => r.ReleaseBranch == pushed) ?? bindings.FirstOrDefault();
                 }
             }
             if (binding is not null)
@@ -790,10 +803,9 @@ public static class SiteEndpoints
 
             // Pushes to release build+deploy, and so do pushes to the site's publishing branches
             // (#277), each onto its own domains. Every other branch is work in progress.
-            const string heads = "refs/heads/";
-            if (!gitRef.StartsWith(heads, StringComparison.Ordinal)) return Results.Ok(new { ignored = "not a branch" });
-            var branch = gitRef[heads.Length..];
-            var publishBranch = PublishBranchKey(branch);
+            if (pushed is null) return Results.Ok(new { ignored = "not a branch" });
+            var branch = pushed;
+            var publishBranch = PublishBranchKey(site, branch);
             if (publishBranch is not null &&
                 !await db.PublishBranches.IgnoreTenantFilter().AnyAsync(p => p.SiteId == site.Id && p.Branch == publishBranch, ct))
             {
@@ -904,7 +916,7 @@ public static class SiteEndpoints
             if (site is null) return Results.NotFound();
             if (!site.RenderMode.IsGitBacked() || site.GitRepoFullName is null || !git.Enabled)
                 return Results.BadRequest(new { error = "This site has no git-backed release to rebuild." });
-            var publishBranch = string.IsNullOrWhiteSpace(branch) ? null : PublishBranchKey(branch.Trim());
+            var publishBranch = string.IsNullOrWhiteSpace(branch) ? null : PublishBranchKey(site, branch.Trim());
             if (publishBranch is not null && !await db.PublishBranches.AnyAsync(p => p.SiteId == id && p.Branch == publishBranch, ct))
                 return Results.BadRequest(new { error = $"The branch {publishBranch} does not publish." });
             var buildId = await SiteBuilds.EnqueueBranchBuildAsync(db, cms, events, git, site, live, user.UserId, publishBranch, ct);
@@ -958,7 +970,9 @@ public static class SiteEndpoints
         await Git.RepoEndpoints.AnnounceAsync(live, binding, branch, afterSha, PushedCommitMessage(root), PushedAuthor(root), null, ct);
 
         using var rls = RlsScope.Environment(binding.TenantId, binding.EnvironmentId);
-        var pushed = new Dcms.PluginSdk.Abstractions.Platform.RepoPushed(binding.InstanceId, binding.EnvironmentId, binding.PluginId, branch, afterSha);
+        // A plugin speaks of "release" (IPluginRepos): this environment's release branch, whatever it is named here.
+        var logical = branch == binding.ReleaseBranch ? Git.SiteGitService.ReleaseBranch : branch;
+        var pushed = new Dcms.PluginSdk.Abstractions.Platform.RepoPushed(binding.InstanceId, binding.EnvironmentId, binding.PluginId, logical, afterSha);
         var name = Dcms.PluginSdk.Abstractions.Contracts.ContractIds.EventName(typeof(Dcms.PluginSdk.Abstractions.Platform.RepoPushed));
         var message = new PluginEventPublished(
             Guid.CreateVersion7(), DateTimeOffset.UtcNow, binding.TenantId, "dcms", name,
@@ -993,8 +1007,8 @@ public static class SiteEndpoints
     /// A publishing branch's key: null for <c>release</c>, whose builds and domains are the
     /// site's own, else the branch name (#277).
     /// </summary>
-    internal static string? PublishBranchKey(string branch) =>
-        branch == Dcms.AdminApi.Sites.Git.SiteGitService.ReleaseBranch ? null : branch;
+    internal static string? PublishBranchKey(Site site, string branch) =>
+        branch == site.GitReleaseBranch ? null : branch;
 
     /// <summary>A site as an IDE workspace: drafts keyed by the site, its live-update group, and
     /// its release left to deployments where its environment says so.</summary>
@@ -1002,7 +1016,8 @@ public static class SiteEndpoints
         site.Id, site.TenantId, site.GitRepoFullName, site.GitDefaultBranch ?? Dcms.AdminApi.Sites.Git.SiteGitService.DefaultBranch,
         (branch, sha, message, author, actor, ct) => AnnounceCommitAsync(live, site, branch, sha, message, author, actor, ct),
         (update, ct) => live.DraftChangedAsync(site.TenantId, update, ct),
-        ct => Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct));
+        ct => Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct),
+        site.GitReleaseBranch);
 
     /// <summary>The effective branch for an IDE/git request: the given branch, else the
     /// site's default branch, else <c>main</c>.</summary>

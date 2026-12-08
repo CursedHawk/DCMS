@@ -1706,6 +1706,9 @@
       },
       "environmentGitReconcile": {
         "title": "Check configuration branches"
+      },
+      "codeUnify": {
+        "title": "Bring each site’s and app’s code into one repository"
       }
     },
     "stages": {

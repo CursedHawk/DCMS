@@ -100,6 +100,19 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
         }
     }
 
+    /// <summary>Every branch of <paramref name="remoteUrl"/> into this clone, as <c>refs/{prefix}/…</c>.</summary>
+    public async Task FetchAsync(string remoteUrl, string prefix, CancellationToken ct) =>
+        await git.RunAsync(await DirAsync(ct), null, ct, "fetch", "--no-tags", "--quiet", remoteUrl, $"+refs/heads/*:refs/{prefix}/*");
+
+    /// <summary>The refs under <c>refs/{prefix}/</c>, by their name below it, with their commits.</summary>
+    public async Task<Dictionary<string, string>> ListRefsAsync(string prefix, CancellationToken ct)
+    {
+        var text = await git.RunAsync(await DirAsync(ct), null, ct, "for-each-ref", "--format=%(objectname) %(refname)", $"refs/{prefix}/");
+        return text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Split(' ', 2))
+            .ToDictionary(p => p[1][($"refs/{prefix}/").Length..], p => p[0], StringComparer.Ordinal);
+    }
+
     /// <summary>The tree <paramref name="revision"/> holds, or null when there is no such revision.</summary>
     public async Task<string?> TreeAsync(string revision, CancellationToken ct)
     {

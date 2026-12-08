@@ -621,6 +621,9 @@ namespace Dcms.Shared.Data.Migrations
                         .HasMaxLength(36)
                         .HasColumnType("character varying(36)");
 
+                    b.Property<DateTimeOffset?>("CodeReposUnifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ConfigRepoFullName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");

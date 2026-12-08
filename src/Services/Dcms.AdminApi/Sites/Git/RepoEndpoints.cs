@@ -134,8 +134,10 @@ public static class RepoEndpoints
         Publish,
     }
 
+    /// <summary>A branch some environment builds from (<c>release</c>, or <c>env/…</c> in a shared repository): moving it needs publish.</summary>
     private static bool IsRelease(string? branch, bool emptyIsRelease = false) =>
-        string.IsNullOrWhiteSpace(branch) ? emptyIsRelease : branch.Trim() == SiteGitService.ReleaseBranch;
+        string.IsNullOrWhiteSpace(branch) ? emptyIsRelease
+        : branch.Trim() == SiteGitService.ReleaseBranch || branch.Trim().StartsWith("env/", StringComparison.Ordinal);
 
     /// <summary>The binding in the request's tenant and environment, if the caller holds the permission it names for <paramref name="need"/>.</summary>
     private static async Task<IResult> WithAsync(
@@ -176,7 +178,8 @@ public static class RepoEndpoints
                 return (await authz.AuthorizeAsync(http.User, null, new PermissionRequirement(binding.PublishPermission))).Succeeded
                     ? null
                     : Results.Forbid();
-            });
+            },
+            LiveBranch: binding.ReleaseBranch);
         return await handle(binding, workspace);
     }
 

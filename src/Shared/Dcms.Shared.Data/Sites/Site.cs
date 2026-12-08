@@ -85,6 +85,14 @@ public sealed class Site : EnvironmentEntity
 
     public string KeyAcrossEnvironments => EnvironmentKey ?? Id.ToString();
     public string? GitDefaultBranch { get; set; }
+
+    /// <summary>
+    /// The branch this environment's site is built and served from (ADR 0044): <c>release</c>, or,
+    /// once the workspace's environments share one repository per site, this environment's code
+    /// branch (<c>env/&lt;name&gt;</c>).
+    /// </summary>
+    public string GitReleaseBranch { get; set; } = "release";
+
     public DateTimeOffset? GitProvisionedAt { get; set; }
 
     /// <summary>

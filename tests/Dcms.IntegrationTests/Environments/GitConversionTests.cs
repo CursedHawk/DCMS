@@ -279,5 +279,96 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         staging.HeadCommit.Should().NotBeNull();
         staging.Branch.Should().Be("staging");
     }
+
+    /// <summary>
+    /// GC3.5: a site's per-environment repositories become production's, renamed readable;
+    /// development's live code is its env/development branch there, the old repository archived,
+    /// and what every environment exports -- its live commit -- does not change.
+    /// </summary>
+    [DockerFact]
+    public async Task A_sites_repositories_become_one_shared_by_every_environment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "unify-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        var prod = await Env(tenantId);
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        using (var scope = host.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(devId), prod, ct);
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { promotesFrom = new[] { devId } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        var dev = await Env(devId);
+
+        var created = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", owner, $"{slug}/development",
+            new { name = "Marketing", renderMode = "StaticPrerender" }), ct), ct)).GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{created}/git/provision", owner, $"{slug}/development"), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        var cut = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development",
+            new { name = "Marketing" }), ct), ct)).GetProperty("migrationId").GetGuid();
+        async Task<T> Engine<T>(Func<EnvironmentMigrator, Task<T>> act)
+        {
+            using var scope = host.Services.CreateScope();
+            return await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>());
+        }
+        await Engine(m => m.ApplyAsync(prod, dev, cut, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
+
+        async Task<List<Dcms.Shared.Data.Sites.Site>> Sites()
+        {
+            using var scope = host.Services.CreateScope();
+            using var rls = RlsScope.Platform();
+            return await scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>().Sites.IgnoreQueryFilters()
+                .AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync(ct);
+        }
+        async Task<string> Exported(TenantEnvironment e) =>
+            (await Engine(m => m.ExportAsync(e, ct)))["sites"].Values.Single().Value.GetRawText();
+        var before = (Dev: await Exported(dev), Prod: await Exported(prod));
+        var rows = await Sites();
+        rows.Select(x => x.GitRepoFullName).Distinct().Should().HaveCount(2, "each environment has its own repository so far");
+        var devRepo = rows.Single(x => x.EnvironmentId == devId).GitRepoFullName!;
+
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<CodeRepoUnifier>().UnifyAsync(tenantId, ct)).Should().BeTrue();
+        }
+
+        rows = await Sites();
+        var shared = rows.Select(x => x.GitRepoFullName).Distinct().Should().ContainSingle().Subject!;
+        shared.Should().EndWith("/marketing", "the repository takes the site's key as its name");
+        rows.Single(x => x.EnvironmentId == devId).GitReleaseBranch.Should().Be("env/development");
+        rows.Single(x => x.EnvironmentId == tenantId).GitReleaseBranch.Should().Be("release");
+        (await Exported(await Env(devId))).Should().Be(before.Dev, "development's live commit is the same commit, now on its branch");
+        (await Exported(await Env(tenantId))).Should().Be(before.Prod);
+        using (var scope = host.Services.CreateScope())
+        {
+            var forgejo = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>();
+            var branches = await forgejo.ListBranchesAsync(shared[..shared.IndexOf('/')], shared[(shared.IndexOf('/') + 1)..], ct);
+            branches.Select(b => b.Name).Should().Contain(["release", "main", "env/development", "import/development/main"]);
+            using var http = new HttpClient { BaseAddress = new Uri(_forgejo!.BaseUrl) };
+            http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
+            (await http.GetFromJsonAsync<JsonElement>($"/api/v1/repos/{devRepo}", ct)).GetProperty("archived").GetBoolean()
+                .Should().BeTrue("the old repository is kept, archived");
+        }
+
+        // Done once; and a deployment afterwards still finds the site's code.
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<CodeRepoUnifier>().UnifyAsync(tenantId, ct)).Should().BeFalse();
+        }
+        var site = rows.Single(x => x.EnvironmentId == devId).Id;
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/sites/{site}/search", owner, $"{slug}/development",
+            new { indexable = false, exclude = Array.Empty<string>(), include = Array.Empty<string>() }), ct)).EnsureSuccessStatusCode();
+        var again = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development",
+            new { name = "Hide it" }), ct), ct)).GetProperty("migrationId").GetGuid();
+        var (prodNow, devNow) = (await Env(tenantId), await Env(devId));
+        await Engine(m => m.ApplyAsync(prodNow, devNow, again, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
+        (await Exported(await Env(tenantId))).Should().Contain("\"Indexable\":false");
+    }
 }
 

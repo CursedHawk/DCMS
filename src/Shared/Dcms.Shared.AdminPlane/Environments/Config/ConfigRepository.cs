@@ -56,9 +56,12 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
     }
 
     /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>
-    public ConfigRepoGit Open(string fullName)
+    public ConfigRepoGit Open(string fullName) => new(new GitCli(_opts.Token), UrlFor(fullName));
+
+    /// <summary>Where the platform reaches <paramref name="fullName"/> (any repository of the git server; the token travels in a header).</summary>
+    public string UrlFor(string fullName)
     {
         var uri = new Uri(_opts.BaseUrl);
-        return new ConfigRepoGit(new GitCli(_opts.Token), $"{uri.Scheme}://{uri.Authority}/{fullName}.git");
+        return $"{uri.Scheme}://{uri.Authority}/{fullName}.git";
     }
 }

@@ -22,10 +22,14 @@ namespace Dcms.AdminApi.Environments
         public const string Apply = "environments.apply";
         public const string Rollback = "environments.rollback";
         public const string GitConvert = "environments.git-convert";
+        public const string UnifyCode = "code.unify-repos";
     }
 
     /// <summary>Moves the workspace's configuration into its configuration repository (ADR 0044 GC1.3).</summary>
     public sealed record EnvironmentGitConvertPayload(Guid? By);
+
+    /// <summary>ADR 0044 GC3.5: one repository per site and Functions app, shared by every environment.</summary>
+    public sealed record CodeUnifyPayload(Guid? By);
 
     public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false);
 

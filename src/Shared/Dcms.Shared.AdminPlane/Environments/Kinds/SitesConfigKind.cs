@@ -52,7 +52,7 @@ public sealed class SitesConfigKind(
         foreach (var site in sites)
         {
             var release = site.GitRepoFullName is { } repo && git.Enabled
-                ? await git.HeadShaAsync(repo, SiteGitService.ReleaseBranch, ct)
+                ? await git.HeadShaAsync(repo, site.GitReleaseBranch, ct)
                 : null;
             items.Add(new EnvironmentConfigItem(site.KeyAcrossEnvironments, JsonSerializer.SerializeToElement(
                 new Value(site.Name, site.RenderMode.ToString(), release, NonDefault(site.SearchSettingsJson)))) { Label = site.Name });
@@ -91,27 +91,44 @@ public sealed class SitesConfigKind(
         }
 
         if (wanted.Release is not { } sha || !git.Enabled) return;
+        var sources = await SourcesAsync(tenantId, key, ct);
+        var shared = false;
         if (site.GitRepoFullName is null)
         {
-            var slug = await tenancy.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.Identifier).FirstAsync(ct);
-            var info = await git.EnsureRepoAsync(slug, site.Id, new Dictionary<string, string>(), null, null, ct);
-            (site.GitRepoFullName, site.GitDefaultBranch, site.GitProvisionedAt) = (info.RepoFullName, info.DefaultBranch, DateTimeOffset.UtcNow);
-            await db.SaveChangesAsync(ct);
-            if (await EnvironmentPolicies.IsManagedAsync(tenancy, tenantId, site.EnvironmentId, Kind, key, ct))
+            var tenant = await tenancy.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString())
+                .Select(t => new { t.Identifier, t.CodeReposUnifiedAt }).FirstAsync(ct);
+            if (tenant.CodeReposUnifiedAt is not null && sources.Count > 0)
             {
-                await git.LockReleaseAsync(site.GitRepoFullName, locked: true, ct);
+                // ADR 0044: one repository for every environment; this one builds from its own code branch there.
+                var codeBranch = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking()
+                    .Where(e => e.Id == site.EnvironmentId).Select(e => e.CodeBranch).FirstOrDefaultAsync(ct);
+                (site.GitRepoFullName, site.GitDefaultBranch, site.GitReleaseBranch, site.GitProvisionedAt) =
+                    (sources[0], SiteGitService.DefaultBranch, codeBranch ?? SiteGitService.ReleaseBranch, DateTimeOffset.UtcNow);
+                await db.SaveChangesAsync(ct);
+                await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct, site.GitReleaseBranch);
+                shared = true; // its editor's branch is already there
+            }
+            else
+            {
+                var info = await git.EnsureRepoAsync(tenant.Identifier, site.Id, new Dictionary<string, string>(), null, null, ct);
+                (site.GitRepoFullName, site.GitDefaultBranch, site.GitProvisionedAt) = (info.RepoFullName, info.DefaultBranch, DateTimeOffset.UtcNow);
+                await db.SaveChangesAsync(ct);
+            }
+            if (site.GitReleaseBranch.StartsWith("env/", StringComparison.Ordinal)
+                || await EnvironmentPolicies.IsManagedAsync(tenancy, tenantId, site.EnvironmentId, Kind, key, ct))
+            {
+                await git.LockReleaseAsync(site.GitRepoFullName, locked: true, ct, site.GitReleaseBranch);
             }
         }
-        var head = await git.HeadShaAsync(site.GitRepoFullName, SiteGitService.ReleaseBranch, ct);
+        var head = await git.HeadShaAsync(site.GitRepoFullName, site.GitReleaseBranch, ct);
         if (head == sha) return;
 
-        var sources = await SourcesAsync(tenantId, key, ct);
         var from = context.Before?.Deserialize<Value>()?.Release;
         if (!created && head is not null && from is not null && head != from)
         {
             // This environment's code moved on since the change was made: lay only the change's
             // commits onto it, as a feature merge does, instead of replacing what is here.
-            var result = await git.ApplyRangeAsync(sources, site.GitRepoFullName, from, sha, SiteGitService.ReleaseBranch,
+            var result = await git.ApplyRangeAsync(sources, site.GitRepoFullName, from, sha, site.GitReleaseBranch,
                 $"Deploy {wanted.Name}: {Short(from)}..{Short(sha)}", ct);
             if (!result.Found)
             {
@@ -125,12 +142,12 @@ public sealed class SitesConfigKind(
             }
             return;
         }
-        if (await git.PutTreeAsync(sources, site.GitRepoFullName, sha, SiteGitService.ReleaseBranch, $"Deploy {wanted.Name}: {Short(sha)}", ct) is null)
+        if (await git.PutTreeAsync([.. sources, site.GitRepoFullName], site.GitRepoFullName, sha, site.GitReleaseBranch, $"Deploy {wanted.Name}: {Short(sha)}", ct) is null)
         {
             throw new EnvironmentConfigException($"no environment of this workspace has commit {Short(sha)} of site '{wanted.Name}' any more");
         }
         // A site that arrived here gets its code on the branch its editor opens as well.
-        if (created)
+        if (created && !shared)
         {
             await git.TransplantAsync(sources, site.GitRepoFullName, sha, site.GitDefaultBranch ?? SiteGitService.DefaultBranch, ct);
         }

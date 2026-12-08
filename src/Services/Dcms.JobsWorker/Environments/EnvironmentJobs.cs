@@ -162,6 +162,30 @@ public sealed class EnvironmentGitConvertJob(
     }
 }
 
+/// <summary>
+/// ADR 0044 GC3.5: the workspace's per-environment code repositories become one per site and app
+/// (<see cref="Config.CodeRepoUnifier"/>), every environment's lock held: no deployment moves code meanwhile.
+/// </summary>
+public sealed class CodeUnifyJob(Config.CodeRepoUnifier unifier, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<CodeUnifyPayload>
+{
+    public const string Kind = EnvironmentJobKinds.UnifyCode;
+
+    public async Task<object?> RunAsync(CodeUnifyPayload payload, IJobContext context)
+    {
+        var tenantId = context.TenantId!.Value;
+        var all = await environments.ListAsync(tenantId, context.Cancellation);
+        var unified = await EnvironmentLock.RunAllAsync(db, [.. all.Select(e => e.Id)], context.Cancellation,
+            () => unifier.UnifyAsync(tenantId, context.Cancellation));
+        if (unified)
+        {
+            audit.Record(AuditActions.CodeReposUnified).InTenant(tenantId).With("environments", all.Count);
+            await audit.FlushAsync(context.Cancellation);
+        }
+        return new { unified };
+    }
+}
+
 internal static class EnvironmentLock
 {
     /// <summary>Runs <paramref name="work"/> holding every one of <paramref name="environmentIds"/>' locks, taken in order.</summary>
