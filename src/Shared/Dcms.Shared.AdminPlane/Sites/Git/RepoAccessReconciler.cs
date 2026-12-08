@@ -58,13 +58,16 @@ public sealed class RepoAccessReconciler(
             if (username is null) return; // not provisioned yet; reconcile later
 
             var held = new Dictionary<Guid, IReadOnlySet<string>>();
-            foreach (var repo in repos)
-            {
-                await ApplyRepoAsync(tenantId, userId, repo, username, isSuperAdmin, held, ct);
-            }
+            // Each repository on its own: one Forgejo failure must not leave access the user was just
+            // denied on every repository after it. The configuration repository first.
             if (workspace?.ConfigRepoFullName is { } config)
             {
-                await ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct);
+                await EachAsync(tenantId, userId, config,
+                    () => ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct));
+            }
+            foreach (var repo in repos)
+            {
+                await EachAsync(tenantId, userId, repo, () => ApplyRepoAsync(tenantId, userId, repo, username, isSuperAdmin, held, ct));
             }
         }
         catch (Exception ex)
@@ -221,6 +224,24 @@ public sealed class RepoAccessReconciler(
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
         else
             await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
+    }
+
+    private async Task EachAsync(Guid tenantId, Guid userId, string repo, Func<Task> apply)
+    {
+        try
+        {
+            await apply();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Repo-access reconcile failed for user {UserId} on {Repo}.", userId, repo);
+            audit.Record(AuditActions.GitAccessReconcileFailed)
+                .InTenant(tenantId)
+                .About(userId)
+                .For("repository", repo)
+                .As(AuditCategory.Security, AuditSeverity.Warning)
+                .Failed(ex.Message);
+        }
     }
 
     private static string? Best(string? a, string? b) => a == "write" || b == "write" ? "write" : a ?? b;

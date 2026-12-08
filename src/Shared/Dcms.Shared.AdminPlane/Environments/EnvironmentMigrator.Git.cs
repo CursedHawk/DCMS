@@ -445,17 +445,19 @@ public sealed partial class EnvironmentMigrator
             .ToDictionary(x => x.Item1, x => x.Item2);
         var sha = await git.CommitAsync(new ConfigTree(_kinds).Encode(Items(items, labels), read.Layout), [source.HeadCommit!],
             $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct);
-        // A branch left by an environment of the same name, deleted since, is this one's now.
-        if (!await git.PushAsync(branch, sha, await git.ResolveAsync(branch, ct), ct))
-        {
-            throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
-        }
         Tenant tenant;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
         {
             tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == target.TenantId.ToString(), ct);
         }
+        // Locked before it exists (a rule needs no branch): who may push the repository's other
+        // branches never gets a moment on this one.
         await repository.ProtectAsync(tenant.ConfigRepoFullName!, branch, ct);
+        // A branch left by an environment of the same name, deleted since, is this one's now.
+        if (!await git.PushAsync(branch, sha, await git.ResolveAsync(branch, ct), ct))
+        {
+            throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
+        }
         using var rls = target.Scope();
         var row = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.Id == target.Id, ct);
         row.Branch = target.Branch = branch;
