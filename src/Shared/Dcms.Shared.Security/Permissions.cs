@@ -57,13 +57,20 @@ public static class PlatformPermissions
     /// </summary>
     public const string EnvironmentsSecrets = "environments:secrets";
 
+    /// <summary>
+    /// Read (clone, pull, browse in Forgejo) every site and functions repository of the workspace
+    /// (ADR 0044). One switch for "who sees our code"; the per-site <see cref="RepoRead"/> grants
+    /// still work for finer cases, and editing still needs its own permission.
+    /// </summary>
+    public const string CodeRead = "code:read";
+
     /// <summary>All platform permission keys (excludes plugin-contributed ones).</summary>
     public static readonly IReadOnlyList<string> All =
     [
         TenantSettings, MembersManage, RolesManage, DomainsManage, PluginsManage,
         MediaRead, MediaWrite, SiteEdit, SitePublish, AiSettings, AiChatsReadAll, AiKnowledge, AnalyticsRead,
         ContentRead, ContentWrite, ContentPublish, ChatRead, ChatManage, AuditRead, AuditExport,
-        EnvironmentsManage, EnvironmentsPromote, EnvironmentsSecrets,
+        EnvironmentsManage, EnvironmentsPromote, EnvironmentsSecrets, CodeRead,
     ];
 
     /// <summary>A plugin-wide key: what manifests, routes and operations name. Never held by a role.</summary>

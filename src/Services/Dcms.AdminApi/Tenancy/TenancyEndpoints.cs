@@ -650,6 +650,7 @@ public static class TenancyEndpoints
         PlatformPermissions.EnvironmentsManage => "Manage environments",
         PlatformPermissions.EnvironmentsPromote => "Deploy into this environment",
         PlatformPermissions.EnvironmentsSecrets => "Set and use this environment's secrets",
+        PlatformPermissions.CodeRead => "Read code repositories",
         _ => key,
     };
 
@@ -662,7 +663,7 @@ public static class TenancyEndpoints
         PlatformPermissions.DomainsManage => "/settings/domains",
         PlatformPermissions.PluginsManage => "/plugins",
         PlatformPermissions.MediaRead or PlatformPermissions.MediaWrite => "/media",
-        PlatformPermissions.SiteEdit or PlatformPermissions.SitePublish => "/sites",
+        PlatformPermissions.SiteEdit or PlatformPermissions.SitePublish or PlatformPermissions.CodeRead => "/sites",
         PlatformPermissions.AiSettings => "/settings/ai",
         PlatformPermissions.AiKnowledge => "/settings/knowledge",
         PlatformPermissions.AiChatsReadAll => "/assistant",

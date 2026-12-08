@@ -126,10 +126,13 @@ public sealed class RepoAccessReconciler(
         }
     }
 
-    /// <summary>What a user may do with a plugin repository from their own git: what its binding's permissions give them.</summary>
+    /// <summary>
+    /// What a user may do with a plugin repository from their own git: what its binding's
+    /// permissions give them, or read with the workspace's <see cref="PlatformPermissions.CodeRead"/>.
+    /// </summary>
     public static string? AccessFor(RepoBinding binding, IReadOnlySet<string> held, bool isSuperAdmin) =>
         isSuperAdmin || held.Contains(binding.EditPermission) ? "write"
-        : held.Contains(binding.ReadPermission) ? "read"
+        : held.Contains(binding.ReadPermission) || held.Contains(PlatformPermissions.CodeRead) ? "read"
         : null;
 
     /// <summary>
@@ -167,7 +170,7 @@ public sealed class RepoAccessReconciler(
             || perms.Contains(PlatformPermissions.SitePublish)
             || perms.Contains(PlatformPermissions.RepoWrite(siteId));
         var desired = canWrite ? "write"
-            : perms.Contains(PlatformPermissions.RepoRead(siteId)) ? "read"
+            : perms.Contains(PlatformPermissions.RepoRead(siteId)) || perms.Contains(PlatformPermissions.CodeRead) ? "read"
             : null;
 
         if (desired is not null)
