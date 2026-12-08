@@ -342,6 +342,46 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         Row(ws.ProdId).BaseUrl.Should().Be("https://new.api.invalid/v1");
     }
 
+    /// <summary>
+    /// ADR 0044 GC0.5: what deploys — and will be files in git — holds no secret, no ciphertext and
+    /// no row id of the environment it came from, for every kind registered.
+    /// </summary>
+    [DockerFact]
+    public async Task Configuration_carries_no_secret_ciphertext_or_row_id()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        async Task<JsonElement> Send(HttpMethod method, string url, object? body = null)
+        {
+            var res = await client.SendAsync(Req(method, url, ws.Owner, ws.Dev, body), ct);
+            res.IsSuccessStatusCode.Should().BeTrue(url);
+            return res.StatusCode == HttpStatusCode.NoContent ? default : await JsonAsync(res, ct);
+        }
+        var site = (await Send(HttpMethod.Post, "/api/admin/sites", new { name = "Leaky", renderMode = "StaticPrerender" })).GetProperty("id").GetString()!;
+        var plugin = (await Send(HttpMethod.Post, "/api/admin/plugins/instances",
+            new { pluginId = "blog", slug = "leaky", name = "Leaky", config = "{}" })).GetProperty("id").GetString()!;
+        await Send(HttpMethod.Put, "/api/admin/connections/leaky", new
+        {
+            name = "Leaky", baseUrl = "https://leaky.api.invalid", authKind = "header", authName = "X-Key",
+            secret = "leak-typed-key", operations = new[] { "/x" }, refreshMinutes = 30,
+        });
+        await Send(HttpMethod.Put, $"/api/admin/environments/{ws.DevId}/variables/LEAK", new { value = "leak-env-secret", secret = true });
+        await Send(HttpMethod.Post, $"/api/admin/environments/{ws.DevId}/bindings",
+            new { kind = "api-connections", key = "leaky", path = "$secrets/key", expression = "${{ secrets.LEAK }}" });
+        (await Role(client, ws.Owner, ws.Dev, "Leakers", ["content:read"])).IsSuccessStatusCode.Should().BeTrue();
+
+        var items = await Send(HttpMethod.Get, $"/api/admin/environments/{ws.DevId}/items");
+        var values = string.Join("\n", items.EnumerateArray().Select(i => i.GetProperty("value").GetRawText()));
+        var changes = (await Send(HttpMethod.Get, "/api/admin/environments/changes")).GetRawText();
+        items.EnumerateArray().Select(i => i.GetProperty("kind").GetString()).Should().Contain(["sites", "plugins", "api-connections", "roles"]);
+        foreach (var text in new[] { values, changes })
+        {
+            text.Should().NotContain("leak-").And.NotContain("vault:").And.NotContain(Dcms.IntegrationTests.Social.FakeTransitEncryptor.Prefix);
+        }
+        values.Should().NotContain(site).And.NotContain(plugin, "a value names other items by their keys, never this environment's rows");
+    }
+
     [DockerFact]
     public async Task Deployments_come_only_from_a_source_the_environment_lists()
     {

@@ -649,6 +649,7 @@ public static class TenancyEndpoints
         PlatformPermissions.ChatManage => "Manage chat",
         PlatformPermissions.EnvironmentsManage => "Manage environments",
         PlatformPermissions.EnvironmentsPromote => "Deploy into this environment",
+        PlatformPermissions.EnvironmentsSecrets => "Set and use this environment's secrets",
         _ => key,
     };
 
@@ -669,7 +670,7 @@ public static class TenancyEndpoints
         PlatformPermissions.ContentRead or PlatformPermissions.ContentWrite
             or PlatformPermissions.ContentPublish => "/content",
         PlatformPermissions.ChatRead or PlatformPermissions.ChatManage => "/chat",
-        PlatformPermissions.EnvironmentsManage => "/settings/environments",
+        PlatformPermissions.EnvironmentsManage or PlatformPermissions.EnvironmentsSecrets => "/settings/environments",
         PlatformPermissions.EnvironmentsPromote => "/deployments",
         _ => null,
     };

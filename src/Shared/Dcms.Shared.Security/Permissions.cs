@@ -51,13 +51,19 @@ public static class PlatformPermissions
     /// <summary>Apply or roll back migrations into this environment.</summary>
     public const string EnvironmentsPromote = "environments:promote";
 
+    /// <summary>
+    /// Set an environment's secrets, and make configuration use them (ADR 0044): using a secret is
+    /// as good as reading it, since the item decides where it goes.
+    /// </summary>
+    public const string EnvironmentsSecrets = "environments:secrets";
+
     /// <summary>All platform permission keys (excludes plugin-contributed ones).</summary>
     public static readonly IReadOnlyList<string> All =
     [
         TenantSettings, MembersManage, RolesManage, DomainsManage, PluginsManage,
         MediaRead, MediaWrite, SiteEdit, SitePublish, AiSettings, AiChatsReadAll, AiKnowledge, AnalyticsRead,
         ContentRead, ContentWrite, ContentPublish, ChatRead, ChatManage, AuditRead, AuditExport,
-        EnvironmentsManage, EnvironmentsPromote,
+        EnvironmentsManage, EnvironmentsPromote, EnvironmentsSecrets,
     ];
 
     /// <summary>A plugin-wide key: what manifests, routes and operations name. Never held by a role.</summary>

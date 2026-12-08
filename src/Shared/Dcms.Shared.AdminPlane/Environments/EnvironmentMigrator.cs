@@ -623,6 +623,11 @@ public sealed class EnvironmentMigrator(
             {
                 throw new EnvironmentMigrationException("environments.errors.notAllowed", needed);
             }
+            // Which secrets an item takes decides where they go: changing that is using them.
+            if (!JsonEquals(SecretsOf(Value(state, w.Change)), SecretsOf(w.Value)) && !held.Contains(Dcms.Shared.Security.PlatformPermissions.EnvironmentsSecrets))
+            {
+                throw new EnvironmentMigrationException("environments.errors.notAllowed", Dcms.Shared.Security.PlatformPermissions.EnvironmentsSecrets);
+            }
             if (w.Value is { } after)
             {
                 using var rls = target.Scope();
@@ -953,13 +958,17 @@ public sealed class EnvironmentMigrator(
         return System.Text.Encoding.UTF8.GetString(await transit.DecryptAsync(SecretsKey, ciphertext, ct));
     }
 
-    /// <summary>A new environment starts with its source's variables and secrets; each is its own to change after.</summary>
+    /// <summary>
+    /// A new environment starts with its source's plain variables, each its own to change after.
+    /// Never its secrets: whoever makes an environment manages it, and could point a copied secret
+    /// anywhere there. Configuration naming one fails to apply until it is set, and says which.
+    /// </summary>
     private async Task CopyVariablesAsync(TenantEnvironment source, TenantEnvironment target, CancellationToken ct)
     {
         List<EnvironmentVariable> from;
         using (source.Scope())
         {
-            from = await db.EnvironmentVariables.IgnoreTenantFilter().AsNoTracking().Where(v => v.EnvironmentId == source.Id).ToListAsync(ct);
+            from = await db.EnvironmentVariables.IgnoreTenantFilter().AsNoTracking().Where(v => v.EnvironmentId == source.Id && !v.IsSecret).ToListAsync(ct);
         }
         using var rls = target.Scope();
         var have = (await db.EnvironmentVariables.IgnoreTenantFilter().Where(v => v.EnvironmentId == target.Id).Select(v => v.Name).ToListAsync(ct))
@@ -967,9 +976,24 @@ public sealed class EnvironmentMigrator(
         db.EnvironmentVariables.AddRange(from.Where(v => !have.Contains(v.Name)).Select(v => new EnvironmentVariable
         {
             Id = Guid.CreateVersion7(), TenantId = target.TenantId, EnvironmentId = target.Id,
-            Name = v.Name, Value = v.Value, Ciphertext = v.Ciphertext, IsSecret = v.IsSecret,
+            Name = v.Name, Value = v.Value,
         }));
         await db.SaveChangesAsync(ct);
+    }
+
+    private static JsonElement? SecretsOf(JsonElement? value) =>
+        value is { ValueKind: JsonValueKind.Object } v && v.TryGetProperty(ConfigVariables.SecretsBlock, out var block) ? block : null;
+
+    private static bool JsonEquals(JsonElement? a, JsonElement? b) =>
+        a is null ? b is null : b is not null && JsonElement.DeepEquals(a.Value, b.Value);
+
+    /// <summary>Whether <paramref name="applier"/> holds <paramref name="permission"/> in <paramref name="environment"/>.</summary>
+    private async Task<bool> HoldsAsync(TenantEnvironment environment, EnvironmentApplier applier, string permission, CancellationToken ct)
+    {
+        if (applier.IsSuperAdmin) return true;
+        if (applier.UserId is not { } userId) return false;
+        using var scope = environment.Scope();
+        return (await permissions.GetPermissionsAsync(environment.TenantId, userId, ct)).Contains(permission);
     }
 
     /// <summary>A value as a kind's own checks read it: its secrets are the engine's, not the kind's.</summary>
@@ -999,6 +1023,10 @@ public sealed class EnvironmentMigrator(
     public async Task SetVariableAsync(TenantEnvironment environment, string name, string value, bool secret, EnvironmentApplier applier, CancellationToken ct)
     {
         if (!ConfigVariables.IsName(name)) throw new EnvironmentMigrationException("environments.errors.badVariableName", name);
+        if ((secret || await IsSecretAsync(environment, name, ct)) && !await HoldsAsync(environment, applier, Dcms.Shared.Security.PlatformPermissions.EnvironmentsSecrets, ct))
+        {
+            throw new EnvironmentMigrationException("environments.errors.notAllowed", Dcms.Shared.Security.PlatformPermissions.EnvironmentsSecrets);
+        }
         // As configuration says it before the value moves: afterwards the live values no longer agree with it.
         var said = await ExportAsync(environment, ct);
         var uses = (await BindingsAsync(environment, ct))
@@ -1032,9 +1060,19 @@ public sealed class EnvironmentMigrator(
         await RewriteAsync(environment, writes, applier, ct, configurationChanges: false);
     }
 
-    /// <summary>Removes a variable nothing here uses.</summary>
-    public async Task DeleteVariableAsync(TenantEnvironment environment, string name, CancellationToken ct)
+    private async Task<bool> IsSecretAsync(TenantEnvironment environment, string name, CancellationToken ct)
     {
+        using var rls = environment.Scope();
+        return await db.EnvironmentVariables.IgnoreTenantFilter().AnyAsync(v => v.EnvironmentId == environment.Id && v.Name == name && v.IsSecret, ct);
+    }
+
+    /// <summary>Removes a variable nothing here uses.</summary>
+    public async Task DeleteVariableAsync(TenantEnvironment environment, string name, EnvironmentApplier applier, CancellationToken ct)
+    {
+        if (await IsSecretAsync(environment, name, ct) && !await HoldsAsync(environment, applier, Dcms.Shared.Security.PlatformPermissions.EnvironmentsSecrets, ct))
+        {
+            throw new EnvironmentMigrationException("environments.errors.notAllowed", Dcms.Shared.Security.PlatformPermissions.EnvironmentsSecrets);
+        }
         var users = (await BindingsAsync(environment, ct)).Where(b => ConfigVariables.Names(b.Expression).Any(n => n.Name == name)).ToList();
         if (users.Count > 0)
         {

@@ -54,7 +54,7 @@ public static class EnvironmentVariableEndpoints
             EnvironmentMigrator migrator, IAuditRecorder audit, CancellationToken ct) =>
         {
             if (await TargetAsync(id, tenant, environments, me, permissions, ct) is not { } environment) return Results.NotFound();
-            var result = await Refused(audit, () => migrator.DeleteVariableAsync(environment, name, ct));
+            var result = await Refused(audit, () => migrator.DeleteVariableAsync(environment, name, new EnvironmentApplier(me.UserId, me.IsSuperAdmin), ct));
             audit.Declared?.For("environment_variable", null, name);
             return result ?? Results.NoContent();
         }).RequireAuthorization().PermissionExempt(Gate)

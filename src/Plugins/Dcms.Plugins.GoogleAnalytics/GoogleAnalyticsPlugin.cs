@@ -37,7 +37,7 @@ public sealed partial class GoogleAnalyticsPlugin : IPlugin
             "sites": {
               "type": "object",
               "title": "Measurement IDs",
-              "description": "One GA4 Measurement ID (G-…) per site, keyed by site id. Edit them on the plugin's Sites screen.",
+              "description": "One GA4 Measurement ID (G-…) per site, keyed by the site's key across environments (its id where it has none). Edit them on the plugin's Sites screen.",
               "additionalProperties": { "type": "string", "pattern": "^G-[A-Z0-9]{4,20}$" }
             }
           }
@@ -87,7 +87,7 @@ public sealed partial class GoogleAnalyticsPlugin : IPlugin
         // page. X-Dcms-Site is set by site-host from the Host it resolved and scrubbed by the edge,
         // so a page cannot ask on another site's behalf.
         app.MapGet("/api/ga/config", async (
-            HttpContext http, ITenantContext tenant, CmsDbContext cms, ICacheService cache, CancellationToken ct) =>
+            HttpContext http, ITenantContext tenant, CmsDbContext cms, Dcms.Shared.Data.Sites.SitesDbContext sitesDb, ICacheService cache, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = $"public, max-age={(int)CacheFor.TotalSeconds}";
             if (tenant.TenantId is not { } tenantId
@@ -100,7 +100,7 @@ public sealed partial class GoogleAnalyticsPlugin : IPlugin
             var sites = await cache.GetAsync<Dictionary<string, string>>(key, ct);
             if (sites is null)
             {
-                sites = await LoadAsync(cms, ct);
+                sites = await LoadAsync(cms, sitesDb, ct);
                 await cache.SetAsync(key, sites, CacheFor, ct);
             }
 
@@ -116,13 +116,23 @@ public sealed partial class GoogleAnalyticsPlugin : IPlugin
     /// here although the config validator already did: it ends up in a script URL on the tenant's
     /// pages, and config written before the schema tightened would otherwise go straight there.
     /// </summary>
-    private static async Task<Dictionary<string, string>> LoadAsync(CmsDbContext cms, CancellationToken ct)
+    private static async Task<Dictionary<string, string>> LoadAsync(CmsDbContext cms, Dcms.Shared.Data.Sites.SitesDbContext sitesDb, CancellationToken ct)
     {
         var config = await cms.PluginInstances.AsNoTracking()
             .Where(p => p.PluginId == PluginId && p.Enabled)
             .Select(p => p.ConfigJson)
             .FirstOrDefaultAsync(ct);
-        return MeasurementIds(config);
+        var ids = MeasurementIds(config);
+        if (ids.Count == 0) return ids;
+        // The config names a site by its key across environments (ADR 0044), so it deploys as it
+        // is; here each is served under this environment's row id, which is what site-host sends.
+        var keyed = await sitesDb.Sites.AsNoTracking().Where(s => s.EnvironmentKey != null)
+            .Select(s => new { s.Id, s.EnvironmentKey }).ToListAsync(ct);
+        foreach (var site in keyed)
+        {
+            if (!ids.ContainsKey(site.Id.ToString()) && ids.TryGetValue(site.EnvironmentKey!, out var id)) ids[site.Id.ToString()] = id;
+        }
+        return ids;
     }
 
     /// <summary>Parses the instance config's <c>sites</c> map, keeping only well-formed IDs.</summary>

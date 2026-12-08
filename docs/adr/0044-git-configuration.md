@@ -67,6 +67,9 @@ The user's decisions (2026-12-07/08):
 - **On apply:** each expression is resolved and its binding recorded. Live rows hold the resolved values.
 - **On export:** an unchanged bound value is written back as its expression, while a console override shows as a change.
 - **Secrets:** allowed only in declared `secrets` blocks, written through the existing secret stores, and never exported.
+  - The block is an item's top-level `$secrets` (`{name: "${{ secrets.NAME }}"}`); plugin instances and API connections keep secrets (`IEnvironmentConfigKind.ApplySecretAsync`).
+  - Setting a secret, and changing which secrets an item takes, needs `environments:secrets` in that environment: the item decides where a secret goes, so using one is as good as reading it. Deployments are checked the same way.
+  - A new environment copies its source's plain variables, never its secrets.
 
 ### Order of writes
 

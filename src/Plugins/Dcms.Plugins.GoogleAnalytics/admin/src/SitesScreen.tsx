@@ -6,6 +6,8 @@ import { usePluginApi, usePluginT, type PluginScreenProps } from '@dcms/plugin-u
 
 interface Site {
   id: string;
+  /** The site's key across environments: what the config names it by, so it deploys as it is. */
+  environmentKey: string;
   name: string;
   renderMode: string;
 }
@@ -46,7 +48,11 @@ export function SitesScreen({ instance }: PluginScreenProps) {
   const stored = instances.data?.find((i) => i.id === instance!.id);
 
   const [ids, setIds] = useState<Record<string, string>>({});
-  useEffect(() => setIds(parseSites(stored?.config)), [stored?.config]);
+  // Keyed by each site's key across environments; one stored under its row id (before keys) is read as its own.
+  useEffect(() => {
+    const parsed = parseSites(stored?.config);
+    setIds(Object.fromEntries((sites.data ?? []).map((s) => [s.environmentKey, parsed[s.environmentKey] ?? parsed[s.id] ?? ''])));
+  }, [stored?.config, sites.data]);
 
   const invalid = Object.values(ids).some((id) => id !== '' && !MEASUREMENT_ID.test(id));
 
@@ -77,7 +83,7 @@ export function SitesScreen({ instance }: PluginScreenProps) {
         <CardContent className="divide-y p-0">
           {sites.data?.length ? (
             sites.data.map((site) => {
-              const value = ids[site.id] ?? '';
+              const value = ids[site.environmentKey] ?? '';
               const bad = value !== '' && !MEASUREMENT_ID.test(value);
               const uploaded = site.renderMode === 'StaticFiles';
               return (
@@ -98,7 +104,7 @@ export function SitesScreen({ instance }: PluginScreenProps) {
                         spellCheck={false}
                         autoComplete="off"
                         className="font-mono"
-                        onChange={(e) => setIds({ ...ids, [site.id]: e.target.value.trim().toUpperCase() })}
+                        onChange={(e) => setIds({ ...ids, [site.environmentKey]: e.target.value.trim().toUpperCase() })}
                       />
                       {bad ? <p className="mt-1 text-xs text-destructive">{t('ga.invalid')}</p> : null}
                     </div>
