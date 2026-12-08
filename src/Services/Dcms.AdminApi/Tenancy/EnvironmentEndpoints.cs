@@ -316,14 +316,15 @@ public static class EnvironmentEndpoints
         // ADR 0044 GC1.3: the workspace's configuration moving into its configuration repository.
         app.MapGet("/api/admin/environments/git/convert", async (
             ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
-            Dcms.AdminApi.Environments.Config.ConfigRepository repository, TenancyDbContext db, CancellationToken ct) =>
+            Dcms.AdminApi.Environments.Config.ConfigRepository repository, Dcms.AdminApi.Sites.Git.SiteGitService git, TenancyDbContext db, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
             if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
             var row = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            var urls = row.ConfigRepoFullName is { } full && git.Enabled ? git.CloneUrls(full) : default;
             var plan = await migrator.PlanConversionAsync(tenantId, ct);
             var blockers = repository.Enabled ? plan.Blockers : [.. plan.Blockers, "git is not configured on this platform"];
-            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, blockers, environments = plan.Environments });
+            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, cloneUrl = urls.Http, sshUrl = urls.Ssh, blockers, environments = plan.Environments });
         }).RequireAuthorization().PermissionExempt(ProductionGate)
           .Cli("environments.git-convert-plan", "Whether the workspace's configuration can move into git, and each environment's branch and what it still offers.", CliRisk.Read, crossEnvironment: true);
 
