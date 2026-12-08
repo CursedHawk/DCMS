@@ -220,13 +220,19 @@ public sealed class CodeUnifyJob(Config.CodeRepoUnifier unifier, TenancyDbContex
 /// </summary>
 public sealed class ConfigValidatePushJob(
     Config.ConfigPushValidator validator, Config.ConfigRepository repository, EnvironmentMigrator migrator, EnvironmentStore environments,
-    TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions, IAuditRecorder audit, ILogger<ConfigValidatePushJob> logger)
+    TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions, IAuditRecorder audit, PreviewEnvironments previews,
+    ILogger<ConfigValidatePushJob> logger)
     : IJobHandler<ConfigValidatePushPayload>
 {
     public const string Kind = EnvironmentJobKinds.ValidatePush;
 
     public async Task<object?> RunAsync(ConfigValidatePushPayload payload, IJobContext context)
     {
+        // A deleted branch: its preview environment goes with it.
+        if (payload.Sha.Trim('0').Length == 0)
+        {
+            return new { deleted = payload.Branch, previewRemoved = await previews.RemoveAsync(context.TenantId!.Value, payload.Branch, context.Cancellation) };
+        }
         var problems = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation);
         var outcomes = problems.Count == 0 ? await AutoDeployAsync(payload, context) : [];
         return new { valid = problems.Count == 0, problems, deployed = outcomes };
@@ -245,6 +251,7 @@ public sealed class ConfigValidatePushJob(
     {
         var ct = context.Cancellation;
         var tenantId = context.TenantId!.Value;
+        await previews.EnsureAsync(tenantId, payload.Branch, ct);
         environments.Evict(tenantId);
         var all = (await environments.ListAsync(tenantId, ct)).Where(e => e.HeadCommit is not null).ToList();
         var owner = all.FirstOrDefault(e => e.BranchName == payload.Branch);
@@ -307,6 +314,19 @@ public sealed class ConfigValidatePushJob(
             {
                 mayDeploy = (await permissions.GetPermissionsAsync(target.TenantId, user.Value, ct)).Contains(Dcms.Shared.Security.PlatformPermissions.EnvironmentsPromote);
             }
+        }
+        // A preview takes its branch whole, as the platform: it holds no data, and only who may push
+        // configuration (environments:commit) can move the branch, every commit of it checked.
+        if (owner is null && target.BranchName == PreviewEnvironments.BranchOf(payload.Branch))
+        {
+            var previewed = await EnvironmentLock.RunAsync(db, target.Id, ct, () =>
+                migrator.ApplyAsync(target, source, pending[^1].Migration.MigrationId, new Dictionary<string, string>(), new EnvironmentApplier(null, true), ct));
+            audit.Record(AuditActions.EnvironmentMigrationApplied).InTenant(target.TenantId).With("environment", target.Name)
+                .For("environment_migration", pending[^1].Migration.MigrationId, null).With("source", payload.Branch)
+                .With("migrations", previewed).With("automatic", true).With("preview", true);
+            await audit.FlushAsync(ct);
+            environments.Evict(target.TenantId);
+            return $"previewed {previewed}";
         }
         var decide = pending.Any(p => p.Changes.Any(c => c.Outcome == ChangeOutcome.Conflict));
         if (!mayDeploy || target.RequiredApprovals > 0 || decide)

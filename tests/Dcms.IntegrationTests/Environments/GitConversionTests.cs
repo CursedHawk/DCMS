@@ -659,5 +659,81 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct), ct))
             .EnumerateArray().Should().BeEmpty("taken, it is no longer pending");
     }
-}
 
+    private sealed class JobRun(Guid tenantId, CancellationToken ct) : Dcms.Shared.Jobs.IJobContext
+    {
+        public Guid JobId { get; } = Guid.NewGuid();
+        public Guid? TenantId => tenantId;
+        public Guid? EnvironmentId => tenantId;
+        public Guid? ParentId => null;
+        public int Attempt => 1;
+        public CancellationToken Cancellation => ct;
+        public ValueTask ReportAsync(long done, long? total = null, string? stageKey = null) => ValueTask.CompletedTask;
+    }
+
+    [DockerFact]
+    public async Task A_preview_branch_gets_an_environment_that_follows_it_and_goes_with_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "preview-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(devId), await Env(tenantId), ct);
+        }
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/preview-branches", owner, slug, new { patterns = "feature/*" }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
+        var before = (await Env(devId)).HeadCommit!;
+
+        async Task<JsonElement> Pushed(string sha)
+        {
+            using var scope = host.Services.CreateScope();
+            var sp = scope.ServiceProvider;
+            var job = ActivatorUtilities.CreateInstance<ConfigValidatePushJob>(sp, ActivatorUtilities.CreateInstance<PreviewEnvironments>(sp));
+            return JsonSerializer.SerializeToElement(await job.RunAsync(new ConfigValidatePushPayload(repo, sha, "feature/x"), new JobRun(tenantId, ct)));
+        }
+        async Task Push(string sha, string? expected)
+        {
+            using var scope = host.Services.CreateScope();
+            await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(repo);
+            (await git.PushAsync("feature/x", sha, expected, ct)).Should().BeTrue();
+        }
+
+        // The first push makes the preview, forked from development's committed state.
+        await Push(before, null);
+        await Pushed(before);
+        var name = PreviewEnvironments.NameOf("feature/x");
+        var preview = (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments", owner, slug), ct), ct))
+            .GetProperty("environments").EnumerateArray().Single(e => e.GetProperty("name").GetString() == name);
+        var previewId = preview.GetProperty("id").GetGuid();
+        (await Env(previewId)).BranchName.Should().Be("preview/feature/x");
+
+        // Development commits a role; the branch moves to that commit; the preview has it.
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, $"{slug}/development", new { name = "Previewers", permissions = new[] { "content:read" } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        var cut = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development", new { name = "Previewers" }), ct), ct))
+            .GetProperty("commit").GetString()!;
+        await Push(cut, before);
+        (await Pushed(cut)).GetProperty("deployed").EnumerateArray().Select(d => d.GetString()).Should().Contain(d => d!.StartsWith(name + ": previewed"));
+        var roles = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", owner, $"{slug}/{name}"), ct), ct);
+        roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()).Should().Contain("Previewers");
+
+        // The branch is deleted: so is its preview.
+        (await Pushed(new string('0', 40))).GetProperty("previewRemoved").GetBoolean().Should().BeTrue();
+        (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments", owner, slug), ct), ct))
+            .GetProperty("environments").EnumerateArray().Select(e => e.GetProperty("name").GetString()).Should().NotContain(name);
+    }
+}

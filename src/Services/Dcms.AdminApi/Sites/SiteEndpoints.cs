@@ -770,8 +770,9 @@ public static class SiteEndpoints
             var pushed = gitRef.StartsWith(heads, StringComparison.Ordinal) ? gitRef[heads.Length..] : null;
 
             // ADR 0044 GC4.1: a push to a workspace's configuration repository is checked; the check
-            // posts its outcome on the commit. A deleted branch (after = zeros) has nothing to check.
-            if (pushed is not null && afterSha is { Length: > 0 } pushedSha && pushedSha.Trim('0').Length > 0)
+            // posts its outcome on the commit. A deleted branch (after = zeros) has nothing to check, but
+            // its preview environment (GC4.5), if any, goes.
+            if (pushed is not null && afterSha is { Length: > 0 } pushedSha)
             {
                 string? configTenant;
                 using (RlsScope.Platform())
@@ -785,7 +786,7 @@ public static class SiteEndpoints
                         Dcms.AdminApi.Environments.EnvironmentJobKinds.ValidatePush, Guid.Parse(configTenant),
                         new Dcms.AdminApi.Environments.ConfigValidatePushPayload(repoFull, pushedSha, pushed),
                         "jobs.kinds.configValidate.title", new { branch = pushed },
-                        DedupeKey: $"config.validate:{pushedSha}", LinkPath: "/deployments"), ct);
+                        DedupeKey: pushedSha.Trim('0').Length == 0 ? null : $"config.validate:{pushedSha}", LinkPath: "/deployments"), ct);
                     return Results.Ok(new { configuration = pushedSha, jobId = job.Id });
                 }
             }

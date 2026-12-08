@@ -103,7 +103,7 @@ public static class ConfigBranchEndpoints
             return Results.Ok(new { number, head, approvals = (await repository.ApproversAsync(fullName, from, target.BranchName, head, ct)).Count });
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .AuditExempt("Records the approval on the pull request; the deployment it allows is audited when it runs.")
-          .Cli("environments.approve-deploy", "Approves a deploy request into this environment, at its current head.", CliRisk.Safe, crossEnvironment: true);
+          .Cli("environments.approve-deploy", "Approves a deploy request into this environment, at its current head.", CliRisk.Dangerous, humanOnly: true, crossEnvironment: true);
 
         app.MapGet("/api/admin/environments/deploy-requests", async (
             ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository, CancellationToken ct) =>

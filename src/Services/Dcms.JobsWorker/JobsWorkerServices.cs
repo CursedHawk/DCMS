@@ -43,6 +43,7 @@ public static class JobsWorkerServices
         services.AddJobHandler<EnvironmentCopyJob, EnvironmentCopyPayload>(EnvironmentCopyJob.Kind);
         services.AddJobHandler<EnvironmentGitConvertJob, EnvironmentGitConvertPayload>(EnvironmentGitConvertJob.Kind);
         services.AddJobHandler<CodeUnifyJob, CodeUnifyPayload>(CodeUnifyJob.Kind);
+        services.AddScoped<PreviewEnvironments>();
         services.AddJobHandler<ConfigValidatePushJob, ConfigValidatePushPayload>(ConfigValidatePushJob.Kind);
         services.AddJobHandler<SiteAuditJob, SiteAuditPayload>(SiteAuditJob.Kind);
         return services;

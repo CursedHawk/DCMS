@@ -296,6 +296,23 @@ public static class EnvironmentEndpoints
           .AuditExempt("TenantDeleter.DeleteEnvironmentAsync records environment.deleted itself, with the manifest of what went.")
           .Cli("environments.delete", "Deletes an environment and everything in it, for good.", CliRisk.Dangerous, crossEnvironment: true);
 
+        // ADR 0044 GC4.5: which configuration branches get a preview environment of their own.
+        app.MapPut("/api/admin/environments/git/preview-branches", async (
+            PreviewBranchesRequest body, ITenantContext tenant, CurrentUser me, IPermissionResolver permissions,
+            TenancyDbContext db, AuditScope audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var patterns = string.IsNullOrWhiteSpace(body.Patterns) ? null : body.Patterns.Trim();
+            if (patterns is { Length: > 500 }) return Results.BadRequest(new { error = "At most 500 characters of branch patterns." });
+            var row = await db.Tenants.FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            audit.Declared?.For("workspace", tenantId, row.Identifier).With("previewBranches", patterns).With("previous", row.PreviewBranches);
+            row.PreviewBranches = patterns;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { previewBranches = patterns });
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentUpdated, "workspace")
+          .Cli("environments.preview-branches", "Sets which configuration branches (comma-separated globs, e.g. feature/*) get a preview environment; empty turns previews off.", CliRisk.Safe, crossEnvironment: true);
+
         // ADR 0044 GC1.3: the workspace's configuration moving into its configuration repository.
         app.MapGet("/api/admin/environments/git/convert", async (
             ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
@@ -306,7 +323,7 @@ public static class EnvironmentEndpoints
             var row = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
             var plan = await migrator.PlanConversionAsync(tenantId, ct);
             var blockers = repository.Enabled ? plan.Blockers : [.. plan.Blockers, "git is not configured on this platform"];
-            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, blockers, environments = plan.Environments });
+            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, blockers, environments = plan.Environments });
         }).RequireAuthorization().PermissionExempt(ProductionGate)
           .Cli("environments.git-convert-plan", "Whether the workspace's configuration can move into git, and each environment's branch and what it still offers.", CliRisk.Read, crossEnvironment: true);
 
@@ -626,4 +643,5 @@ public static class EnvironmentEndpoints
     /// <param name="Grants">What a contracts link may call (<c>contract/Operation</c>) or a tables link may do (<c>table:verb</c>).</param>
     private sealed record LinkRequest(string Kind, Guid TargetEnvironmentId, string? TargetKey, string? Access, List<string>? Grants);
 
+    public sealed record PreviewBranchesRequest(string? Patterns);
 }
