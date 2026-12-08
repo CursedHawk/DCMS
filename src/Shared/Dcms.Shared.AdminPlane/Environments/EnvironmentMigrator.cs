@@ -78,7 +78,7 @@ public sealed record PendingMigration(EnvironmentMigration Migration, IReadOnlyL
 /// </summary>
 public sealed partial class EnvironmentMigrator(
     IEnumerable<IEnvironmentConfigKind> kinds, TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions,
-    Dcms.Shared.Vault.ITransitEncryptor transit)
+    Dcms.Shared.Vault.ITransitEncryptor transit, Dcms.Shared.Audit.AuditScope audit)
 {
     /// <summary>The Transit key environment secrets are kept under (ADR 0044).</summary>
     public const string SecretsKey = "dcms-environment-secrets";
@@ -917,9 +917,13 @@ public sealed partial class EnvironmentMigrator(
         List<(string Path, string Template)> bindings, CancellationToken ct)
     {
         using var rls = target.Scope();
-        await db.ConfigBindings.IgnoreTenantFilter()
-            .Where(b => b.EnvironmentId == target.Id && b.Kind == kind && (b.Key == key || b.Key == previousKey))
-            .ExecuteDeleteAsync(ct);
+        // Bookkeeping beside a write the deployment or the variable route already records.
+        using (audit.SuppressBulkCapture())
+        {
+            await db.ConfigBindings.IgnoreTenantFilter()
+                .Where(b => b.EnvironmentId == target.Id && b.Kind == kind && (b.Key == key || b.Key == previousKey))
+                .ExecuteDeleteAsync(ct);
+        }
         if (bindings.Count == 0) return;
         db.ConfigBindings.AddRange(bindings.Select(b => new ConfigBinding
         {
@@ -1080,6 +1084,7 @@ public sealed partial class EnvironmentMigrator(
                 string.Join(", ", users.Select(u => $"{u.Kind}/{u.Key}").Distinct()));
         }
         using var rls = environment.Scope();
+        using var _ = audit.SuppressBulkCapture(); // the route records environment.variable.deleted with the name
         await db.EnvironmentVariables.IgnoreTenantFilter().Where(v => v.EnvironmentId == environment.Id && v.Name == name).ExecuteDeleteAsync(ct);
     }
 
@@ -1123,6 +1128,7 @@ public sealed partial class EnvironmentMigrator(
     public async Task UnbindVariableAsync(TenantEnvironment environment, string kind, string key, string path, CancellationToken ct)
     {
         using var rls = environment.Scope();
+        using var _ = audit.SuppressBulkCapture(); // the route records environment.variable.unbound with the setting
         await db.ConfigBindings.IgnoreTenantFilter()
             .Where(b => b.EnvironmentId == environment.Id && b.Kind == kind && b.Key == key && b.Path == path)
             .ExecuteDeleteAsync(ct);
