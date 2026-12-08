@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Dcms.AdminApi.Environments;
 using Dcms.PluginSdk.Abstractions;
+using Dcms.Shared.Data.Tenancy;
 
 namespace Dcms.UnitTests.Config;
 
@@ -71,5 +72,18 @@ public sealed class RenameDiffTests
         Assert.Equal(("Editors", "Writers"), (back.Key, back.PreviousKey));
         Assert.True(JsonElement.DeepEquals(Role("b"), back.Before!.Value));
         Assert.Equal(change, back.Inverse());
+    }
+
+    [Fact]
+    public void A_rename_is_local_or_managed_when_either_of_its_keys_is()
+    {
+        var rename = new ConfigChange("roles", "Writers", null, Role(), Role()) { PreviousKey = "Editors" };
+        EnvironmentPolicy Policy(string key, EnvironmentOwnership mode) => new() { Kind = "roles", ItemKey = key, Mode = mode };
+
+        Assert.Equal(EnvironmentOwnership.Local, EnvironmentMigrator.Ownership([Policy("Editors", EnvironmentOwnership.Local)], rename));
+        Assert.Equal(EnvironmentOwnership.Local, EnvironmentMigrator.Ownership(
+            [Policy("Editors", EnvironmentOwnership.Managed), Policy("Writers", EnvironmentOwnership.Local)], rename));
+        Assert.Equal(EnvironmentOwnership.Managed, EnvironmentMigrator.Ownership([Policy("Editors", EnvironmentOwnership.Managed)], rename));
+        Assert.Equal(EnvironmentOwnership.Mixed, EnvironmentMigrator.Ownership([], rename));
     }
 }

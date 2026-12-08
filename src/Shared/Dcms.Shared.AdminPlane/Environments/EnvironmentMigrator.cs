@@ -100,7 +100,7 @@ public sealed class EnvironmentMigrator(
         var baseline = await BaselineAsync(environment, current, ct);
         var policies = await PoliciesAsync(environment, ct);
         return Diff(baseline.Items, current, baseline.Ids)
-            .Where(c => Ownership(policies, c.Kind, c.Key) != EnvironmentOwnership.Local)
+            .Where(c => Ownership(policies, c) != EnvironmentOwnership.Local)
             .ToList();
     }
 
@@ -117,7 +117,7 @@ public sealed class EnvironmentMigrator(
         var baseline = await BaselineAsync(environment, current, ct);
         var policies = await PoliciesAsync(environment, ct);
         var changes = Diff(baseline.Items, current, baseline.Ids)
-            .Where(c => Ownership(policies, c.Kind, c.Key) != EnvironmentOwnership.Local)
+            .Where(c => Ownership(policies, c) != EnvironmentOwnership.Local)
             .Where(c => only is null || only.Contains(c.Id))
             .ToList();
         if (changes.Count == 0) return null;
@@ -510,7 +510,7 @@ public sealed class EnvironmentMigrator(
             if (r.Outcome != ChangeOutcome.Conflict) continue;
 
             var whole = resolutions.GetValueOrDefault($"{migrationId}/{r.Change.Id}")
-                ?? (Ownership(policies, r.Change.Kind, r.Change.Key) == EnvironmentOwnership.Managed ? "overwrite" : null);
+                ?? (Ownership(policies, r.Change) == EnvironmentOwnership.Managed ? "overwrite" : null);
             if (whole is not null)
             {
                 if (whole is not ("overwrite" or "skip" or ClearLinks)) throw new EnvironmentMigrationException("environments.errors.conflictUnresolved", r.Change.Id);
@@ -789,7 +789,7 @@ public sealed class EnvironmentMigrator(
         foreach (var change in changes)
         {
             var now = Value(current, change);
-            if (forward && Ownership(policies, change.Kind, change.Key) == EnvironmentOwnership.Local)
+            if (forward && Ownership(policies, change) == EnvironmentOwnership.Local)
             {
                 reviewed.Add(new ReviewedChange(change, ChangeOutcome.Local, now, now, []));
             }
@@ -929,6 +929,21 @@ public sealed class EnvironmentMigrator(
 
     public static EnvironmentOwnership Ownership(IEnumerable<EnvironmentPolicy> policies, string kind, string key) =>
         EnvironmentPolicies.Ownership(policies, kind, key);
+
+    /// <summary>
+    /// Who owns the item a change writes. A rename writes both keys, so it is the environment's own
+    /// when either is, and left to deployments when either is: a key kept local cannot be renamed
+    /// away by a deployment under another name.
+    /// </summary>
+    public static EnvironmentOwnership Ownership(IEnumerable<EnvironmentPolicy> policies, ConfigChange change)
+    {
+        var mode = Ownership(policies, change.Kind, change.Key);
+        if (change.PreviousKey is not { } previous) return mode;
+        var was = Ownership(policies, change.Kind, previous);
+        return mode == EnvironmentOwnership.Local || was == EnvironmentOwnership.Local ? EnvironmentOwnership.Local
+            : mode == EnvironmentOwnership.Managed || was == EnvironmentOwnership.Managed ? EnvironmentOwnership.Managed
+            : EnvironmentOwnership.Mixed;
+    }
 
     private async Task<long> NextOrderAsync(TenantEnvironment environment, CancellationToken ct) =>
         (await db.EnvironmentMigrations.IgnoreTenantFilter()

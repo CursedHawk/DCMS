@@ -60,8 +60,10 @@ public sealed class RolesConfigKind(TenancyDbContext db, TenancyPermissionResolv
             role = await db.TenantRoles.IgnoreTenantFilter()
                 .Include(r => r.Permissions)
                 .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.Name == previous, ct);
-            if (role is { IsSystem: false }) role.Name = key;
-            else role = null;
+            // A system role is never renamed (the console refuses it too); the deployer was also
+            // checked against this role's permissions, so making a new one instead would grant past that.
+            if (role is { IsSystem: true }) throw new EnvironmentConfigException($"'{previous}' is a system role and keeps its name");
+            if (role is not null) role.Name = key;
         }
         if (value is null)
         {
