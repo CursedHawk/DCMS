@@ -238,6 +238,7 @@ public static class EnvironmentMigrationEndpoints
         key = c.Key,
         label = c.Label ?? c.Key,
         op = c.Op,
+        previousKey = c.PreviousKey,
         before = c.Before,
         after = c.After,
         current = reviewed?.Current,

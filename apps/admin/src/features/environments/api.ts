@@ -120,6 +120,8 @@ export interface ConfigChange {
   key: string;
   label: string;
   op: 'add' | 'update' | 'delete';
+  /** The key the item had before this change renamed it; it stays the same item. */
+  previousKey?: string | null;
   before: unknown;
   after: unknown;
   current?: unknown;

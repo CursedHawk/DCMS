@@ -2987,7 +2987,8 @@
     "ops": {
       "add": "přidáno",
       "update": "změněno",
-      "delete": "odebráno"
+      "delete": "odebráno",
+      "renamed": "přejmenováno z {{from}}"
     },
     "outcomes": {
       "apply": "Použije se",

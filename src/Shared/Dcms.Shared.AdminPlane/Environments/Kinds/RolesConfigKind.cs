@@ -23,6 +23,9 @@ public sealed class RolesConfigKind(TenancyDbContext db, TenancyPermissionResolv
 
     public int Order => 10;
 
+    /// <summary>A renamed role is the same role: who holds it keeps holding it.</summary>
+    public bool SupportsRename => true;
+
     private sealed record Value(bool System, string[] Permissions);
 
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
@@ -35,16 +38,31 @@ public sealed class RolesConfigKind(TenancyDbContext db, TenancyPermissionResolv
         // a deployment must never be able to narrow or forge.
         return roles.Where(r => !IsOwner(r)).Select(r => new EnvironmentConfigItem(r.Name, JsonSerializer.SerializeToElement(new Value(
                 r.IsSystem,
-                r.Permissions.Select(p => p.Permission).Where(Moves).Distinct().Order(StringComparer.Ordinal).ToArray()))))
+                r.Permissions.Select(p => p.Permission).Where(Moves).Distinct().Order(StringComparer.Ordinal).ToArray())))
+            {
+                LocalId = r.Id,
+            })
             .ToList();
     }
 
     public async Task ApplyAsync(Guid tenantId, string key, JsonElement? value, EnvironmentApplyContext context, CancellationToken ct)
     {
-        if (key == TenantProvisioning.OwnerRole) throw new EnvironmentMigrationException("environments.errors.notAllowed", key);
+        if (key == TenantProvisioning.OwnerRole || context.PreviousKey == TenantProvisioning.OwnerRole)
+        {
+            throw new EnvironmentMigrationException("environments.errors.notAllowed", TenantProvisioning.OwnerRole);
+        }
         var role = await db.TenantRoles.IgnoreTenantFilter()
             .Include(r => r.Permissions)
             .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.Name == key, ct);
+        if (role is null && context.PreviousKey is { } previous)
+        {
+            // Renamed where it was made: the role here, its members with it, takes the new name.
+            role = await db.TenantRoles.IgnoreTenantFilter()
+                .Include(r => r.Permissions)
+                .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.Name == previous, ct);
+            if (role is { IsSystem: false }) role.Name = key;
+            else role = null;
+        }
         if (value is null)
         {
             // A system role is every environment's; only a custom one goes.

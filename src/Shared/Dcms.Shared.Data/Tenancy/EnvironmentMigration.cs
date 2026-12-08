@@ -42,6 +42,12 @@ public sealed class EnvironmentMigration : EnvironmentEntity
 public sealed class EnvironmentBaseline : EnvironmentEntity
 {
     public string ItemsJson { get; set; } = "{}";
+
+    /// <summary>
+    /// <c>{kind: {key: row id}}</c> for the items of a kind that can rename (ADR 0044): which row
+    /// each baseline key was, so a key that changed reads as a rename, not a removal and an add.
+    /// </summary>
+    public string IdsJson { get; set; } = "{}";
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

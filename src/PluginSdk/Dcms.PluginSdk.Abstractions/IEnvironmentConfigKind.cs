@@ -80,6 +80,14 @@ public interface IEnvironmentConfigKind
     /// </summary>
     IConfigFileCodec? Codec => null;
 
+    /// <summary>
+    /// Whether an item's key can change and stay the same item (ADR 0044): a role renamed keeps
+    /// who holds it. Such a kind gives each exported item its <see cref="EnvironmentConfigItem.LocalId"/>,
+    /// and is asked to rename through <see cref="EnvironmentApplyContext.PreviousKey"/>. False, the
+    /// default: keys never change, and a new key is a new item.
+    /// </summary>
+    bool SupportsRename => false;
+
     /// <summary>Every item of this kind the tenant has.</summary>
     Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct);
 
@@ -113,6 +121,12 @@ public sealed record EnvironmentApplyContext(IReadOnlySet<string>? Held)
     /// <see cref="IEnvironmentConfigKind.NoticeAsync"/>: <c>clear-links</c>. Null when nothing.
     /// </summary>
     public string? Choice { get; init; }
+
+    /// <summary>
+    /// The item's key before this change renamed it (<see cref="IEnvironmentConfigKind.SupportsRename"/>):
+    /// the item there becomes the item at the new key, then takes the value. Null when not a rename.
+    /// </summary>
+    public string? PreviousKey { get; init; }
 }
 
 /// <param name="Key">The natural key, the same in every environment.</param>
@@ -121,6 +135,13 @@ public sealed record EnvironmentConfigItem(string Key, JsonElement Value)
 {
     /// <summary>What a person calls it, for the review screen; the key when absent.</summary>
     public string? Label { get; init; }
+
+    /// <summary>
+    /// The row behind it in this environment, for a kind that <see cref="IEnvironmentConfigKind.SupportsRename"/>:
+    /// how a key that changed is told from one item taken away and another added. Never part of
+    /// the value, never moved.
+    /// </summary>
+    public Guid? LocalId { get; init; }
 }
 
 /// <summary>

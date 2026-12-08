@@ -59,7 +59,7 @@ The user's decisions (2026-12-07/08):
 - **Default paths** are hints only; an item keeps the path it already has.
 - **Dynamic Apps:** a model is split into `app.json` plus one file per table, relationship, choice set, view and flow. Each part carries its stable GUID from `AppConfig` as its `id`.
 - **SDK:** kinds keep their value contract. An optional `IConfigFileCodec` on `IEnvironmentConfigKind` does the splitting.
-- **Identity index:** `tenancy.config_items` maps kind, `ConfigId`, path and the local row id, so a rename is one change carrying `previousKey`. A kind that can't rename refuses one rather than deleting and re-adding.
+- **Renames:** a kind that can rename (`SupportsRename`; roles first) gives each item its row id (`LocalId`). The baseline records them (`environment_baselines.IdsJson`), so a key that changed on the same row is one change carrying `previousKey`: applied by renaming, rolled back and undone by renaming back. A kind that can't rename has keys that never change. The file layout of P1 (each item's config id and path) lives on the same baseline row, because the baseline is the cached HEAD.
 
 ### Variables
 

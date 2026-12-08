@@ -2925,7 +2925,8 @@
     "ops": {
       "add": "added",
       "update": "changed",
-      "delete": "removed"
+      "delete": "removed",
+      "renamed": "renamed from {{from}}"
     },
     "outcomes": {
       "apply": "Applies",

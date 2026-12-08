@@ -472,7 +472,11 @@ function ChangeRow({
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
         <Badge tone="outline">{t(`deployments.kinds.${change.kind}`, { defaultValue: change.kind })}</Badge>
         <span className="min-w-0 truncate font-medium">{change.label}</span>
-        <span className="text-xs text-muted-foreground">{t(`deployments.ops.${change.op}`)}</span>
+        <span className="text-xs text-muted-foreground">
+          {change.previousKey
+            ? t('deployments.ops.renamed', { from: change.previousKey })
+            : t(`deployments.ops.${change.op}`)}
+        </span>
         {change.outcome ? (
           <Badge tone={OUTCOME_TONE[change.outcome]} className="ml-auto">
             {t(`deployments.outcomes.${change.outcome}`)}

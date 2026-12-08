@@ -171,6 +171,12 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<Guid>("EnvironmentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("IdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<string>("ItemsJson")
                         .IsRequired()
                         .HasColumnType("jsonb");

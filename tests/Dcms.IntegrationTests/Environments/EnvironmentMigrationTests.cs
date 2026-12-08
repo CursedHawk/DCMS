@@ -242,6 +242,47 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
             "the second migration merged again on the way, and the skipped delete left the role");
     }
 
+    /// <summary>
+    /// ADR 0044 GC0.3: a role renamed in development was deployed as one role removed and another
+    /// added, so production's role went, and everyone holding it lost it. A rename is one change
+    /// now: production's role takes the new name and stays the same role, its members with it.
+    /// </summary>
+    [DockerFact]
+    public async Task A_renamed_role_deploys_as_the_same_role_and_rolls_back_to_its_old_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        (await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Created);
+        await Engine(async m => await m.ApplyAsync(ws.ProdEnv, ws.DevEnv, await CutAsync(client, ws, "Editors", ct),
+            new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+        async Task<Guid?> RoleId(string tenant, string name) =>
+            (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", ws.Owner, tenant), ct), ct)).EnumerateArray()
+            .Where(r => r.GetProperty("name").GetString() == name).Select(r => (Guid?)r.GetProperty("id").GetGuid()).FirstOrDefault();
+        var prodEditors = await RoleId(ws.Prod, "Editors");
+
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/roles/{await RoleId(ws.Dev, "Editors")}", ws.Owner, ws.Dev,
+            new { name = "Writers", permissions = new[] { "content:read", "content:write" } }), ct)).IsSuccessStatusCode.Should().BeTrue();
+        var changes = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Dev), ct), ct);
+        changes.EnumerateArray().Select(c => (c.GetProperty("id").GetString(), c.GetProperty("previousKey").GetString()))
+            .Should().Equal([("roles/Writers", "Editors")], "one change, not Editors removed and Writers added");
+
+        var rename = await CutAsync(client, ws, "Editors are writers", ct);
+        (await PendingAsync(client, ws, ct))[0].GetProperty("changes")[0].GetProperty("outcome").GetString().Should().Be("apply");
+        await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, rename, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+
+        (await RoleId(ws.Prod, "Writers")).Should().Be(prodEditors, "the same role, so whoever held it still does");
+        (await RoleId(ws.Prod, "Editors")).Should().BeNull();
+        (await RolePermissionsAsync(client, ws.Owner, ws.Prod, "Writers", ct)).Should().Equal("content:read", "content:write");
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Prod), ct), ct))
+            .EnumerateArray().Should().BeEmpty("production's baseline took the rename");
+
+        await Engine(m => m.RollbackAsync(ws.ProdEnv, rename, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+        (await RoleId(ws.Prod, "Editors")).Should().Be(prodEditors, "rolled back by renaming back");
+        (await RolePermissionsAsync(client, ws.Owner, ws.Prod, "Editors", ct)).Should().Equal("content:read");
+        (await RoleId(ws.Prod, "Writers")).Should().BeNull();
+    }
+
     [DockerFact]
     public async Task Deployments_come_only_from_a_source_the_environment_lists()
     {

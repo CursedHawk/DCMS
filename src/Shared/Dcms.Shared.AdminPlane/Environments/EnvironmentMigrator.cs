@@ -14,6 +14,15 @@ public sealed record ConfigChange(string Kind, string Key, string? Label, JsonEl
 {
     public string Op => Before is null ? "add" : After is null ? "delete" : "update";
     public string Id => $"{Kind}/{Key}";
+
+    /// <summary>The key the item had before this change renamed it (ADR 0044); null when not a rename.</summary>
+    public string? PreviousKey { get; init; }
+
+    /// <summary>The change undone: a rename back under its old key.</summary>
+    public ConfigChange Inverse() => this with
+    {
+        Key = PreviousKey ?? Key, PreviousKey = PreviousKey is null ? null : Key, Before = After, After = Before,
+    };
 }
 
 /// <summary>What applying one change to the target will do, as the review screen shows it.</summary>
@@ -90,7 +99,7 @@ public sealed class EnvironmentMigrator(
         var current = await ExportAsync(environment, ct);
         var baseline = await BaselineAsync(environment, current, ct);
         var policies = await PoliciesAsync(environment, ct);
-        return Diff(baseline.Items, current)
+        return Diff(baseline.Items, current, baseline.Ids)
             .Where(c => Ownership(policies, c.Kind, c.Key) != EnvironmentOwnership.Local)
             .ToList();
     }
@@ -107,7 +116,7 @@ public sealed class EnvironmentMigrator(
         var current = await ExportAsync(environment, ct);
         var baseline = await BaselineAsync(environment, current, ct);
         var policies = await PoliciesAsync(environment, ct);
-        var changes = Diff(baseline.Items, current)
+        var changes = Diff(baseline.Items, current, baseline.Ids)
             .Where(c => Ownership(policies, c.Kind, c.Key) != EnvironmentOwnership.Local)
             .Where(c => only is null || only.Contains(c.Id))
             .ToList();
@@ -130,9 +139,8 @@ public sealed class EnvironmentMigrator(
             AppliedBy = userId,
         };
         db.EnvironmentMigrations.Add(migration);
-        foreach (var change in changes) Set(baseline.Items, change.Kind, change.Key, change.After);
-        baseline.Row.ItemsJson = Serialize(baseline.Items);
-        baseline.Row.UpdatedAt = DateTimeOffset.UtcNow;
+        foreach (var change in changes) Set(baseline.Items, change, change.After);
+        Store(baseline.Row, baseline.Items, current);
         await db.SaveChangesAsync(ct);
         return migration;
     }
@@ -203,8 +211,7 @@ public sealed class EnvironmentMigrator(
             baseline = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = target.TenantId, EnvironmentId = target.Id };
             db.EnvironmentBaselines.Add(baseline);
         }
-        baseline.ItemsJson = Serialize(items);
-        baseline.UpdatedAt = DateTimeOffset.UtcNow;
+        Store(baseline, items, copied);
         await db.SaveChangesAsync(ct);
     }
 
@@ -256,7 +263,7 @@ public sealed class EnvironmentMigrator(
             // Later migrations are reviewed against the target as this one will leave it.
             foreach (var r in reviewed.Where(r => r.Outcome is ChangeOutcome.Apply or ChangeOutcome.Merge or ChangeOutcome.Conflict))
             {
-                SetItem(current, r.Change.Kind, r.Change.Key, r.Change.Label, r.Value);
+                SetItem(current, r.Change, r.Value);
             }
         }
         return pending;
@@ -292,7 +299,7 @@ public sealed class EnvironmentMigrator(
         {
             var reviewed = Review(Changes(p.Migration), state, policies, forward: true, deployed);
             var (writes, chosen) = Choose(p.Migration.MigrationId, reviewed, resolutions, policies);
-            foreach (var w in writes) SetItem(state, w.Change.Kind, w.Change.Key, w.Change.Label, w.Value);
+            foreach (var w in writes) SetItem(state, w.Change, w.Value);
             plans.Add((p.Migration, reviewed, writes, chosen));
         }
         // An item a later migration of this deployment deletes needs none of the writes before it:
@@ -362,7 +369,7 @@ public sealed class EnvironmentMigrator(
         {
             baseline = (await BaselineAsync(target, before, CancellationToken.None)).Row.ItemsJson;
         }
-        var items = touched.Select(w => (w.Change.Kind, w.Change.Key)).Distinct().ToList();
+        var items = touched.Select(w => (w.Change.Kind, w.Change.Key, w.Change.PreviousKey)).Distinct().ToList();
         try
         {
             await work();
@@ -374,15 +381,22 @@ public sealed class EnvironmentMigrator(
             var left = new List<string>();
             var now = await ExportAsync(target, CancellationToken.None);
             var order = _kinds.Select((k, i) => (k.Kind, i)).ToDictionary(x => x.Kind, x => x.i, StringComparer.Ordinal);
-            foreach (var (kind, key) in items.OrderByDescending(x => order.GetValueOrDefault(x.Kind)))
+            foreach (var (kind, key, previous) in items.OrderByDescending(x => order.GetValueOrDefault(x.Kind)))
             {
-                JsonElement? was = before.TryGetValue(kind, out var b) && b.TryGetValue(key, out var bi) ? bi.Value : null;
-                JsonElement? @is = now.TryGetValue(kind, out var n) && n.TryGetValue(key, out var ni) ? ni.Value : null;
-                if (Same(was, @is)) continue;
+                // A rename is undone by renaming back: the item keeps whatever points at it.
+                var at = previous ?? key;
+                JsonElement? was = Value(before, kind, at);
+                JsonElement? @is = Value(now, kind, at);
+                string? back = null;
+                if (previous is not null && @is is null && Value(now, kind, key) is { } renamed)
+                {
+                    (@is, back) = (renamed, key);
+                }
+                if (Same(was, @is) && back is null) continue;
                 try
                 {
                     using var rls = target.Scope();
-                    await KindOf(kind).ApplyAsync(target.TenantId, key, was, context with { Before = @is }, CancellationToken.None);
+                    await KindOf(kind).ApplyAsync(target.TenantId, at, was, context with { Before = @is, PreviousKey = back }, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
@@ -395,7 +409,9 @@ public sealed class EnvironmentMigrator(
                 db.ChangeTracker.Clear();
                 await unrecord();
                 var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(r => r.EnvironmentId == target.Id, CancellationToken.None);
-                row.ItemsJson = Serialize(await LeftoversAsync(target, before, items, baseline));
+                var (held, after) = await LeftoversAsync(target, before,
+                    [.. items.SelectMany(i => i.PreviousKey is { } p ? new[] { (i.Kind, i.Key), (i.Kind, p) } : [(i.Kind, i.Key)])], baseline);
+                Store(row, held, after);
                 await db.SaveChangesAsync(CancellationToken.None);
             }
             catch (Exception ex)
@@ -414,7 +430,7 @@ public sealed class EnvironmentMigrator(
     /// rollback records it: else a retry would review that leftover as this environment's own
     /// work, a conflict. An item already changed here before the deployment keeps its baseline.
     /// </summary>
-    private async Task<Dictionary<string, Dictionary<string, JsonElement>>> LeftoversAsync(
+    private async Task<(Dictionary<string, Dictionary<string, JsonElement>> Held, Dictionary<string, Dictionary<string, EnvironmentConfigItem>> Left)> LeftoversAsync(
         TenantEnvironment target, Dictionary<string, Dictionary<string, EnvironmentConfigItem>> before,
         List<(string Kind, string Key)> items, string baseline)
     {
@@ -427,7 +443,7 @@ public sealed class EnvironmentMigrator(
             JsonElement? now = left.TryGetValue(kind, out var n) && n.TryGetValue(key, out var ni) ? ni.Value : null;
             if (!Same(was, now) && Same(got, was)) Set(held, kind, key, now);
         }
-        return held;
+        return (held, left);
     }
 
     /// <summary>
@@ -600,13 +616,13 @@ public sealed class EnvironmentMigrator(
             }
             if (w.Change.Kind == "roles")
             {
-                JsonElement? now = state.TryGetValue("roles", out var roles) && roles.TryGetValue(w.Change.Key, out var role) ? role.Value : null;
+                var now = Value(state, w.Change);
                 if (Kinds.RolesConfigKind.Added(now, w.Value).FirstOrDefault(p => !held.Contains(p)) is { } beyond)
                 {
                     throw new EnvironmentMigrationException("environments.errors.notAllowed", beyond);
                 }
             }
-            SetItem(state, w.Change.Kind, w.Change.Key, w.Change.Label, w.Value);
+            SetItem(state, w.Change, w.Value);
         }
         return new EnvironmentApplyContext(held) { UserId = applier.UserId };
     }
@@ -618,7 +634,7 @@ public sealed class EnvironmentMigrator(
             using var rls = target.Scope();
             try
             {
-                await KindOf(w.Change.Kind).ApplyAsync(target.TenantId, w.Change.Key, w.Value, context with { Before = w.Change.Before, Choice = w.Choice }, ct);
+                await KindOf(w.Change.Kind).ApplyAsync(target.TenantId, w.Change.Key, w.Value, context with { Before = w.Change.Before, Choice = w.Choice, PreviousKey = w.Change.PreviousKey }, ct);
             }
             catch (EnvironmentConfigException ex)
             {
@@ -678,9 +694,8 @@ public sealed class EnvironmentMigrator(
         }
         var current = await ExportAsync(environment, ct);
         var baseline = await BaselineAsync(environment, current, ct);
-        foreach (var change in Changes(row)) Set(baseline.Items, change.Kind, change.Key, change.Before);
-        baseline.Row.ItemsJson = Serialize(baseline.Items);
-        baseline.Row.UpdatedAt = DateTimeOffset.UtcNow;
+        foreach (var change in Changes(row).AsEnumerable().Reverse()) Set(baseline.Items, change.Inverse(), change.Before);
+        Store(baseline.Row, baseline.Items, current);
         db.EnvironmentMigrations.Remove(row);
         await db.SaveChangesAsync(ct);
     }
@@ -707,9 +722,7 @@ public sealed class EnvironmentMigrator(
         {
             throw new EnvironmentMigrationException("environments.errors.rollbackCutHere");
         }
-        var inverse = Changes(row).AsEnumerable().Reverse()
-            .Select(c => c with { Before = c.After, After = c.Before })
-            .ToList();
+        var inverse = Changes(row).AsEnumerable().Reverse().Select(c => c.Inverse()).ToList();
         var current = await ExportAsync(target, ct);
         var policies = await PoliciesAsync(target, ct);
         return (row, await NoticedAsync(target, Review(inverse, current, policies, forward: false), ct));
@@ -728,12 +741,11 @@ public sealed class EnvironmentMigrator(
         var wrote = writes.Select(w => w.Change.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var r in reviewed.Where(r => r.Outcome == ChangeOutcome.Already || wrote.Contains(r.Change.Id)))
         {
-            JsonElement? held = baseline.Items.TryGetValue(r.Change.Kind, out var items) && items.TryGetValue(r.Change.Key, out var b) ? b : null;
+            var held = Value(baseline.Items, r.Change);
             var value = r.Change.Before is null || r.Change.After is null || held is null ? r.Change.After : MergedValue(r.Change, held, _ => "theirs");
-            Set(baseline.Items, r.Change.Kind, r.Change.Key, AsWritten(r.Change.Kind, r.Change.Key, value, current));
+            Set(baseline.Items, r.Change, AsWritten(r.Change.Kind, r.Change.Key, value, current));
         }
-        baseline.Row.ItemsJson = Serialize(baseline.Items);
-        baseline.Row.UpdatedAt = DateTimeOffset.UtcNow;
+        Store(baseline.Row, baseline.Items, current);
 
         if (forward)
         {
@@ -776,9 +788,7 @@ public sealed class EnvironmentMigrator(
         var reviewed = new List<ReviewedChange>();
         foreach (var change in changes)
         {
-            JsonElement? now = current.TryGetValue(change.Kind, out var items) && items.TryGetValue(change.Key, out var item)
-                ? item.Value
-                : null;
+            var now = Value(current, change);
             if (forward && Ownership(policies, change.Kind, change.Key) == EnvironmentOwnership.Local)
             {
                 reviewed.Add(new ReviewedChange(change, ChangeOutcome.Local, now, now, []));
@@ -816,21 +826,38 @@ public sealed class EnvironmentMigrator(
         return reviewed;
     }
 
-    /// <summary>Every added, changed and removed item between two snapshots, in kind order then key.</summary>
+    /// <summary>
+    /// Every added, changed and removed item between two snapshots, in kind order then key. An
+    /// item whose key changed (its <see cref="EnvironmentConfigItem.LocalId"/> is the row a removed
+    /// key was, by <paramref name="ids"/>) is one change carrying <see cref="ConfigChange.PreviousKey"/>,
+    /// not a removal and an add: the row, and whatever points at it, stays.
+    /// </summary>
     public static List<ConfigChange> Diff(
         Dictionary<string, Dictionary<string, JsonElement>> from,
-        Dictionary<string, Dictionary<string, EnvironmentConfigItem>> to)
+        Dictionary<string, Dictionary<string, EnvironmentConfigItem>> to,
+        Dictionary<string, Dictionary<string, Guid>>? ids = null)
     {
         var changes = new List<ConfigChange>();
         foreach (var (kind, items) in to)
         {
             var before = from.GetValueOrDefault(kind) ?? [];
+            var gone = new Dictionary<Guid, string>();
+            foreach (var (key, row) in ids?.GetValueOrDefault(kind) ?? [])
+            {
+                if (before.ContainsKey(key) && !items.ContainsKey(key)) gone.TryAdd(row, key);
+            }
+            var renamed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (key, item) in items.OrderBy(i => i.Key, StringComparer.Ordinal))
             {
                 JsonElement? old = before.TryGetValue(key, out var b) ? b : null;
-                if (!Same(old, item.Value)) changes.Add(new ConfigChange(kind, key, item.Label, old, item.Value));
+                if (old is null && item.LocalId is { } row && gone.Remove(row, out var was))
+                {
+                    renamed.Add(was);
+                    changes.Add(new ConfigChange(kind, key, item.Label, before[was], item.Value) { PreviousKey = was });
+                }
+                else if (!Same(old, item.Value)) changes.Add(new ConfigChange(kind, key, item.Label, old, item.Value));
             }
-            foreach (var (key, old) in before.Where(b => !items.ContainsKey(b.Key)).OrderBy(b => b.Key, StringComparer.Ordinal))
+            foreach (var (key, old) in before.Where(b => !items.ContainsKey(b.Key) && !renamed.Contains(b.Key)).OrderBy(b => b.Key, StringComparer.Ordinal))
             {
                 changes.Add(new ConfigChange(kind, key, null, old, null));
             }
@@ -845,7 +872,8 @@ public sealed class EnvironmentMigrator(
         _kinds.FirstOrDefault(k => k.Kind == kind)
         ?? throw new EnvironmentMigrationException("environments.errors.unknownKind", kind);
 
-    private sealed record Baseline(EnvironmentBaseline Row, Dictionary<string, Dictionary<string, JsonElement>> Items);
+    private sealed record Baseline(
+        EnvironmentBaseline Row, Dictionary<string, Dictionary<string, JsonElement>> Items, Dictionary<string, Dictionary<string, Guid>> Ids);
 
     /// <summary>The environment's baseline, made from <paramref name="current"/> the first time it is asked for.</summary>
     private async Task<Baseline> BaselineAsync(
@@ -857,12 +885,13 @@ public sealed class EnvironmentMigrator(
         {
             var items = current.ToDictionary(
                 k => k.Key, k => k.Value.ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal), StringComparer.Ordinal);
-            row = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = environment.TenantId, EnvironmentId = environment.Id, ItemsJson = Serialize(items) };
+            row = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = environment.TenantId, EnvironmentId = environment.Id };
+            Store(row, items, current);
             db.EnvironmentBaselines.Add(row);
             try
             {
                 await db.SaveChangesAsync(ct);
-                return new Baseline(row, items);
+                return new Baseline(row, items, IdsOf(row));
             }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {
@@ -875,16 +904,19 @@ public sealed class EnvironmentMigrator(
         // A kind added since the baseline was made starts from what the environment holds now:
         // otherwise everything of it would show as unpublished in every environment at once.
         var added = current.Keys.Where(k => !held.ContainsKey(k)).ToList();
-        if (added.Count > 0)
+        foreach (var kind in added)
         {
-            foreach (var kind in added)
-            {
-                held[kind] = current[kind].ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal);
-            }
-            row.ItemsJson = Serialize(held);
-            await db.SaveChangesAsync(ct);
+            held[kind] = current[kind].ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal);
         }
-        return new Baseline(row, held);
+        // A baseline from before renames were told apart learns its rows' ids from what is here now.
+        var ids = IdsOf(row);
+        if (added.Count > 0 || _kinds.Any(k => k.SupportsRename && held.GetValueOrDefault(k.Kind)?.Count > 0 && !ids.ContainsKey(k.Kind)))
+        {
+            Store(row, held, current);
+            await db.SaveChangesAsync(ct);
+            ids = IdsOf(row);
+        }
+        return new Baseline(row, held, ids);
     }
 
     private async Task<List<EnvironmentPolicy>> PoliciesAsync(TenantEnvironment environment, CancellationToken ct)
@@ -919,7 +951,10 @@ public sealed class EnvironmentMigrator(
                 n["key"]!.GetValue<string>(),
                 n["label"]?.GetValue<string>(),
                 Element(n["before"]),
-                Element(n["after"])))
+                Element(n["after"]))
+            {
+                PreviousKey = n["previousKey"]?.GetValue<string>(),
+            })
             .Where(c => !skipped.Contains(c.Id))
             .ToList();
     }
@@ -928,7 +963,7 @@ public sealed class EnvironmentMigrator(
         node is null ? null : JsonSerializer.SerializeToElement(node);
 
     private static object ToJson(ConfigChange c) =>
-        new { kind = c.Kind, key = c.Key, label = c.Label, before = c.Before, after = c.After };
+        new { kind = c.Kind, key = c.Key, previousKey = c.PreviousKey, label = c.Label, before = c.Before, after = c.After };
 
     private static void Set(Dictionary<string, Dictionary<string, JsonElement>> items, string kind, string key, JsonElement? value)
     {
@@ -936,6 +971,59 @@ public sealed class EnvironmentMigrator(
         if (value is { } v) map[key] = v;
         else map.Remove(key);
     }
+
+    /// <summary>A change's value set at its key, the key it renamed away from cleared.</summary>
+    private static void Set(Dictionary<string, Dictionary<string, JsonElement>> items, ConfigChange change, JsonElement? value)
+    {
+        if (change.PreviousKey is { } previous) Set(items, change.Kind, previous, null);
+        Set(items, change.Kind, change.Key, value);
+    }
+
+    private static void SetItem(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items, ConfigChange change, JsonElement? value)
+    {
+        if (change.PreviousKey is { } previous) SetItem(items, change.Kind, previous, null, null);
+        SetItem(items, change.Kind, change.Key, change.Label, value);
+    }
+
+    /// <summary>What <paramref name="items"/> hold for the change's item: at its key, or the key a rename takes it from.</summary>
+    private static JsonElement? Value(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items, ConfigChange change) =>
+        Value(items, change.Kind, change.Key) ?? (change.PreviousKey is { } previous ? Value(items, change.Kind, previous) : null);
+
+    private static JsonElement? Value(Dictionary<string, Dictionary<string, JsonElement>> items, ConfigChange change)
+    {
+        if (items.TryGetValue(change.Kind, out var map) && map.TryGetValue(change.Key, out var v)) return v;
+        return change.PreviousKey is { } previous && map is not null && map.TryGetValue(previous, out var p) ? p : null;
+    }
+
+    private static JsonElement? Value(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items, string kind, string key) =>
+        items.TryGetValue(kind, out var map) && map.TryGetValue(key, out var item) ? item.Value : null;
+
+    /// <summary>
+    /// Writes <paramref name="items"/> as the baseline, with the row each key of a renaming kind is
+    /// in <paramref name="current"/> — or was, for a key no longer there.
+    /// </summary>
+    private void Store(EnvironmentBaseline row, Dictionary<string, Dictionary<string, JsonElement>> items,
+        Dictionary<string, Dictionary<string, EnvironmentConfigItem>> current)
+    {
+        var held = IdsOf(row);
+        var ids = new Dictionary<string, Dictionary<string, Guid>>(StringComparer.Ordinal);
+        foreach (var kind in _kinds.Where(k => k.SupportsRename).Select(k => k.Kind))
+        {
+            var map = new Dictionary<string, Guid>(StringComparer.Ordinal);
+            foreach (var key in items.GetValueOrDefault(kind)?.Keys ?? Enumerable.Empty<string>())
+            {
+                if (current.GetValueOrDefault(kind)?.GetValueOrDefault(key)?.LocalId is { } id) map[key] = id;
+                else if (held.GetValueOrDefault(kind)?.TryGetValue(key, out var was) == true) map[key] = was;
+            }
+            ids[kind] = map;
+        }
+        row.ItemsJson = Serialize(items);
+        row.IdsJson = JsonSerializer.Serialize(ids);
+        row.UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    private static Dictionary<string, Dictionary<string, Guid>> IdsOf(EnvironmentBaseline row) =>
+        JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Guid>>>(row.IdsJson is { Length: > 0 } json ? json : "{}") ?? [];
 
     private static void SetItem(
         Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items, string kind, string key, string? label, JsonElement? value)

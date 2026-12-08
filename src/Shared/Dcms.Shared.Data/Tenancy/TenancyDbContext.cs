@@ -206,6 +206,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.ToTable("environment_baselines");
             e.HasKey(b => b.Id);
             e.Property(b => b.ItemsJson).HasColumnType("jsonb");
+            e.Property(b => b.IdsJson).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
             e.HasIndex(b => new { b.TenantId, b.EnvironmentId }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, b => b.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, b => CurrentEnvironmentId == null || b.EnvironmentId == CurrentEnvironmentId);
