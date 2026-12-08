@@ -1,0 +1,117 @@
+# ADR 0044: Git is the source of truth for configuration and code
+
+**Status:** accepted (2026-12-08), not yet implemented · kanban epic #716 (items #717–#749)
+
+## Context
+
+ADRs 0026 and 0028 move configuration between environments through the database:
+- `environment_baselines` holds what each environment last received;
+- `environment_migrations` holds each cut migration (`before` / `after` per item);
+- a deployment replays the source's migrations in order.
+
+Code lives in Forgejo, but as **one repository per site or Functions app per environment**. The same code therefore has a different commit id in each environment, and a deployment re-commits the files (`PutTreeAsync`, `ApplyRangeAsync`, `TransplantAsync`).
+
+The user wants git to be the source of truth, with the full use of git: branches, history, people working on their own heads, outside tools.
+
+The user's decisions (2026-12-07/08):
+- **Two things, not one repository.**
+  - **Code:** each site or Functions app keeps its own repository, but one repository shared by all environments.
+    - It has a readable name and every member of the workspace can see it.
+    - People work on their own heads until they push.
+    - Production keeps `release`, and publishing branches still map to domains.
+  - **Environment configuration:** one configuration repository per workspace.
+    - Each environment follows a branch, with no naming rules.
+    - Configuration holds **pointers** to code commits.
+- **Working tree plus commits, never automatic.** The console edits the environment's shared working tree, and the edit is live at once. A person commits, whole or in part, with a message. Commits merge into other branches, and that merge is the deployment.
+- **Uncommitted code is asked about.** On commit or deploy, if a pointed-at repository has uncommitted IDE drafts or unbuilt commits, the user decides.
+- **Variables for per-environment values.** Files use `${{ vars.NAME }}` / `${{ secrets.NAME }}`, and each environment stores the values. The same commit deploys everywhere.
+- **Content in git is opt-in.**
+- **Free layout.** Items are found by `kind` + stable `id`, never by path or file name. A rename or move never deletes and recreates, because Dynamic Apps records must survive.
+
+## Decision
+
+### The model
+
+| git | DCMS |
+|---|---|
+| working tree | the environment's live rows, read through `IEnvironmentConfigKind.ExportAsync`; shared by everyone in that environment |
+| index / HEAD | `environment_baselines` becomes the decoded tree of HEAD, plus `CommitSha`; `environments.HeadCommit`, `environments.Branch` |
+| commit | today's cut (`EnvironmentMigrator.CutAsync`), writing a commit instead of a migration row |
+| merge = deployment | a three-way merge **per item on decoded trees** (`Review()` + `JsonMerge.ThreeWay`), a merge commit on the target branch, then the kinds apply the tree's difference |
+| revert / reset | rollback / withdraw |
+
+**The runtime never reads git.**
+- Plugin instances, Dynamic Apps revisions, roles, sites and domains are read from their tables exactly as today.
+- Git writes run only in jobs-worker jobs.
+- admin-api reads the database cache, and Forgejo for history.
+
+**Git's text merge is never used on configuration.** It breaks JSON. Git stores, diffs and keeps ancestry; DCMS merges.
+
+**Never in git:**
+- secret values (only `${{ secrets.X }}` references);
+- business records (only system-table rows);
+- members, media binaries, audit, analytics, jobs and build artifacts.
+
+### Files
+
+- **One JSON object per file:** `{"kind", "id", "key", "spec"}`, in canonical form: sorted keys, LF, 2-space indent, trailing newline.
+- **Paths are free.** The reader walks every `*.json` and ignores files without `kind`, `README*` and `.dcms/`.
+- **Default paths** are hints only; an item keeps the path it already has.
+- **Dynamic Apps:** a model is split into `app.json` plus one file per table, relationship, choice set, view and flow. Each part carries its stable GUID from `AppConfig` as its `id`.
+- **SDK:** kinds keep their value contract. An optional `IConfigFileCodec` on `IEnvironmentConfigKind` does the splitting.
+- **Identity index:** `tenancy.config_items` maps kind, `ConfigId`, path and the local row id, so a rename is one change carrying `previousKey`. A kind that can't rename refuses one rather than deleting and re-adding.
+
+### Variables
+
+- **Storage:** `tenancy.environment_variables` holds the values, with secrets under the Transit key `dcms-environment-secrets`.
+- **On apply:** each expression is resolved and its binding recorded. Live rows hold the resolved values.
+- **On export:** an unchanged bound value is written back as its expression, while a console override shows as a change.
+- **Secrets:** allowed only in declared `secrets` blocks, written through the existing secret stores, and never exported.
+
+### Order of writes
+
+Git and the database can't share a transaction. Every write job:
+1. writes the commit object;
+2. applies the change to the database;
+3. pushes with `--force-with-lease`;
+4. moves `HeadCommit` and the baseline.
+
+`tenancy.config_deployments` logs each step. A reconciler in jobs-worker finishes a deployment left half done, or re-reads the tree and raises an alert. It never touches uncommitted edits, because those are legitimate.
+
+### Code repositories
+
+- **Repositories and names:** one per site or Functions app, `tenant-{slug}/{key}`, listed in `tenancy.code_repos` by Forgejo repository id. That id survives a rename.
+- **Branches:**
+  - `main` is the shared head.
+  - People keep their own branches.
+  - Each environment has a `CodeBranch`: `release` for production, `env/<name>` for the others. Only the platform bot may push to one.
+  - Publishing branches still map to domains.
+- **Deploying:**
+  - A deployment moves the environment's code branch to the pointer commit: a fast-forward when possible, otherwise a merge with `git merge-tree`, where a conflict refuses the deployment.
+  - A build for a tree that was already built is reused. This applies only to git-backed render modes, whose build depends on the tree alone.
+
+### Full git
+
+- **Outside pushes:** a push to the configuration repository is validated: decoding, per-kind validation, references, variables, a secret scan and a dry-run review. The result is posted as a Forgejo commit status.
+- **Deploy requests and approvals:**
+  - A deploy request is a Forgejo pull request.
+  - An environment can require approvals and green checks, or deploy automatically when its source moves.
+  - Branches can create preview environments.
+  - The deployer still vouches for what the deployment grants, as today.
+- **CLI and mirrors:** `dcms config` gives command-line access, and push mirrors copy to GitHub or GitLab.
+
+### Rollout
+
+- **Phase 0:** works on today's engine.
+- **From phase 1:** everything waits behind `Tenant.GitConfigAt`.
+- **Converting a tenant:** the job `environments.git-convert` builds a history whose merge bases leave "pending" exactly as it was. The old `environment_migrations` rows stay read-only as the history from before git.
+- **Order:** test1 first, then hr-system, then the per-environment code repositories are unified into one.
+
+## Consequences
+
+- One commit id names the same code in every environment, so deployments and rollbacks become pointer moves and builds are reused.
+- **Removed:** the per-environment code repositories (archived, not deleted), the cross-repository transplants, and in time the migration rows.
+- **Clone URLs change** for non-production repositories. `dcms link` updates local remotes.
+- **Kinds without rename support** refuse renames.
+- **Plugin config may not hold environment-specific ids.** It uses site keys and variables, starting with Google Analytics.
+- **Supersedes:** the "migration rows and baselines" parts of ADR 0026 and the history parts of ADR 0028. Ownership policies, links and data copiers stay.
