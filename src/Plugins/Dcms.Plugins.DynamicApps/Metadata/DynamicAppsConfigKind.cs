@@ -25,6 +25,9 @@ internal sealed class DynamicAppsConfigKind(
 {
     public string Kind => "dynamic-apps";
 
+    /// <summary>One file per table, relationship, choice set, view and flow (ADR 0044).</summary>
+    public IConfigFileCodec Codec { get; } = new DynamicAppsFileCodec();
+
     public string? Permission => DynamicAppsPermissions.Publish;
 
     /// <summary>An item is an application, by its instance's slug: the permission is held on it.</summary>

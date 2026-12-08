@@ -74,6 +74,12 @@ public interface IEnvironmentConfigKind
     /// </summary>
     IReadOnlyList<int> ApplyOrder(IReadOnlyList<(string Key, JsonElement? Value)> writes) => [.. Enumerable.Range(0, writes.Count)];
 
+    /// <summary>
+    /// How an item is split into several files in the configuration repository (ADR 0044); null,
+    /// the default: one file per item.
+    /// </summary>
+    IConfigFileCodec? Codec => null;
+
     /// <summary>Every item of this kind the tenant has.</summary>
     Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct);
 

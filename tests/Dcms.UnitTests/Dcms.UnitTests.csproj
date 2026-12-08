@@ -48,6 +48,8 @@
     <ProjectReference Include="..\..\src\Shared\Dcms.Shared.Messaging\Dcms.Shared.Messaging.csproj" />
     <ProjectReference Include="..\..\src\Shared\Dcms.Shared.Hosting\Dcms.Shared.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Shared\Dcms.Shared.Telemetry\Dcms.Shared.Telemetry.csproj" />
+    <!-- ADR 0044: configuration as files (ConfigTree and the kinds' codecs) is pure input to output. -->
+    <ProjectReference Include="..\..\src\Shared\Dcms.Shared.AdminPlane\Dcms.Shared.AdminPlane.csproj" />
   </ItemGroup>
 
 </Project>

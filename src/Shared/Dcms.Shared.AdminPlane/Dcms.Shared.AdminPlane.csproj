@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="Dcms.AdminApi" />
     <InternalsVisibleTo Include="Dcms.JobsWorker" />
     <InternalsVisibleTo Include="Dcms.IntegrationTests" />
+    <InternalsVisibleTo Include="Dcms.UnitTests" />
   </ItemGroup>
 
   <ItemGroup>
