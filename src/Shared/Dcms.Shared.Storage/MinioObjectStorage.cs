@@ -248,6 +248,19 @@ public sealed class MinioObjectStorage(IMinioClient client) : IObjectStorage
         return total;
     }
 
+    public async Task<int> CopyPrefixAsync(string bucket, string fromPrefix, string toPrefix, CancellationToken ct = default)
+    {
+        var copied = 0;
+        await foreach (var key in ListKeysAsync(bucket, fromPrefix, ct).ConfigureAwait(false))
+        {
+            await client.CopyObjectAsync(new CopyObjectArgs()
+                .WithBucket(bucket).WithObject(toPrefix + key[fromPrefix.Length..])
+                .WithCopyObjectSource(new CopySourceObjectArgs().WithBucket(bucket).WithObject(key)), ct).ConfigureAwait(false);
+            copied++;
+        }
+        return copied;
+    }
+
     private Task RemoveBatchAsync(string bucket, List<string> keys, CancellationToken ct) =>
         client.RemoveObjectsAsync(
             new RemoveObjectsArgs().WithBucket(bucket).WithObjects(keys), ct);

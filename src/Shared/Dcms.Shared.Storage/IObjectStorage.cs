@@ -63,6 +63,13 @@ public interface IObjectStorage
 
     /// <summary>Total bytes of every object whose key starts with <paramref name="prefix"/>.</summary>
     Task<long> SizeOfPrefixAsync(string bucket, string prefix, CancellationToken ct = default);
+
+    /// <summary>
+    /// Copies every object under <paramref name="fromPrefix"/> to the same key under
+    /// <paramref name="toPrefix"/>, inside the store (no bytes pass through here). Returns how many.
+    /// </summary>
+    Task<int> CopyPrefixAsync(string bucket, string fromPrefix, string toPrefix, CancellationToken ct = default) =>
+        throw new NotSupportedException("This store cannot copy.");
 }
 
 /// <summary>What a HEAD on an object tells us: enough to answer a range request without

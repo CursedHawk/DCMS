@@ -517,6 +517,72 @@ public class SitePublishTests(SitePublishFixture fixture)
         (await GetAsync("/css/site.css")).Should().Be("h1{color:teal}");
     }
 
+    /// <summary>
+    /// ADR 0044 GC3.6: a commit one environment built is not built again for another environment of
+    /// the same repository: its files are copied into the new build's own folder, and it goes live.
+    /// </summary>
+    [DockerFact]
+    public async Task A_commit_built_once_is_copied_not_rebuilt_for_another_site_of_the_repository()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var admin = fixture.Admin.CreateClient();
+        var slug = "reuse-" + Guid.NewGuid().ToString("N")[..8];
+        var tenantId = await Id(admin, Admin(HttpMethod.Post, "/api/admin/tenants", slug,
+            new { slug, name = slug, ownerUserId = Owner, ownerEmail = "o@dcms.test" }, superAdmin: true), ct);
+        var (built, wanted) = (Guid.NewGuid(), Guid.NewGuid());
+        var (siteA, siteB) = (Guid.NewGuid(), Guid.NewGuid());
+        const string sha = "0123456789abcdef0123456789abcdef01234567";
+        using var scope = fixture.Admin.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
+        var bucket = scope.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value.SitesBucket;
+        using (RlsScope.Environment(tenantId, tenantId))
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
+            foreach (var (id, name) in new[] { (siteA, "App A"), (siteB, "App B") })
+            {
+                db.Sites.Add(new Site { Id = id, TenantId = tenantId, EnvironmentId = tenantId, Name = name, RenderMode = SiteRenderMode.ReactApp, GitRepoFullName = $"tenant-{slug}/app" });
+            }
+            db.Builds.Add(new SiteBuild { Id = built, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteA, Status = SiteBuildStatus.Succeeded, GitCommitSha = sha,
+                ArtifactPrefix = $"{tenantId}/{siteA}/{built}", CompletedAt = DateTimeOffset.UtcNow });
+            db.Builds.Add(new SiteBuild { Id = wanted, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteB, Status = SiteBuildStatus.Queued, GitCommitSha = sha,
+                ArtifactPrefix = $"{tenantId}/{siteB}/{wanted}", DefinitionSnapshotJson = """{"files":{"package.json":"{}"}}""" });
+            await db.SaveChangesAsync(ct);
+        }
+        var html = "<h1>Built once</h1>"u8.ToArray();
+        await storage.PutAsync(bucket, $"{tenantId}/{siteA}/{built}/index.html", new MemoryStream(html), html.Length, "text/html", ct);
+
+        var events = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Messaging.IEventPublisher>();
+        await events.PublishAsync(Dcms.Shared.Contracts.Messaging.Subjects.SitePublishSubjectFor("ReactApp"),
+            new Dcms.Shared.Contracts.Events.SitePublishRequested(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, siteB, wanted, "ReactApp", false), ct,
+            messageId: $"build:{wanted}");
+
+        SiteBuild? after = null;
+        await PollUntil(async () =>
+        {
+            using var check = fixture.Admin.Services.CreateScope();
+            using var rls = RlsScope.Environment(tenantId, tenantId);
+            after = await check.ServiceProvider.GetRequiredService<SitesDbContext>().Builds.IgnoreTenantFilter().AsNoTracking().FirstAsync(b => b.Id == wanted, ct);
+            return after.Status is SiteBuildStatus.Succeeded or SiteBuildStatus.Failed;
+        }, TimeSpan.FromSeconds(30));
+        after!.Status.Should().Be(SiteBuildStatus.Succeeded, after.Error);
+        await using (var copied = await storage.GetAsync(bucket, $"{tenantId}/{siteB}/{wanted}/index.html", ct))
+        using (var reader = new StreamReader(copied))
+        {
+            (await reader.ReadToEndAsync(ct)).Should().Be("<h1>Built once</h1>", "its own copy, in its own folder");
+        }
+        await using (var log = await storage.GetAsync(bucket, $"{tenantId}/{siteB}/{wanted}/_dcms-build.log", ct))
+        using (var reader = new StreamReader(log))
+        {
+            (await reader.ReadToEndAsync(ct)).Should().Contain("built already").And.Contain(built.ToString());
+        }
+        using (var check = fixture.Admin.Services.CreateScope())
+        using (RlsScope.Environment(tenantId, tenantId))
+        {
+            (await check.ServiceProvider.GetRequiredService<SitesDbContext>().Sites.IgnoreTenantFilter().AsNoTracking().FirstAsync(s => s.Id == siteB, ct))
+                .ActiveBuildId.Should().Be(wanted);
+        }
+    }
+
     private static HttpRequestMessage Admin(HttpMethod method, string url, string slug, object? body, bool superAdmin = false)
     {
         var req = new HttpRequestMessage(method, url);

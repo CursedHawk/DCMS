@@ -229,7 +229,12 @@ public sealed class SitePublishConsumer(
 
         var mode = Enum.TryParse<SiteRenderMode>(job.RenderMode, ignoreCase: true, out var parsed)
             ? parsed : SiteRenderMode.StaticPrerender;
-        if (mode.IsViteApp())
+        if (await ReuseAsync(db, build, mode, ct))
+        {
+            // ADR 0044 GC3.6: the very commit is built already -- another environment of the same
+            // repository built it -- and these modes' output is the commit's files and nothing else.
+        }
+        else if (mode.IsViteApp())
         {
             build.LogObjectKey = LogKey(build.ArtifactPrefix);
             await BuildReactAppAsync(job, mode, build.DefinitionSnapshotJson, build.ArtifactPrefix, ct);
@@ -402,6 +407,44 @@ public sealed class SitePublishConsumer(
     // install + build. The full step log is stored to object storage (under a
     // deterministic key) whether the build succeeds or fails, so the IDE can show
     // the user exactly why a build failed.
+    /// <summary>
+    /// ADR 0044 GC3.6: build once, deploy everywhere. A Vite app's or a static bundle's output depends
+    /// on its files alone (the builder runs with a scrubbed environment), so a commit some environment
+    /// of the same repository built already is copied, inside the store, into this build's own folder
+    /// -- never pointed at: deleting that environment's site deletes its folder. Mode A's prerender also
+    /// reads the workspace's content and settings, so it always builds. A copy that fails builds instead.
+    /// </summary>
+    private async Task<bool> ReuseAsync(SitesDbContext db, SiteBuild build, SiteRenderMode mode, CancellationToken ct)
+    {
+        if (build.IsAudit || build.GitCommitSha is not { } sha || !(mode.IsViteApp() || mode == SiteRenderMode.StaticFiles)) return false;
+        var repo = await db.Sites.IgnoreTenantFilter().AsNoTracking().Where(s => s.Id == build.SiteId).Select(s => s.GitRepoFullName).FirstOrDefaultAsync(ct);
+        if (repo is null) return false;
+        var source = await (
+                from b in db.Builds.IgnoreTenantFilter().AsNoTracking()
+                join s in db.Sites.IgnoreTenantFilter().AsNoTracking() on b.SiteId equals s.Id
+                where b.TenantId == build.TenantId && b.Id != build.Id && b.GitCommitSha == sha && b.AuditToken == null
+                      && b.Status == SiteBuildStatus.Succeeded && s.GitRepoFullName == repo && s.RenderMode == mode
+                orderby b.CompletedAt descending
+                select new { b.Id, b.ArtifactPrefix })
+            .FirstOrDefaultAsync(ct);
+        if (source is null) return false;
+        try
+        {
+            var copied = await storage.CopyPrefixAsync(Bucket, source.ArtifactPrefix + "/", build.ArtifactPrefix + "/", ct);
+            if (copied == 0) return false;
+            build.LogObjectKey = LogKey(build.ArtifactPrefix);
+            await StoreLogAsync(build.ArtifactPrefix, $"✓ Commit {sha[..Math.Min(12, sha.Length)]} was built already (build {source.Id}); its {copied} file(s) were copied, nothing was rebuilt.\n", ct);
+            logger.LogInformation("Build {BuildId} reuses build {SourceId} of commit {Sha}.", build.Id, source.Id, sha);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Could not reuse build {SourceId} for {BuildId}; building it.", source.Id, build.Id);
+            try { await storage.DeletePrefixAsync(Bucket, build.ArtifactPrefix + "/", ct); } catch { /* the build overwrites it */ }
+            return false;
+        }
+    }
+
     private async Task BuildReactAppAsync(SitePublishRequested job, SiteRenderMode mode, string definitionJson, string artifactPrefix, CancellationToken ct)
     {
         // This service's own copy of the tree and of dist/; the sandbox gets them through
