@@ -98,9 +98,16 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         var dev = await Add("development");
         var staging = await Add("staging");
         await EnvironmentTarget.OpenAsync(host.Services, slug);
-        prod = await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId);
-        staging.PromotesFrom.Should().Contain(dev.Id);
-        prod.PromotesFrom.Should().Contain(staging.Id);
+        // development → staging → production.
+        foreach (var (id, from) in new[] { (staging.Id, dev.Id), (tenantId, staging.Id) })
+        {
+            (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{id}", owner, slug, new { promotesFrom = new[] { from } }), ct))
+                .IsSuccessStatusCode.Should().BeTrue();
+        }
+        (prod, staging, dev) = (await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId),
+            await EnvironmentTarget.LoadAsync(host.Services, tenantId, staging.Id), await EnvironmentTarget.LoadAsync(host.Services, tenantId, dev.Id));
+        staging.PromotesFrom.Should().Equal(dev.Id);
+        prod.PromotesFrom.Should().Equal(staging.Id);
 
         // Alpha has reached staging and waits for production; Beta waits for staging.
         await Role($"{slug}/development", "Alpha");
@@ -203,6 +210,8 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
         var dev = await Add("development");
         await EnvironmentTarget.OpenAsync(host.Services, slug);
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { promotesFrom = new[] { dev.Id } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
         using (var s = host.Services.CreateScope())
         {
             await s.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, s.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
