@@ -221,13 +221,38 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         return null;
     }
 
-    /// <summary>The repository's open pull requests (up to 50).</summary>
-    public async Task<List<PullSummary>> ListOpenPullsAsync(string owner, string repo, CancellationToken ct) =>
-        await http.GetFromJsonAsync<List<PullSummary>>($"/api/v1/repos/{owner}/{repo}/pulls?state=open&limit=50", Json, ct) ?? [];
+    /// <summary>The repository's open pull requests, every page.</summary>
+    public Task<List<PullSummary>> ListOpenPullsAsync(string owner, string repo, CancellationToken ct) =>
+        AllPagesAsync<PullSummary>($"/api/v1/repos/{owner}/{repo}/pulls?state=open", ct);
 
-    /// <summary>A pull request's reviews, oldest first.</summary>
-    public async Task<List<PullReview>> ListReviewsAsync(string owner, string repo, long index, CancellationToken ct) =>
-        await http.GetFromJsonAsync<List<PullReview>>($"/api/v1/repos/{owner}/{repo}/pulls/{index}/reviews?limit=50", Json, ct) ?? [];
+    /// <summary>A pull request's reviews, oldest first, every page.</summary>
+    public Task<List<PullReview>> ListReviewsAsync(string owner, string repo, long index, CancellationToken ct) =>
+        AllPagesAsync<PullReview>($"/api/v1/repos/{owner}/{repo}/pulls/{index}/reviews", ct);
+
+    /// <summary>A review by the bot, tied to <paramref name="commitId"/>: a comment, since nobody approves their own pull request.</summary>
+    public async Task SubmitBotReviewAsync(string owner, string repo, long index, string commitId, string body, CancellationToken ct)
+    {
+        using var res = await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/pulls/{index}/reviews",
+            new { @event = "COMMENT", body, commit_id = commitId }, Json, ct);
+        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
+    }
+
+    /// <summary>The bot's own login.</summary>
+    public async Task<string> BotLoginAsync(CancellationToken ct) =>
+        (await http.GetFromJsonAsync<UserInfo>("/api/v1/user", Json, ct))?.Login ?? throw new InvalidOperationException("Forgejo did not say who the bot is.");
+
+    private async Task<List<T>> AllPagesAsync<T>(string path, CancellationToken ct)
+    {
+        const int limit = 50;
+        var all = new List<T>();
+        for (var page = 1; page <= 100; page++)
+        {
+            var batch = await http.GetFromJsonAsync<List<T>>($"{path}{(path.Contains('?') ? '&' : '?')}limit={limit}&page={page}", Json, ct) ?? [];
+            all.AddRange(batch);
+            if (batch.Count < limit) return all;
+        }
+        throw new InvalidOperationException($"More than 5000 items at {path}.");
+    }
 
     /// <summary>Fetch a pull request (its <c>mergeable</c> flag is computed lazily, so
     /// callers may need to re-read shortly after creation).</summary>
@@ -471,7 +496,7 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         [property: JsonPropertyName("head")] PullRef? Head, [property: JsonPropertyName("base")] PullRef? Base, PullUser? User);
     public sealed record PullUser(string? Login, string? Email);
     public sealed record PullReview(string? State, [property: JsonPropertyName("commit_id")] string? CommitId, PullUser? User,
-        bool Stale = false, bool Dismissed = false);
+        bool Stale = false, bool Dismissed = false, string? Body = null);
 
     private sealed record ChangeFilesOptions(
         string Branch, string Message, IReadOnlyList<FileChange> Files,

@@ -93,22 +93,40 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         return [.. (await forgejo.ListOpenPullsAsync(org, repo, ct)).Where(p => p.Base?.Ref == target)];
     }
 
+    /// <summary>What a platform approval's review says first: the approver's DCMS user id follows.</summary>
+    public const string ApprovalMarker = "dcms-approval:";
+
     /// <summary>
-    /// Who approved the open request from <paramref name="source"/> into <paramref name="target"/>
-    /// at exactly <paramref name="head"/> -- each reviewer's latest review, approving, on that commit,
-    /// neither stale nor dismissed -- by email. Empty when no such request is open at that head.
+    /// GC4.3: approval is given in DCMS, by a member, and recorded on the open request at exactly
+    /// <paramref name="head"/> as a review by the bot naming them -- never read from who reviews in
+    /// Forgejo, where an account's email is its owner's to change. Returns the request's number, or
+    /// null when no request from <paramref name="source"/> is open at that head.
     /// </summary>
-    public async Task<List<string>> ApproversAsync(string fullName, string source, string target, string head, CancellationToken ct)
+    public async Task<long?> ApproveAsync(string fullName, string source, string target, string head, Guid approver, string approverName, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        var request = (await DeployRequestsAsync(fullName, target, ct)).FirstOrDefault(p => p.Head?.Ref == source && p.Head?.Sha == head);
+        if (request is null) return null;
+        await forgejo.SubmitBotReviewAsync(org, repo, request.Number, head, $"{ApprovalMarker}{approver}\n\nApproved in DCMS by {approverName}.", ct);
+        return request.Number;
+    }
+
+    /// <summary>
+    /// The DCMS users who approved the open request from <paramref name="source"/> into
+    /// <paramref name="target"/> at exactly <paramref name="head"/>: the bot's approval reviews on
+    /// that commit, nobody else's. Empty when no such request is open at that head.
+    /// </summary>
+    public async Task<List<Guid>> ApproversAsync(string fullName, string source, string target, string head, CancellationToken ct)
     {
         var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
         var request = (await DeployRequestsAsync(fullName, target, ct)).FirstOrDefault(p => p.Head?.Ref == source && p.Head?.Sha == head);
         if (request is null) return [];
+        var bot = await forgejo.BotLoginAsync(ct);
         return [.. (await forgejo.ListReviewsAsync(org, repo, request.Number, ct))
-            .Where(r => r.User?.Login is not null && r.State is "APPROVED" or "REQUEST_CHANGES")
-            .GroupBy(r => r.User!.Login!)
-            .Select(g => g.Last())
-            .Where(r => r.State == "APPROVED" && r.CommitId == head && !r.Stale && !r.Dismissed && r.User?.Email is { Length: > 0 })
-            .Select(r => r.User!.Email!)];
+            .Where(r => r.User?.Login == bot && r.CommitId == head && !r.Dismissed && r.Body is { } body && body.StartsWith(ApprovalMarker, StringComparison.Ordinal))
+            .Select(r => Guid.TryParse(r.Body![ApprovalMarker.Length..].Split('\n', 2)[0].Trim(), out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()];
     }
 
     /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>

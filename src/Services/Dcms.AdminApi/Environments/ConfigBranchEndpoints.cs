@@ -84,6 +84,27 @@ public static class ConfigBranchEndpoints
           .AuditExempt("Opens a pull request in the configuration repository; nothing of the workspace changes.")
           .Cli("environments.request-deploy", "Opens a deploy request into this environment: a pull request others approve before it deploys.", CliRisk.Safe, crossEnvironment: true);
 
+        // GC4.3: approving is done here, as a member who may deploy into this environment; the
+        // platform records it on the request's current head (a later push needs approving again).
+        app.MapPost("/api/admin/environments/deploy-requests/{number:long}/approve", async (
+            long number, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository,
+            CurrentUser me, CancellationToken ct) =>
+        {
+            if (me.UserId is not { } userId) return Results.Unauthorized();
+            if (await environments.CurrentAsync(tenant, ct) is not { HeadCommit: not null } target) return Results.NotFound();
+            string fullName;
+            using (RlsScope.Tenant(target.TenantId))
+            {
+                fullName = (await db.Tenants.AsNoTracking().Where(t => t.Id == target.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstAsync(ct))!;
+            }
+            var request = (await repository.DeployRequestsAsync(fullName, target.BranchName, ct)).FirstOrDefault(p => p.Number == number);
+            if (request?.Head?.Ref is not { } from || request.Head.Sha is not { } head) return Results.NotFound();
+            await repository.ApproveAsync(fullName, from, target.BranchName, head, userId, me.Email ?? userId.ToString(), ct);
+            return Results.Ok(new { number, head, approvals = (await repository.ApproversAsync(fullName, from, target.BranchName, head, ct)).Count });
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
+          .AuditExempt("Records the approval on the pull request; the deployment it allows is audited when it runs.")
+          .Cli("environments.approve-deploy", "Approves a deploy request into this environment, at its current head.", CliRisk.Safe, crossEnvironment: true);
+
         app.MapGet("/api/admin/environments/deploy-requests", async (
             ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository, CancellationToken ct) =>
         {

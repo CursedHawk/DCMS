@@ -322,8 +322,10 @@ public sealed partial class EnvironmentMigrator(
         var pending = await PendingAsync(target, source, ct);
         var last = pending.FindIndex(p => p.Migration.MigrationId == upTo);
         if (last < 0) throw new EnvironmentMigrationException("environments.errors.migrationNotPending");
-        if (InGit(target) && InGit(source) && target.RequiredApprovals > 0 && !applier.IsSuperAdmin)
+        if (target.RequiredApprovals > 0 && !applier.IsSuperAdmin)
         {
+            // Approvals live on deploy requests, which only git has: outside it, nothing can be approved.
+            if (!InGit(target) || !InGit(source)) throw new EnvironmentMigrationException("environments.errors.needsApproval", $"0/{target.RequiredApprovals}");
             await RequireApprovalsAsync(target, source, pending[last].Migration.CommitSha!, applier, ct);
         }
 

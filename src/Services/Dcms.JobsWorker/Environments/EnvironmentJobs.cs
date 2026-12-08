@@ -218,14 +218,118 @@ public sealed class CodeUnifyJob(Config.CodeRepoUnifier unifier, TenancyDbContex
 /// ADR 0044 GC4.1: one commit pushed to the configuration repository, checked, its outcome posted
 /// on it as a commit status. Runs for every push, the platform's own included.
 /// </summary>
-public sealed class ConfigValidatePushJob(Config.ConfigPushValidator validator) : IJobHandler<ConfigValidatePushPayload>
+public sealed class ConfigValidatePushJob(
+    Config.ConfigPushValidator validator, Config.ConfigRepository repository, EnvironmentMigrator migrator, EnvironmentStore environments,
+    TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions, IAuditRecorder audit, ILogger<ConfigValidatePushJob> logger)
+    : IJobHandler<ConfigValidatePushPayload>
 {
     public const string Kind = EnvironmentJobKinds.ValidatePush;
 
     public async Task<object?> RunAsync(ConfigValidatePushPayload payload, IJobContext context)
     {
         var problems = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation);
-        return new { valid = problems.Count == 0, problems };
+        var outcomes = problems.Count == 0 ? await AutoDeployAsync(payload, context) : [];
+        return new { valid = problems.Count == 0, problems, deployed = outcomes };
+    }
+
+    /// <summary>
+    /// ADR 0044 GC4.4: every environment whose <see cref="TenantEnvironment.AutoDeployFrom"/> names what
+    /// moved -- an environment (by name) it promotes from, or a branch it takes from -- deploys it.
+    /// An environment's branch, which only the platform writes, deploys as its commit's author (who
+    /// committed in the console). Any other branch opens a deploy request: a pusher's account is no
+    /// DCMS identity (its email is its owner's to change), so someone who may deploy approves it. So
+    /// too when the author may not deploy there, the environment wants approvals, or a conflict
+    /// needs deciding.
+    /// </summary>
+    private async Task<List<string>> AutoDeployAsync(ConfigValidatePushPayload payload, IJobContext context)
+    {
+        var ct = context.Cancellation;
+        var tenantId = context.TenantId!.Value;
+        environments.Evict(tenantId);
+        var all = (await environments.ListAsync(tenantId, ct)).Where(e => e.HeadCommit is not null).ToList();
+        var owner = all.FirstOrDefault(e => e.BranchName == payload.Branch);
+        var moved = owner?.Name ?? payload.Branch;
+        var outcomes = new List<string>();
+        foreach (var target in all.Where(e => e.Id != owner?.Id && Config.BranchPatterns.Matches(e.AutoDeployFrom, moved)))
+        {
+            try
+            {
+                outcomes.Add($"{target.Name}: {await AutoDeployAsync(payload, target, owner, ct)}");
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                outcomes.Add($"{target.Name}: refused ({ex.Key} {ex.Detail})");
+                logger.LogWarning("Auto-deploy of {Branch} into {Environment} refused: {Key} {Detail}", payload.Branch, target.Name, ex.Key, ex.Detail);
+            }
+        }
+        return outcomes;
+    }
+
+    private async Task<string> AutoDeployAsync(ConfigValidatePushPayload payload, TenantEnvironment target, TenantEnvironment? owner, CancellationToken ct)
+    {
+        TenantEnvironment source;
+        string? email;
+        if (owner is not null)
+        {
+            if (!target.PromotesFrom.Contains(owner.Id)) return "not a source";
+            // The branch only the platform writes: its head is what was pushed, its author who committed.
+            source = new TenantEnvironment
+            {
+                Id = owner.Id, TenantId = owner.TenantId, Name = owner.Name, Branch = owner.Branch, HeadCommit = payload.Sha,
+                Purpose = owner.Purpose, MergesOwnChangesOnly = owner.MergesOwnChangesOnly, PromotesFrom = owner.PromotesFrom,
+            };
+            await using var git = repository.Open(payload.Repo);
+            email = (await git.LogAsync(payload.Sha, ct, max: 1)).SingleOrDefault()?.AuthorEmail;
+        }
+        else
+        {
+            source = await migrator.BranchSourceAsync(target, payload.Branch, ct);
+            if (source.HeadCommit != payload.Sha) return "moved since";
+            email = null;
+        }
+        var pending = await migrator.PendingAsync(target, source, ct);
+        if (pending.Count == 0) return "nothing pending";
+
+        Guid? user = null;
+        if (email is { Length: > 0 })
+        {
+            using (target.Scope())
+            {
+                var lowered = email.ToLowerInvariant();
+                user = await db.Memberships.AsNoTracking()
+                    .Where(m => m.TenantId == target.TenantId && m.Email.ToLower() == lowered).Select(m => (Guid?)m.UserId).FirstOrDefaultAsync(ct);
+            }
+        }
+        var mayDeploy = false;
+        if (user is not null)
+        {
+            using (target.Scope())
+            {
+                mayDeploy = (await permissions.GetPermissionsAsync(target.TenantId, user.Value, ct)).Contains(Dcms.Shared.Security.PlatformPermissions.EnvironmentsPromote);
+            }
+        }
+        var decide = pending.Any(p => p.Changes.Any(c => c.Outcome == ChangeOutcome.Conflict));
+        if (!mayDeploy || target.RequiredApprovals > 0 || decide)
+        {
+            var request = await repository.OpenDeployRequestAsync(payload.Repo, source.BranchName, target.BranchName,
+                $"Deploy {source.Name} into {target.Name}",
+                string.Join("\n", pending.Select(p => $"- {p.Migration.Name} ({p.Migration.CommitSha?[..12]})"))
+                + (decide ? "\n\nA conflict needs someone to decide it in the console." : ""), ct);
+            return $"deploy request #{request?.Number}";
+        }
+        var upTo = pending[^1].Migration.MigrationId;
+        var applied = await EnvironmentLock.RunAsync(db, target.Id, ct, () =>
+            migrator.ApplyAsync(target, source, upTo, new Dictionary<string, string>(), new EnvironmentApplier(user, false), ct));
+        audit.Record(AuditActions.EnvironmentMigrationApplied)
+            .InTenant(target.TenantId)
+            .With("environment", target.Name)
+            .For("environment_migration", upTo, null)
+            .With("source", source.Name)
+            .With("migrations", applied)
+            .With("automatic", true);
+        await audit.FlushAsync(ct);
+        environments.Evict(target.TenantId);
+        return $"deployed {applied}";
     }
 }
 

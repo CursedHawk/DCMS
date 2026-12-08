@@ -250,24 +250,15 @@ public sealed partial class EnvironmentMigrator
     /// </summary>
     private async Task RequireApprovalsAsync(TenantEnvironment target, TenantEnvironment source, string upTo, EnvironmentApplier applier, CancellationToken ct)
     {
-        var emails = await repository.ApproversAsync(await ConfigRepoNameAsync(target.TenantId, ct), source.BranchName, target.BranchName, upTo, ct);
+        var users = await repository.ApproversAsync(await ConfigRepoNameAsync(target.TenantId, ct), source.BranchName, target.BranchName, upTo, ct);
         var approved = 0;
-        if (emails.Count > 0)
+        // Each still a member who may deploy here, now; the deployer does not approve their own deployment.
+        foreach (var user in users.Where(u => u != applier.UserId))
         {
-            List<Guid> users;
-            using (target.Scope())
+            using var scope = target.Scope();
+            if ((await permissions.GetPermissionsAsync(target.TenantId, user, ct)).Contains(Dcms.Shared.Security.PlatformPermissions.EnvironmentsPromote))
             {
-                var lowered = emails.Select(e => e.ToLowerInvariant()).ToList();
-                users = await db.Memberships.IgnoreTenantFilter().AsNoTracking()
-                    .Where(m => m.TenantId == target.TenantId && lowered.Contains(m.Email.ToLower())).Select(m => m.UserId).Distinct().ToListAsync(ct);
-            }
-            foreach (var user in users.Where(u => u != applier.UserId))
-            {
-                using var scope = target.Scope();
-                if ((await permissions.GetPermissionsAsync(target.TenantId, user, ct)).Contains(Dcms.Shared.Security.PlatformPermissions.EnvironmentsPromote))
-                {
-                    approved++;
-                }
+                approved++;
             }
         }
         if (approved < target.RequiredApprovals)

@@ -638,21 +638,14 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             insert.Parameters.AddWithValue("email", reviewerEmail);
             await insert.ExecuteNonQueryAsync(ct);
         }
-        var login = "rev" + slug[^8..];
-        await _forgejo!.CreateUserAsync(login, reviewerEmail);
-        using (var forgejo = new HttpClient { BaseAddress = new Uri(_forgejo.BaseUrl) })
-        {
-            forgejo.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
-            (await forgejo.PutAsJsonAsync($"/api/v1/repos/{repo}/collaborators/{login}", new { permission = "read" }, ct)).EnsureSuccessStatusCode();
-            var approve = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/repos/{repo}/pulls/{number}/reviews")
-            {
-                Content = JsonContent.Create(new { @event = "APPROVED", body = "Looks right", commit_id = mine }),
-            };
-            approve.Headers.Add("Sudo", login);
-            (await forgejo.SendAsync(approve, ct)).EnsureSuccessStatusCode();
-        }
+        // The requester cannot approve their own deployment; the member who may deploy here does.
+        var mine2 = await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/deploy-requests/{number}/approve", owner, slug), ct), ct);
+        mine2.GetProperty("approvals").GetInt32().Should().Be(1, "recorded");
+        (await FluentActions.Awaiting(Deploy).Should().ThrowAsync<EnvironmentMigrationException>())
+            .Which.Key.Should().Be("environments.errors.needsApproval", "the deployer's own approval does not count");
+        await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/deploy-requests/{number}/approve", reviewer, slug), ct), ct);
         var requests = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/deploy-requests", owner, slug), ct), ct);
-        requests.EnumerateArray().Single().GetProperty("approvals").GetInt32().Should().Be(1);
+        requests.EnumerateArray().Single().GetProperty("approvals").GetInt32().Should().Be(2);
 
         await Deploy();
         var roles = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", owner, slug), ct), ct);
