@@ -1,0 +1,174 @@
+extern alias AdminApiApp;
+extern alias JobsWorkerApp;
+
+using System.Net.Http.Json;
+using System.Text.Json;
+using AdminApiApp::Dcms.AdminApi.Environments;
+using JobsWorkerApp::Dcms.AdminApi.Environments;
+using Dcms.AdminApi.Environments;
+using Dcms.AdminApi.Environments.Config;
+using Dcms.IntegrationTests.Tenancy;
+using Dcms.PluginSdk.Abstractions;
+using Dcms.Shared.Data;
+using Dcms.Shared.Data.Rls;
+using Dcms.Shared.Data.Tenancy;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Dcms.IntegrationTests.Environments;
+
+/// <summary>
+/// ADR 0044 GC1.3: a workspace's configuration moves into its configuration repository with
+/// history laid so that git finds exactly what the migrations had pending, environment by
+/// environment, and every branch's head is that environment's configuration.
+/// </summary>
+[Collection(AdminApiCollection.Name)]
+public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
+{
+    private static readonly Guid SuperAdmin = Guid.NewGuid();
+    private TestForgejo? _forgejo;
+
+    public async ValueTask InitializeAsync()
+    {
+        if (DockerFactAttribute.Available) _forgejo = await TestForgejo.StartAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_forgejo is not null) await _forgejo.DisposeAsync();
+    }
+
+    private WebApplicationFactory<AdminApiApp::Program> Host() => fixture.Factory.WithWebHostBuilder(builder =>
+    {
+        builder.UseSetting("Forgejo:BaseUrl", _forgejo!.BaseUrl);
+        builder.UseSetting("Forgejo:Token", _forgejo.Token);
+        builder.UseSetting("Forgejo:WebhookUrl", "http://127.0.0.1:9/hook");
+    });
+
+    private static HttpRequestMessage Req(HttpMethod method, string url, Guid sub, string? tenant = null, object? body = null, string roles = "")
+    {
+        var req = new HttpRequestMessage(method, url);
+        req.Headers.Add("X-Test-Sub", sub.ToString());
+        req.Headers.Add("X-Test-Email", $"{sub:N}@dcms.test");
+        if (roles.Length > 0) req.Headers.Add("X-Test-Roles", roles);
+        if (tenant is not null) EnvironmentTarget.Apply(req, tenant);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        return req;
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage res, CancellationToken ct)
+    {
+        res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync(ct));
+        return await res.Content.ReadFromJsonAsync<JsonElement>(ct);
+    }
+
+    [DockerFact]
+    public async Task Git_finds_what_the_migrations_had_pending_and_each_branch_is_its_environment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "gitconv-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        TenantEnvironment prod = null!;
+        async Task<TenantEnvironment> Add(string name)
+        {
+            var id = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name }), ct), ct))
+                .GetProperty("id").GetGuid();
+            var env = await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+            await Engine(m => m.CopyAsync(env, prod, ct));
+            return await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        }
+        async Task Engine(Func<EnvironmentMigrator, Task> act)
+        {
+            using var scope = host.Services.CreateScope();
+            await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>());
+        }
+        async Task Role(string tenant, string name) =>
+            (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, tenant, new { name, permissions = new[] { "content:read" } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        async Task<Guid> Cut(string tenant, string name) =>
+            (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, tenant, new { name }), ct), ct))
+            .GetProperty("migrationId").GetGuid();
+
+        prod = await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId);
+        var dev = await Add("development");
+        var staging = await Add("staging");
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        prod = await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId);
+        staging.PromotesFrom.Should().Contain(dev.Id);
+        prod.PromotesFrom.Should().Contain(staging.Id);
+
+        // Alpha has reached staging and waits for production; Beta waits for staging.
+        await Role($"{slug}/development", "Alpha");
+        var alpha = await Cut($"{slug}/development", "Alpha");
+        await Engine(m => m.ApplyAsync(staging, dev, alpha, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
+        await Role($"{slug}/development", "Beta");
+        await Cut($"{slug}/development", "Beta");
+
+        var plan = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/git/convert", owner, slug), ct), ct);
+        plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
+
+        bool converted = false;
+        using (var scope = host.Services.CreateScope())
+        {
+            converted = await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+        converted.Should().BeTrue();
+
+        using var check = host.Services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Tenant tenant;
+        List<TenantEnvironment> envs;
+        using (RlsScope.Tenant(tenantId))
+        {
+            tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            envs = await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
+        }
+        tenant.GitConfigAt.Should().NotBeNull();
+        tenant.ConfigRepoFullName.Should().EndWith("/configuration");
+        envs.Should().OnlyContain(e => e.HeadCommit != null && e.Branch == e.Name);
+
+        var repository = check.ServiceProvider.GetRequiredService<ConfigRepository>();
+        await using var git = repository.Open(tenant.ConfigRepoFullName!);
+        var files = new ConfigTree(check.ServiceProvider.GetServices<IEnvironmentConfigKind>());
+        async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> At(string commit)
+        {
+            var read = files.Decode(await git.ReadTreeAsync(commit, ct));
+            read.Errors.Should().BeEmpty();
+            return read.Items;
+        }
+        async Task<string[]> Pending(string source, string target)
+        {
+            var @base = await git.MergeBaseAsync(source, target, ct);
+            @base.Should().NotBeNull($"{source} and {target} share history");
+            var (from, to) = (await At(@base!), await At(source));
+            return EnvironmentMigrator.Diff(
+                from.ToDictionary(k => k.Key, k => k.Value.ToDictionary(i => i.Key, i => i.Value.Value)), to).Select(c => c.Id).ToArray();
+        }
+
+        (await Pending("development", "staging")).Should().Equal("roles/Beta");
+        (await Pending("staging", "production")).Should().Equal("roles/Alpha");
+        foreach (var e in envs)
+        {
+            (await git.ResolveAsync(e.Name, ct)).Should().Be(e.HeadCommit);
+            var roles = (await At(e.HeadCommit!))["roles"].Keys;
+            roles.Should().Contain(e.Name switch
+            {
+                "development" => ["Alpha", "Beta"],
+                "staging" => ["Alpha"],
+                _ => [],
+            });
+            if (e.IsProduction) roles.Should().NotContain(["Alpha", "Beta"]);
+        }
+
+        // Done once: a second run changes nothing.
+        using var again = host.Services.CreateScope();
+        (await again.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+            .ConvertAsync(tenantId, again.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeFalse();
+    }
+}

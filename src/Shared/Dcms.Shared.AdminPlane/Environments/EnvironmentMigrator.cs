@@ -76,7 +76,7 @@ public sealed record PendingMigration(EnvironmentMigration Migration, IReadOnlyL
 /// reads and writes environments other than the request's. A kind is called inside that scope with
 /// the tenant's id, so what it reads and writes stays in the environment.</para>
 /// </summary>
-public sealed class EnvironmentMigrator(
+public sealed partial class EnvironmentMigrator(
     IEnumerable<IEnvironmentConfigKind> kinds, TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions,
     Dcms.Shared.Vault.ITransitEncryptor transit)
 {

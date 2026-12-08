@@ -21,7 +21,11 @@ namespace Dcms.AdminApi.Environments
         public const string Copy = "environments.copy";
         public const string Apply = "environments.apply";
         public const string Rollback = "environments.rollback";
+        public const string GitConvert = "environments.git-convert";
     }
+
+    /// <summary>Moves the workspace's configuration into its configuration repository (ADR 0044 GC1.3).</summary>
+    public sealed record EnvironmentGitConvertPayload(Guid? By);
 
     public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false);
 

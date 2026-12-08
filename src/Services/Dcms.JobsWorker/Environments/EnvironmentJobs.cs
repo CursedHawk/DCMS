@@ -135,8 +135,41 @@ public sealed class EnvironmentRollbackJob(EnvironmentMigrator migrator, Tenancy
     }
 }
 
+/// <summary>
+/// Moves the workspace's configuration into its configuration repository (ADR 0044 GC1.3), every
+/// environment's lock held throughout: a deployment landing halfway would be lost from the history.
+/// </summary>
+public sealed class EnvironmentGitConvertJob(
+    EnvironmentMigrator migrator, Config.ConfigRepository repository, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<EnvironmentGitConvertPayload>
+{
+    public const string Kind = EnvironmentJobKinds.GitConvert;
+
+    public async Task<object?> RunAsync(EnvironmentGitConvertPayload payload, IJobContext context)
+    {
+        var tenantId = context.TenantId!.Value;
+        environments.Evict(tenantId);
+        var all = await environments.ListAsync(tenantId, context.Cancellation);
+        var converted = await EnvironmentLock.RunAllAsync(db, [.. all.Select(e => e.Id)], context.Cancellation,
+            () => migrator.ConvertAsync(tenantId, repository, context.Cancellation));
+        environments.Evict(tenantId);
+        if (converted)
+        {
+            audit.Record(AuditActions.EnvironmentsConverted).InTenant(tenantId).With("environments", all.Count);
+            await audit.FlushAsync(context.Cancellation);
+        }
+        return new { converted };
+    }
+}
+
 internal static class EnvironmentLock
 {
+    /// <summary>Runs <paramref name="work"/> holding every one of <paramref name="environmentIds"/>' locks, taken in order.</summary>
+    public static Task<T> RunAllAsync<T>(TenancyDbContext db, Guid[] environmentIds, CancellationToken ct, Func<Task<T>> work) =>
+        environmentIds.Length == 0
+            ? work()
+            : RunAsync(db, environmentIds[0], ct, () => RunAllAsync(db, environmentIds[1..], ct, work));
+
     /// <summary>
     /// Runs <paramref name="work"/> holding the environment's migration lock, a session advisory
     /// lock on a connection held open for the duration; a refusal becomes a job failure that is

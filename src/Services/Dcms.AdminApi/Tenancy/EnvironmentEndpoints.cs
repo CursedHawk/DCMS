@@ -285,6 +285,35 @@ public static class EnvironmentEndpoints
           .AuditExempt("TenantDeleter.DeleteEnvironmentAsync records environment.deleted itself, with the manifest of what went.")
           .Cli("environments.delete", "Deletes an environment and everything in it, for good.", CliRisk.Dangerous, crossEnvironment: true);
 
+        // ADR 0044 GC1.3: the workspace's configuration moving into its configuration repository.
+        app.MapGet("/api/admin/environments/git/convert", async (
+            ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
+            Dcms.AdminApi.Environments.Config.ConfigRepository repository, TenancyDbContext db, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var row = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            var plan = await migrator.PlanConversionAsync(tenantId, ct);
+            var blockers = repository.Enabled ? plan.Blockers : [.. plan.Blockers, "git is not configured on this platform"];
+            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, blockers, environments = plan.Environments });
+        }).RequireAuthorization().PermissionExempt(ProductionGate)
+          .Cli("environments.git-convert-plan", "Whether the workspace's configuration can move into git, and each environment's branch and what it still offers.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPost("/api/admin/environments/git/convert", async (
+            ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var job = await jobs.EnqueueAsync(new JobSpec(
+                EnvironmentJobKinds.GitConvert, tenantId, new EnvironmentGitConvertPayload(me.UserId),
+                "jobs.kinds.environmentGitConvert.title",
+                RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 1,
+                LinkPath: "/settings/environments"), ct);
+            return Results.Accepted(value: new { jobId = job.Id });
+        }).RequireAuthorization().PermissionExempt(ProductionGate)
+          .AuditExempt("Queues a job; the job records the conversion when it is done.")
+          .Cli("environments.git-convert", "Moves the workspace's configuration into its git repository, one branch per environment.", CliRisk.Dangerous, crossEnvironment: true);
+
         // Who owns each kind of configuration in an environment, or one item of it (ADR 0026).
         app.MapGet("/api/admin/environments/{id:guid}/policies", async (
             Guid id, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, CancellationToken ct) =>

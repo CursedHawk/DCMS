@@ -41,6 +41,7 @@ public static class JobsWorkerServices
         services.AddJobHandler<EnvironmentApplyJob, EnvironmentApplyPayload>(EnvironmentApplyJob.Kind);
         services.AddJobHandler<EnvironmentRollbackJob, EnvironmentRollbackPayload>(EnvironmentRollbackJob.Kind);
         services.AddJobHandler<EnvironmentCopyJob, EnvironmentCopyPayload>(EnvironmentCopyJob.Kind);
+        services.AddJobHandler<EnvironmentGitConvertJob, EnvironmentGitConvertPayload>(EnvironmentGitConvertJob.Kind);
         services.AddJobHandler<SiteAuditJob, SiteAuditPayload>(SiteAuditJob.Kind);
         return services;
     }
