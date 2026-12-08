@@ -39,7 +39,7 @@ public static class ConfigMirrorEndpoints
             MirrorRequest body, ITenantContext tenant, TenancyDbContext db, ForgejoClient forgejo, AuditScope audit, CancellationToken ct) =>
         {
             if (await RepoAsync(tenant, db, body.Repo, ct) is not var (owner, name)) return Results.NotFound();
-            if (Refused(body.Address) is { } why) return Results.BadRequest(new { error = why });
+            if ((Refused(body.Address) ?? await ResolvesPrivateAsync(body.Address, ct)) is { } why) return Results.BadRequest(new { error = why });
             var interval = body.Interval is { Length: > 0 } i ? i : "8h0m0s";
             if (!System.Text.RegularExpressions.Regex.IsMatch(interval, @"^(\d{1,3}h)?(\d{1,4}m)?(\d{1,5}s)?$"))
             {
@@ -86,7 +86,11 @@ public static class ConfigMirrorEndpoints
         var org = config[..config.IndexOf('/')];
         var full = string.IsNullOrEmpty(repo) ? config : repo;
         var slash = full.IndexOf('/');
-        if (slash <= 0 || full[..slash] != org || full[(slash + 1)..] is not { Length: > 0 } name || name.Contains('/') || name.Contains("..")) return null;
+        if (slash <= 0 || full[..slash] != org || full[(slash + 1)..] is not { Length: > 0 } name
+            || name is "." or ".." || !System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9._-]{1,100}$"))
+        {
+            return null;
+        }
         return (org, name);
     }
 
@@ -101,11 +105,28 @@ public static class ConfigMirrorEndpoints
             return "The mirror is an https:// address.";
         if (!string.IsNullOrEmpty(uri.UserInfo)) return "Give the username and token separately, not in the address.";
         var host = uri.IdnHost;
+        if (host.EndsWith('.')) return "Write the host without a trailing dot.";
         if (host is "localhost" || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) || !host.Contains('.'))
             return "The mirror must be on the internet.";
         if (IPAddress.TryParse(host, out var ip) && (IPAddress.IsLoopback(ip) || Private(ip)))
             return "The mirror must be on the internet.";
         return null;
+    }
+
+    /// <summary>A name that resolves, now, to any address this platform's network could reach is refused.</summary>
+    private static async Task<string?> ResolvesPrivateAsync(string address, CancellationToken ct)
+    {
+        var host = new Uri(address).IdnHost;
+        if (IPAddress.TryParse(host, out _)) return null;
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync(host, ct);
+            return addresses.Length == 0 || addresses.Any(a => IPAddress.IsLoopback(a) || Private(a)) ? "The mirror must be on the internet." : null;
+        }
+        catch (SocketException)
+        {
+            return "That host does not resolve.";
+        }
     }
 
     private static bool Private(IPAddress ip)
