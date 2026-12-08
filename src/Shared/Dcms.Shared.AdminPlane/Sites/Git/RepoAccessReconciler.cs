@@ -115,17 +115,23 @@ public sealed class RepoAccessReconciler(
     private async Task ApplyRepoAsync(Guid tenantId, Guid userId, string repoFullName, string username, bool isSuperAdmin,
         Dictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct)
     {
-        List<(Guid Id, Guid EnvironmentId)> siteRows;
+        List<(Guid Id, Guid EnvironmentId, string Release)> siteRows;
         List<RepoBinding> bindingRows;
+        List<string> publishing;
         // rls: platform -- the rows of this tenant that use this one repository, in each environment.
         using (RlsScope.Platform())
         {
             siteRows = (await sites.Sites.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.TenantId == tenantId && s.GitRepoFullName == repoFullName)
-                .Select(s => new { s.Id, s.EnvironmentId }).ToListAsync(ct)).Select(s => (s.Id, s.EnvironmentId)).ToList();
+                .Select(s => new { s.Id, s.EnvironmentId, s.GitReleaseBranch }).ToListAsync(ct))
+                .Select(s => (s.Id, s.EnvironmentId, s.GitReleaseBranch)).ToList();
             bindingRows = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
                 .Where(b => b.TenantId == tenantId && b.RepoFullName == repoFullName).ToListAsync(ct);
+            var siteIds = siteRows.Select(s => s.Id).ToList();
+            publishing = await sites.PublishBranches.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => siteIds.Contains(p.SiteId)).Select(p => p.Branch).ToListAsync(ct);
         }
+        var shared = siteRows.Select(s => s.EnvironmentId).Concat(bindingRows.Select(b => b.EnvironmentId)).Distinct().Count() > 1;
         async Task<IReadOnlySet<string>> Held(Guid environmentId)
         {
             if (held.TryGetValue(environmentId, out var found)) return found;
@@ -135,7 +141,7 @@ public sealed class RepoAccessReconciler(
             }
         }
         string? desired = null;
-        foreach (var (siteId, environmentId) in siteRows)
+        foreach (var (siteId, environmentId, _) in siteRows)
         {
             desired = Best(desired, SiteAccess(siteId, await Held(environmentId), isSuperAdmin));
         }
@@ -149,6 +155,15 @@ public sealed class RepoAccessReconciler(
         {
             // No one's write without the lock: a push to a plugin's release builds, which only publish may cause.
             foreach (var binding in bindingRows) await git.LockReleaseAsync(binding.RepoFullName, locked: true, ct, binding.ReleaseBranch);
+            // Shared by environments, write reaches every environment's live branches: they take pushes
+            // from the platform only, locked before the grant (a failed lock throws, and nothing is granted).
+            if (shared)
+            {
+                foreach (var branch in siteRows.Select(s => s.Release).Concat(publishing).Distinct())
+                {
+                    await git.LockReleaseAsync(repoFullName, locked: true, ct, branch);
+                }
+            }
         }
         if (desired is not null)
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);

@@ -114,7 +114,9 @@ public sealed class SitesConfigKind(
                 (site.GitRepoFullName, site.GitDefaultBranch, site.GitProvisionedAt) = (info.RepoFullName, info.DefaultBranch, DateTimeOffset.UtcNow);
                 await db.SaveChangesAsync(ct);
             }
-            if (site.GitReleaseBranch.StartsWith("env/", StringComparison.Ordinal)
+            // A branch an environment builds from in a repository environments share is the platform's alone.
+            if (shared || site.GitReleaseBranch.StartsWith("env/", StringComparison.Ordinal)
+                || await Dcms.AdminApi.Sites.Git.SharedRepoBranches.IsSharedAsync(db, site.GitRepoFullName, ct)
                 || await EnvironmentPolicies.IsManagedAsync(tenancy, tenantId, site.EnvironmentId, Kind, key, ct))
             {
                 await git.LockReleaseAsync(site.GitRepoFullName, locked: true, ct, site.GitReleaseBranch);
