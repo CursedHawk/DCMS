@@ -221,6 +221,14 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         return null;
     }
 
+    /// <summary>The repository's open pull requests (up to 50).</summary>
+    public async Task<List<PullSummary>> ListOpenPullsAsync(string owner, string repo, CancellationToken ct) =>
+        await http.GetFromJsonAsync<List<PullSummary>>($"/api/v1/repos/{owner}/{repo}/pulls?state=open&limit=50", Json, ct) ?? [];
+
+    /// <summary>A pull request's reviews, oldest first.</summary>
+    public async Task<List<PullReview>> ListReviewsAsync(string owner, string repo, long index, CancellationToken ct) =>
+        await http.GetFromJsonAsync<List<PullReview>>($"/api/v1/repos/{owner}/{repo}/pulls/{index}/reviews?limit=50", Json, ct) ?? [];
+
     /// <summary>Fetch a pull request (its <c>mergeable</c> flag is computed lazily, so
     /// callers may need to re-read shortly after creation).</summary>
     public async Task<PullInfo?> GetPullAsync(string owner, string repo, long index, CancellationToken ct)
@@ -458,7 +466,12 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         long Number, bool? Mergeable,
         [property: JsonPropertyName("head")] PullRef? Head,
         [property: JsonPropertyName("base")] PullRef? Base);
-    public sealed record PullRef([property: JsonPropertyName("ref")] string? Ref);
+    public sealed record PullRef([property: JsonPropertyName("ref")] string? Ref, [property: JsonPropertyName("sha")] string? Sha = null);
+    public sealed record PullSummary(long Number, string? Title, [property: JsonPropertyName("html_url")] string? HtmlUrl,
+        [property: JsonPropertyName("head")] PullRef? Head, [property: JsonPropertyName("base")] PullRef? Base, PullUser? User);
+    public sealed record PullUser(string? Login, string? Email);
+    public sealed record PullReview(string? State, [property: JsonPropertyName("commit_id")] string? CommitId, PullUser? User,
+        bool Stale = false, bool Dismissed = false);
 
     private sealed record ChangeFilesOptions(
         string Branch, string Message, IReadOnlyList<FileChange> Files,

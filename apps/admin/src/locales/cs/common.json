@@ -2771,7 +2771,8 @@
       "notInGit": "Konfigurace tohoto prostředí ještě není v gitu.",
       "branchNotSource": "Toto prostředí nepřebírá nasazení z větve {{detail}}.",
       "noSuchBranch": "Repozitář konfigurace nemá větev {{detail}}.",
-      "notChecked": "Commit té větve neprošel kontrolou: {{detail}}"
+      "notChecked": "Commit té větve neprošel kontrolou: {{detail}}",
+      "needsApproval": "Toto prostředí nasazuje jen schválenou žádost o nasazení přesně na nasazovaném commitu ({{detail}} schválení)."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

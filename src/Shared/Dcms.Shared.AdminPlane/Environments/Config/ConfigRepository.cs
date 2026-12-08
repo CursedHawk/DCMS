@@ -74,6 +74,43 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         return forgejo.GetCommitStatusAsync(org, repo, sha, CheckContext, ct);
     }
 
+    /// <summary>
+    /// GC4.3: a deploy request is a pull request from <paramref name="source"/> into an environment's
+    /// branch. Nobody merges it in Forgejo (environment branches take merges from the platform only):
+    /// its reviews are the approvals, and the platform's deployment is the merge.
+    /// </summary>
+    public async Task<ForgejoClient.PullSummary?> OpenDeployRequestAsync(string fullName, string source, string target, string title, string body, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        await forgejo.CreatePullAsync(org, repo, target, source, title, body, ct);
+        return (await DeployRequestsAsync(fullName, target, ct)).FirstOrDefault(p => p.Head?.Ref == source);
+    }
+
+    /// <summary>The open deploy requests into <paramref name="target"/>'s branch.</summary>
+    public async Task<List<ForgejoClient.PullSummary>> DeployRequestsAsync(string fullName, string target, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        return [.. (await forgejo.ListOpenPullsAsync(org, repo, ct)).Where(p => p.Base?.Ref == target)];
+    }
+
+    /// <summary>
+    /// Who approved the open request from <paramref name="source"/> into <paramref name="target"/>
+    /// at exactly <paramref name="head"/> -- each reviewer's latest review, approving, on that commit,
+    /// neither stale nor dismissed -- by email. Empty when no such request is open at that head.
+    /// </summary>
+    public async Task<List<string>> ApproversAsync(string fullName, string source, string target, string head, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        var request = (await DeployRequestsAsync(fullName, target, ct)).FirstOrDefault(p => p.Head?.Ref == source && p.Head?.Sha == head);
+        if (request is null) return [];
+        return [.. (await forgejo.ListReviewsAsync(org, repo, request.Number, ct))
+            .Where(r => r.User?.Login is not null && r.State is "APPROVED" or "REQUEST_CHANGES")
+            .GroupBy(r => r.User!.Login!)
+            .Select(g => g.Last())
+            .Where(r => r.State == "APPROVED" && r.CommitId == head && !r.Stale && !r.Dismissed && r.User?.Email is { Length: > 0 })
+            .Select(r => r.User!.Email!)];
+    }
+
     /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>
     public ConfigRepoGit Open(string fullName) => new(new GitCli(_opts.Token), UrlFor(fullName));
 

@@ -551,29 +551,44 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             .IsSuccessStatusCode.Should().BeTrue();
         var cut = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development", new { name = "Reviewers" }), ct), ct);
         var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
-        string mine;
+        string mine = "", bad;
         using (var scope = host.Services.CreateScope())
         {
             var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
             await using var git = repository.Open(repo);
             var prodHead = (await Env(tenantId)).HeadCommit!;
             var me = ("Someone", "someone@dcms.test");
-            mine = await git.CommitAsync(await git.ReadTreeAsync(cut.GetProperty("commit").GetString()!, ct), [prodHead], "Reviewers, by hand", me, me, ct);
-            (await git.PushAsync("feature/reviewers", mine, null, ct)).Should().BeTrue();
+            var tree = await git.ReadTreeAsync(cut.GetProperty("commit").GetString()!, ct);
+            var leaked = new SortedDictionary<string, byte[]>(tree, StringComparer.Ordinal)
+            {
+                ["notes/key.json"] = System.Text.Encoding.UTF8.GetBytes("""{"token":"glpat-abcdefghijklmnopqrstu"}"""),
+            };
+            bad = await git.CommitAsync(leaked, [prodHead], "Reviewers, with a key", me, me, ct);
+            (await git.PushAsync("feature/reviewers", bad, null, ct)).Should().BeTrue();
+            // A status anyone who may push can set says nothing to the gate.
+            await repository.SetCheckAsync(repo, bad, "success", "forged", ct);
         }
 
         // Production does not take from branches until told to.
         var refused = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct);
         refused.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
         (await refused.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString().Should().Be("environments.errors.branchNotSource");
-        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { branchSources = "feature/*" }), ct))
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { branchSources = "feature/*", requiredApprovals = 1 }), ct))
             .IsSuccessStatusCode.Should().BeTrue();
+        (await (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers~1", owner, slug), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString().Should().Be("environments.errors.branchNotSource", "revision syntax is no branch");
 
-        // Unchecked, it is refused; checked, it is pending as one commit.
+        // A commit holding a secret is refused, whatever its status says; the clean one is pending.
         var notChecked = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct);
         (await notChecked.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString().Should().Be("environments.errors.notChecked");
         using (var scope = host.Services.CreateScope())
         {
+            var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
+            await using var git = repository.Open(repo);
+            var me = ("Someone", "someone@dcms.test");
+            mine = await git.CommitAsync(await git.ReadTreeAsync(cut.GetProperty("commit").GetString()!, ct), [(await Env(tenantId)).HeadCommit!],
+                "Reviewers, by hand", me, me, ct);
+            (await git.PushAsync("feature/reviewers", mine, bad, ct)).Should().BeTrue();
             (await scope.ServiceProvider.GetRequiredService<ConfigPushValidator>().ValidateAsync(repo, mine, ct)).Should().BeEmpty();
         }
         var pending = (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct), ct))
@@ -585,13 +600,61 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         feature.GetProperty("check").GetString().Should().Be("success");
         feature.GetProperty("deploysHere").GetBoolean().Should().BeTrue();
 
-        using (var scope = host.Services.CreateScope())
+        // One approval needed: not yet.
+        async Task Deploy()
         {
+            using var scope = host.Services.CreateScope();
             var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
             var prod = await Env(tenantId);
             await migrator.ApplyAsync(prod, await migrator.BranchSourceAsync(prod, "feature/reviewers", ct), upTo,
                 new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct);
         }
+        (await FluentActions.Awaiting(Deploy).Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.needsApproval");
+
+        // A deploy request, approved in Forgejo by a member who may deploy into production.
+        var request = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/deploy-requests", owner, slug, new { branch = "feature/reviewers" }), ct), ct);
+        var number = request.GetProperty("number").GetInt64();
+        var reviewer = Guid.NewGuid();
+        var reviewerEmail = $"reviewer-{reviewer:N}@dcms.test";
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var insert = conn.CreateCommand();
+            insert.CommandText = """
+                WITH role AS (
+                    INSERT INTO tenancy.tenant_roles ("Id", "TenantId", "EnvironmentId", "Name", "IsSystem")
+                    VALUES (gen_random_uuid(), @tenant, @tenant, 'Deployers', false) RETURNING "Id"),
+                grant_it AS (
+                    INSERT INTO tenancy.tenant_role_permissions ("Id", "TenantId", "EnvironmentId", "TenantRoleId", "Permission")
+                    SELECT gen_random_uuid(), @tenant, @tenant, "Id", 'environments:promote' FROM role),
+                membership AS (
+                    INSERT INTO tenancy.tenant_memberships ("Id", "TenantId", "UserId", "Email", "CreatedAt")
+                    VALUES (gen_random_uuid(), @tenant, @user, @email, now()) RETURNING "Id")
+                INSERT INTO tenancy.member_roles ("Id", "TenantId", "EnvironmentId", "MembershipId", "TenantRoleId")
+                SELECT gen_random_uuid(), @tenant, @tenant, membership."Id", role."Id" FROM membership, role;
+                """;
+            insert.Parameters.AddWithValue("tenant", tenantId);
+            insert.Parameters.AddWithValue("user", reviewer);
+            insert.Parameters.AddWithValue("email", reviewerEmail);
+            await insert.ExecuteNonQueryAsync(ct);
+        }
+        var login = "rev" + slug[^8..];
+        await _forgejo!.CreateUserAsync(login, reviewerEmail);
+        using (var forgejo = new HttpClient { BaseAddress = new Uri(_forgejo.BaseUrl) })
+        {
+            forgejo.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
+            (await forgejo.PutAsJsonAsync($"/api/v1/repos/{repo}/collaborators/{login}", new { permission = "read" }, ct)).EnsureSuccessStatusCode();
+            var approve = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/repos/{repo}/pulls/{number}/reviews")
+            {
+                Content = JsonContent.Create(new { @event = "APPROVED", body = "Looks right", commit_id = mine }),
+            };
+            approve.Headers.Add("Sudo", login);
+            (await forgejo.SendAsync(approve, ct)).EnsureSuccessStatusCode();
+        }
+        var requests = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/deploy-requests", owner, slug), ct), ct);
+        requests.EnumerateArray().Single().GetProperty("approvals").GetInt32().Should().Be(1);
+
+        await Deploy();
         var roles = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", owner, slug), ct), ct);
         roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()).Should().Contain("Reviewers");
         using (var scope = host.Services.CreateScope())

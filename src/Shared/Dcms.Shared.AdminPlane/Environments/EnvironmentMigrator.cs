@@ -322,6 +322,10 @@ public sealed partial class EnvironmentMigrator(
         var pending = await PendingAsync(target, source, ct);
         var last = pending.FindIndex(p => p.Migration.MigrationId == upTo);
         if (last < 0) throw new EnvironmentMigrationException("environments.errors.migrationNotPending");
+        if (InGit(target) && InGit(source) && target.RequiredApprovals > 0 && !applier.IsSuperAdmin)
+        {
+            await RequireApprovalsAsync(target, source, pending[last].Migration.CommitSha!, applier, ct);
+        }
 
         // Reviewed again here, in order, against what the target really holds and will hold: the
         // review screen assumed every conflict overwritten, and a skipped one leaves the item as it

@@ -1,4 +1,6 @@
 using Dcms.AdminApi.Environments.Config;
+using Dcms.AdminApi.Tenancy;
+using Dcms.Shared.Audit.Http;
 using Dcms.Shared.Data;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Data.Tenancy;
@@ -47,6 +49,67 @@ public static class ConfigBranchEndpoints
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .Cli("environments.branches", "The configuration repository's branches: whose each is, whether its head passed its check, and whether this environment deploys from it.", CliRisk.Read, crossEnvironment: true);
 
+        // GC4.3: a deploy request -- a pull request from the source's branch into this environment's.
+        app.MapPost("/api/admin/environments/deploy-requests", async (
+            DeployRequestBody body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            TenancyDbContext db, ConfigRepository repository, CurrentUser me, CancellationToken ct) =>
+        {
+            if (await environments.CurrentAsync(tenant, ct) is not { HeadCommit: not null } target)
+                return Results.Conflict(new { error = "environments.errors.notInGit" });
+            TenantEnvironment? source;
+            try
+            {
+                source = body.Branch is { Length: > 0 } branch ? await migrator.BranchSourceAsync(target, branch, ct)
+                    : target.PromotesFrom.Contains(body.From ?? Guid.Empty) ? await environments.GetAsync(target.TenantId, body.From!.Value, ct) : null;
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                return Results.Conflict(new { error = ex.Key, detail = ex.Detail });
+            }
+            if (source?.HeadCommit is null) return Results.BadRequest(new { error = "This environment does not receive deployments from that one." });
+            var pending = await migrator.PendingAsync(target, source, ct);
+            if (pending.Count == 0) return Results.Conflict(new { error = "environments.errors.migrationNotPending" });
+            string fullName;
+            using (RlsScope.Tenant(target.TenantId))
+            {
+                fullName = (await db.Tenants.AsNoTracking().Where(t => t.Id == target.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstAsync(ct))!;
+            }
+            var lines = string.Join("\n", pending.Select(p => $"- {p.Migration.Name} ({p.Migration.CommitSha?[..12]})"));
+            var request = await repository.OpenDeployRequestAsync(fullName, source.BranchName, target.BranchName,
+                body.Title is { Length: > 0 } title ? title : $"Deploy {source.Name} into {target.Name}",
+                $"{lines}\n\nRequested by {me.Email}. Approve here; DCMS deploys it once {target.RequiredApprovals} approval(s) are in.", ct);
+            return request is null ? Results.Problem("The deploy request could not be opened.")
+                : Results.Ok(new { number = request.Number, url = request.HtmlUrl, head = request.Head?.Sha });
+        }).RequirePermission(PlatformPermissions.EnvironmentsCommit)
+          .AuditExempt("Opens a pull request in the configuration repository; nothing of the workspace changes.")
+          .Cli("environments.request-deploy", "Opens a deploy request into this environment: a pull request others approve before it deploys.", CliRisk.Safe, crossEnvironment: true);
+
+        app.MapGet("/api/admin/environments/deploy-requests", async (
+            ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository, CancellationToken ct) =>
+        {
+            if (await environments.CurrentAsync(tenant, ct) is not { HeadCommit: not null } target) return Results.Ok(Array.Empty<object>());
+            string fullName;
+            using (RlsScope.Tenant(target.TenantId))
+            {
+                fullName = (await db.Tenants.AsNoTracking().Where(t => t.Id == target.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstAsync(ct))!;
+            }
+            var items = new List<object>();
+            foreach (var request in await repository.DeployRequestsAsync(fullName, target.BranchName, ct))
+            {
+                var approvers = request.Head?.Sha is { } head && request.Head.Ref is { } from
+                    ? await repository.ApproversAsync(fullName, from, target.BranchName, head, ct) : [];
+                items.Add(new
+                {
+                    number = request.Number, title = request.Title, url = request.HtmlUrl, from = request.Head?.Ref, head = request.Head?.Sha,
+                    approvals = approvers.Count, required = target.RequiredApprovals,
+                });
+            }
+            return Results.Ok(items);
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
+          .Cli("environments.deploy-requests", "The open deploy requests into this environment, with their approvals so far.", CliRisk.Read, crossEnvironment: true);
+
         return app;
     }
+
+    private sealed record DeployRequestBody(Guid? From, string? Branch, string? Title);
 }

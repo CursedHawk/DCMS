@@ -2718,7 +2718,8 @@
       "notInGit": "This environment's configuration is not in git yet.",
       "branchNotSource": "This environment does not take deployments from the branch {{detail}}.",
       "noSuchBranch": "The configuration repository has no branch {{detail}}.",
-      "notChecked": "A commit of that branch has not passed its check: {{detail}}"
+      "notChecked": "A commit of that branch has not passed its check: {{detail}}",
+      "needsApproval": "This environment deploys only an approved deploy request at the very commit deployed ({{detail}} approvals)."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

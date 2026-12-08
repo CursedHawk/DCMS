@@ -243,6 +243,40 @@ public sealed partial class EnvironmentMigrator
     }
 
     /// <summary>
+    /// ADR 0044 GC4.3: an environment that needs approvals deploys only what a deploy request shows,
+    /// approved: the open request from the source's branch, its head the very commit deployed, with
+    /// <see cref="TenantEnvironment.RequiredApprovals"/> approvals on that commit from distinct members
+    /// who may deploy here -- the deployer not among them.
+    /// </summary>
+    private async Task RequireApprovalsAsync(TenantEnvironment target, TenantEnvironment source, string upTo, EnvironmentApplier applier, CancellationToken ct)
+    {
+        var emails = await repository.ApproversAsync(await ConfigRepoNameAsync(target.TenantId, ct), source.BranchName, target.BranchName, upTo, ct);
+        var approved = 0;
+        if (emails.Count > 0)
+        {
+            List<Guid> users;
+            using (target.Scope())
+            {
+                var lowered = emails.Select(e => e.ToLowerInvariant()).ToList();
+                users = await db.Memberships.IgnoreTenantFilter().AsNoTracking()
+                    .Where(m => m.TenantId == target.TenantId && lowered.Contains(m.Email.ToLower())).Select(m => m.UserId).Distinct().ToListAsync(ct);
+            }
+            foreach (var user in users.Where(u => u != applier.UserId))
+            {
+                using var scope = target.Scope();
+                if ((await permissions.GetPermissionsAsync(target.TenantId, user, ct)).Contains(Dcms.Shared.Security.PlatformPermissions.EnvironmentsPromote))
+                {
+                    approved++;
+                }
+            }
+        }
+        if (approved < target.RequiredApprovals)
+        {
+            throw new EnvironmentMigrationException("environments.errors.needsApproval", $"{approved}/{target.RequiredApprovals}");
+        }
+    }
+
+    /// <summary>
     /// ADR 0044 GC4.3: a configuration branch that is not an environment's, as the source a deployment
     /// into <paramref name="target"/> takes from -- its head as the source's head, so pending, review,
     /// vouching, all-or-nothing and the merge commit work as between environments. This is the one
@@ -253,7 +287,10 @@ public sealed partial class EnvironmentMigrator
     public async Task<TenantEnvironment> BranchSourceAsync(TenantEnvironment target, string branch, CancellationToken ct)
     {
         if (!InGit(target)) throw new EnvironmentMigrationException("environments.errors.notInGit");
-        if (!BranchPatterns.Matches(target.BranchSources, branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
+        if (!BranchPatterns.IsBranchName(branch) || !BranchPatterns.Matches(target.BranchSources, branch))
+        {
+            throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
+        }
         List<string> environmentBranches;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
         {
@@ -263,15 +300,16 @@ public sealed partial class EnvironmentMigrator
         if (environmentBranches.Contains(branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
         var fullName = await ConfigRepoNameAsync(target.TenantId, ct);
         await using var git = repository.Open(fullName);
-        var tip = await git.ResolveAsync(branch, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
+        var tip = await git.ResolveAsync("refs/heads/" + branch, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
         var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
-        // Each first-parent commit is a step the deployment applies; its whole tree was checked.
+        // Each first-parent commit is a step the deployment applies: each is checked here, again. The
+        // dcms/validate status says the same to people, but anyone who may push can also set it.
+        var tree = new ConfigTree(_kinds);
         foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct, firstParent: true))
         {
-            var state = await repository.CheckAsync(fullName, c.Sha, ct);
-            if (state != "success")
+            if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct)) is [var first, ..])
             {
-                throw new EnvironmentMigrationException("environments.errors.notChecked", $"{c.Sha[..12]} {c.Subject} ({state ?? "not checked"})");
+                throw new EnvironmentMigrationException("environments.errors.notChecked", $"{c.Sha[..12]} {c.Subject}: {first}");
             }
         }
         return new TenantEnvironment
