@@ -543,7 +543,7 @@ public class SitePublishTests(SitePublishFixture fixture)
                 db.Sites.Add(new Site { Id = id, TenantId = tenantId, EnvironmentId = tenantId, Name = name, RenderMode = SiteRenderMode.ReactApp, GitRepoFullName = $"tenant-{slug}/app" });
             }
             db.Builds.Add(new SiteBuild { Id = built, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteA, Status = SiteBuildStatus.Succeeded, GitCommitSha = sha,
-                ArtifactPrefix = $"{tenantId}/{siteA}/{built}", CompletedAt = DateTimeOffset.UtcNow });
+                ArtifactPrefix = $"{tenantId}/{siteA}/{built}", CompletedAt = DateTimeOffset.UtcNow, DefinitionSnapshotJson = """{"files":{"package.json":"{}"}}""" });
             db.Builds.Add(new SiteBuild { Id = wanted, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteB, Status = SiteBuildStatus.Queued, GitCommitSha = sha,
                 ArtifactPrefix = $"{tenantId}/{siteB}/{wanted}", DefinitionSnapshotJson = """{"files":{"package.json":"{}"}}""" });
             await db.SaveChangesAsync(ct);

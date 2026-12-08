@@ -422,7 +422,9 @@ public sealed class SitePublishConsumer(
         var source = await (
                 from b in db.Builds.IgnoreTenantFilter().AsNoTracking()
                 join s in db.Sites.IgnoreTenantFilter().AsNoTracking() on b.SiteId equals s.Id
+                // The same files too, not only the same commit: what was built is what this build would build.
                 where b.TenantId == build.TenantId && b.Id != build.Id && b.GitCommitSha == sha && b.AuditToken == null
+                      && b.DefinitionSnapshotJson == build.DefinitionSnapshotJson
                       && b.Status == SiteBuildStatus.Succeeded && s.GitRepoFullName == repo && s.RenderMode == mode
                 orderby b.CompletedAt descending
                 select new { b.Id, b.ArtifactPrefix })

@@ -47,7 +47,8 @@ public static class SiteBuilds
         await ReapStaleBuildsAsync(db, site.Id, ct);
         var gitBranch = publishBranch ?? site.GitReleaseBranch;
         var head = await git.HeadShaAsync(site.GitRepoFullName!, gitBranch, ct);
-        var files = await git.ReadFilesAsync(site.GitRepoFullName!, gitBranch, ct);
+        // The files of that very commit: a push between the two reads must not pair one commit with another's files.
+        var files = await git.ReadFilesAsync(site.GitRepoFullName!, head ?? gitBranch, ct);
         var build = new SiteBuild
         {
             Id = Guid.NewGuid(),
