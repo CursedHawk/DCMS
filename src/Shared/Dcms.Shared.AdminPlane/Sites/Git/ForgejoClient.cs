@@ -237,6 +237,38 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
     }
 
+    // ---------- push mirrors (ADR 0044 GC4.7) ----------
+
+    public sealed record PushMirror(string? RemoteName, string? RemoteAddress, string? LastUpdate, string? LastError, string? Interval, bool SyncOnCommit);
+    private sealed record CreatePushMirrorOption(string RemoteAddress, string? RemoteUsername, string? RemotePassword, string Interval, bool SyncOnCommit);
+
+    /// <summary>The repository's push mirrors. Forgejo keeps each mirror's credentials and never gives them back.</summary>
+    public Task<List<PushMirror>> ListPushMirrorsAsync(string owner, string repo, CancellationToken ct) =>
+        AllPagesAsync<PushMirror>($"/api/v1/repos/{owner}/{repo}/push_mirrors", ct);
+
+    public async Task<PushMirror?> AddPushMirrorAsync(string owner, string repo, string address, string? username, string? password, string interval, CancellationToken ct)
+    {
+        using var res = await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/push_mirrors",
+            new CreatePushMirrorOption(address, username, password, interval, SyncOnCommit: true), Json, ct);
+        if (res.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created)) await ThrowFor(res, ct);
+        return await res.Content.ReadFromJsonAsync<PushMirror>(Json, ct);
+    }
+
+    public async Task<bool> DeletePushMirrorAsync(string owner, string repo, string name, CancellationToken ct)
+    {
+        using var res = await http.DeleteAsync($"/api/v1/repos/{owner}/{repo}/push_mirrors/{Uri.EscapeDataString(name)}", ct);
+        if (res.StatusCode == HttpStatusCode.NotFound) return false;
+        if (res.StatusCode != HttpStatusCode.NoContent) await ThrowFor(res, ct);
+        return true;
+    }
+
+    /// <summary>Pushes every mirror of the repository now.</summary>
+    public async Task SyncPushMirrorsAsync(string owner, string repo, CancellationToken ct)
+    {
+        using var res = await http.PostAsync($"/api/v1/repos/{owner}/{repo}/push_mirrors-sync", null, ct);
+        if (res.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NoContent)) await ThrowFor(res, ct);
+    }
+
     /// <summary>The bot's own login.</summary>
     public async Task<string> BotLoginAsync(CancellationToken ct) =>
         (await http.GetFromJsonAsync<UserInfo>("/api/v1/user", Json, ct))?.Login ?? throw new InvalidOperationException("Forgejo did not say who the bot is.");

@@ -736,4 +736,38 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments", owner, slug), ct), ct))
             .GetProperty("environments").EnumerateArray().Select(e => e.GetProperty("name").GetString()).Should().NotContain(name);
     }
+
+    [DockerFact]
+    public async Task The_configuration_repository_mirrors_to_a_remote_whose_token_is_never_shown()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "mirror-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+
+        foreach (var refused in new[] { "http://203.0.113.5/a/b.git", "https://10.0.0.5/a/b.git", "https://localhost/a.git", "https://user:pw@203.0.113.5/a.git", "https://forgejo/a.git" })
+        {
+            (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/config/mirrors", owner, slug, new { address = refused, token = "t" }), ct))
+                .StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest, refused);
+        }
+        (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/config/mirrors?repo=someone-else/configuration", owner, slug), ct))
+            .StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound, "only the workspace's own repositories");
+
+        var added = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/config/mirrors", owner, slug,
+            new { address = "https://203.0.113.5/acme/config.git", username = "bot", token = "very-secret-token" }), ct), ct);
+        var name = added.GetProperty("name").GetString()!;
+        var list = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/config/mirrors", owner, slug), ct);
+        var text = await list.Content.ReadAsStringAsync(ct);
+        text.Should().Contain("203.0.113.5/acme/config.git").And.NotContain("very-secret-token");
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/config/mirrors/{name}", owner, slug), ct)).StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+        (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/config/mirrors", owner, slug), ct), ct)).GetArrayLength().Should().Be(0);
+    }
 }
