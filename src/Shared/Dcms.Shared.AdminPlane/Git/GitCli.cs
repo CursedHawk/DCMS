@@ -55,9 +55,12 @@ public sealed class GitCli(string? token)
         return stdout.ToArray();
     }
 
+    // Absolute, so a git planted earlier on PATH is never the one run (S4036).
+    private static readonly string GitPath = File.Exists("/usr/local/bin/git") ? "/usr/local/bin/git" : "/usr/bin/git";
+
     private Process Start(string workDir, IReadOnlyDictionary<string, string>? env, string[] args, bool stdin)
     {
-        var psi = new ProcessStartInfo("git")
+        var psi = new ProcessStartInfo(GitPath)
         {
             WorkingDirectory = workDir,
             RedirectStandardInput = stdin,

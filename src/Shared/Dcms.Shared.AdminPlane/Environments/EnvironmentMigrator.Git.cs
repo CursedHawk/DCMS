@@ -418,7 +418,8 @@ public sealed partial class EnvironmentMigrator
     {
         if (row.CommitSha != environment.HeadCommit) throw new EnvironmentMigrationException("environments.errors.withdrawNotLast");
         await using var git = await OpenGitAsync(environment, ct);
-        var parent = (await git.LogAsync(row.CommitSha!, ct, max: 1)).Single().Parents.FirstOrDefault()
+        var parents = (await git.LogAsync(row.CommitSha!, ct, max: 1)).Single().Parents;
+        var parent = (parents.Count > 0 ? parents[0] : null)
                      ?? throw new EnvironmentMigrationException("environments.errors.withdrawNotLast");
         var sha = await git.CommitAsync(await git.ReadTreeAsync(parent, ct), [row.CommitSha!],
             $"{WithdrawnPrefix}{row.CommitSha}\n\n{row.Name}", repository.Bot, repository.Bot, ct);
@@ -495,7 +496,7 @@ public sealed partial class EnvironmentMigrator
             var deployed = await DeployedItemsAsync(e, ct);
             var same = read.Items.All(k => k.Value.All(i => deployed.TryGetValue(k.Key, out var d) && d.TryGetValue(i.Key, out var v)
                                                            && JsonElement.DeepEquals(v, i.Value.Value)))
-                       && deployed.All(k => !read.Items.ContainsKey(k.Key) ? k.Value.Count == 0 : k.Value.Keys.All(read.Items[k.Key].ContainsKey));
+                       && deployed.All(k => read.Items.TryGetValue(k.Key, out var items) ? k.Value.Keys.All(items.ContainsKey) : k.Value.Count == 0);
             if (same && await git.IsAncestorAsync(e.HeadCommit!, remote, ct))
             {
                 await MoveHeadAsync(e, remote, ct);

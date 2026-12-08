@@ -150,8 +150,8 @@ public sealed class EnvironmentGitConvertJob(
         var tenantId = context.TenantId!.Value;
         environments.Evict(tenantId);
         var all = await environments.ListAsync(tenantId, context.Cancellation);
-        var converted = await EnvironmentLock.RunAllAsync(db, [.. all.Select(e => e.Id)], context.Cancellation,
-            () => migrator.ConvertAsync(tenantId, repository, context.Cancellation));
+        var converted = await EnvironmentLock.RunAllAsync(db, [.. all.Select(e => e.Id)],
+            () => migrator.ConvertAsync(tenantId, repository, context.Cancellation), context.Cancellation);
         environments.Evict(tenantId);
         if (converted)
         {
@@ -175,8 +175,8 @@ public sealed class CodeUnifyJob(Config.CodeRepoUnifier unifier, TenancyDbContex
     {
         var tenantId = context.TenantId!.Value;
         var all = await environments.ListAsync(tenantId, context.Cancellation);
-        var unified = await EnvironmentLock.RunAllAsync(db, [.. all.Select(e => e.Id)], context.Cancellation,
-            () => unifier.UnifyAsync(tenantId, context.Cancellation));
+        var unified = await EnvironmentLock.RunAllAsync(db, [.. all.Select(e => e.Id)],
+            () => unifier.UnifyAsync(tenantId, context.Cancellation), context.Cancellation);
         if (unified)
         {
             audit.Record(AuditActions.CodeReposUnified).InTenant(tenantId).With("environments", all.Count);
@@ -189,10 +189,10 @@ public sealed class CodeUnifyJob(Config.CodeRepoUnifier unifier, TenancyDbContex
 internal static class EnvironmentLock
 {
     /// <summary>Runs <paramref name="work"/> holding every one of <paramref name="environmentIds"/>' locks, taken in order.</summary>
-    public static Task<T> RunAllAsync<T>(TenancyDbContext db, Guid[] environmentIds, CancellationToken ct, Func<Task<T>> work) =>
+    public static Task<T> RunAllAsync<T>(TenancyDbContext db, Guid[] environmentIds, Func<Task<T>> work, CancellationToken ct) =>
         environmentIds.Length == 0
             ? work()
-            : RunAsync(db, environmentIds[0], ct, () => RunAllAsync(db, environmentIds[1..], ct, work));
+            : RunAsync(db, environmentIds[0], ct, () => RunAllAsync(db, environmentIds[1..], work, ct));
 
     /// <summary>
     /// Runs <paramref name="work"/> holding the environment's migration lock, a session advisory
