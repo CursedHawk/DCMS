@@ -198,6 +198,21 @@ public sealed class CodeUnifyJob(Config.CodeRepoUnifier unifier, TenancyDbContex
     }
 }
 
+/// <summary>
+/// ADR 0044 GC4.1: one commit pushed to the configuration repository, checked, its outcome posted
+/// on it as a commit status. Runs for every push, the platform's own included.
+/// </summary>
+public sealed class ConfigValidatePushJob(Config.ConfigPushValidator validator) : IJobHandler<ConfigValidatePushPayload>
+{
+    public const string Kind = EnvironmentJobKinds.ValidatePush;
+
+    public async Task<object?> RunAsync(ConfigValidatePushPayload payload, IJobContext context)
+    {
+        var problems = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation);
+        return new { valid = problems.Count == 0, problems };
+    }
+}
+
 internal static class EnvironmentLock
 {
     /// <summary>Runs <paramref name="work"/> holding every one of <paramref name="environmentIds"/>' locks, taken in order.</summary>

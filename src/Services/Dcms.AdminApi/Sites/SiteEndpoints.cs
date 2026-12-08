@@ -690,7 +690,7 @@ public static class SiteEndpoints
         app.MapPost("/api/internal/git/webhook", async (
             HttpRequest request, SitesDbContext db, CmsDbContext cms, IEventPublisher events,
             Dcms.AdminApi.Sites.Git.SiteGitService git, SiteLiveUpdates live,
-            IOptions<Dcms.AdminApi.Sites.Git.ForgejoOptions> gitOptions,
+            IOptions<Dcms.AdminApi.Sites.Git.ForgejoOptions> gitOptions, TenancyDbContext tenancy, Dcms.Shared.Jobs.IJobQueue jobs,
             IAuditRecorder audit, AuditScope scope,
             ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
@@ -768,6 +768,27 @@ public static class SiteEndpoints
 
             const string heads = "refs/heads/";
             var pushed = gitRef.StartsWith(heads, StringComparison.Ordinal) ? gitRef[heads.Length..] : null;
+
+            // ADR 0044 GC4.1: a push to a workspace's configuration repository is checked; the check
+            // posts its outcome on the commit. A deleted branch (after = zeros) has nothing to check.
+            if (pushed is not null && afterSha is { Length: > 0 } pushedSha && pushedSha.Trim('0').Length > 0)
+            {
+                string? configTenant;
+                using (RlsScope.Platform())
+                {
+                    configTenant = await tenancy.Tenants.IgnoreQueryFilters().AsNoTracking()
+                        .Where(t => t.ConfigRepoFullName == repoFull).Select(t => t.Id).FirstOrDefaultAsync(ct);
+                }
+                if (configTenant is not null)
+                {
+                    var job = await jobs.EnqueueAsync(new Dcms.Shared.Jobs.JobSpec(
+                        Dcms.AdminApi.Environments.EnvironmentJobKinds.ValidatePush, Guid.Parse(configTenant),
+                        new Dcms.AdminApi.Environments.ConfigValidatePushPayload(repoFull, pushedSha, pushed),
+                        "jobs.kinds.configValidate.title", new { branch = pushed },
+                        DedupeKey: $"config.validate:{pushedSha}", LinkPath: "/deployments"), ct);
+                    return Results.Ok(new { configuration = pushedSha, jobId = job.Id });
+                }
+            }
 
             // A signed webhook with no tenant: the repository name is what says whose site this is,
             // so that one lookup is platform-wide and everything after it acts as the site's tenant.

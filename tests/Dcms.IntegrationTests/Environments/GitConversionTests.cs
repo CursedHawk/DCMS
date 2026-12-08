@@ -27,6 +27,7 @@ namespace Dcms.IntegrationTests.Environments;
 public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
 {
     private static readonly Guid SuperAdmin = Guid.NewGuid();
+    private const string WebhookSecret = "test-webhook-secret";
     private TestForgejo? _forgejo;
 
     public async ValueTask InitializeAsync()
@@ -44,6 +45,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         builder.UseSetting("Forgejo:BaseUrl", _forgejo!.BaseUrl);
         builder.UseSetting("Forgejo:Token", _forgejo.Token);
         builder.UseSetting("Forgejo:WebhookUrl", "http://127.0.0.1:9/hook");
+        builder.UseSetting("Forgejo:WebhookSecret", WebhookSecret);
     });
 
     private static HttpRequestMessage Req(HttpMethod method, string url, Guid sub, string? tenant = null, object? body = null, string roles = "")
@@ -482,6 +484,38 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         var protections = (await _forgejo!.GetJsonAsync($"/api/v1/repos/{repo}/branch_protections"))
             .EnumerateArray().Select(p => p.GetProperty("rule_name").GetString()).ToList();
         protections.Should().Contain(["production", "development"], "an environment's branch takes pushes from the platform only");
+
+        // GC4.1: a branch pushed from outside is checked, and the outcome posted on each commit.
+        using (var scope = host.Services.CreateScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
+            var validator = scope.ServiceProvider.GetRequiredService<ConfigPushValidator>();
+            await using var git = repository.Open(repo);
+            var head = await git.ResolveAsync("development", ct);
+            var tree = await git.ReadTreeAsync(head!, ct);
+            var me = ("Someone", ownerEmail);
+            var clean = await git.CommitAsync(tree, [head!], "Nothing new", me, me, ct);
+            var leaked = new SortedDictionary<string, byte[]>(tree, StringComparer.Ordinal)
+            {
+                ["notes/key.json"] = System.Text.Encoding.UTF8.GetBytes("""{"token":"glpat-abcdefghijklmnopqrstu"}"""),
+            };
+            var bad = await git.CommitAsync(leaked, [clean], "Oops", me, me, ct);
+            (await git.PushAsync("feature/x", bad, null, ct)).Should().BeTrue("anyone with write pushes a branch of their own");
+
+            (await validator.ValidateAsync(repo, clean, ct)).Should().BeEmpty();
+            (await validator.ValidateAsync(repo, bad, ct)).Should().ContainSingle().Which.Should().StartWith("notes/key.json");
+            (await repository.CheckAsync(repo, clean, ct)).Should().Be("success");
+            (await repository.CheckAsync(repo, bad, ct)).Should().Be("failure");
+            (await repository.CheckAsync(repo, head!, ct)).Should().BeNull("never checked");
+
+            // The push's webhook queues that check for the configuration repository.
+            var payload = System.Text.Json.JsonSerializer.Serialize(new { @ref = "refs/heads/feature/x", after = bad, repository = new { full_name = repo } });
+            var hook = new HttpRequestMessage(HttpMethod.Post, "/api/internal/git/webhook") { Content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json") };
+            hook.Headers.Add("X-Gitea-Signature", Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(WebhookSecret), System.Text.Encoding.UTF8.GetBytes(payload))).ToLowerInvariant());
+            var queued = await Json(await client.SendAsync(hook, ct), ct);
+            queued.GetProperty("configuration").GetString().Should().Be(bad);
+        }
     }
 }
 

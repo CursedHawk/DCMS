@@ -38,6 +38,8 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         {
             await forgejo.ProtectBranchAsync(org, RepoName, environment.BranchName, on: true, ct);
         }
+        // GC4.1: every push is checked (config.validate-push); best effort, as for sites.
+        try { await sites.EnsureWebhookAsync(repo.FullName, ct); } catch (HttpRequestException) { }
         if (tenant.ConfigRepoFullName != repo.FullName || tenant.ConfigRepoId != repo.Id)
         {
             var row = await db.Tenants.FindAsync([tenant.Id], ct) ?? throw new InvalidOperationException("No such tenant.");
@@ -53,6 +55,23 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
     {
         var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
         return forgejo.ProtectBranchAsync(org, repo, branch, on: true, ct);
+    }
+
+    /// <summary>The commit status a push's check posts (GC4.1).</summary>
+    public const string CheckContext = "dcms/validate";
+
+    /// <summary>Posts the check's outcome on a commit: success, or failure naming the first problems.</summary>
+    public Task SetCheckAsync(string fullName, string sha, string state, string description, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        return forgejo.SetCommitStatusAsync(org, repo, sha, state, CheckContext, description, ct);
+    }
+
+    /// <summary>The check's state on a commit (success, failure, pending…), or null when it was never checked.</summary>
+    public Task<string?> CheckAsync(string fullName, string sha, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        return forgejo.GetCommitStatusAsync(org, repo, sha, CheckContext, ct);
     }
 
     /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>

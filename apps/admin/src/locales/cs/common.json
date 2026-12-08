@@ -1742,6 +1742,9 @@
       },
       "codeUnify": {
         "title": "Sloučení kódu webů a aplikací do jednoho repozitáře"
+      },
+      "configValidate": {
+        "title": "Kontrola nahrané konfigurace"
       }
     },
     "stages": {

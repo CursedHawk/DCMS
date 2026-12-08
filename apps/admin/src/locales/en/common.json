@@ -1709,6 +1709,9 @@
       },
       "codeUnify": {
         "title": "Bring each site’s and app’s code into one repository"
+      },
+      "configValidate": {
+        "title": "Check pushed configuration"
       }
     },
     "stages": {

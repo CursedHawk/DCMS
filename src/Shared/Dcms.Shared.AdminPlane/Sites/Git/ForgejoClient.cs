@@ -291,6 +291,27 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         if (res.StatusCode != HttpStatusCode.Created) await ThrowFor(res, ct);
     }
 
+    // ---------- commit statuses ----------
+
+    /// <summary>Sets <paramref name="context"/>'s status on a commit: pending, success, failure or error.</summary>
+    public async Task SetCommitStatusAsync(string owner, string repo, string sha, string state, string context, string description, CancellationToken ct)
+    {
+        var body = new { state, context, description = description.Length > 255 ? description[..255] : description };
+        using var res = await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/statuses/{sha}", body, Json, ct);
+        if (res.StatusCode != HttpStatusCode.Created) await ThrowFor(res, ct);
+    }
+
+    /// <summary>The latest state of <paramref name="context"/> on a commit; null when it has none.</summary>
+    public async Task<string?> GetCommitStatusAsync(string owner, string repo, string sha, string context, CancellationToken ct)
+    {
+        // The combined status holds the latest state per context (the plain list may not be newest first).
+        var combined = await http.GetFromJsonAsync<CombinedStatus>($"/api/v1/repos/{owner}/{repo}/commits/{sha}/status", Json, ct);
+        return combined?.Statuses?.FirstOrDefault(s => s.Context == context)?.Status;
+    }
+
+    public sealed record CommitStatusInfo(string? Context, string? Status);
+    public sealed record CombinedStatus(List<CommitStatusInfo>? Statuses);
+
     // ---------- branch protection ----------
 
     /// <summary>

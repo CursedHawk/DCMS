@@ -203,6 +203,28 @@ public sealed class ConfigTreeTests
         }
     }
 
+    [Fact]
+    public void A_pushed_tree_with_a_secret_written_into_a_file_is_refused_without_quoting_it()
+    {
+        var files = _tree.Encode(Snapshot(), new ConfigLayout());
+        Assert.Empty(ConfigPushValidator.Problems(_tree, files));
+
+        var leaked = new SortedDictionary<string, byte[]>(files, StringComparer.Ordinal)
+        {
+            ["plugins/stripe.json"] = Encoding.UTF8.GetBytes("""{"kind":"plugins","id":"0190a000-0000-7000-8000-0000000000aa","key":"stripe","spec":{"Settings":{"apiKey":"sk-live-abcdefghijklmnop1234"}}}"""),
+            ["notes.txt"] = Encoding.UTF8.GetBytes("sk-live-abcdefghijklmnop1234 is not configuration"),
+        };
+        var problem = Assert.Single(ConfigPushValidator.Problems(_tree, leaked));
+        Assert.StartsWith("plugins/stripe.json: holds what looks like a secret (an API key)", problem);
+        Assert.DoesNotContain("abcdefghijklmnop", problem);
+
+        var unknown = new SortedDictionary<string, byte[]>(files, StringComparer.Ordinal)
+        {
+            ["x.json"] = Encoding.UTF8.GetBytes("""{"kind":"nope","id":"0190a000-0000-7000-8000-0000000000ab","key":"x","spec":{}}"""),
+        };
+        Assert.Contains(ConfigPushValidator.Problems(_tree, unknown), p => p.Contains("x.json"));
+    }
+
     private sealed class StubKind(string kind, IConfigFileCodec? codec = null) : IEnvironmentConfigKind
     {
         public string Kind => kind;

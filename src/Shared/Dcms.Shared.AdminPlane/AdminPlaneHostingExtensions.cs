@@ -247,6 +247,7 @@ public static class AdminPlaneHostingExtensions
         builder.Services.AddScoped<Dcms.AdminApi.Sites.Git.SiteGitService>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.ConfigRepository>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.CodeRepoUnifier>();
+        builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.ConfigPushValidator>();
         builder.Services.AddScoped<Dcms.AdminApi.Sites.Git.RepoAccessReconciler>();
         builder.Services.AddScoped<Dcms.AdminApi.Sites.SiteDeleter>();
         // Live deployment/commit fan-out to everyone with a site open in the IDE. Singleton because
