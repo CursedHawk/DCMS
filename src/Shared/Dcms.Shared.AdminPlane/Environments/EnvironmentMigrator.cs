@@ -78,7 +78,7 @@ public sealed record PendingMigration(EnvironmentMigration Migration, IReadOnlyL
 /// </summary>
 public sealed partial class EnvironmentMigrator(
     IEnumerable<IEnvironmentConfigKind> kinds, TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions,
-    Dcms.Shared.Vault.ITransitEncryptor transit, Dcms.Shared.Audit.AuditScope audit)
+    Dcms.Shared.Vault.ITransitEncryptor transit, Dcms.Shared.Audit.AuditScope audit, Config.ConfigRepository repository)
 {
     /// <summary>The Transit key environment secrets are kept under (ADR 0044).</summary>
     public const string SecretsKey = "dcms-environment-secrets";
@@ -157,6 +157,12 @@ public sealed partial class EnvironmentMigrator(
         db.EnvironmentMigrations.Add(migration);
         foreach (var change in changes) Set(baseline.Items, change, change.After);
         Store(baseline.Row, baseline.Items, current);
+        if (InGit(environment))
+        {
+            // ADR 0044: the cut is a commit; the row is its entry in the log.
+            var sha = await GitCommitCutAsync(environment, baseline.Items, changes, name, description, email, ct);
+            (migration.MigrationId, migration.CommitSha) = (IdOf(sha), sha);
+        }
         await db.SaveChangesAsync(ct);
         return migration;
     }
@@ -229,6 +235,11 @@ public sealed partial class EnvironmentMigrator(
             db.EnvironmentBaselines.Add(baseline);
         }
         Store(baseline, items, copied);
+        if (InGit(sourceEnvironment))
+        {
+            await GitBranchCopyAsync(target, sourceEnvironment, items, ct);
+            baseline.CommitSha = target.HeadCommit;
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -252,21 +263,29 @@ public sealed partial class EnvironmentMigrator(
     public async Task<List<PendingMigration>> PendingAsync(TenantEnvironment target, TenantEnvironment source, CancellationToken ct)
     {
         List<EnvironmentMigration> sourceHistory;
-        using (source.Scope())
+        HashSet<Guid> applied = [];
+        if (InGit(target) && InGit(source))
         {
-            sourceHistory = await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-                .Where(m => m.EnvironmentId == source.Id && m.RolledBackAt == null
-                            && (!source.MergesOwnChangesOnly || m.OriginEnvironmentId == source.Id))
-                .OrderBy(m => m.Order)
-                .ToListAsync(ct);
+            // ADR 0044: git says what is pending; what the target already took is behind the merge base.
+            sourceHistory = await GitPendingAsync(target, source, ct);
         }
-        HashSet<Guid> applied;
-        using (target.Scope())
+        else
         {
-            applied = (await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-                .Where(m => m.EnvironmentId == target.Id && m.RolledBackAt == null)
-                .Select(m => m.MigrationId)
-                .ToListAsync(ct)).ToHashSet();
+            using (source.Scope())
+            {
+                sourceHistory = await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
+                    .Where(m => m.EnvironmentId == source.Id && m.RolledBackAt == null
+                                && (!source.MergesOwnChangesOnly || m.OriginEnvironmentId == source.Id))
+                    .OrderBy(m => m.Order)
+                    .ToListAsync(ct);
+            }
+            using (target.Scope())
+            {
+                applied = (await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
+                    .Where(m => m.EnvironmentId == target.Id && m.RolledBackAt == null)
+                    .Select(m => m.MigrationId)
+                    .ToListAsync(ct)).ToHashSet();
+            }
         }
 
         var current = await ExportAsync(target, ct);
@@ -337,6 +356,11 @@ public sealed partial class EnvironmentMigrator(
                 await WriteAsync(target, writes, context, ct);
                 await RecordAsync(target, migration, reviewed, writes, chosen, applier.UserId, forward: true, ct);
             }
+            if (InGit(target) && InGit(source))
+            {
+                await GitMergeAsync(target, source, plans[^1].Migration, [.. plans.Select(p => p.Migration)], ct);
+                await db.SaveChangesAsync(ct);
+            }
         }, async () =>
         {
             var ids = plans.Select(p => p.Migration.MigrationId).ToList();
@@ -361,6 +385,11 @@ public sealed partial class EnvironmentMigrator(
         {
             await WriteAsync(target, writes, context, ct);
             await RecordAsync(target, row, reviewed, writes, chosen, applier.UserId, forward: false, ct);
+            if (InGit(target))
+            {
+                await GitRevertAsync(target, row, ct);
+                await db.SaveChangesAsync(ct);
+            }
         }, async () =>
         {
             var held = await db.EnvironmentMigrations.IgnoreTenantFilter()
@@ -718,6 +747,7 @@ public sealed partial class EnvironmentMigrator(
         var baseline = await BaselineAsync(environment, current, ct);
         foreach (var change in Changes(row).AsEnumerable().Reverse()) Set(baseline.Items, change.Inverse(), change.Before);
         Store(baseline.Row, baseline.Items, current);
+        if (InGit(environment)) await GitWithdrawAsync(environment, row, ct);
         db.EnvironmentMigrations.Remove(row);
         await db.SaveChangesAsync(ct);
     }
@@ -789,6 +819,7 @@ public sealed partial class EnvironmentMigrator(
                 Order = await NextOrderAsync(target, ct),
                 AppliedBy = userId,
                 ResolutionsJson = JsonSerializer.Serialize(chosen),
+                CommitSha = migration.CommitSha,
             });
         }
         else

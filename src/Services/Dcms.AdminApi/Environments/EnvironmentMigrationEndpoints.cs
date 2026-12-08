@@ -224,6 +224,8 @@ public static class EnvironmentMigrationEndpoints
         // Cut in the environment whose history this is: withdrawn there, never rolled back.
         cutHere = m.OriginEnvironmentId == m.EnvironmentId,
         authorEmail = m.AuthorEmail,
+        // The commit in the configuration repository (ADR 0044); null before git.
+        commit = m.CommitSha,
         createdAt = m.CreatedAt,
         appliedAt = m.AppliedAt,
         rolledBackAt = m.RolledBackAt,

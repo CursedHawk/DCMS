@@ -190,6 +190,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         // the filters are the usual tenant ones.
         builder.Entity<EnvironmentMigration>(e =>
         {
+            e.Property(m => m.CommitSha).HasMaxLength(64);
             e.ToTable("environment_migrations");
             e.HasKey(m => m.Id);
             e.Property(m => m.OriginEnvironmentId).HasColumnName("OriginTenantId");

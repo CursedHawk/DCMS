@@ -33,6 +33,9 @@ public sealed class EnvironmentMigration : EnvironmentEntity
     /// <summary>What the reviewer chose for each conflicting change: <c>{"kind/key": "overwrite"|"skip"}</c>.</summary>
     public string ResolutionsJson { get; set; } = "{}";
     public DateTimeOffset? RolledBackAt { get; set; }
+
+    /// <summary>The commit this is in the configuration repository (ADR 0044): the commit cut, or the one deployed. Null before git.</summary>
+    public string? CommitSha { get; set; }
 }
 
 /// <summary>

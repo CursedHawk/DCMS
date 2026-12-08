@@ -2757,7 +2757,8 @@
       "copyLeft": "Kopírování se zastavilo na položce, kterou toto prostředí nemohlo přijmout, a napůl vytvořené prostředí se nepodařilo odstranit. Smažte je v Nastavení → Prostředí; podrobnosti úlohy říkají, co kopírování zastavilo.",
       "partlyApplied": "Nasazení se zastavilo na změně, kterou nešlo provést, a ne vše, co zde už změnilo, šlo vrátit. Podrobnosti úlohy uvádějí, co zůstalo.",
       "cannotConvert": "Konfiguraci pracovního prostoru zatím nelze přesunout do gitu. Proč, říkají podrobnosti úlohy.",
-      "branchMoved": "Během převodu se pohnula větev konfiguračního repozitáře. Spusťte jej znovu."
+      "branchMoved": "Během převodu se pohnula větev konfiguračního repozitáře. Spusťte jej znovu.",
+      "badCommit": "Commit konfiguračního repozitáře nelze přečíst. Podrobnosti úlohy uvádějí soubor."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

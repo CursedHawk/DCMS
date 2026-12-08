@@ -48,6 +48,13 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         return repo.FullName;
     }
 
+    /// <summary>Lets only the bot push <paramref name="branch"/> of the configuration repository.</summary>
+    public Task ProtectAsync(string fullName, string branch, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        return forgejo.ProtectBranchAsync(org, repo, branch, on: true, ct);
+    }
+
     /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>
     public ConfigRepoGit Open(string fullName)
     {

@@ -114,10 +114,11 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
     public sealed record LogEntry(string Sha, string AuthorName, string AuthorEmail, DateTimeOffset At, string Subject, IReadOnlyList<string> Parents);
 
     /// <summary>The commits of <paramref name="range"/> (<c>a..b</c>, or one commit and its history), oldest first.</summary>
-    public async Task<List<LogEntry>> LogAsync(string range, CancellationToken ct, int max = 500)
+    public async Task<List<LogEntry>> LogAsync(string range, CancellationToken ct, int max = 500, bool firstParent = false)
     {
-        var text = await git.RunAsync(await DirAsync(ct), null, ct, "log", "--reverse", $"--max-count={max}",
-            "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%P%x1f%s%x1e", range);
+        string[] args = ["log", "--reverse", $"--max-count={max}", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%P%x1f%s%x1e",
+            .. firstParent ? new[] { "--first-parent" } : [], range];
+        var text = await git.RunAsync(await DirAsync(ct), null, ct, args);
         return text.Split('\x1e', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(r => r.Split('\x1f'))
             .Select(f => new LogEntry(f[0], f[1], f[2], DateTimeOffset.Parse(f[3]), f[5],

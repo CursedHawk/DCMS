@@ -2704,7 +2704,8 @@
       "copyLeft": "Copying stopped on an item this environment could not take, and the half-made environment could not be removed. Delete it in Settings → Environments; the job's details say what stopped the copy.",
       "partlyApplied": "The deployment stopped on a change it could not make, and not everything it had changed here could be put back. The job's details list what is left.",
       "cannotConvert": "The workspace's configuration cannot move into git yet. The job's details say why.",
-      "branchMoved": "A branch of the configuration repository moved while the conversion ran. Run it again."
+      "branchMoved": "A branch of the configuration repository moved while the conversion ran. Run it again.",
+      "badCommit": "A commit of the configuration repository could not be read. The job's details name the file."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

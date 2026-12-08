@@ -171,4 +171,102 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await again.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
             .ConvertAsync(tenantId, again.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeFalse();
     }
+
+    /// <summary>
+    /// GC1.4 - GC2.5: once converted, a cut is a commit, git says what is pending, a deployment is a
+    /// merge (what was left out stays out downstream), a rollback a commit back, a withdrawal a reset,
+    /// and a new environment its own branch.
+    /// </summary>
+    [DockerFact]
+    public async Task After_conversion_cuts_deployments_rollbacks_and_new_environments_are_git()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "gitflow-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        async Task<T> Engine<T>(Func<EnvironmentMigrator, Task<T>> act)
+        {
+            using var scope = host.Services.CreateScope();
+            return await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>());
+        }
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        var prod = await Env(tenantId);
+        async Task<TenantEnvironment> Add(string name)
+        {
+            var id = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name }), ct), ct))
+                .GetProperty("id").GetGuid();
+            await Engine(async m => { await m.CopyAsync(await Env(id), prod, ct); return true; });
+            return await Env(id);
+        }
+        var dev = await Add("development");
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        using (var s = host.Services.CreateScope())
+        {
+            await s.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, s.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+        (dev, prod) = (await Env(dev.Id), await Env(tenantId));
+        dev.HeadCommit.Should().NotBeNull();
+
+        async Task Role(string tenant, string name) =>
+            (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, tenant, new { name, permissions = new[] { "content:read" } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        async Task<JsonElement> Cut(string name) =>
+            await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development", new { name }), ct), ct);
+        async Task<List<JsonElement>> Pending() =>
+            (await Json(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?from={dev.Id}", owner, slug), ct), ct))
+            .EnumerateArray().ToList();
+        var applier = new EnvironmentApplier(owner, false);
+
+        // A cut is a commit on development's branch.
+        await Role($"{slug}/development", "Writers");
+        await Role($"{slug}/development", "Readers");
+        var cut = await Cut("Two roles");
+        dev = await Env(dev.Id);
+        cut.GetProperty("commit").GetString().Should().Be(dev.HeadCommit);
+        var pending = await Pending();
+        pending.Should().ContainSingle().Which.GetProperty("migrationId").GetGuid().Should().Be(cut.GetProperty("migrationId").GetGuid());
+
+        // Deployed leaving Readers out: production's branch merges it, and Readers is not offered again.
+        var upTo = cut.GetProperty("migrationId").GetGuid();
+        await Engine(m => m.ApplyAsync(prod, dev, upTo, new Dictionary<string, string> { [$"{upTo}/roles/Readers"] = "skip" }, applier, ct));
+        prod = await Env(tenantId);
+        (await Pending()).Should().BeEmpty("the merge took the commit, and what it left out stays out");
+        using (var scope = host.Services.CreateScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
+            Tenant tenant;
+            using (RlsScope.Tenant(tenantId))
+                tenant = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            await using var git = repository.Open(tenant.ConfigRepoFullName!);
+            (await git.ResolveAsync("production", ct)).Should().Be(prod.HeadCommit);
+            var merge = (await git.LogAsync(prod.HeadCommit!, ct, max: 1)).Single();
+            merge.Parents.Should().HaveCount(2).And.Contain(dev.HeadCommit!);
+            var roles = new ConfigTree(scope.ServiceProvider.GetServices<IEnvironmentConfigKind>())
+                .Decode(await git.ReadTreeAsync(prod.HeadCommit!, ct)).Items["roles"].Keys;
+            roles.Should().Contain("Writers").And.NotContain("Readers");
+        }
+
+        // Rolled back: a commit takes production back.
+        var before = prod.HeadCommit;
+        await Engine(m => m.RollbackAsync(prod, upTo, new Dictionary<string, string>(), applier, ct));
+        prod = await Env(tenantId);
+        prod.HeadCommit.Should().NotBe(before);
+
+        // A cut nobody deployed is withdrawn by moving the branch back.
+        await Role($"{slug}/development", "Editors");
+        var second = await Cut("Editors");
+        var head = (await Env(dev.Id)).HeadCommit;
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/migrations/{second.GetProperty("migrationId").GetGuid()}/withdraw",
+            owner, $"{slug}/development"), ct)).IsSuccessStatusCode.Should().BeTrue();
+        (await Env(dev.Id)).HeadCommit.Should().Be(cut.GetProperty("commit").GetString()).And.NotBe(head);
+
+        // A new environment, copied from one held in git, gets its own branch from there.
+        var staging = await Add("staging");
+        staging.HeadCommit.Should().NotBeNull();
+        staging.Branch.Should().Be("staging");
+    }
 }
+
