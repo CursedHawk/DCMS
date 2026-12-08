@@ -257,12 +257,23 @@ public static class EnvironmentEndpoints
                 }
                 target.PromotesFrom = sources.Distinct().ToList();
             }
+            // ADR 0044 GC4.3/4.4: "" clears a pattern; approvals between 0 and 10.
+            if (body.BranchSources is { } branches) target.BranchSources = branches.Trim() is { Length: > 0 } b ? b : null;
+            if (body.AutoDeployFrom is { } auto) target.AutoDeployFrom = auto.Trim() is { Length: > 0 } a ? a : null;
+            if (body.RequiredApprovals is { } approvals)
+            {
+                if (approvals is < 0 or > 10) return Results.BadRequest(new { error = "Between 0 and 10 approvals." });
+                target.RequiredApprovals = approvals;
+            }
             audit.Declared?.For("environment", target.Id, target.Name)
                 .With("name", target.Name)
                 .With("order", target.Order)
                 .With("promotes_from", target.PromotesFrom)
                 .With("merges_own_changes_only", target.MergesOwnChangesOnly)
-                .With("delete_when_merged", target.DeleteWhenMerged);
+                .With("delete_when_merged", target.DeleteWhenMerged)
+                .With("branch_sources", target.BranchSources)
+                .With("auto_deploy_from", target.AutoDeployFrom)
+                .With("required_approvals", target.RequiredApprovals);
             await db.SaveChangesAsync(ct);
             environments.Evict(tenantId);
             return Results.Ok(View(target, true));
@@ -554,6 +565,9 @@ public static class EnvironmentEndpoints
         // ADR 0044: the branch of the configuration repository it follows, once held in git.
         branch = e.HeadCommit is null ? null : e.BranchName,
         headCommit = e.HeadCommit,
+        branchSources = e.BranchSources,
+        autoDeployFrom = e.AutoDeployFrom,
+        requiredApprovals = e.RequiredApprovals,
         isMember,
     };
 
@@ -606,7 +620,8 @@ public static class EnvironmentEndpoints
         string? Name, bool? Empty, Guid? From, List<string>? Copy, bool? Feature, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
         bool? Service);
     private sealed record UpdateEnvironmentRequest(
-        string? Name, int? Order, List<Guid>? PromotesFrom, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged);
+        string? Name, int? Order, List<Guid>? PromotesFrom, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
+        string? BranchSources = null, string? AutoDeployFrom = null, int? RequiredApprovals = null);
     private sealed record PolicyRequest(string Kind, string? ItemKey, string Mode);
     /// <param name="Grants">What a contracts link may call (<c>contract/Operation</c>) or a tables link may do (<c>table:verb</c>).</param>
     private sealed record LinkRequest(string Kind, Guid TargetEnvironmentId, string? TargetKey, string? Access, List<string>? Grants);

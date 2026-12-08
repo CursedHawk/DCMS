@@ -92,10 +92,10 @@ public static class EnvironmentMigrationEndpoints
         // What the source has that this environment has not, change by change, against what
         // this environment holds now. Nothing is applied by reading it.
         app.MapGet("/api/admin/environments/pending", async (
-            Guid from, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+            Guid? from, string? branch, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            var (target, source) = await PairAsync(environments, tenant, from, ct);
-            if (source is null) return RefusedSource;
+            var (target, source, refused) = await SourceAsync(environments, migrator, tenant, from, branch, ct);
+            if (source is null) return refused!;
             var pending = await migrator.PendingAsync(target, source, ct);
             return Results.Ok(pending.Select(p => new
             {
@@ -109,12 +109,12 @@ public static class EnvironmentMigrationEndpoints
             ApplyRequest body, ITenantContext tenant, EnvironmentStore environments, CurrentUser me, IJobQueue jobs,
             JobLedger ledger, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            var (target, source) = await PairAsync(environments, tenant, body.From, ct);
-            if (source is null) return RefusedSource;
+            var (target, source, refused) = await SourceAsync(environments, migrator, tenant, body.From, body.Branch, ct);
+            if (source is null) return refused!;
             var dedupe = await DedupeKeyAsync(EnvironmentJobKinds.Apply, migrator, target, body.UpTo, body.Resolutions, ct);
             var job = await EnqueueAsync(jobs, ledger, new JobSpec(
                 EnvironmentJobKinds.Apply, target.TenantId,
-                new EnvironmentApplyPayload(body.From, body.UpTo, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin),
+                new EnvironmentApplyPayload(body.From ?? Guid.Empty, body.UpTo, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin, body.Branch),
                 "jobs.kinds.environmentApply.title",
                 RequiredPermission: PlatformPermissions.EnvironmentsPromote,
                 DedupeKey: dedupe,
@@ -211,6 +211,29 @@ public static class EnvironmentMigrationEndpoints
         return (target, source);
     }
 
+    /// <summary>
+    /// The source a deployment into the current environment takes from: another environment it
+    /// promotes from, or (ADR 0044 GC4.3) a configuration branch it takes from, every commit checked.
+    /// </summary>
+    private static async Task<(TenantEnvironment Target, TenantEnvironment? Source, IResult? Refused)> SourceAsync(
+        EnvironmentStore environments, EnvironmentMigrator migrator, ITenantContext tenant, Guid? from, string? branch, CancellationToken ct)
+    {
+        if (branch is { Length: > 0 })
+        {
+            var target = (await environments.CurrentAsync(tenant, ct))!;
+            try
+            {
+                return (target, await migrator.BranchSourceAsync(target, branch, ct), null);
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                return (target, null, Results.Conflict(new { error = ex.Key, detail = ex.Detail }));
+            }
+        }
+        var (t, source) = await PairAsync(environments, tenant, from ?? Guid.Empty, ct);
+        return (t, source, source is null ? RefusedSource : null);
+    }
+
     private static readonly IResult RefusedSource =
         Results.BadRequest(new { error = "This environment does not receive deployments from that one." });
 
@@ -255,6 +278,7 @@ public static class EnvironmentMigrationEndpoints
 
     /// <param name="Changes">The unpublished changes to cut, by id; all of them when absent.</param>
     private sealed record CutRequest(string? Name, string? Description, List<string>? Changes);
-    private sealed record ApplyRequest(Guid From, Guid UpTo, Dictionary<string, string>? Resolutions);
+    /// <param name="From">The environment it comes from; or <paramref name="Branch"/>, a configuration branch (GC4.3).</param>
+    private sealed record ApplyRequest(Guid? From, Guid UpTo, Dictionary<string, string>? Resolutions, string? Branch = null);
     private sealed record RollbackRequest(Dictionary<string, string>? Resolutions);
 }

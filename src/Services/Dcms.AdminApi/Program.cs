@@ -258,6 +258,7 @@ app.MapEnvironmentEndpoints();
 app.MapEnvironmentMigrationEndpoints();
 app.MapEnvironmentVariableEndpoints();
 app.MapCodeStatusEndpoints();
+app.MapConfigBranchEndpoints();
 app.MapTenantUsageEndpoints();
 app.MapConsoleDomainEndpoints();
 app.MapTenantLimitEndpoints();

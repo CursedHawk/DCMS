@@ -2767,7 +2767,11 @@
       "partlyApplied": "Nasazení se zastavilo na změně, kterou nešlo provést, a ne vše, co zde už změnilo, šlo vrátit. Podrobnosti úlohy uvádějí, co zůstalo.",
       "cannotConvert": "Konfiguraci pracovního prostoru zatím nelze přesunout do gitu. Proč, říkají podrobnosti úlohy.",
       "branchMoved": "Během převodu se pohnula větev konfiguračního repozitáře. Spusťte jej znovu.",
-      "badCommit": "Commit konfiguračního repozitáře nelze přečíst. Podrobnosti úlohy uvádějí soubor."
+      "badCommit": "Commit konfiguračního repozitáře nelze přečíst. Podrobnosti úlohy uvádějí soubor.",
+      "notInGit": "Konfigurace tohoto prostředí ještě není v gitu.",
+      "branchNotSource": "Toto prostředí nepřebírá nasazení z větve {{detail}}.",
+      "noSuchBranch": "Repozitář konfigurace nemá větev {{detail}}.",
+      "notChecked": "Commit té větve neprošel kontrolou: {{detail}}"
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

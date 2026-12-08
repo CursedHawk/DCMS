@@ -2714,7 +2714,11 @@
       "partlyApplied": "The deployment stopped on a change it could not make, and not everything it had changed here could be put back. The job's details list what is left.",
       "cannotConvert": "The workspace's configuration cannot move into git yet. The job's details say why.",
       "branchMoved": "A branch of the configuration repository moved while the conversion ran. Run it again.",
-      "badCommit": "A commit of the configuration repository could not be read. The job's details name the file."
+      "badCommit": "A commit of the configuration repository could not be read. The job's details name the file.",
+      "notInGit": "This environment's configuration is not in git yet.",
+      "branchNotSource": "This environment does not take deployments from the branch {{detail}}.",
+      "noSuchBranch": "The configuration repository has no branch {{detail}}.",
+      "notChecked": "A commit of that branch has not passed its check: {{detail}}"
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

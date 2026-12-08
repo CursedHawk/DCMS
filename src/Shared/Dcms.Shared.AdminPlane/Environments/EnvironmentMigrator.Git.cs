@@ -228,15 +228,57 @@ public sealed partial class EnvironmentMigrator
     /// <summary>A deterministic id for a commit, where the console and the history speak of migrations by id.</summary>
     public static Guid IdOf(string sha) => new(Convert.FromHexString(sha[..32]));
 
-    private async Task<ConfigRepoGit> OpenGitAsync(TenantEnvironment environment, CancellationToken ct)
+    private async Task<ConfigRepoGit> OpenGitAsync(TenantEnvironment environment, CancellationToken ct) =>
+        repository.Open(await ConfigRepoNameAsync(environment.TenantId, ct));
+
+    private async Task<string> ConfigRepoNameAsync(Guid tenantId, CancellationToken ct)
     {
         string? fullName;
-        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
         {
-            fullName = await db.Tenants.AsNoTracking().Where(t => t.Id == environment.TenantId.ToString())
+            fullName = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString())
                 .Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(ct);
         }
-        return repository.Open(fullName ?? throw new EnvironmentMigrationException("environments.errors.cannotConvert", "no configuration repository"));
+        return fullName ?? throw new EnvironmentMigrationException("environments.errors.cannotConvert", "no configuration repository");
+    }
+
+    /// <summary>
+    /// ADR 0044 GC4.3: a configuration branch that is not an environment's, as the source a deployment
+    /// into <paramref name="target"/> takes from -- its head as the source's head, so pending, review,
+    /// vouching, all-or-nothing and the merge commit work as between environments. This is the one
+    /// way a commit pushed from outside reaches an environment, so it is the gate: the branch must be
+    /// one <paramref name="target"/> takes from (<see cref="TenantEnvironment.BranchSources"/>), and
+    /// every commit it brings must have passed its check (<see cref="ConfigPushValidator"/>).
+    /// </summary>
+    public async Task<TenantEnvironment> BranchSourceAsync(TenantEnvironment target, string branch, CancellationToken ct)
+    {
+        if (!InGit(target)) throw new EnvironmentMigrationException("environments.errors.notInGit");
+        if (!BranchPatterns.Matches(target.BranchSources, branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
+        List<string> environmentBranches;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
+        {
+            environmentBranches = (await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == target.TenantId).ToListAsync(ct))
+                .Select(e => e.BranchName).ToList();
+        }
+        if (environmentBranches.Contains(branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
+        var fullName = await ConfigRepoNameAsync(target.TenantId, ct);
+        await using var git = repository.Open(fullName);
+        var tip = await git.ResolveAsync(branch, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
+        var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
+        // Each first-parent commit is a step the deployment applies; its whole tree was checked.
+        foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct, firstParent: true))
+        {
+            var state = await repository.CheckAsync(fullName, c.Sha, ct);
+            if (state != "success")
+            {
+                throw new EnvironmentMigrationException("environments.errors.notChecked", $"{c.Sha[..12]} {c.Subject} ({state ?? "not checked"})");
+            }
+        }
+        return new TenantEnvironment
+        {
+            Id = BranchPatterns.IdOf(branch), TenantId = target.TenantId, Name = branch, Branch = branch, HeadCommit = tip,
+            Purpose = EnvironmentPurpose.Feature,
+        };
     }
 
     /// <summary>A commit's configuration, decoded; a broken file is an error here, not a silent gap.</summary>

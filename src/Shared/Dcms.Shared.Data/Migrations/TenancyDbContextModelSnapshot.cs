@@ -657,6 +657,9 @@ namespace Dcms.Shared.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<string>("PreviewBranches")
+                        .HasColumnType("text");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -679,9 +682,15 @@ namespace Dcms.Shared.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AutoDeployFrom")
+                        .HasColumnType("text");
+
                     b.Property<string>("Branch")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("BranchSources")
+                        .HasColumnType("text");
 
                     b.Property<string>("CodeBranch")
                         .HasMaxLength(200)
@@ -728,6 +737,9 @@ namespace Dcms.Shared.Data.Migrations
 
                     b.Property<DateTimeOffset?>("ReadyAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RequiredApprovals")
+                        .HasColumnType("integer");
 
                     b.Property<string>("SetupJson")
                         .HasColumnType("jsonb");

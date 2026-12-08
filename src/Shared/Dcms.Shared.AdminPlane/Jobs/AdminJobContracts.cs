@@ -35,7 +35,9 @@ namespace Dcms.AdminApi.Environments
     /// <summary>ADR 0044 GC3.5: one repository per site and Functions app, shared by every environment.</summary>
     public sealed record CodeUnifyPayload(Guid? By);
 
-    public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false);
+    /// <param name="Branch">ADR 0044 GC4.3: a configuration branch it comes from instead of <paramref name="Source"/>.</param>
+    public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false,
+        string? Branch = null);
 
     public sealed record EnvironmentRollbackPayload(Guid MigrationId, Dictionary<string, string> Resolutions, Guid? By = null, bool IsSuperAdmin = false);
 

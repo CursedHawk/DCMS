@@ -54,6 +54,12 @@ public sealed class Tenant : ITenantInfo
     /// <summary>When each site and functions app's per-environment repositories became one, shared by every environment (ADR 0044 GC3.5).</summary>
     public DateTimeOffset? CodeReposUnifiedAt { get; set; }
 
+    /// <summary>
+    /// ADR 0044 GC4.5: configuration branches (globs, comma-separated) that each get a preview
+    /// environment of their own when pushed, following them push by push, gone with the branch.
+    /// </summary>
+    public string? PreviewBranches { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

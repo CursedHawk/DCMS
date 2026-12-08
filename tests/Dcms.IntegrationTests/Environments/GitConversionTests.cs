@@ -517,5 +517,91 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             queued.GetProperty("configuration").GetString().Should().Be(bad);
         }
     }
+
+    /// <summary>
+    /// GC4.3: a branch pushed from outside deploys into an environment that takes from it -- only
+    /// once every commit it brings passed its check -- as a merge on the environment's branch.
+    /// </summary>
+    [DockerFact]
+    public async Task A_checked_outside_branch_deploys_into_an_environment_that_takes_from_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "branchdeploy-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(devId), await Env(tenantId), ct);
+        }
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+        await Env(devId); // the admin API's environments, as converted
+
+        // Someone's branch: development's configuration plus a role, committed and pushed by hand.
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, $"{slug}/development", new { name = "Reviewers", permissions = new[] { "content:read" } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        var cut = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development", new { name = "Reviewers" }), ct), ct);
+        var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
+        string mine;
+        using (var scope = host.Services.CreateScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
+            await using var git = repository.Open(repo);
+            var prodHead = (await Env(tenantId)).HeadCommit!;
+            var me = ("Someone", "someone@dcms.test");
+            mine = await git.CommitAsync(await git.ReadTreeAsync(cut.GetProperty("commit").GetString()!, ct), [prodHead], "Reviewers, by hand", me, me, ct);
+            (await git.PushAsync("feature/reviewers", mine, null, ct)).Should().BeTrue();
+        }
+
+        // Production does not take from branches until told to.
+        var refused = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct);
+        refused.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await refused.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString().Should().Be("environments.errors.branchNotSource");
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { branchSources = "feature/*" }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        // Unchecked, it is refused; checked, it is pending as one commit.
+        var notChecked = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct);
+        (await notChecked.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString().Should().Be("environments.errors.notChecked");
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<ConfigPushValidator>().ValidateAsync(repo, mine, ct)).Should().BeEmpty();
+        }
+        var pending = (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct), ct))
+            .EnumerateArray().ToList();
+        pending.Should().ContainSingle();
+        var upTo = pending[0].GetProperty("migration").GetProperty("migrationId").GetGuid();
+        var branches = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/branches", owner, slug), ct), ct);
+        var feature = branches.EnumerateArray().Single(b => b.GetProperty("name").GetString() == "feature/reviewers");
+        feature.GetProperty("check").GetString().Should().Be("success");
+        feature.GetProperty("deploysHere").GetBoolean().Should().BeTrue();
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
+            var prod = await Env(tenantId);
+            await migrator.ApplyAsync(prod, await migrator.BranchSourceAsync(prod, "feature/reviewers", ct), upTo,
+                new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct);
+        }
+        var roles = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", owner, slug), ct), ct);
+        roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()).Should().Contain("Reviewers");
+        using (var scope = host.Services.CreateScope())
+        {
+            await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(repo);
+            var head = (await Env(tenantId)).HeadCommit!;
+            (await git.IsAncestorAsync(mine, head, ct)).Should().BeTrue("production's branch merged the branch's commit");
+        }
+        (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct), ct))
+            .EnumerateArray().Should().BeEmpty("taken, it is no longer pending");
+    }
 }
 

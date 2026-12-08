@@ -71,7 +71,9 @@ public sealed class EnvironmentApplyJob(
 
     public async Task<object?> RunAsync(EnvironmentApplyPayload payload, IJobContext context)
     {
-        var (target, source) = await environments.JobPairAsync(context, payload.Source);
+        var (target, source) = payload.Branch is { Length: > 0 } branch
+            ? await BranchPairAsync(context, branch)
+            : await environments.JobPairAsync(context, payload.Source);
         var applied = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, () =>
             migrator.ApplyAsync(target, source, payload.UpTo, payload.Resolutions,
                 new EnvironmentApplier(payload.AppliedBy, payload.IsSuperAdmin), context.Cancellation));
@@ -85,6 +87,20 @@ public sealed class EnvironmentApplyJob(
         await audit.FlushAsync(context.Cancellation);
         var deleted = await DeleteMergedFeatureAsync(target, source, context.Cancellation);
         return new { applied, deleted };
+    }
+
+    /// <summary>A configuration branch as the source, checked again now: it may have moved since it was asked for.</summary>
+    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string branch)
+    {
+        var target = await environments.JobTargetAsync(context);
+        try
+        {
+            return (target, await migrator.BranchSourceAsync(target, branch, context.Cancellation));
+        }
+        catch (EnvironmentMigrationException ex)
+        {
+            throw new JobFailedException(ex.Key, ex.Detail);
+        }
     }
 
     /// <summary>

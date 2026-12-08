@@ -57,6 +57,23 @@ public sealed class TenantEnvironment : TenantEntity
     /// <summary>The branch of each code repository this environment builds (ADR 0044): <c>release</c> in production.</summary>
     public string? CodeBranch { get; set; }
 
+    /// <summary>
+    /// ADR 0044 GC4.3: the configuration repository's branches (globs, comma-separated, e.g.
+    /// <c>feature/*</c>) that this environment may take deployments from, besides the environments it
+    /// promotes from. Null: none. Every commit such a branch brings must have passed its check.
+    /// </summary>
+    public string? BranchSources { get; set; }
+
+    /// <summary>
+    /// ADR 0044 GC4.4: what deploys here by itself when it moves (globs, comma-separated): another
+    /// environment's name or a branch this environment takes from. Run as who moved it; when they may
+    /// not deploy here, a deploy request is opened instead.
+    /// </summary>
+    public string? AutoDeployFrom { get; set; }
+
+    /// <summary>ADR 0044 GC4.3: approvals a deploy request into this environment needs before it deploys. 0: none.</summary>
+    public int RequiredApprovals { get; set; }
+
     public string BranchName => Branch ?? Name;
 
     public bool IsProduction => Id == TenantId;
