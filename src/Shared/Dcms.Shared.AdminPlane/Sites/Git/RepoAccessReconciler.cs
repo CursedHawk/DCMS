@@ -25,6 +25,7 @@ public sealed class RepoAccessReconciler(
     SiteGitService git,
     TenancyPermissionResolver permissions,
     SitesDbContext sites,
+    Dcms.Shared.Data.Tenancy.TenancyDbContext tenancy,
     IAuditRecorder audit,
     ILogger<RepoAccessReconciler> logger)
 {
@@ -44,7 +45,14 @@ public sealed class RepoAccessReconciler(
                     .Concat(sites.RepoBindings.IgnoreQueryFilters().AsNoTracking().Where(b => b.TenantId == tenantId).Select(b => b.RepoFullName))
                     .Distinct().ToListAsync(ct);
             }
-            if (repos.Count == 0) return;
+            Dcms.Shared.Data.Tenancy.Tenant? workspace;
+            List<Dcms.Shared.Data.Tenancy.TenantEnvironment> environments;
+            using (RlsScope.Tenant(tenantId))
+            {
+                workspace = await tenancy.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId.ToString(), ct);
+                environments = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
+            }
+            if (repos.Count == 0 && workspace?.ConfigRepoFullName is null) return;
 
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return; // not provisioned yet; reconcile later
@@ -53,6 +61,10 @@ public sealed class RepoAccessReconciler(
             foreach (var repo in repos)
             {
                 await ApplyRepoAsync(tenantId, userId, repo, username, isSuperAdmin, held, ct);
+            }
+            if (workspace?.ConfigRepoFullName is { } config)
+            {
+                await ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct);
             }
         }
         catch (Exception ex)
@@ -163,6 +175,46 @@ public sealed class RepoAccessReconciler(
                 {
                     await git.LockReleaseAsync(repoFullName, locked: true, ct, branch);
                 }
+            }
+        }
+        if (desired is not null)
+            await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
+        else
+            await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
+    }
+
+    /// <summary>
+    /// The workspace's configuration repository (ADR 0044 GC4.2): read for whoever works with
+    /// environments, write for <see cref="PlatformPermissions.EnvironmentsCommit"/> -- the best the
+    /// user holds in any environment, as for code. Every environment's branch takes pushes from the
+    /// platform only, locked before the grant: a pushed branch reaches an environment only through
+    /// a deployment, by someone who may deploy there.
+    /// </summary>
+    private async Task ApplyConfigRepoAsync(Guid tenantId, Guid userId, string repoFullName,
+        List<Dcms.Shared.Data.Tenancy.TenantEnvironment> environments, string username, bool isSuperAdmin,
+        Dictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct)
+    {
+        string? desired = isSuperAdmin ? "write" : null;
+        foreach (var environment in environments)
+        {
+            if (!held.TryGetValue(environment.Id, out var perms))
+            {
+                using (RlsScope.Environment(tenantId, environment.Id))
+                {
+                    held[environment.Id] = perms = await permissions.GetPermissionsAsync(tenantId, userId, ct);
+                }
+            }
+            desired = Best(desired,
+                perms.Contains(PlatformPermissions.EnvironmentsCommit) ? "write"
+                : perms.Contains(PlatformPermissions.EnvironmentsManage) || perms.Contains(PlatformPermissions.EnvironmentsPromote) ? "read"
+                : null);
+        }
+        var (org, repo) = SplitRepo(repoFullName);
+        if (desired == "write")
+        {
+            foreach (var environment in environments)
+            {
+                await forgejo.ProtectBranchAsync(org, repo, environment.BranchName, on: true, ct);
             }
         }
         if (desired is not null)

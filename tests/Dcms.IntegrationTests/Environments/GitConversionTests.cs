@@ -394,5 +394,94 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         marketing.GetProperty("id").GetGuid().Should().Be(site);
         marketing.GetProperty("drafts").EnumerateArray().Select(x => x.GetString()).Should().Equal("main");
     }
+
+    /// <summary>
+    /// GC4.2: the configuration repository is read by whoever deploys or manages environments and
+    /// pushed to by holders of environments:commit -- never onto an environment's own branch.
+    /// </summary>
+    [DockerFact]
+    public async Task The_configuration_repository_is_open_to_who_works_with_environments_and_its_branches_stay_the_platforms()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "cfgaccess-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var ownerEmail = $"{owner:N}@dcms.test";
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail }), ct), ct)).GetProperty("tenantId").GetGuid();
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(
+                await EnvironmentTarget.LoadAsync(host.Services, tenantId, devId), await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId), ct);
+        }
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+
+        // A deployer: environments:promote alone, in production.
+        var deployer = Guid.NewGuid();
+        var deployerEmail = $"deployer-{deployer:N}@dcms.test";
+        var editor = Guid.NewGuid();
+        var editorEmail = $"editor-{editor:N}@dcms.test";
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            foreach (var (user, email, permission) in new[] { (deployer, deployerEmail, "environments:promote"), (editor, editorEmail, "content:read") })
+            {
+                await using var insert = conn.CreateCommand();
+                insert.CommandText = """
+                    WITH role AS (
+                        INSERT INTO tenancy.tenant_roles ("Id", "TenantId", "EnvironmentId", "Name", "IsSystem")
+                        VALUES (gen_random_uuid(), @tenant, @tenant, @name, false) RETURNING "Id"),
+                    grant_it AS (
+                        INSERT INTO tenancy.tenant_role_permissions ("Id", "TenantId", "EnvironmentId", "TenantRoleId", "Permission")
+                        SELECT gen_random_uuid(), @tenant, @tenant, "Id", @permission FROM role),
+                    membership AS (
+                        INSERT INTO tenancy.tenant_memberships ("Id", "TenantId", "UserId", "Email", "CreatedAt")
+                        VALUES (gen_random_uuid(), @tenant, @user, @email, now()) RETURNING "Id")
+                    INSERT INTO tenancy.member_roles ("Id", "TenantId", "EnvironmentId", "MembershipId", "TenantRoleId")
+                    SELECT gen_random_uuid(), @tenant, @tenant, membership."Id", role."Id" FROM membership, role;
+                    """;
+                insert.Parameters.AddWithValue("tenant", tenantId);
+                insert.Parameters.AddWithValue("user", user);
+                insert.Parameters.AddWithValue("email", email);
+                insert.Parameters.AddWithValue("name", "Role " + permission);
+                insert.Parameters.AddWithValue("permission", permission);
+                await insert.ExecuteNonQueryAsync(ct);
+            }
+        }
+        var suffix = slug[^8..];
+        foreach (var (login, email) in new[] { ($"own{suffix}", ownerEmail), ($"dep{suffix}", deployerEmail), ($"edi{suffix}", editorEmail) })
+        {
+            await _forgejo!.CreateUserAsync(login, email);
+        }
+        using (var scope = host.Services.CreateScope())
+        {
+            var reconciler = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.RepoAccessReconciler>();
+            await reconciler.ReconcileUserAsync(tenantId, owner, ownerEmail, ct);
+            await reconciler.ReconcileUserAsync(tenantId, deployer, deployerEmail, ct);
+            await reconciler.ReconcileUserAsync(tenantId, editor, editorEmail, ct);
+        }
+
+        var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
+        async Task<string?> Access(string login)
+        {
+            var collaborators = await _forgejo!.GetJsonAsync($"/api/v1/repos/{repo}/collaborators");
+            return collaborators.EnumerateArray().Any(c => c.GetProperty("login").GetString() == login)
+                ? (await _forgejo.GetJsonAsync($"/api/v1/repos/{repo}/collaborators/{login}/permission")).GetProperty("permission").GetString()
+                : null;
+        }
+        (await Access($"own{suffix}")).Should().Be("write", "the owner holds environments:commit");
+        (await Access($"dep{suffix}")).Should().Be("read", "deploying reads, never pushes");
+        (await Access($"edi{suffix}")).Should().BeNull("content alone sees no configuration");
+        var protections = (await _forgejo!.GetJsonAsync($"/api/v1/repos/{repo}/branch_protections"))
+            .EnumerateArray().Select(p => p.GetProperty("rule_name").GetString()).ToList();
+        protections.Should().Contain(["production", "development"], "an environment's branch takes pushes from the platform only");
+    }
 }
 

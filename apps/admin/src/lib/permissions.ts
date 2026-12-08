@@ -34,6 +34,7 @@ export const Perm = {
   EnvironmentsPromote: 'environments:promote',
   EnvironmentsSecrets: 'environments:secrets',
   CodeRead: 'code:read',
+  EnvironmentsCommit: 'environments:commit',
 } as const;
 
 /** Per-site git repo permission keys (resource-scoped; mirrors PlatformPermissions). */

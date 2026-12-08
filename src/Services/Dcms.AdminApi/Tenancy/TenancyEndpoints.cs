@@ -651,6 +651,7 @@ public static class TenancyEndpoints
         PlatformPermissions.EnvironmentsPromote => "Deploy into this environment",
         PlatformPermissions.EnvironmentsSecrets => "Set and use this environment's secrets",
         PlatformPermissions.CodeRead => "Read code repositories",
+        PlatformPermissions.EnvironmentsCommit => "Push configuration branches to git",
         _ => key,
     };
 
@@ -672,7 +673,7 @@ public static class TenancyEndpoints
             or PlatformPermissions.ContentPublish => "/content",
         PlatformPermissions.ChatRead or PlatformPermissions.ChatManage => "/chat",
         PlatformPermissions.EnvironmentsManage or PlatformPermissions.EnvironmentsSecrets => "/settings/environments",
-        PlatformPermissions.EnvironmentsPromote => "/deployments",
+        PlatformPermissions.EnvironmentsPromote or PlatformPermissions.EnvironmentsCommit => "/deployments",
         _ => null,
     };
 

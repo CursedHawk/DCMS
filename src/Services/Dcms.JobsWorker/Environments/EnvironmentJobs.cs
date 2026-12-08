@@ -140,7 +140,8 @@ public sealed class EnvironmentRollbackJob(EnvironmentMigrator migrator, Tenancy
 /// environment's lock held throughout: a deployment landing halfway would be lost from the history.
 /// </summary>
 public sealed class EnvironmentGitConvertJob(
-    EnvironmentMigrator migrator, Config.ConfigRepository repository, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    EnvironmentMigrator migrator, Config.ConfigRepository repository, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit,
+    Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess)
     : IJobHandler<EnvironmentGitConvertPayload>
 {
     public const string Kind = EnvironmentJobKinds.GitConvert;
@@ -157,6 +158,17 @@ public sealed class EnvironmentGitConvertJob(
         {
             audit.Record(AuditActions.EnvironmentsConverted).InTenant(tenantId).With("environments", all.Count);
             await audit.FlushAsync(context.Cancellation);
+            // GC4.2: the new configuration repository opens to who works with environments.
+            List<(Guid UserId, string Email)> members;
+            using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
+            {
+                members = (await db.Memberships.AsNoTracking().Where(m => m.TenantId == tenantId)
+                    .Select(m => new { m.UserId, m.Email }).ToListAsync(context.Cancellation)).Select(m => (m.UserId, m.Email)).ToList();
+            }
+            foreach (var (userId, email) in members)
+            {
+                await repoAccess.ReconcileUserAsync(tenantId, userId, email, context.Cancellation);
+            }
         }
         return new { converted };
     }

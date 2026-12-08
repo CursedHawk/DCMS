@@ -64,13 +64,20 @@ public static class PlatformPermissions
     /// </summary>
     public const string CodeRead = "code:read";
 
+    /// <summary>
+    /// Push branches to the workspace's configuration repository (ADR 0044 GC4.2), and read it. The
+    /// environments' own branches stay the platform's: a push there is refused, and a pushed branch
+    /// reaches an environment only through a deployment, by someone who may deploy there.
+    /// </summary>
+    public const string EnvironmentsCommit = "environments:commit";
+
     /// <summary>All platform permission keys (excludes plugin-contributed ones).</summary>
     public static readonly IReadOnlyList<string> All =
     [
         TenantSettings, MembersManage, RolesManage, DomainsManage, PluginsManage,
         MediaRead, MediaWrite, SiteEdit, SitePublish, AiSettings, AiChatsReadAll, AiKnowledge, AnalyticsRead,
         ContentRead, ContentWrite, ContentPublish, ChatRead, ChatManage, AuditRead, AuditExport,
-        EnvironmentsManage, EnvironmentsPromote, EnvironmentsSecrets, CodeRead,
+        EnvironmentsManage, EnvironmentsPromote, EnvironmentsSecrets, EnvironmentsCommit, CodeRead,
     ];
 
     /// <summary>A plugin-wide key: what manifests, routes and operations name. Never held by a role.</summary>
