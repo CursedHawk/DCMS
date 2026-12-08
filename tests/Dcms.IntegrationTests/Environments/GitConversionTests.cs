@@ -99,9 +99,9 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         var staging = await Add("staging");
         await EnvironmentTarget.OpenAsync(host.Services, slug);
         // development → staging → production.
-        foreach (var (id, from) in new[] { (staging.Id, dev.Id), (tenantId, staging.Id) })
+        foreach (var (id, from) in new[] { (dev.Id, Array.Empty<Guid>()), (staging.Id, [dev.Id]), (tenantId, [staging.Id]) })
         {
-            (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{id}", owner, slug, new { promotesFrom = new[] { from } }), ct))
+            (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{id}", owner, slug, new { promotesFrom = from }), ct))
                 .IsSuccessStatusCode.Should().BeTrue();
         }
         (prod, staging, dev) = (await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId),
@@ -164,12 +164,8 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         {
             (await git.ResolveAsync(e.Name, ct)).Should().Be(e.HeadCommit);
             var roles = (await At(e.HeadCommit!))["roles"].Keys;
-            roles.Should().Contain(e.Name switch
-            {
-                "development" => ["Alpha", "Beta"],
-                "staging" => ["Alpha"],
-                _ => [],
-            });
+            if (e.Name == "development") roles.Should().Contain(["Alpha", "Beta"]);
+            if (e.Name == "staging") roles.Should().Contain("Alpha").And.NotContain("Beta");
             if (e.IsProduction) roles.Should().NotContain(["Alpha", "Beta"]);
         }
 
@@ -236,7 +232,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         dev = await Env(dev.Id);
         cut.GetProperty("commit").GetString().Should().Be(dev.HeadCommit);
         var pending = await Pending();
-        pending.Should().ContainSingle().Which.GetProperty("migrationId").GetGuid().Should().Be(cut.GetProperty("migrationId").GetGuid());
+        pending.Should().ContainSingle().Which.GetProperty("migration").GetProperty("migrationId").GetGuid().Should().Be(cut.GetProperty("migrationId").GetGuid());
 
         // Deployed leaving Readers out: production's branch merges it, and Readers is not offered again.
         var upTo = cut.GetProperty("migrationId").GetGuid();
@@ -263,14 +259,20 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         await Engine(m => m.RollbackAsync(prod, upTo, new Dictionary<string, string>(), applier, ct));
         prod = await Env(tenantId);
         prod.HeadCommit.Should().NotBe(before);
+        (await Pending()).Should().ContainSingle("what was rolled back is offered again")
+            .Which.GetProperty("migration").GetProperty("migrationId").GetGuid().Should().Be(upTo);
 
         // A cut nobody deployed is withdrawn by moving the branch back.
         await Role($"{slug}/development", "Editors");
         var second = await Cut("Editors");
         var head = (await Env(dev.Id)).HeadCommit;
-        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/migrations/{second.GetProperty("migrationId").GetGuid()}/withdraw",
-            owner, $"{slug}/development"), ct)).IsSuccessStatusCode.Should().BeTrue();
-        (await Env(dev.Id)).HeadCommit.Should().Be(cut.GetProperty("commit").GetString()).And.NotBe(head);
+        var withdrawn = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/migrations/{second.GetProperty("migrationId").GetGuid()}/withdraw",
+            owner, $"{slug}/development"), ct);
+        withdrawn.IsSuccessStatusCode.Should().BeTrue(await withdrawn.Content.ReadAsStringAsync(ct));
+        // A new commit holding the tree from before it; neither is offered downstream.
+        (await Env(dev.Id)).HeadCommit.Should().NotBe(head);
+        (await Pending()).Select(p => p.GetProperty("migration").GetProperty("migrationId").GetGuid()).Should()
+            .Equal([upTo], "a withdrawn cut is not offered, nor its withdrawal; the rolled-back one still is");
 
         // A new environment, copied from one held in git, gets its own branch from there.
         var staging = await Add("staging");

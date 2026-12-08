@@ -123,10 +123,12 @@ public sealed partial class EnvironmentMigrator
                 row.HeadCommit = tips[x.Id];
                 row.CodeBranch ??= x.IsProduction ? Sites.Git.SiteGitService.ReleaseBranch : $"env/{x.Name}";
                 if (x.ForkedFrom is { } from && forks.TryGetValue((x.Id, from), out var fork)) row.ForkCommit = fork.Commit;
+                // An environment's baseline is seen, and so saved, only in its own scope.
                 using (x.Scope())
                 {
                     var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(b => b.EnvironmentId == x.Id, ct);
                     baseline.CommitSha = tips[x.Id];
+                    await db.SaveChangesAsync(ct);
                 }
             }
             var t = await db.Tenants.FirstAsync(r => r.Id == tenantId.ToString(), ct);
@@ -273,7 +275,7 @@ public sealed partial class EnvironmentMigrator
         return sha;
     }
 
-    /// <summary>Records that <paramref name="environment"/>'s branch is at <paramref name="sha"/> (tracked; the caller saves).</summary>
+    /// <summary>Records that <paramref name="environment"/>'s branch is at <paramref name="sha"/>, with whatever else is pending.</summary>
     private async Task MoveHeadAsync(TenantEnvironment environment, string sha, CancellationToken ct)
     {
         using var rls = environment.Scope();
@@ -281,6 +283,8 @@ public sealed partial class EnvironmentMigrator
         row.HeadCommit = environment.HeadCommit = sha;
         var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == environment.Id, ct);
         if (baseline is not null) baseline.CommitSha = sha;
+        // Saved here, in the environment's scope: row security hides its baseline from any other.
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -295,6 +299,23 @@ public sealed partial class EnvironmentMigrator
         var tip = source.HeadCommit!;
         var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
         var commits = await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct, firstParent: true);
+        // What the target rolled back and has not taken again is offered again, first, as the
+        // migrations' engine did: git's merge base is past it, so the log is what remembers it.
+        List<string> rolledBack;
+        using (target.Scope())
+        {
+            var rows = await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
+                .Where(m => m.EnvironmentId == target.Id && m.CommitSha != null)
+                .OrderBy(m => m.Order).Select(m => new { m.MigrationId, m.CommitSha, m.RolledBackAt }).ToListAsync(ct);
+            var live = rows.Where(r => r.RolledBackAt == null).Select(r => r.MigrationId).ToHashSet();
+            rolledBack = rows.Where(r => r.RolledBackAt != null && !live.Contains(r.MigrationId)).Select(r => r.CommitSha!).Distinct().ToList();
+        }
+        if (rolledBack.Count > 0)
+        {
+            var again = new List<ConfigRepoGit.LogEntry>();
+            foreach (var sha in rolledBack) again.AddRange(await git.LogAsync(sha, ct, max: 1));
+            commits = [.. again, .. commits.Where(c => !rolledBack.Contains(c.Sha))];
+        }
         var trees = new Dictionary<string, Dictionary<string, Dictionary<string, EnvironmentConfigItem>>>(StringComparer.Ordinal);
         var layouts = new Dictionary<string, ConfigLayout>(StringComparer.Ordinal);
         async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> At(string sha)
@@ -307,8 +328,12 @@ public sealed partial class EnvironmentMigrator
                 i => i.Value with { LocalId = read.Layout.Ids.GetValueOrDefault((k.Key, i.Key)) }, StringComparer.Ordinal), StringComparer.Ordinal);
         }
         var pending = new List<EnvironmentMigration>();
+        // A cut withdrawn before anyone took it is not offered, nor is its withdrawal.
+        var withdrawn = commits.Where(c => c.Subject.StartsWith(WithdrawnPrefix, StringComparison.Ordinal))
+            .SelectMany(c => new[] { c.Sha, c.Subject[WithdrawnPrefix.Length..].Trim() }).ToHashSet(StringComparer.Ordinal);
         foreach (var c in commits)
         {
+            if (withdrawn.Contains(c.Sha)) continue;
             if (source.MergesOwnChangesOnly && c.Parents.Count > 1) continue;
             var after = await At(c.Sha);
             Dictionary<string, Dictionary<string, JsonElement>> before = [];
@@ -370,18 +395,27 @@ public sealed partial class EnvironmentMigrator
         return await CommitToBranchAsync(environment, git, items, [], message, email is null ? null : (email, email), changes, ct);
     }
 
-    /// <summary>A withdrawn cut: the branch goes back to the commit before it, only while it is the branch's head.</summary>
+    /// <summary>The subject of a commit taking back <paramref name="sha"/>; pending skips both.</summary>
+    private const string WithdrawnPrefix = "Withdrawn ";
+
+    /// <summary>
+    /// A withdrawn cut, only while it is the branch's head: a new commit holding the tree from before
+    /// it. The branch only ever moves forward (nobody, the bot included, rewrites an environment's
+    /// branch), and what is pending leaves out the cut and its withdrawal together.
+    /// </summary>
     private async Task GitWithdrawAsync(TenantEnvironment environment, EnvironmentMigration row, CancellationToken ct)
     {
         if (row.CommitSha != environment.HeadCommit) throw new EnvironmentMigrationException("environments.errors.withdrawNotLast");
         await using var git = await OpenGitAsync(environment, ct);
         var parent = (await git.LogAsync(row.CommitSha!, ct, max: 1)).Single().Parents.FirstOrDefault()
                      ?? throw new EnvironmentMigrationException("environments.errors.withdrawNotLast");
-        if (!await git.PushAsync(environment.BranchName, parent, row.CommitSha, ct))
+        var sha = await git.CommitAsync(await git.ReadTreeAsync(parent, ct), [row.CommitSha!],
+            $"{WithdrawnPrefix}{row.CommitSha}\n\n{row.Name}", repository.Bot, repository.Bot, ct);
+        if (!await git.PushAsync(environment.BranchName, sha, row.CommitSha, ct))
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", environment.BranchName);
         }
-        await MoveHeadAsync(environment, parent, ct);
+        await MoveHeadAsync(environment, sha, ct);
     }
 
     /// <summary>
