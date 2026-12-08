@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isResolved, type ConfigChange } from './api';
+import { isResolved, textPaths, type ConfigChange } from './api';
 
 const change = (patch: Partial<ConfigChange>): ConfigChange => ({
   id: 'dynamic-apps-data/hr/leave_types/k1', kind: 'dynamic-apps-data', key: 'hr/leave_types/k1', label: 'HR · leave_types · Sick leave',
@@ -18,5 +18,13 @@ describe('isResolved', () => {
   it('lets a clean change through and still asks about a conflict', () => {
     expect(isResolved('m1', change({}), {})).toBe(true);
     expect(isResolved('m1', change({ outcome: 'conflict', conflicts: [{ path: '', ours: 1, theirs: 2 }] }), {})).toBe(false);
+  });
+});
+
+describe('textPaths', () => {
+  it('lists every text setting as a JSON pointer, escaped, and leaves the secrets out', () => {
+    expect(
+      textPaths({ BaseUrl: 'https://x', n: 3, tags: ['a', 2], 'a/b': { '~c': 'y' }, $secrets: { key: '${{ secrets.K }}' } }),
+    ).toEqual(['/BaseUrl', '/tags/0', '/a~1b/~0c']);
   });
 });

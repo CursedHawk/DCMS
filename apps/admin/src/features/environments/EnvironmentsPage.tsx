@@ -34,13 +34,14 @@ import { useJobs } from '../jobs/api';
 import { useTabParam } from '../../lib/useTabParam';
 import { LinksPanel } from './LinksPanel';
 import { LocksPanel } from './LocksPanel';
+import { VariablesPanel } from './VariablesPanel';
 import { ENVIRONMENT_NAME, NewEnvironmentDialog } from './NewEnvironmentDialog';
 import { lockState, useDeleteEnvironment, useEnvironments, useLinks, usePolicies, useUpdateEnvironment, type Environment, type SetupStep } from './api';
 
 // Typed as plain strings: the router's route union is built from routes.tsx, which imports this page.
 const DEPLOYMENTS: string = '/deployments';
 const SELF: string = '/settings/environments';
-const TABS = ['overview', 'locks', 'links'] as const;
+const TABS = ['overview', 'locks', 'variables', 'links'] as const;
 
 const COPY = 'environments.copy';
 
@@ -333,6 +334,9 @@ function EnvironmentDetail({ env, all, onDeleted }: { env: Environment; all: Env
         </TabsContent>
         <TabsContent value="locks">
           <LocksPanel environmentId={env.id} />
+        </TabsContent>
+        <TabsContent value="variables">
+          <VariablesPanel environmentId={env.id} />
         </TabsContent>
         <TabsContent value="links">
           <LinksPanel env={env} all={all} />

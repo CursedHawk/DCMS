@@ -1,6 +1,7 @@
 using Dcms.Shared.Security.Authorization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dcms.AdminApi.Environments.Config;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Data.Tenancy;
@@ -76,8 +77,12 @@ public sealed record PendingMigration(EnvironmentMigration Migration, IReadOnlyL
 /// the tenant's id, so what it reads and writes stays in the environment.</para>
 /// </summary>
 public sealed class EnvironmentMigrator(
-    IEnumerable<IEnvironmentConfigKind> kinds, TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions)
+    IEnumerable<IEnvironmentConfigKind> kinds, TenancyDbContext db, Dcms.Shared.Security.Authorization.IPermissionResolver permissions,
+    Dcms.Shared.Vault.ITransitEncryptor transit)
 {
+    /// <summary>The Transit key environment secrets are kept under (ADR 0044).</summary>
+    public const string SecretsKey = "dcms-environment-secrets";
+
     private readonly IReadOnlyList<IEnvironmentConfigKind> _kinds = kinds.OrderBy(k => k.Order).ToList();
 
     /// <summary><c>{kind: {key: item}}</c>, in kind registration order.</summary>
@@ -89,6 +94,17 @@ public sealed class EnvironmentMigrator(
             using var rls = environment.Scope();
             var items = await kind.ExportAsync(environment.TenantId, ct);
             snapshot[kind.Kind] = items.ToDictionary(i => i.Key, StringComparer.Ordinal);
+        }
+        // What came from a variable is configuration's expression again, while it still agrees.
+        var bindings = await BindingsAsync(environment, ct);
+        if (bindings.Count == 0) return snapshot;
+        var vars = await VarsAsync(environment, ct);
+        foreach (var bound in bindings.GroupBy(b => (b.Kind, b.Key)))
+        {
+            if (snapshot.TryGetValue(bound.Key.Kind, out var items) && items.TryGetValue(bound.Key.Key, out var item))
+            {
+                items[bound.Key.Key] = item with { Value = ConfigVariables.Template(item.Value, bound.Select(b => (b.Path, b.Expression)), vars) };
+            }
         }
         return snapshot;
     }
@@ -158,6 +174,7 @@ public sealed class EnvironmentMigrator(
         Func<string, int, int, string?, Task>? progress = null)
     {
         var source = await ExportAsync(sourceEnvironment, ct);
+        await CopyVariablesAsync(sourceEnvironment, target, ct);
         foreach (var kind in _kinds)
         {
             var ofKind = source[kind.Kind].Values.OrderBy(i => i.Key, StringComparer.Ordinal).ToList();
@@ -168,7 +185,7 @@ public sealed class EnvironmentMigrator(
                 using var scope = target.Scope();
                 try
                 {
-                    await kind.ApplyAsync(target.TenantId, item.Key, item.Value, new EnvironmentApplyContext(null), ct);
+                    await ApplyItemAsync(target, kind, item.Key, item.Value, new EnvironmentApplyContext(null), ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -396,7 +413,7 @@ public sealed class EnvironmentMigrator(
                 try
                 {
                     using var rls = target.Scope();
-                    await KindOf(kind).ApplyAsync(target.TenantId, at, was, context with { Before = @is, PreviousKey = back }, CancellationToken.None);
+                    await ApplyItemAsync(target, KindOf(kind), at, was, context with { Before = @is, PreviousKey = back }, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
@@ -555,7 +572,7 @@ public sealed class EnvironmentMigrator(
             var r = reviewed[i];
             if (r.Outcome is not (ChangeOutcome.Apply or ChangeOutcome.Merge or ChangeOutcome.Conflict)) continue;
             using var rls = target.Scope();
-            if (await KindOf(r.Change.Kind).NoticeAsync(target.TenantId, r.Change.Key, r.Value, ct) is { } notice)
+            if (await KindOf(r.Change.Kind).NoticeAsync(target.TenantId, r.Change.Key, WithoutSecrets(r.Value), ct) is { } notice)
             {
                 reviewed[i] = r with { Notice = notice };
             }
@@ -609,7 +626,7 @@ public sealed class EnvironmentMigrator(
             if (w.Value is { } after)
             {
                 using var rls = target.Scope();
-                if ((await kind.PermissionsForAsync(target.TenantId, w.Change.Key, after, ct)).FirstOrDefault(p => !held.Contains(p)) is { } lacking)
+                if ((await kind.PermissionsForAsync(target.TenantId, w.Change.Key, WithoutSecrets(after)!.Value, ct)).FirstOrDefault(p => !held.Contains(p)) is { } lacking)
                 {
                     throw new EnvironmentMigrationException("environments.errors.notAllowed", lacking);
                 }
@@ -634,7 +651,7 @@ public sealed class EnvironmentMigrator(
             using var rls = target.Scope();
             try
             {
-                await KindOf(w.Change.Kind).ApplyAsync(target.TenantId, w.Change.Key, w.Value, context with { Before = w.Change.Before, Choice = w.Choice, PreviousKey = w.Change.PreviousKey }, ct);
+                await ApplyItemAsync(target, KindOf(w.Change.Kind), w.Change.Key, w.Value, context with { Before = w.Change.Before, Choice = w.Choice, PreviousKey = w.Change.PreviousKey }, ct);
             }
             catch (EnvironmentConfigException ex)
             {
@@ -867,6 +884,236 @@ public sealed class EnvironmentMigrator(
 
     private static bool Same(JsonElement? a, JsonElement? b) =>
         a is null ? b is null : b is not null && JsonElement.DeepEquals(a.Value, b.Value);
+
+    /// <summary>
+    /// Writes one item through its kind as this environment resolves it (ADR 0044): variables
+    /// replaced by its own values, its secrets handed to the kind's store, and where each came
+    /// from kept, so it is exported as configuration said it. The one way anything is written.
+    /// </summary>
+    private async Task ApplyItemAsync(TenantEnvironment target, IEnvironmentConfigKind kind, string key, JsonElement? value,
+        EnvironmentApplyContext context, CancellationToken ct)
+    {
+        if (value is null)
+        {
+            await kind.ApplyAsync(target.TenantId, key, null, context, ct);
+            await RebindAsync(target, kind.Kind, key, context.PreviousKey, [], ct);
+            return;
+        }
+        var (resolved, secrets, templates) = ConfigVariables.Resolve(value.Value, await VarsAsync(target, ct));
+        var plain = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, expression) in secrets) plain[name] = await SecretAsync(target, ConfigVariables.SecretName(expression)!, ct);
+        await kind.ApplyAsync(target.TenantId, key, resolved, context, ct);
+        foreach (var (name, secret) in plain) await kind.ApplySecretAsync(target.TenantId, key, name, secret, ct);
+        await RebindAsync(target, kind.Kind, key, context.PreviousKey,
+            [.. templates, .. secrets.Select(s => (ConfigVariables.SecretPath(s.Key), s.Value))], ct);
+    }
+
+    private async Task RebindAsync(TenantEnvironment target, string kind, string key, string? previousKey,
+        List<(string Path, string Template)> bindings, CancellationToken ct)
+    {
+        using var rls = target.Scope();
+        await db.ConfigBindings.IgnoreTenantFilter()
+            .Where(b => b.EnvironmentId == target.Id && b.Kind == kind && (b.Key == key || b.Key == previousKey))
+            .ExecuteDeleteAsync(ct);
+        if (bindings.Count == 0) return;
+        db.ConfigBindings.AddRange(bindings.Select(b => new ConfigBinding
+        {
+            Id = Guid.CreateVersion7(), TenantId = target.TenantId, EnvironmentId = target.Id,
+            Kind = kind, Key = key, Path = b.Path, Expression = b.Template,
+        }));
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task<List<ConfigBinding>> BindingsAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        using var rls = environment.Scope();
+        return await db.ConfigBindings.IgnoreTenantFilter().AsNoTracking()
+            .Where(b => b.EnvironmentId == environment.Id).ToListAsync(ct);
+    }
+
+    /// <summary>The environment's plain variables, by name.</summary>
+    private async Task<Dictionary<string, string>> VarsAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        using var rls = environment.Scope();
+        return await db.EnvironmentVariables.IgnoreTenantFilter().AsNoTracking()
+            .Where(v => v.EnvironmentId == environment.Id && !v.IsSecret)
+            .ToDictionaryAsync(v => v.Name, v => v.Value ?? "", StringComparer.Ordinal, ct);
+    }
+
+    private async Task<string> SecretAsync(TenantEnvironment environment, string name, CancellationToken ct)
+    {
+        string? ciphertext;
+        using (environment.Scope())
+        {
+            ciphertext = await db.EnvironmentVariables.IgnoreTenantFilter().AsNoTracking()
+                .Where(v => v.EnvironmentId == environment.Id && v.IsSecret && v.Name == name)
+                .Select(v => v.Ciphertext).FirstOrDefaultAsync(ct);
+        }
+        if (ciphertext is null) throw new EnvironmentMigrationException("environments.errors.missingVariable", $"secret {name} is not set in this environment");
+        return System.Text.Encoding.UTF8.GetString(await transit.DecryptAsync(SecretsKey, ciphertext, ct));
+    }
+
+    /// <summary>A new environment starts with its source's variables and secrets; each is its own to change after.</summary>
+    private async Task CopyVariablesAsync(TenantEnvironment source, TenantEnvironment target, CancellationToken ct)
+    {
+        List<EnvironmentVariable> from;
+        using (source.Scope())
+        {
+            from = await db.EnvironmentVariables.IgnoreTenantFilter().AsNoTracking().Where(v => v.EnvironmentId == source.Id).ToListAsync(ct);
+        }
+        using var rls = target.Scope();
+        var have = (await db.EnvironmentVariables.IgnoreTenantFilter().Where(v => v.EnvironmentId == target.Id).Select(v => v.Name).ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        db.EnvironmentVariables.AddRange(from.Where(v => !have.Contains(v.Name)).Select(v => new EnvironmentVariable
+        {
+            Id = Guid.CreateVersion7(), TenantId = target.TenantId, EnvironmentId = target.Id,
+            Name = v.Name, Value = v.Value, Ciphertext = v.Ciphertext, IsSecret = v.IsSecret,
+        }));
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A value as a kind's own checks read it: its secrets are the engine's, not the kind's.</summary>
+    private static JsonElement? WithoutSecrets(JsonElement? value)
+    {
+        if (value is not { ValueKind: JsonValueKind.Object } v || !v.TryGetProperty(ConfigVariables.SecretsBlock, out _)) return value;
+        var node = JsonNode.Parse(v.GetRawText())!.AsObject();
+        node.Remove(ConfigVariables.SecretsBlock);
+        return JsonSerializer.SerializeToElement(node);
+    }
+
+    /// <summary>The environment's variables, newest change last; a secret's value is never given.</summary>
+    public async Task<List<EnvironmentVariable>> VariablesAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        using var rls = environment.Scope();
+        return await db.EnvironmentVariables.IgnoreTenantFilter().AsNoTracking()
+            .Where(v => v.EnvironmentId == environment.Id).OrderBy(v => v.Name).ToListAsync(ct);
+    }
+
+    /// <summary>Where the environment's configuration uses variables.</summary>
+    public Task<List<ConfigBinding>> UsesAsync(TenantEnvironment environment, CancellationToken ct) => BindingsAsync(environment, ct);
+
+    /// <summary>
+    /// Sets a variable (a secret Transit-encrypted) and writes again every item using it, so what
+    /// runs here is what configuration now resolves to — each write authorised as a deployment's is.
+    /// </summary>
+    public async Task SetVariableAsync(TenantEnvironment environment, string name, string value, bool secret, EnvironmentApplier applier, CancellationToken ct)
+    {
+        if (!ConfigVariables.IsName(name)) throw new EnvironmentMigrationException("environments.errors.badVariableName", name);
+        // As configuration says it before the value moves: afterwards the live values no longer agree with it.
+        var said = await ExportAsync(environment, ct);
+        var uses = (await BindingsAsync(environment, ct))
+            .Where(b => ConfigVariables.Names(b.Expression).Contains((secret, name)))
+            .Select(b => (b.Kind, b.Key)).Distinct().ToList();
+        using (environment.Scope())
+        {
+            var row = await db.EnvironmentVariables.IgnoreTenantFilter().FirstOrDefaultAsync(v => v.EnvironmentId == environment.Id && v.Name == name, ct);
+            if (row is null)
+            {
+                row = new EnvironmentVariable { Id = Guid.CreateVersion7(), TenantId = environment.TenantId, EnvironmentId = environment.Id, Name = name };
+                db.EnvironmentVariables.Add(row);
+            }
+            else if (row.IsSecret != secret && uses.Count > 0)
+            {
+                throw new EnvironmentMigrationException("environments.errors.variableInUse", name);
+            }
+            row.IsSecret = secret;
+            row.Value = secret ? null : value;
+            row.Ciphertext = secret ? await transit.EncryptAsync(SecretsKey, System.Text.Encoding.UTF8.GetBytes(value), ct) : null;
+            row.UpdatedAt = DateTimeOffset.UtcNow;
+            row.UpdatedBy = applier.UserId;
+            await db.SaveChangesAsync(ct);
+        }
+        var writes = uses.Where(u => said.TryGetValue(u.Kind, out var items) && items.ContainsKey(u.Key))
+            .Select(u => said[u.Kind][u.Key] is var item
+                ? new ChangeWrite(new ConfigChange(u.Kind, item.Key, item.Label, item.Value, item.Value), item.Value)
+                : null!)
+            .ToList();
+        // The value is the environment's own even where deployments own the items using it.
+        await RewriteAsync(environment, writes, applier, ct, configurationChanges: false);
+    }
+
+    /// <summary>Removes a variable nothing here uses.</summary>
+    public async Task DeleteVariableAsync(TenantEnvironment environment, string name, CancellationToken ct)
+    {
+        var users = (await BindingsAsync(environment, ct)).Where(b => ConfigVariables.Names(b.Expression).Any(n => n.Name == name)).ToList();
+        if (users.Count > 0)
+        {
+            throw new EnvironmentMigrationException("environments.errors.variableInUse",
+                string.Join(", ", users.Select(u => $"{u.Kind}/{u.Key}").Distinct()));
+        }
+        using var rls = environment.Scope();
+        await db.EnvironmentVariables.IgnoreTenantFilter().Where(v => v.EnvironmentId == environment.Id && v.Name == name).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>
+    /// Makes one setting of an item come from a variable here: the JSON pointer <paramref name="path"/>
+    /// of its value (a text setting) set to <paramref name="expression"/>, or a secret the item keeps,
+    /// <c>$secrets/{name}</c>, set to one <c>${{ secrets.NAME }}</c>. Written as the item's own edit,
+    /// so a deployment carries the expression and every environment resolves it with its own value.
+    /// </summary>
+    public async Task BindVariableAsync(TenantEnvironment environment, string kind, string key, string path, string expression,
+        EnvironmentApplier applier, CancellationToken ct)
+    {
+        var said = await ExportAsync(environment, ct);
+        if (!said.TryGetValue(kind, out var items) || !items.TryGetValue(key, out var item))
+        {
+            throw new EnvironmentMigrationException("environments.errors.noSuchPath", $"{kind}/{key}");
+        }
+        var node = JsonNode.Parse(item.Value.GetRawText())!;
+        if (path.StartsWith(ConfigVariables.SecretsBlock + "/", StringComparison.Ordinal))
+        {
+            if (ConfigVariables.SecretName(expression) is null) throw new EnvironmentMigrationException("environments.errors.secretsBlock", path);
+            if (node is not JsonObject obj) throw new EnvironmentMigrationException("environments.errors.noSuchPath", path);
+            var block = obj[ConfigVariables.SecretsBlock] as JsonObject ?? [];
+            block[path[(ConfigVariables.SecretsBlock.Length + 1)..]] = expression;
+            obj[ConfigVariables.SecretsBlock] = block;
+        }
+        else
+        {
+            if (ConfigVariables.Get(node, path) is not JsonValue v || !v.TryGetValue<string>(out _))
+            {
+                throw new EnvironmentMigrationException("environments.errors.noSuchPath", path);
+            }
+            if (!ConfigVariables.Names(expression).Any()) throw new EnvironmentMigrationException("environments.errors.missingVariable", expression);
+            ConfigVariables.Set(node, path, expression);
+        }
+        var value = JsonSerializer.SerializeToElement(node);
+        await RewriteAsync(environment, [new ChangeWrite(new ConfigChange(kind, key, item.Label, item.Value, value), value)], applier, ct);
+    }
+
+    /// <summary>Stops a setting coming from a variable: it keeps the value it has, as the item's own.</summary>
+    public async Task UnbindVariableAsync(TenantEnvironment environment, string kind, string key, string path, CancellationToken ct)
+    {
+        using var rls = environment.Scope();
+        await db.ConfigBindings.IgnoreTenantFilter()
+            .Where(b => b.EnvironmentId == environment.Id && b.Kind == kind && b.Key == key && b.Path == path)
+            .ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>Writes items in place here as a person's edit: authorised as a deployment, refused where deployments own the item.</summary>
+    private async Task RewriteAsync(TenantEnvironment environment, List<ChangeWrite> writes, EnvironmentApplier applier, CancellationToken ct,
+        bool configurationChanges = true)
+    {
+        if (writes.Count == 0) return;
+        var policies = await PoliciesAsync(environment, ct);
+        if (configurationChanges && writes.FirstOrDefault(w => Ownership(policies, w.Change) == EnvironmentOwnership.Managed) is { } managed)
+        {
+            throw new EnvironmentMigrationException("environments.errors.cannotApply", $"{managed.Change.Id} is left to deployments here");
+        }
+        var context = await AuthorizeAsync(environment, applier, writes, ct);
+        foreach (var w in writes)
+        {
+            using var rls = environment.Scope();
+            try
+            {
+                await ApplyItemAsync(environment, KindOf(w.Change.Kind), w.Change.Key, w.Value, context with { Before = w.Change.Before }, ct);
+            }
+            catch (EnvironmentConfigException ex)
+            {
+                throw new EnvironmentMigrationException("environments.errors.cannotApply", $"{w.Change.Id}: {ex.Message}");
+            }
+        }
+    }
 
     private IEnvironmentConfigKind KindOf(string kind) =>
         _kinds.FirstOrDefault(k => k.Kind == kind)

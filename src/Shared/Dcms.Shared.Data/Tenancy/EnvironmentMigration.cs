@@ -187,3 +187,34 @@ public enum EnvironmentLinkAccess
     Read,
     ReadWrite,
 }
+
+/// <summary>
+/// A value that differs between environments (ADR 0044): configuration names it as
+/// <c>${{ vars.NAME }}</c> or <c>${{ secrets.NAME }}</c>, and each environment holds its own, so
+/// the same configuration deploys everywhere. A secret is Transit-encrypted and never read back.
+/// </summary>
+public sealed class EnvironmentVariable : EnvironmentEntity
+{
+    public string Name { get; set; } = string.Empty;
+    /// <summary>The value of a plain variable; null for a secret.</summary>
+    public string? Value { get; set; }
+    /// <summary>A secret's value, Transit-encrypted (<c>dcms-environment-secrets</c>); null for a plain variable.</summary>
+    public string? Ciphertext { get; set; }
+    public bool IsSecret { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>
+/// Where an item's live value came from a variable (ADR 0044): the item holds the resolved value,
+/// which the runtime reads; this keeps the expression, so the item is exported with it again
+/// while the two still agree. <see cref="Path"/> is a JSON pointer into the item's value, or
+/// <c>$secrets/{name}</c> for a secret the item's kind keeps in its own store.
+/// </summary>
+public sealed class ConfigBinding : EnvironmentEntity
+{
+    public string Kind { get; set; } = string.Empty;
+    public string Key { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string Expression { get; set; } = string.Empty;
+}

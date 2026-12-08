@@ -63,3 +63,12 @@ path "transit/encrypt/dcms-dataprotection" {
 path "transit/decrypt/dcms-dataprotection" {
   capabilities = ["update"]
 }
+
+# Environment secrets (ADR 0044): set and re-applied by admin-api, resolved by deployments in jobs-worker.
+path "transit/encrypt/dcms-environment-secrets" {
+  capabilities = ["update"]
+}
+
+path "transit/decrypt/dcms-environment-secrets" {
+  capabilities = ["update"]
+}

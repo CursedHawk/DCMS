@@ -283,6 +283,65 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         (await RoleId(ws.Prod, "Writers")).Should().BeNull();
     }
 
+    /// <summary>
+    /// ADR 0044 GC0.4: a setting bound to a variable deploys as its expression, and each
+    /// environment resolves it with its own value; a secret reaches the kind's own store and is
+    /// never part of what deploys.
+    /// </summary>
+    [DockerFact]
+    public async Task A_variable_deploys_as_its_expression_and_each_environment_resolves_its_own()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        async Task Ok(HttpRequestMessage req) => (await client.SendAsync(req, ct)).IsSuccessStatusCode.Should().BeTrue(req.RequestUri!.ToString());
+        await Ok(Req(HttpMethod.Put, $"/api/admin/environments/{ws.DevId}/variables/API_HOST", ws.Owner, ws.Dev, new { value = "dev.api.invalid", secret = false }));
+        await Ok(Req(HttpMethod.Put, $"/api/admin/environments/{ws.DevId}/variables/API_KEY", ws.Owner, ws.Dev, new { value = "dev-key", secret = true }));
+        await Ok(Req(HttpMethod.Put, $"/api/admin/environments/{ws.ProdId}/variables/API_HOST", ws.Owner, ws.Prod, new { value = "prod.api.invalid", secret = false }));
+        await Ok(Req(HttpMethod.Put, $"/api/admin/environments/{ws.ProdId}/variables/API_KEY", ws.Owner, ws.Prod, new { value = "prod-key", secret = true }));
+        await Ok(Req(HttpMethod.Put, "/api/admin/connections/tickets", ws.Owner, ws.Dev, new
+        {
+            name = "Tickets", baseUrl = "https://dev.api.invalid/v1", authKind = "header", authName = "X-Api-Key",
+            secret = "typed-by-hand", operations = new[] { "/events" }, refreshMinutes = 30,
+        }));
+        await Ok(Req(HttpMethod.Post, $"/api/admin/environments/{ws.DevId}/bindings", ws.Owner, ws.Dev,
+            new { kind = "api-connections", key = "tickets", path = "/BaseUrl", expression = "https://${{ vars.API_HOST }}/v1" }));
+        await Ok(Req(HttpMethod.Post, $"/api/admin/environments/{ws.DevId}/bindings", ws.Owner, ws.Dev,
+            new { kind = "api-connections", key = "tickets", path = "$secrets/key", expression = "${{ secrets.API_KEY }}" }));
+
+        var listed = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/{ws.DevId}/variables", ws.Owner, ws.Dev), ct), ct);
+        listed.GetRawText().Should().NotContain("dev-key", "a secret is never read back");
+        var change = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Dev), ct), ct))
+            .EnumerateArray().Single(c => c.GetProperty("id").GetString() == "api-connections/tickets");
+        change.GetRawText().Should().Contain("${{ vars.API_HOST }}").And.Contain("${{ secrets.API_KEY }}")
+            .And.NotContain("dev.api.invalid").And.NotContain("dev-key").And.NotContain("typed-by-hand");
+
+        var migration = await CutAsync(client, ws, "Tickets", ct);
+        await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, migration, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+
+        using var scope = fixture.Factory.Services.CreateScope();
+        var cms = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
+        ApiConnection Row(Guid environmentId)
+        {
+            using var rls = RlsScope.Environment(ws.ProdId, environmentId);
+            return cms.ApiConnections.IgnoreTenantFilter().AsNoTracking().Single(c => c.EnvironmentId == environmentId && c.Slug == "tickets");
+        }
+        var prod = Row(ws.ProdId);
+        prod.BaseUrl.Should().Be("https://prod.api.invalid/v1", "production resolves the variable with its own value");
+        Dcms.IntegrationTests.Social.FakeTransitEncryptor.Reveal(prod.SecretCiphertext!).Should().Be("prod-key");
+        Dcms.IntegrationTests.Social.FakeTransitEncryptor.Reveal(Row(ws.DevId).SecretCiphertext!).Should().Be("dev-key",
+            "binding the secret applied development's own value");
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Prod), ct), ct))
+            .EnumerateArray().Should().BeEmpty("production exports the expression it received, not its resolved value");
+
+        // A variable configuration uses is never deleted from under it.
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/environments/{ws.ProdId}/variables/API_HOST", ws.Owner, ws.Prod), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        // Changing it re-applies what uses it.
+        await Ok(Req(HttpMethod.Put, $"/api/admin/environments/{ws.ProdId}/variables/API_HOST", ws.Owner, ws.Prod, new { value = "new.api.invalid", secret = false }));
+        Row(ws.ProdId).BaseUrl.Should().Be("https://new.api.invalid/v1");
+    }
+
     [DockerFact]
     public async Task Deployments_come_only_from_a_source_the_environment_lists()
     {

@@ -16,13 +16,25 @@ namespace Dcms.AdminApi.Environments.Kinds;
 /// </summary>
 // rls: EnvironmentMigrator calls every kind inside RlsScope.Environment, the environment it works
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
-public sealed class ApiConnectionsConfigKind(CmsDbContext db, IConfiguration config) : IEnvironmentConfigKind
+public sealed class ApiConnectionsConfigKind(CmsDbContext db, IConfiguration config, Dcms.Shared.Vault.ITransitEncryptor transit) : IEnvironmentConfigKind
 {
     public string Kind => "api-connections";
 
     public string? Permission => PlatformPermissions.PluginsManage;
 
     public int Order => 30;
+
+    /// <summary>The connection's one secret, <c>key</c>: what it sends the way its auth says.</summary>
+    public async Task ApplySecretAsync(Guid tenantId, string key, string name, string value, CancellationToken ct)
+    {
+        if (name != "key") throw new EnvironmentConfigException($"An API connection keeps one secret, 'key', not '{name}'.");
+        var row = await db.ApiConnections.IgnoreTenantFilter().FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Slug == key, ct)
+            ?? throw new EnvironmentConfigException($"No API connection '{key}' here to keep its key.");
+        if (row.AuthKind == "none") throw new EnvironmentConfigException($"API connection '{key}' sends no key.");
+        row.SecretCiphertext = await transit.EncryptAsync(Dcms.AdminApi.Connections.ApiConnectionRules.TransitKey, System.Text.Encoding.UTF8.GetBytes(value), ct);
+        row.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+    }
 
     private sealed record Value(string Name, string BaseUrl, string AuthKind, string? AuthName, string[] Operations, int RefreshMinutes);
 

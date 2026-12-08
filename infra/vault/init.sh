@@ -63,6 +63,9 @@ fi
 if ! vault read transit/keys/dcms-plugin-secrets >/dev/null 2>&1; then
   vault write -f transit/keys/dcms-plugin-secrets
 fi
+if ! vault read transit/keys/dcms-environment-secrets >/dev/null 2>&1; then
+  vault write -f transit/keys/dcms-environment-secrets
+fi
 if ! vault read transit/keys/dcms-api-connections >/dev/null 2>&1; then
   vault write -f transit/keys/dcms-api-connections
 fi

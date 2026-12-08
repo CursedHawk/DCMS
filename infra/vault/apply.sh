@@ -401,6 +401,13 @@ echo "  transit key dcms-social-tokens present"
 vault write -f transit/keys/dcms-plugin-secrets >/dev/null
 echo "  transit key dcms-plugin-secrets present"
 
+# Environment secrets (tenancy.environment_variables, ADR 0044): the per-environment values that
+# configuration names as ${{ secrets.NAME }}. Both directions to admin-api and jobs-worker only:
+# setting one re-applies what uses it (admin-api), a deployment resolves them (jobs-worker).
+# Never recreate it: every stored environment secret would become unreadable.
+vault write -f transit/keys/dcms-environment-secrets >/dev/null
+echo "  transit key dcms-environment-secrets present"
+
 # External API connections' credentials (cms.api_connections, Mode D). Its own key, both
 # directions to admin-api only: admin-api is what calls the tenant's API and stores the result
 # (cms.api_snapshots), and content-api serves those snapshots without ever needing the

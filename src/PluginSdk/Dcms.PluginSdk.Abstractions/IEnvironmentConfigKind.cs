@@ -88,6 +88,15 @@ public interface IEnvironmentConfigKind
     /// </summary>
     bool SupportsRename => false;
 
+    /// <summary>
+    /// Keeps a secret an item takes (ADR 0044: <c>${{ secrets.NAME }}</c> in its <c>$secrets</c>)
+    /// in the kind's own encrypted store — a plugin instance's named secret, an API connection's
+    /// key. Called after <see cref="ApplyAsync"/>, with the environment's value for it. A kind that
+    /// keeps no secrets refuses.
+    /// </summary>
+    Task ApplySecretAsync(Guid tenantId, string key, string name, string value, CancellationToken ct) =>
+        throw new EnvironmentConfigException($"A {Kind} item keeps no secrets.");
+
     /// <summary>Every item of this kind the tenant has.</summary>
     Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct);
 

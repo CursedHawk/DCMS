@@ -394,7 +394,9 @@ public sealed class TenantDeleter(
             ("tenancy.EnvironmentMigrations", () => tenancy.EnvironmentMigrations.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.EnvironmentBaselines", () => tenancy.EnvironmentBaselines.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.EnvironmentPolicies", () => tenancy.EnvironmentPolicies.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
-            ("tenancy.EnvironmentLinks", () => tenancy.EnvironmentLinks.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
+            ("tenancy.EnvironmentLinks", () => tenancy.EnvironmentLinks.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.EnvironmentVariables", () => tenancy.EnvironmentVariables.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.ConfigBindings", () => tenancy.ConfigBindings.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
         return siteIds.Count;
     }
 

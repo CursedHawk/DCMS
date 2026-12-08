@@ -37,6 +37,8 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
     public DbSet<EnvironmentMigration> EnvironmentMigrations => Set<EnvironmentMigration>();
     public DbSet<EnvironmentBaseline> EnvironmentBaselines => Set<EnvironmentBaseline>();
     public DbSet<EnvironmentPolicy> EnvironmentPolicies => Set<EnvironmentPolicy>();
+    public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
+    public DbSet<ConfigBinding> ConfigBindings => Set<ConfigBinding>();
     public DbSet<EnvironmentLink> EnvironmentLinks => Set<EnvironmentLink>();
     public DbSet<TenantEnvironment> Environments => Set<TenantEnvironment>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
@@ -199,6 +201,25 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.HasIndex(m => new { m.TenantId, m.MigrationId });
             e.HasQueryFilter(QueryFilters.Tenant, m => m.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, m => CurrentEnvironmentId == null || m.EnvironmentId == CurrentEnvironmentId);
+        });
+
+        builder.Entity<EnvironmentVariable>(e =>
+        {
+            e.ToTable("environment_variables");
+            e.HasKey(v => v.Id);
+            e.Property(v => v.Name).HasMaxLength(64);
+            e.HasIndex(v => new { v.TenantId, v.EnvironmentId, v.Name }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, v => v.TenantId == CurrentTenantId)
+                .HasQueryFilter(QueryFilters.Environment, v => CurrentEnvironmentId == null || v.EnvironmentId == CurrentEnvironmentId);
+        });
+
+        builder.Entity<ConfigBinding>(e =>
+        {
+            e.ToTable("config_bindings");
+            e.HasKey(b => b.Id);
+            e.HasIndex(b => new { b.TenantId, b.EnvironmentId, b.Kind, b.Key, b.Path }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, b => b.TenantId == CurrentTenantId)
+                .HasQueryFilter(QueryFilters.Environment, b => CurrentEnvironmentId == null || b.EnvironmentId == CurrentEnvironmentId);
         });
 
         builder.Entity<EnvironmentBaseline>(e =>

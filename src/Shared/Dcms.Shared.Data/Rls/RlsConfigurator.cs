@@ -47,6 +47,9 @@ public static class RlsConfigurator
         ("tenancy", "environment_baselines"),
         ("tenancy", "environment_policies"),
         ("tenancy", "environment_links"),
+        // Per-environment values and where configuration uses them (ADR 0044).
+        ("tenancy", "environment_variables"),
+        ("tenancy", "config_bindings"),
         // The tenant's environments themselves (ADR 0028): a tenant table, not an environment one.
         ("tenancy", "environments"),
         // Desktop agents' tokens (ADR 0032): workspace-wide like memberships.
@@ -173,6 +176,9 @@ public static class RlsConfigurator
         ("tenancy", "environment_baselines"),
         ("tenancy", "environment_policies"),
         ("tenancy", "environment_links"),
+        // Per-environment values and where configuration uses them (ADR 0044).
+        ("tenancy", "environment_variables"),
+        ("tenancy", "config_bindings"),
         ("plugins", "plugin_instances"),
         ("plugins", "plugin_data"),
         ("plugins", "plugin_secrets"),

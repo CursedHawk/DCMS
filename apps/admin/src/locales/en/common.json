@@ -2690,6 +2690,12 @@
       "slugTakenByOtherPlugin": "An app here already uses that address for another plugin.",
       "addressLinked": "An app in this deployment uses an address another environment's app is linked at here.",
       "cannotApply": "A change could not be applied here as it stands. The job's details say which and why.",
+      "missingVariable": "A variable the configuration uses is not set in this environment. Set it under Settings → Environments → Variables, then deploy again.",
+      "secretOutsideSecrets": "A secret can only be used in an item's secrets, never in a value that can be read back.",
+      "secretsBlock": "An item's secrets must each be one ${{ secrets.NAME }}.",
+      "noSuchPath": "That setting is not in the item.",
+      "variableInUse": "The variable is still used by configuration. Remove those uses first.",
+      "badVariableName": "A variable's name is letters, digits and underscores, starting with a letter or underscore, at most 64 characters.",
       "undone": "The deployment stopped on a change it could not make, and everything it had changed here was put back. The job's details say which change and why.",
       "copyRemoved": "Copying stopped on an item this environment could not take, so the new environment was removed again. The job's details say which and why.",
       "copyLeft": "Copying stopped on an item this environment could not take, and the half-made environment could not be removed. Delete it in Settings → Environments; the job's details say what stopped the copy.",
@@ -2720,7 +2726,8 @@
     "tabs": {
       "overview": "Overview",
       "locks": "Locks",
-      "links": "Links"
+      "links": "Links",
+      "variables": "Variables"
     },
     "tile": {
       "outside": "Outside the pipeline",
@@ -2872,7 +2879,32 @@
       "queued": "Waiting for the copy to start…"
     },
     "features": "Features",
-    "featuresHint": "Branches for one piece of work each. They merge back into the environment they came from."
+    "featuresHint": "Branches for one piece of work each. They merge back into the environment they came from.",
+    "variables": {
+      "title": "Variables",
+      "hint": "Values that differ between environments. Configuration names them as ${{ vars.NAME }} or ${{ secrets.NAME }}, and each environment uses its own value, so the same configuration deploys everywhere.",
+      "none": "No variables yet.",
+      "name": "Name",
+      "value": "Value",
+      "secret": "Secret",
+      "hidden": "•••••• (write-only)",
+      "uses_one": "used once",
+      "uses_other": "used {{count}}×",
+      "uses_zero": "unused",
+      "remove": "Remove {{name}}",
+      "set": "Set",
+      "usesTitle": "Settings from variables",
+      "usesHint": "These settings deploy as their expression; this environment fills in its own values.",
+      "unbind": "Stop {{setting}} coming from a variable (it keeps its current value)",
+      "bind": "Use a variable in a setting",
+      "item": "Item",
+      "setting": "Setting",
+      "aSecret": "A secret it keeps…",
+      "secretName": "Secret name",
+      "expression": "Expression",
+      "pickSecret": "Pick a secret",
+      "bindSubmit": "Use it"
+    }
   },
   "deployments": {
     "title": "Deployments",

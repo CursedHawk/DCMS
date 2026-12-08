@@ -340,3 +340,81 @@ export function useLinkMutations(environmentId: string) {
     }),
   };
 }
+
+/** An environment's own value for `${{ vars.NAME }}` (ADR 0044); a secret's value is never sent back. */
+export interface EnvironmentVariable {
+  name: string;
+  value: string | null;
+  secret: boolean;
+  updatedAt: string;
+}
+
+/** A setting of an item that comes from a variable: `path` is a JSON pointer, or `$secrets/NAME`. */
+export interface VariableUse {
+  kind: string;
+  key: string;
+  path: string;
+  expression: string;
+}
+
+/** An item as deployments see it, its variables as expressions. */
+export interface ConfigItem {
+  kind: string;
+  key: string;
+  label: string;
+  value: unknown;
+}
+
+export const useVariables = (environmentId: string) =>
+  useQuery({
+    queryKey: ['environments', 'variables', environmentId],
+    queryFn: () => api.get<{ variables: EnvironmentVariable[]; uses: VariableUse[] }>(`/admin/environments/${environmentId}/variables`),
+  });
+
+export const useConfigItems = (environmentId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['environments', 'items', environmentId],
+    queryFn: () => api.get<ConfigItem[]>(`/admin/environments/${environmentId}/items`),
+    enabled,
+  });
+
+export function useVariableMutations(environmentId: string) {
+  const qc = useQueryClient();
+  const onSuccess = () => {
+    void qc.invalidateQueries({ queryKey: ['environments', 'variables', environmentId] });
+    void qc.invalidateQueries({ queryKey: ['environments', 'items', environmentId] });
+  };
+  const base = `/admin/environments/${environmentId}`;
+  return {
+    set: useMutation({
+      mutationFn: ({ name, value, secret }: { name: string; value: string; secret: boolean }) =>
+        api.put(`${base}/variables/${encodeURIComponent(name)}`, { value, secret }),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: (name: string) => api.del(`${base}/variables/${encodeURIComponent(name)}`),
+      onSuccess,
+    }),
+    bind: useMutation({
+      mutationFn: (use: VariableUse) => api.post(`${base}/bindings`, use),
+      onSuccess,
+    }),
+    unbind: useMutation({
+      mutationFn: ({ kind, key, path }: Pick<VariableUse, 'kind' | 'key' | 'path'>) =>
+        api.del(`${base}/bindings?${new URLSearchParams({ kind, key, path })}`),
+      onSuccess,
+    }),
+  };
+}
+
+/** Every text setting of a value, as JSON pointers: what a variable can stand in for. */
+export function textPaths(value: unknown, path = ''): string[] {
+  if (typeof value === 'string') return [path];
+  if (Array.isArray(value)) return value.flatMap((v, i) => textPaths(v, `${path}/${i}`));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([k, v]) =>
+      path === '' && k === '$secrets' ? [] : textPaths(v, `${path}/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`),
+    );
+  }
+  return [];
+}

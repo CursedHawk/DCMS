@@ -23,13 +23,39 @@ namespace Dcms.AdminApi.Environments.Kinds;
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
 public sealed class PluginsConfigKind(
     CmsDbContext db, TenancyDbContext tenancy, IPluginCatalog catalog,
-    IEventPublisher events, ICacheService cache, DcmsMetrics metrics) : IEnvironmentConfigKind
+    IEventPublisher events, ICacheService cache, DcmsMetrics metrics, Dcms.Shared.Vault.ITransitEncryptor transit) : IEnvironmentConfigKind
 {
     public string Kind => "plugins";
 
     public string? Permission => PlatformPermissions.PluginsManage;
 
     public int Order => 20;
+
+    /// <summary>A named secret of the instance (<c>IPluginSecrets</c>), from the environment's own value.</summary>
+    public async Task ApplySecretAsync(Guid tenantId, string key, string name, string value, CancellationToken ct)
+    {
+        if (name.Length is 0 or > 128) throw new EnvironmentConfigException($"'{name}' is not a secret name.");
+        var instance = await db.PluginInstances.IgnoreTenantFilter().AsNoTracking()
+            .FirstOrDefaultAsync(p => p.TenantId == tenantId && p.Slug == key, ct)
+            ?? throw new EnvironmentConfigException($"No plugin instance '{key}' here to keep its secret.");
+        var ciphertext = await transit.EncryptAsync(Dcms.PluginSdk.Runtime.Platform.PluginSecrets.KeyName, System.Text.Encoding.UTF8.GetBytes(value), ct);
+        var row = await db.PluginSecrets.IgnoreTenantFilter()
+            .FirstOrDefaultAsync(s => s.TenantId == tenantId && s.InstanceId == instance.Id && s.Name == name, ct);
+        if (row is null)
+        {
+            db.PluginSecrets.Add(new PluginSecret
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenantId, PluginId = instance.PluginId, InstanceId = instance.Id,
+                Name = name, Ciphertext = ciphertext,
+            });
+        }
+        else
+        {
+            row.Ciphertext = ciphertext;
+            row.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+    }
 
     private sealed record Value(string PluginId, string Name, string Description, JsonNode? Config, bool Enabled, bool AiToolsEnabled);
 

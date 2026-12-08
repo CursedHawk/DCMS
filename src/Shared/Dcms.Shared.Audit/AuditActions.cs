@@ -42,6 +42,10 @@ public static class AuditActions
     public const string EnvironmentMigrationWithdrawn = "environment.migration.withdrawn";
     public const string EnvironmentMigrationApplied = "environment.migration.applied";
     public const string EnvironmentMigrationRolledBack = "environment.migration.rolled_back";
+    public const string EnvironmentVariableSet = "environment.variable.set";
+    public const string EnvironmentVariableDeleted = "environment.variable.deleted";
+    public const string EnvironmentVariableBound = "environment.variable.bound";
+    public const string EnvironmentVariableUnbound = "environment.variable.unbound";
 
     public const string MemberInvited = "member.invited";
     public const string MemberInviteResent = "member.invite.resent";

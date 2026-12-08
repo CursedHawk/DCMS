@@ -2743,6 +2743,12 @@
       "slugTakenByOtherPlugin": "Aplikace zde už tuto adresu používá pro jiný plugin.",
       "addressLinked": "Aplikace z tohoto nasazení používá adresu, na kterou je zde připojena aplikace jiného prostředí.",
       "cannotApply": "Změnu zde nelze v současné podobě použít. Podrobnosti úlohy říkají kterou a proč.",
+      "missingVariable": "Proměnná, kterou konfigurace používá, v tomto prostředí není nastavená. Nastavte ji v Nastavení → Prostředí → Proměnné a nasaďte znovu.",
+      "secretOutsideSecrets": "Tajný údaj lze použít jen v tajných údajích položky, nikdy v hodnotě, kterou lze přečíst.",
+      "secretsBlock": "Každý tajný údaj položky musí být jedno ${{ secrets.NÁZEV }}.",
+      "noSuchPath": "Toto nastavení položka nemá.",
+      "variableInUse": "Proměnnou konfigurace stále používá. Nejdřív tato použití odeberte.",
+      "badVariableName": "Název proměnné tvoří písmena, číslice a podtržítka, začíná písmenem nebo podtržítkem a má nejvýš 64 znaků.",
       "undone": "Nasazení se zastavilo na změně, kterou nešlo provést, a vše, co zde už změnilo, bylo vráceno. Podrobnosti úlohy říkají kterou změnu a proč.",
       "copyRemoved": "Kopírování se zastavilo na položce, kterou toto prostředí nemohlo přijmout, a nové prostředí bylo znovu odstraněno. Podrobnosti úlohy říkají kterou a proč.",
       "copyLeft": "Kopírování se zastavilo na položce, kterou toto prostředí nemohlo přijmout, a napůl vytvořené prostředí se nepodařilo odstranit. Smažte je v Nastavení → Prostředí; podrobnosti úlohy říkají, co kopírování zastavilo.",
@@ -2773,7 +2779,8 @@
     "tabs": {
       "overview": "Přehled",
       "locks": "Zámky",
-      "links": "Propojení"
+      "links": "Propojení",
+      "variables": "Proměnné"
     },
     "tile": {
       "outside": "Mimo pipeline",
@@ -2928,7 +2935,34 @@
       "queued": "Čeká se na spuštění kopírování…"
     },
     "features": "Funkce",
-    "featuresHint": "Větve, každá pro jednu práci. Slučují se zpět do prostředí, ze kterého vzešly."
+    "featuresHint": "Větve, každá pro jednu práci. Slučují se zpět do prostředí, ze kterého vzešly.",
+    "variables": {
+      "title": "Proměnné",
+      "hint": "Hodnoty, které se mezi prostředími liší. Konfigurace je uvádí jako ${{ vars.NÁZEV }} nebo ${{ secrets.NÁZEV }} a každé prostředí použije svou hodnotu, takže se všude nasazuje tatáž konfigurace.",
+      "none": "Zatím žádné proměnné.",
+      "name": "Název",
+      "value": "Hodnota",
+      "secret": "Tajné",
+      "hidden": "•••••• (jen zápis)",
+      "uses_one": "použito jednou",
+      "uses_few": "použito {{count}}×",
+      "uses_many": "použito {{count}}×",
+      "uses_other": "použito {{count}}×",
+      "uses_zero": "nepoužito",
+      "remove": "Odebrat {{name}}",
+      "set": "Nastavit",
+      "usesTitle": "Nastavení z proměnných",
+      "usesHint": "Tato nastavení se nasazují jako výraz; toto prostředí doplní své hodnoty.",
+      "unbind": "{{setting}} už nebrat z proměnné (ponechá si současnou hodnotu)",
+      "bind": "Použít proměnnou v nastavení",
+      "item": "Položka",
+      "setting": "Nastavení",
+      "aSecret": "Tajný údaj, který si drží…",
+      "secretName": "Název tajného údaje",
+      "expression": "Výraz",
+      "pickSecret": "Vyberte tajný údaj",
+      "bindSubmit": "Použít"
+    }
   },
   "deployments": {
     "title": "Nasazení",
