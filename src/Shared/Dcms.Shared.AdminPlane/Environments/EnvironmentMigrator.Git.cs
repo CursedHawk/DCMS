@@ -328,9 +328,20 @@ public sealed partial class EnvironmentMigrator
                 i => i.Value with { LocalId = read.Layout.Ids.GetValueOrDefault((k.Key, i.Key)) }, StringComparer.Ordinal), StringComparer.Ordinal);
         }
         var pending = new List<EnvironmentMigration>();
-        // A cut withdrawn before anyone took it is not offered, nor is its withdrawal.
-        var withdrawn = commits.Where(c => c.Subject.StartsWith(WithdrawnPrefix, StringComparison.Ordinal))
-            .SelectMany(c => new[] { c.Sha, c.Subject[WithdrawnPrefix.Length..].Trim() }).ToHashSet(StringComparer.Ordinal);
+        // A cut withdrawn before anyone took it is not offered, nor is its withdrawal -- only a pair
+        // that truly cancels out: its one parent is the commit it names, and it holds the tree from
+        // before that commit. A message alone (anyone can name a cut "Withdrawn …") hides nothing.
+        var withdrawn = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in commits.Where(c => c.Subject.StartsWith(WithdrawnPrefix, StringComparison.Ordinal)))
+        {
+            var named = c.Subject[WithdrawnPrefix.Length..].Trim();
+            if (c.Parents is [var only] && only == named
+                && await git.TreeAsync(c.Sha, ct) is { } tree && tree == await git.TreeAsync(named + "^", ct))
+            {
+                withdrawn.Add(c.Sha);
+                withdrawn.Add(named);
+            }
+        }
         foreach (var c in commits)
         {
             if (withdrawn.Contains(c.Sha)) continue;

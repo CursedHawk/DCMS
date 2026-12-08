@@ -100,6 +100,13 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
         }
     }
 
+    /// <summary>The tree <paramref name="revision"/> holds, or null when there is no such revision.</summary>
+    public async Task<string?> TreeAsync(string revision, CancellationToken ct)
+    {
+        var run = await git.RunRawAsync(await DirAsync(ct), null, ct, "rev-parse", "--verify", "--quiet", revision + "^{tree}");
+        return run.ExitCode == 0 ? run.Stdout.Trim() : null;
+    }
+
     /// <summary>The best common ancestor of two commits, or null when their histories never meet.</summary>
     public async Task<string?> MergeBaseAsync(string a, string b, CancellationToken ct)
     {
