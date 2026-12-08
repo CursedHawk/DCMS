@@ -96,8 +96,9 @@ public static class ConfigMirrorEndpoints
 
     /// <summary>
     /// An https remote on the internet, without credentials in it: never this platform's own network.
-    /// A name that resolves to a private address is Forgejo's to refuse (migrations.ALLOW_LOCALNETWORKS
-    /// is off), which checks the address it actually connects to.
+    /// shortcut: names are checked when the mirror is added (here, and by Forgejo with
+    /// migrations.ALLOW_LOCALNETWORKS off), not at each push -- a name re-pointed afterwards at an
+    /// internal address is not caught; an egress firewall on Forgejo closes that, before prod.
     /// </summary>
     internal static string? Refused(string? address)
     {

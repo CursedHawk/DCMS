@@ -272,7 +272,7 @@ services:
       # Webhooks target admin-api on the internal docker network (a private host),
       # which Forgejo's SSRF guard blocks by default — allow the internal range.
       FORGEJO__webhook__ALLOWED_HOST_LIST: "private,loopback"
-      # Push mirrors (ADR 0044 GC4.7) never reach this platform's own network, whatever a name resolves to at connect time.
+      # Push mirrors (ADR 0044 GC4.7): a mirror to a local-network address is refused when it is added.
       FORGEJO__migrations__ALLOW_LOCALNETWORKS: "false"
     volumes:
       - forgejo-data:/data
