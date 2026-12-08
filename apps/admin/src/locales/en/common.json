@@ -2991,7 +2991,8 @@
     "tabs": {
       "incoming": "Incoming",
       "changes": "Changes here",
-      "history": "History"
+      "history": "History",
+      "uncommitted": "Uncommitted changes"
     },
     "cannotDeploy": "Deploying here needs the permission to promote between environments.",
     "noSources": "Nothing deploys into {{name}}: it takes no deployments.",
@@ -3007,7 +3008,11 @@
     "fields_one": "{{count}} field",
     "fields_other": "{{count}} fields",
     "moreFields_one": "and {{count}} more field",
-    "moreFields_other": "and {{count}} more fields"
+    "moreFields_other": "and {{count}} more fields",
+    "committed": "Committed. Environments that deploy from here will see it as pending.",
+    "commitMessage": "Commit message",
+    "commit_one": "Commit {{count}} change",
+    "commit_other": "Commit {{count}} changes"
   },
   "knowledge": {
     "title": "AI knowledge",

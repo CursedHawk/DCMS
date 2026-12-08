@@ -3055,7 +3055,8 @@
     "tabs": {
       "incoming": "Příchozí",
       "changes": "Změny zde",
-      "history": "Historie"
+      "history": "Historie",
+      "uncommitted": "Necommitnuté změny"
     },
     "cannotDeploy": "Nasazování sem vyžaduje oprávnění povyšovat mezi prostředími.",
     "noSources": "Do {{name}} se nic nenasazuje: nepřebírá žádná nasazení.",
@@ -3076,7 +3077,13 @@
     "fields_other": "{{count}} polí",
     "moreFields_one": "a ještě {{count}} pole",
     "moreFields_few": "a ještě {{count}} pole",
-    "moreFields_other": "a ještě {{count}} polí"
+    "moreFields_other": "a ještě {{count}} polí",
+    "committed": "Commit vytvořen. Prostředí, která odsud nasazují, ho uvidí jako čekající.",
+    "commitMessage": "Popis commitu",
+    "commit_one": "Commitnout {{count}} změnu",
+    "commit_few": "Commitnout {{count}} změny",
+    "commit_other": "Commitnout {{count}} změn",
+    "commit_many": "Commitnout {{count}} změn"
   },
   "knowledge": {
     "title": "Znalosti AI",

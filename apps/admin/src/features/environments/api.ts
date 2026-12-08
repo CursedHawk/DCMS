@@ -24,6 +24,9 @@ export interface Environment {
   ready: boolean;
   /** The copy's steps as they go (and as they went, once it is ready). */
   setup: SetupStep[] | null;
+  /** The configuration repository's branch it follows, once the workspace is held in git (ADR 0044). */
+  branch?: string | null;
+  headCommit?: string | null;
 }
 
 /** One step of making an environment: a kind of configuration (`kind:sites`) or a scope of data (`data:…`). */
@@ -149,6 +152,8 @@ export interface Migration {
   /** Cut in the environment whose history this is: withdrawn there, not rolled back. */
   cutHere?: boolean;
   authorEmail: string | null;
+  /** Its commit in the configuration repository; absent before git. */
+  commit?: string | null;
   createdAt: string;
   appliedAt: string;
   rolledBackAt: string | null;

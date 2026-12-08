@@ -118,7 +118,7 @@ export function DeploymentsPage() {
               </TabsTrigger>
               {canCut ? (
                 <TabsTrigger value="changes">
-                  {t('deployments.tabs.changes')}
+                  {t(here?.headCommit ? 'deployments.tabs.uncommitted' : 'deployments.tabs.changes')}
                   {unpublished.data && unpublished.data.length > 0 ? (
                     <Badge tone="secondary" className="ml-1.5">
                       {unpublished.data.length}
@@ -137,7 +137,7 @@ export function DeploymentsPage() {
             </TabsContent>
             {canCut ? (
               <TabsContent value="changes">
-                <Unpublished targets={targets} />
+                <Unpublished targets={targets} inGit={!!here?.headCommit} />
               </TabsContent>
             ) : null}
             <TabsContent value="history" className="flex flex-col gap-3">
@@ -160,7 +160,7 @@ export function DeploymentsPage() {
   );
 }
 
-function Unpublished({ targets }: { targets: Environment[] }) {
+function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolean }) {
   const { t } = useTranslation();
   const changes = useUnpublished(true);
   const cut = useCutMigration();
@@ -222,20 +222,20 @@ function Unpublished({ targets }: { targets: Environment[] }) {
                       setName('');
                       setDescription('');
                       setFlipped(new Set());
-                      toast.success(t('deployments.cut'));
+                      toast.success(t(inGit ? 'deployments.committed' : 'deployments.cut'));
                     },
                     onError: (err) => toastApiError(err, t),
                   },
                 );
               }}
             >
-              <Label htmlFor="migration-name">{t('deployments.migrationName')}</Label>
+              <Label htmlFor="migration-name">{t(inGit ? 'deployments.commitMessage' : 'deployments.migrationName')}</Label>
               <Input id="migration-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
               <Label htmlFor="migration-description">{t('deployments.migrationDescription')}</Label>
               <Textarea id="migration-description" value={description} rows={2} onChange={(e) => setDescription(e.target.value)} />
               <div>
                 <Button type="submit" disabled={!name.trim() || chosen.length === 0 || cut.isPending}>
-                  <GitCommitHorizontal className="h-4 w-4" /> {t('deployments.createMigration', { count: chosen.length })}
+                  <GitCommitHorizontal className="h-4 w-4" /> {t(inGit ? 'deployments.commit' : 'deployments.createMigration', { count: chosen.length })}
                 </Button>
               </div>
             </form>
@@ -340,6 +340,11 @@ function HistoryRow({ migration, latest, canRollBack, canWithdraw }: {
       <CardContent className="flex flex-col gap-2 pt-6">
         <div className="flex flex-wrap items-start gap-2">
           <MigrationHeading migration={migration} />
+          {migration.commit ? (
+            <Badge tone="outline" className="font-mono" title={migration.commit}>
+              {migration.commit.slice(0, 8)}
+            </Badge>
+          ) : null}
           {migration.rolledBackAt ? <Badge tone="warning">{t('deployments.rolledBack')}</Badge> : null}
           {latest && migration.cutHere && canWithdraw ? (
             <Button variant="outline" size="sm" className="ml-auto" disabled={withdraw.isPending} onClick={() => void onWithdraw()}>

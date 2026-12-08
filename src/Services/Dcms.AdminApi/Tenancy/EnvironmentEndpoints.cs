@@ -522,6 +522,9 @@ public static class EnvironmentEndpoints
         setup = isMember && e.SetupJson is { } setup ? JsonSerializer.Deserialize<List<SetupStep>>(setup, EnvironmentSetupLog.Json) : null,
         mergesOwnChangesOnly = e.MergesOwnChangesOnly,
         deleteWhenMerged = e.DeleteWhenMerged,
+        // ADR 0044: the branch of the configuration repository it follows, once held in git.
+        branch = e.HeadCommit is null ? null : e.BranchName,
+        headCommit = e.HeadCommit,
         isMember,
     };
 
