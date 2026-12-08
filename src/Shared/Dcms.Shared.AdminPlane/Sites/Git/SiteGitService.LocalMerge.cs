@@ -1,4 +1,3 @@
-using System.Diagnostics;
 
 namespace Dcms.AdminApi.Sites.Git;
 
@@ -279,112 +278,29 @@ public sealed partial class SiteGitService
         return $"{uri.Scheme}://{uri.Authority}/{org}/{repo}.git";
     }
 
-    /// <summary>
-    /// The bot token as an Authorization header on every request git makes — given through the
-    /// environment (GIT_CONFIG_*), so it is neither in the process's arguments nor in the clone's
-    /// saved remote. Not in the URL: since Ubuntu's libcurl 8.5.0-2ubuntu10.16, git takes a URL's
-    /// credentials for a redirect it then follows without them, and every clone failed with
-    /// "could not read Username" (2026-10-15). Forgejo reads a basic-auth username as the token
-    /// when the password is <c>x-oauth-basic</c>.
-    /// </summary>
-    private void Authorize(ProcessStartInfo psi)
-    {
-        if (string.IsNullOrEmpty(_opts.Token)) return;
-        var basic = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{_opts.Token}:x-oauth-basic"));
-        psi.Environment["GIT_CONFIG_COUNT"] = "1";
-        psi.Environment["GIT_CONFIG_KEY_0"] = "http.extraHeader";
-        psi.Environment["GIT_CONFIG_VALUE_0"] = $"Authorization: Basic {basic}";
-    }
+    private Dcms.AdminApi.Git.GitCli Git => _gitCli ??= new(_opts.Token);
+    private Dcms.AdminApi.Git.GitCli? _gitCli;
 
     private static Dictionary<string, string> CommitEnv(
-        string authorName, string authorEmail, string committerName, string committerEmail) => new()
-    {
-        ["GIT_AUTHOR_NAME"] = authorName,
-        ["GIT_AUTHOR_EMAIL"] = authorEmail,
-        ["GIT_COMMITTER_NAME"] = committerName,
-        ["GIT_COMMITTER_EMAIL"] = committerEmail,
-    };
+        string authorName, string authorEmail, string committerName, string committerEmail) =>
+        Dcms.AdminApi.Git.GitCli.CommitEnv(authorName, authorEmail, committerName, committerEmail);
 
-    /// <summary>Run <c>git</c> in <paramref name="workDir"/> and return stdout. Non-zero exit
-    /// throws with stderr (token redacted). Credential prompts are disabled so a bad token
-    /// fails fast instead of hanging.</summary>
-    private async Task<string> RunGitAsync(
-        string workDir, IReadOnlyDictionary<string, string>? env, CancellationToken ct, params string[] args)
-    {
-        var psi = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = workDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        Authorize(psi);
-        if (env is not null)
-            foreach (var (k, v) in env) psi.Environment[k] = v;
+    private Task<string> RunGitAsync(
+        string workDir, IReadOnlyDictionary<string, string>? env, CancellationToken ct, params string[] args) =>
+        Git.RunAsync(workDir, env, ct, args);
 
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start git.");
-        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
-        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
-        await proc.WaitForExitAsync(ct);
-        var stdout = await stdoutTask;
-        var stderr = await stderrTask;
-        if (proc.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"git {Redact(string.Join(' ', args))} failed ({proc.ExitCode}): {Redact(stderr)}");
-        return stdout;
-    }
-
-    /// <summary>Like <see cref="RunGitAsync"/> but returns the exit code and both streams
-    /// instead of throwing — for commands (merge, show a stage) whose non-zero exit is a
-    /// normal, expected outcome the caller must inspect.</summary>
     private async Task<GitRun> RunGitRawAsync(
         string workDir, IReadOnlyDictionary<string, string>? env, CancellationToken ct, params string[] args)
     {
-        var psi = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = workDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        Authorize(psi);
-        if (env is not null)
-            foreach (var (k, v) in env) psi.Environment[k] = v;
-
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start git.");
-        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
-        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
-        await proc.WaitForExitAsync(ct);
-        return new GitRun(proc.ExitCode, await stdoutTask, await stderrTask);
+        var run = await Git.RunRawAsync(workDir, env, ct, args);
+        return new GitRun(run.ExitCode, run.Stdout, run.Stderr);
     }
 
     private readonly record struct GitRun(int ExitCode, string Stdout, string Stderr);
 
-    private string Redact(string s) =>
-        string.IsNullOrEmpty(_opts.Token) ? s : s.Replace(_opts.Token, "***");
+    private string Redact(string s) => Git.Redact(s);
 
-    private static void TryDeleteDir(string dir)
-    {
-        try
-        {
-            if (!Directory.Exists(dir)) return;
-            // git marks pack files read-only; clear the attribute so the recursive delete
-            // doesn't trip on them.
-            foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                File.SetAttributes(f, FileAttributes.Normal);
-            Directory.Delete(dir, recursive: true);
-        }
-        catch
-        {
-            // Temp dir — a leaked clone is harmless and the OS reaps it.
-        }
-    }
+    private static void TryDeleteDir(string dir) => Dcms.AdminApi.Git.GitCli.TryDeleteDir(dir);
 }
 
 /// <param name="Found">Whether both commits were found in the given repositories.</param>

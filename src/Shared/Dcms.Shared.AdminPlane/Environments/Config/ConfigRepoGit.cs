@@ -1,0 +1,147 @@
+using System.Text;
+using Dcms.AdminApi.Git;
+
+namespace Dcms.AdminApi.Environments.Config;
+
+/// <summary>
+/// The configuration repository's git (ADR 0044), on a bare clone made for one job: read a
+/// commit's whole tree, write a commit from files, find merge bases, read history, and push a
+/// branch only if it is still where the job found it. Only jobs-worker does this; the runtime
+/// never reads git.
+/// </summary>
+// shortcut: a full bare clone per job; keep a persistent cache on a jobs-worker volume once a clone takes more than ~2 s.
+public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposable
+{
+    private string? _dir;
+
+    /// <summary>The bare clone; made on first use.</summary>
+    private async Task<string> DirAsync(CancellationToken ct)
+    {
+        if (_dir is not null) return _dir;
+        var dir = GitCli.TempDir("dcms-config");
+        await git.RunAsync(dir, null, ct, "clone", "--bare", "--no-tags", "--quiet", remoteUrl, ".");
+        return _dir = dir;
+    }
+
+    /// <summary>The commit a branch (or any revision) names, or null when there is none.</summary>
+    public async Task<string?> ResolveAsync(string revision, CancellationToken ct)
+    {
+        var run = await git.RunRawAsync(await DirAsync(ct), null, ct, "rev-parse", "--verify", "--quiet", revision + "^{commit}");
+        return run.ExitCode == 0 ? run.Stdout.Trim() : null;
+    }
+
+    /// <summary>Every file of <paramref name="commit"/>'s tree, by path: one listing and one batched read.</summary>
+    public async Task<SortedDictionary<string, byte[]>> ReadTreeAsync(string commit, CancellationToken ct)
+    {
+        var dir = await DirAsync(ct);
+        var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        var listing = await git.RunAsync(dir, null, ct, "ls-tree", "-r", "-z", "--full-tree", commit);
+        var blobs = new List<(string Sha, string Path)>();
+        foreach (var entry in listing.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // "<mode> <type> <sha>\t<path>"
+            var tab = entry.IndexOf('\t');
+            var meta = entry[..tab].Split(' ');
+            if (meta[1] == "blob") blobs.Add((meta[2], entry[(tab + 1)..]));
+        }
+        if (blobs.Count == 0) return files;
+        var output = await git.RunBytesAsync(dir, null, Encoding.ASCII.GetBytes(string.Join('\n', blobs.Select(b => b.Sha)) + "\n"), ct,
+            "cat-file", "--batch");
+        // "<sha> blob <size>\n<bytes>\n" per object, in the order asked.
+        var at = 0;
+        foreach (var (_, path) in blobs)
+        {
+            var eol = Array.IndexOf(output, (byte)'\n', at);
+            var header = Encoding.ASCII.GetString(output, at, eol - at).Split(' ');
+            var size = int.Parse(header[2]);
+            files[path] = output.AsSpan(eol + 1, size).ToArray();
+            at = eol + 1 + size + 1;
+        }
+        return files;
+    }
+
+    /// <summary>
+    /// A new commit holding exactly <paramref name="files"/>, on <paramref name="parents"/> (none:
+    /// a root). Written into the clone only; <see cref="PushAsync"/> publishes it.
+    /// </summary>
+    public async Task<string> CommitAsync(IReadOnlyDictionary<string, byte[]> files, IReadOnlyList<string> parents, string message,
+        (string Name, string Email) author, (string Name, string Email) committer, CancellationToken ct)
+    {
+        var dir = await DirAsync(ct);
+        var work = GitCli.TempDir("dcms-config-tree");
+        var index = Path.Combine(work, ".index");
+        var tree = Path.Combine(work, "tree");
+        try
+        {
+            Directory.CreateDirectory(tree);
+            foreach (var (path, bytes) in files)
+            {
+                var full = Path.GetFullPath(Path.Combine(tree, path));
+                if (!full.StartsWith(tree + Path.DirectorySeparatorChar, StringComparison.Ordinal) || path.Split('/').Contains(".git"))
+                {
+                    throw new InvalidOperationException($"'{path}' is not a path inside the repository.");
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                await File.WriteAllBytesAsync(full, bytes, ct);
+            }
+            var env = new Dictionary<string, string>(GitCli.CommitEnv(author.Name, author.Email, committer.Name, committer.Email))
+            {
+                ["GIT_INDEX_FILE"] = index,
+            };
+            string[] plain = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "--git-dir", dir, "--work-tree", tree];
+            await git.RunAsync(tree, env, ct, [.. plain, "add", "--all", "--force", "."]);
+            var treeSha = (await git.RunAsync(tree, env, ct, [.. plain, "write-tree"])).Trim();
+            string[] commit = ["--git-dir", dir, "commit-tree", treeSha, .. parents.SelectMany(p => new[] { "-p", p }), "-m", message];
+            return (await git.RunAsync(tree, env, ct, commit)).Trim();
+        }
+        finally
+        {
+            GitCli.TryDeleteDir(work);
+        }
+    }
+
+    /// <summary>The best common ancestor of two commits, or null when their histories never meet.</summary>
+    public async Task<string?> MergeBaseAsync(string a, string b, CancellationToken ct)
+    {
+        var run = await git.RunRawAsync(await DirAsync(ct), null, ct, "merge-base", a, b);
+        return run.ExitCode == 0 ? run.Stdout.Trim() : null;
+    }
+
+    /// <summary>Whether <paramref name="ancestor"/> is in <paramref name="commit"/>'s history (or is it).</summary>
+    public async Task<bool> IsAncestorAsync(string ancestor, string commit, CancellationToken ct) =>
+        (await git.RunRawAsync(await DirAsync(ct), null, ct, "merge-base", "--is-ancestor", ancestor, commit)).ExitCode == 0;
+
+    public sealed record LogEntry(string Sha, string AuthorName, string AuthorEmail, DateTimeOffset At, string Subject, IReadOnlyList<string> Parents);
+
+    /// <summary>The commits of <paramref name="range"/> (<c>a..b</c>, or one commit and its history), oldest first.</summary>
+    public async Task<List<LogEntry>> LogAsync(string range, CancellationToken ct, int max = 500)
+    {
+        var text = await git.RunAsync(await DirAsync(ct), null, ct, "log", "--reverse", $"--max-count={max}",
+            "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%P%x1f%s%x1e", range);
+        return text.Split('\x1e', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(r => r.Split('\x1f'))
+            .Select(f => new LogEntry(f[0], f[1], f[2], DateTimeOffset.Parse(f[3]), f[5],
+                f[4].Split(' ', StringSplitOptions.RemoveEmptyEntries)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Moves <paramref name="branch"/> to <paramref name="commit"/> on the remote, but only while
+    /// it still is at <paramref name="expected"/> (null: it must not exist yet). False when someone
+    /// moved it first: the caller reads again rather than overwrite them.
+    /// </summary>
+    public async Task<bool> PushAsync(string branch, string commit, string? expected, CancellationToken ct)
+    {
+        var run = await git.RunRawAsync(await DirAsync(ct), null, ct, "push", "--quiet", "--porcelain",
+            $"--force-with-lease=refs/heads/{branch}:{expected ?? ""}", "origin", $"{commit}:refs/heads/{branch}");
+        if (run.ExitCode == 0) return true;
+        if (run.Stdout.Contains("[rejected]") || run.Stdout.Contains("stale info") || run.Stderr.Contains("stale info")) return false;
+        throw new InvalidOperationException($"git push {branch} failed ({run.ExitCode}): {git.Redact(run.Stderr)}");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        if (_dir is not null) GitCli.TryDeleteDir(_dir);
+        return ValueTask.CompletedTask;
+    }
+}
