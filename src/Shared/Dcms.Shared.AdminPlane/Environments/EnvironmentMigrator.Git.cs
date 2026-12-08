@@ -417,5 +417,49 @@ public sealed partial class EnvironmentMigrator
         row.CodeBranch ??= $"env/{target.Name}";
         if (target.ForkedFrom == source.Id) row.ForkCommit = target.ForkCommit = source.HeadCommit;
     }
+
+    /// <summary>
+    /// GC1.6: whether each of the workspace's environments held in git still knows where its branch
+    /// is. A job that pushed and then failed to record it left the branch ahead of the environment:
+    /// when the branch's head holds exactly what the environment has as deployed, the environment
+    /// takes it. Anything else — someone pushing past the bot's protection, a branch removed — is
+    /// reported, never "fixed": the console's uncommitted edits are the environment's own.
+    /// </summary>
+    /// <returns>Each environment whose branch disagrees and was not taken, as <c>name: reason</c>.</returns>
+    public async Task<List<string>> ReconcileAsync(Guid tenantId, CancellationToken ct)
+    {
+        List<TenantEnvironment> environments;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
+        {
+            environments = await db.Environments.IgnoreTenantFilter().AsNoTracking()
+                .Where(e => e.TenantId == tenantId && e.HeadCommit != null).ToListAsync(ct);
+        }
+        var problems = new List<string>();
+        if (environments.Count == 0) return problems;
+        await using var git = await OpenGitAsync(environments[0], ct);
+        foreach (var e in environments)
+        {
+            var remote = await git.ResolveAsync(e.BranchName, ct);
+            if (remote == e.HeadCommit) continue;
+            if (remote is null)
+            {
+                problems.Add($"{e.Name}: its branch {e.BranchName} is gone");
+                continue;
+            }
+            var read = await ReadCommitAsync(git, remote, ct);
+            var deployed = await DeployedItemsAsync(e, ct);
+            var same = read.Items.All(k => k.Value.All(i => deployed.TryGetValue(k.Key, out var d) && d.TryGetValue(i.Key, out var v)
+                                                           && JsonElement.DeepEquals(v, i.Value.Value)))
+                       && deployed.All(k => !read.Items.ContainsKey(k.Key) ? k.Value.Count == 0 : k.Value.Keys.All(read.Items[k.Key].ContainsKey));
+            if (same && await git.IsAncestorAsync(e.HeadCommit!, remote, ct))
+            {
+                await MoveHeadAsync(e, remote, ct);
+                await db.SaveChangesAsync(ct);
+                continue;
+            }
+            problems.Add($"{e.Name}: its branch {e.BranchName} is at {remote[..12]}, not {e.HeadCommit![..12]} as recorded");
+        }
+        return problems;
+    }
 }
 

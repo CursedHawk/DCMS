@@ -1736,6 +1736,9 @@
       },
       "environmentGitConvert": {
         "title": "Přesun konfigurace do gitu"
+      },
+      "environmentGitReconcile": {
+        "title": "Kontrola větví konfigurace"
       }
     },
     "stages": {
