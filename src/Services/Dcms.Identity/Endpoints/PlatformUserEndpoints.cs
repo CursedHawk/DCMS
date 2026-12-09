@@ -157,6 +157,9 @@ public static class PlatformUserEndpoints
             await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
             // Nor git: no administrator rights, no sign-in by password, SSH key or token.
             await forgejo.DemoteNowAsync(user, ct, block: true);
+            // And a sync after it: retries a block that failed, and outlasts a sync that read the account
+            // before it was locked (each re-reads the account when it runs).
+            await forgejo.DeferAsync(user, null, ct);
 
             audit.Declared?.Platform().About(id).With("email", user.Email);
             return Results.NoContent();

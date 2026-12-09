@@ -219,23 +219,29 @@ public sealed partial class ForgejoUserSync
         // A platform super-administrator administers the git server too, and sees every repository;
         // nobody else does (repository access is granted per workspace and site).
         // and a locked account cannot use git at all.
-        var locked = user.LockoutEnd > DateTimeOffset.UtcNow;
+        var locked = OperatorLocked(user);
         await _admin.SetAccessAsync(user.ForgejoUsername!, !locked && await IsSuperAdminAsync(user.Id, ct), locked, ct);
 
         user.ForgejoSyncedAt = DateTimeOffset.UtcNow;
         if (!string.IsNullOrEmpty(password)) user.HasGitPassword = true;
     }
 
-    /// <summary>A SuperAdmin whose account is not locked: only they administer the git server.</summary>
-    private IQueryable<Guid> GitAdmins()
-    {
-        var now = DateTimeOffset.UtcNow;
-        return _db.UserRoles.Join(_db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+    /// <summary>
+    /// An operator's lock (the console's Lock: until the end of time), not the few minutes' lockout
+    /// after wrong passwords, which anyone who knows an address could trigger to cut a person off git.
+    /// Compared with a bound, since the database keeps DateTimeOffset.MaxValue only to the microsecond.
+    /// </summary>
+    private static readonly DateTimeOffset OperatorLockedAfter = new(9000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static bool OperatorLocked(DcmsUser user) => user.LockoutEnd > OperatorLockedAfter;
+
+    /// <summary>A SuperAdmin an operator has not locked: only they administer the git server.</summary>
+    private IQueryable<Guid> GitAdmins() =>
+        _db.UserRoles.Join(_db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
             .Where(x => x.Name == GlobalRoles.SuperAdmin)
             .Join(_db.Users, x => x.UserId, u => u.Id, (x, u) => u)
-            .Where(u => u.LockoutEnd == null || u.LockoutEnd <= now)
+            .Where(u => u.LockoutEnd == null || u.LockoutEnd <= OperatorLockedAfter)
             .Select(u => u.Id);
-    }
 
     private Task<bool> IsSuperAdminAsync(Guid userId, CancellationToken ct) => GitAdmins().AnyAsync(id => id == userId, ct);
 
@@ -267,9 +273,8 @@ public sealed partial class ForgejoUserSync
     public async Task ReconcileAdminsAsync(CancellationToken ct)
     {
         if (!Enabled) return;
-        var now = DateTimeOffset.UtcNow;
         var mirrored = await _db.Users.AsNoTracking().Where(u => u.ForgejoUsername != null)
-            .Select(u => new { u.Id, u.ForgejoUsername, Locked = u.LockoutEnd != null && u.LockoutEnd > now }).ToListAsync(ct);
+            .Select(u => new { u.Id, u.ForgejoUsername, Locked = u.LockoutEnd != null && u.LockoutEnd > OperatorLockedAfter }).ToListAsync(ct);
         var supers = (await GitAdmins().ToListAsync(ct)).ToHashSet();
         var accounts = (await _admin.ListAccountsAsync(ct)).ToDictionary(a => a.Login, StringComparer.OrdinalIgnoreCase);
         foreach (var user in mirrored)
