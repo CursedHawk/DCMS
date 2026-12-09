@@ -92,6 +92,9 @@ public sealed class TenantDeleter(
             return null;
         }
         var slug = tenant.Identifier;
+        // Solutions' repositories (ADR 0045), read before their rows go: the org is kept while it owns one.
+        var solutionRepos = await tenancy.Solutions.IgnoreTenantFilter().Where(s => s.TenantId == tenantId && s.RepoFullName != null)
+            .Select(s => s.RepoFullName!).ToListAsync(ct);
 
         // The intent, written and confirmed before a single row is destroyed. This is the one
         // place on the platform that refuses to act unless it can record first: everything
@@ -150,6 +153,8 @@ public sealed class TenantDeleter(
 
         await SweepAsync(tenancy, manifest, ct,
             ("tenancy.Memberships", () => tenancy.Memberships.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.Solutions", () => tenancy.Solutions.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.Publishers", () => tenancy.Publishers.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.Invitations", () => tenancy.Invitations.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.Usage", () => tenancy.Usage.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.Environments", () => tenancy.Environments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
@@ -183,9 +188,9 @@ public sealed class TenantDeleter(
         }
 
         // Forgejo keeps an org that still owns a repository: the configuration repository (ADR 0044) goes first.
-        if (tenant.ConfigRepoFullName is { } configRepo)
+        foreach (var repo in solutionRepos.Prepend(tenant.ConfigRepoFullName).OfType<string>())
         {
-            try { await git.DeleteRepoAsync(configRepo, ct); } catch { /* best effort, as above */ }
+            try { await git.DeleteRepoAsync(repo, ct); } catch { /* best effort, as above */ }
         }
         var orgDeleted = await git.DeleteOrgAsync(slug, ct);
 
@@ -423,7 +428,9 @@ public sealed class TenantDeleter(
             ("tenancy.EnvironmentPolicies", () => tenancy.EnvironmentPolicies.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.EnvironmentLinks", () => tenancy.EnvironmentLinks.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.EnvironmentVariables", () => tenancy.EnvironmentVariables.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
-            ("tenancy.ConfigBindings", () => tenancy.ConfigBindings.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
+            ("tenancy.ConfigBindings", () => tenancy.ConfigBindings.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.SolutionComponents", () => tenancy.SolutionComponents.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.SolutionEnvironments", () => tenancy.SolutionEnvironments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
         return siteIds.Count;
     }
 

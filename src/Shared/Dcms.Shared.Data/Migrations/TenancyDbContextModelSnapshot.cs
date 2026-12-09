@@ -221,6 +221,9 @@ namespace Dcms.Shared.Data.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<Guid?>("SolutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -229,8 +232,10 @@ namespace Dcms.Shared.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "EnvironmentId")
+                    b.HasIndex("TenantId", "EnvironmentId", "SolutionId")
                         .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "EnvironmentId", "SolutionId"), false);
 
                     b.ToTable("environment_baselines", "tenancy");
                 });
@@ -345,6 +350,9 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<DateTimeOffset?>("RolledBackAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("SolutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -354,6 +362,8 @@ namespace Dcms.Shared.Data.Migrations
 
                     b.HasIndex("TenantId", "EnvironmentId", "Order")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "EnvironmentId", "SolutionId");
 
                     b.ToTable("environment_migrations", "tenancy");
                 });
@@ -506,6 +516,190 @@ namespace Dcms.Shared.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("member_roles", "tenancy");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Tenancy.Publisher", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UniqueName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "UniqueName")
+                        .IsUnique();
+
+                    b.ToTable("publishers", "tenancy");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Tenancy.Solution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("Imported")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("PublisherId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RepoFullName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<long?>("RepoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UniqueName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "UniqueName")
+                        .IsUnique();
+
+                    b.ToTable("solutions", "tenancy");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Tenancy.SolutionComponent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EnvironmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SolutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EnvironmentId", "SolutionId");
+
+                    b.HasIndex("TenantId", "EnvironmentId", "Kind", "Key")
+                        .IsUnique();
+
+                    b.ToTable("solution_components", "tenancy");
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Tenancy.SolutionEnvironment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AutoDeployFrom")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Branch")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("BranchSources")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("EnvironmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ForkCommit")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("HeadCommit")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("InstalledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Managed")
+                        .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<List<Guid>>("PromotesFrom")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("'{}'::uuid[]");
+
+                    b.Property<int>("RequiredApprovals")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SolutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EnvironmentId", "SolutionId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "SolutionId", "Branch")
+                        .IsUnique()
+                        .HasFilter("\"Branch\" IS NOT NULL");
+
+                    b.ToTable("solution_environments", "tenancy");
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.Tenancy.TableView", b =>
@@ -726,6 +920,9 @@ namespace Dcms.Shared.Data.Migrations
 
                     b.Property<int>("Order")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("PreferredSolutionId")
+                        .HasColumnType("uuid");
 
                     b.PrimitiveCollection<List<Guid>>("PromotesFrom")
                         .IsRequired()

@@ -230,6 +230,20 @@ public sealed class ConfigValidatePushJob(
 
     public async Task<object?> RunAsync(ConfigValidatePushPayload payload, IJobContext context)
     {
+        // shortcut: a solution's repository (ADR 0045) is only checked: previews and auto-deploy are
+        // the configuration repository's until pipelines are per solution (S2).
+        string? configRepo;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(context.TenantId!.Value))
+        {
+            configRepo = await db.Tenants.AsNoTracking().Where(t => t.Id == context.TenantId!.Value.ToString())
+                .Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(context.Cancellation);
+        }
+        if (configRepo != payload.Repo)
+        {
+            if (payload.Sha.Trim('0').Length == 0) return new { deleted = payload.Branch };
+            var checkedOnly = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation, references: false);
+            return new { valid = checkedOnly.Count == 0, problems = checkedOnly };
+        }
         // A deleted branch: its preview environment goes with it.
         if (payload.Sha.Trim('0').Length == 0)
         {

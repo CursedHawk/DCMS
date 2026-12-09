@@ -1,0 +1,206 @@
+extern alias AdminApiApp;
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Dcms.AdminApi.Environments;
+using Dcms.AdminApi.Environments.Config;
+using Dcms.IntegrationTests.Tenancy;
+using Dcms.Shared.Data;
+using Dcms.Shared.Data.Rls;
+using Dcms.Shared.Data.Tenancy;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Dcms.IntegrationTests.Environments;
+
+/// <summary>
+/// Solutions (ADR 0045): each a repository of its own, owning its items in each environment it is
+/// installed in, cut and deployed on its own; the environment itself is its main solution.
+/// </summary>
+[Collection(AdminApiCollection.Name)]
+public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
+{
+    private static readonly Guid SuperAdmin = Guid.NewGuid();
+    private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<AdminApiApp::Program> _host = null!;
+
+    public async ValueTask InitializeAsync() => _host = await TestGit.HostAsync(fixture.Factory);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private static HttpRequestMessage Req(HttpMethod method, string url, Guid sub, string? tenantSlug = null, object? body = null, string roles = "")
+    {
+        var req = new HttpRequestMessage(method, url);
+        req.Headers.Add("X-Test-Sub", sub.ToString());
+        req.Headers.Add("X-Test-Email", $"{sub:N}@dcms.test");
+        if (roles.Length > 0) req.Headers.Add("X-Test-Roles", roles);
+        if (tenantSlug is not null) EnvironmentTarget.Apply(req, tenantSlug);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        return req;
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage res, CancellationToken ct)
+    {
+        res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync(ct));
+        return await res.Content.ReadFromJsonAsync<JsonElement>(ct);
+    }
+
+    private sealed record Workspace(string Prod, string Dev, Guid ProdId, Guid DevId, Guid Owner, TenantEnvironment ProdEnv, TenantEnvironment DevEnv);
+
+    private async Task<Workspace> WorkspaceAsync(HttpClient client, CancellationToken ct)
+    {
+        var slug = "sol-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var created = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct);
+        var prodId = created.GetProperty("tenantId").GetGuid();
+        await TestGit.ConvertAsync(_host.Services, prodId, ct);
+        var devId = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        var ws = new Workspace(slug, $"{slug}/development", prodId, devId, owner,
+            await EnvironmentTarget.LoadAsync(_host.Services, prodId, prodId), await EnvironmentTarget.LoadAsync(_host.Services, prodId, devId));
+        await Engine(m => m.CopyAsync(ws.DevEnv, ws.ProdEnv, ct));
+        await EnvironmentTarget.OpenAsync(_host.Services, slug);
+        return ws with { DevEnv = await EnvironmentTarget.LoadAsync(_host.Services, prodId, devId) };
+    }
+
+    private async Task<T> Engine<T>(Func<EnvironmentMigrator, Task<T>> act)
+    {
+        using var scope = _host.Services.CreateScope();
+        return await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>());
+    }
+
+    private Task Engine(Func<EnvironmentMigrator, Task> act) => Engine(async m => { await act(m); return 0; });
+
+    private static async Task RoleAsync(HttpClient client, Workspace ws, string tenant, string name, string[] permissions, CancellationToken ct) =>
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", ws.Owner, tenant, new { name, permissions }), ct))
+        .StatusCode.Should().Be(HttpStatusCode.Created);
+
+    private static async Task<string[]> RolesAsync(HttpClient client, Workspace ws, string tenant, CancellationToken ct) =>
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", ws.Owner, tenant), ct), ct))
+        .EnumerateArray().Select(r => r.GetProperty("name").GetString()!).ToArray();
+
+    private Task<string[]> ChangesAsync(TenantEnvironment environment, CancellationToken ct) =>
+        Engine(async m => (await m.UnpublishedAsync(environment, ct)).Select(c => c.Id).ToArray());
+
+    private async Task<Dictionary<string, Guid>> OwnersAsync(Guid tenantId, Guid environmentId, CancellationToken ct)
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        using var rls = RlsScope.Environment(tenantId, environmentId);
+        return await db.SolutionComponents.IgnoreTenantFilter().Where(c => c.EnvironmentId == environmentId)
+            .ToDictionaryAsync(c => $"{c.Kind}/{c.Key}", c => c.SolutionId, ct);
+    }
+
+    private async Task<string[]> FilesAtAsync(string repo, string branch, CancellationToken ct)
+    {
+        using var scope = _host.Services.CreateScope();
+        await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(repo);
+        var head = await git.ResolveAsync(branch, ct);
+        return [.. (await git.ReadTreeAsync(head!, ct)).Keys];
+    }
+
+    [DockerFact]
+    public async Task A_solution_takes_what_is_made_while_preferred_and_deploys_it_on_its_own()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        await RoleAsync(client, ws, ws.Dev, "Workspace", ["content:read"], ct);
+
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        hr.RepoFullName.Should().EndWith("/hr");
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        await RoleAsync(client, ws, ws.Dev, "Payroll", ["content:read"], ct);
+
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        (await ChangesAsync(ws.DevEnv, ct)).Should().Equal(["roles/Workspace"], "made before HR was preferred: main's");
+        (await ChangesAsync(hrDev, ct)).Should().Equal(["roles/Payroll"]);
+        (await OwnersAsync(ws.ProdId, ws.DevId, ct)).Should().ContainKey("roles/Payroll").WhoseValue.Should().Be(hr.Id);
+
+        var cut = await Engine(m => m.CutAsync(hrDev, "Payroll role", null, ws.Owner, null, ct));
+        cut!.SolutionId.Should().Be(hr.Id);
+        (await ChangesAsync(hrDev, ct)).Should().BeEmpty();
+        (await ChangesAsync(ws.DevEnv, ct)).Should().Equal(["roles/Workspace"], "HR's cut takes nothing of main's");
+        (await FilesAtAsync(hr.RepoFullName!, "development", ct)).Should().Contain(EnvironmentMigrator.ManifestPath)
+            .And.Contain(f => f.StartsWith("roles/"), "the manifest stays as items are committed");
+
+        // Production installs HR empty; HR's deployment brings exactly its own.
+        var hrProd = await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
+        var pending = await Engine(m => m.PendingAsync(hrProd, hrDev, ct));
+        pending.SelectMany(p => p.Changes).Select(c => c.Change.Id).Should().Equal(["roles/Payroll"]);
+        await Engine(m => m.ApplyAsync(hrProd, hrDev, pending[^1].Migration.MigrationId, new Dictionary<string, string>(),
+            new EnvironmentApplier(ws.Owner, false), ct));
+        (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain("Payroll").And.NotContain("Workspace");
+        (await OwnersAsync(ws.ProdId, ws.ProdId, ct)).Should().ContainKey("roles/Payroll").WhoseValue.Should().Be(hr.Id);
+        (await Engine(m => m.PendingAsync(hrProd, hrDev, ct))).Should().BeEmpty();
+        (await ChangesAsync(ws.ProdEnv, ct)).Should().BeEmpty("HR's item is not production's own work");
+        (await Engine(m => m.HistoryAsync(hrProd, ct))).Select(h => h.Name).Should().ContainSingle().Which.Should().Be("Payroll role");
+        (await Engine(m => m.HistoryAsync(ws.ProdEnv, ct))).Should().NotContain(h => h.Name == "Payroll role");
+
+        // A new environment from development holds HR as development does.
+        var qaId = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
+            new { name = "qa", from = ws.DevId }), ct), ct)).GetProperty("id").GetGuid();
+        var qa = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, qaId);
+        await Engine(m => m.CopyAsync(qa, ws.DevEnv, ct));
+        var hrQa = await Engine(m => m.SolutionViewAsync(qa, hr.Id, ct));
+        hrQa.HeadCommit.Should().NotBeNull();
+        (await OwnersAsync(ws.ProdId, qaId, ct)).Should().ContainKey("roles/Payroll");
+        (await ChangesAsync(hrQa, ct)).Should().BeEmpty();
+        (await ChangesAsync(qa, ct)).Should().BeEmpty("a copy starts with nothing unpublished");
+        (await Engine(m => m.ReconcileAsync(ws.ProdId, ct))).Should().BeEmpty();
+    }
+
+    [DockerFact]
+    public async Task An_item_moves_between_solutions_and_its_old_owner_never_deletes_it_downstream()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        await RoleAsync(client, ws, ws.Dev, "Payroll", ["content:read"], ct);
+        var first = await Engine(m => m.CutAsync(ws.DevEnv, "Payroll", null, ws.Owner, null, ct));
+        await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, first!.MigrationId, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.MoveAsync(ws.DevEnv, "roles", "Payroll", hr.Id, null, ct));
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        (await ChangesAsync(ws.DevEnv, ct)).Should().BeEmpty("the move is committed in both repositories");
+        (await ChangesAsync(hrDev, ct)).Should().BeEmpty();
+        (await FilesAtAsync(hr.RepoFullName!, "development", ct)).Should().Contain(f => f.StartsWith("roles/"));
+
+        // Main's removal reaches production as a change to an item HR holds there: skipped, never a delete.
+        var hrProd = await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
+        var hrPending = await Engine(m => m.PendingAsync(hrProd, hrDev, ct));
+        await Engine(m => m.ApplyAsync(hrProd, hrDev, hrPending[^1].Migration.MigrationId, new Dictionary<string, string>(),
+            new EnvironmentApplier(ws.Owner, false), ct));
+        (await OwnersAsync(ws.ProdId, ws.ProdId, ct)).Should().ContainKey("roles/Payroll").WhoseValue.Should().Be(hr.Id, "taken over from main");
+        var mainPending = await Engine(m => m.PendingAsync(ws.ProdEnv, ws.DevEnv, ct));
+        mainPending.SelectMany(p => p.Changes).Should().OnlyContain(c => c.Outcome == ChangeOutcome.Local);
+        await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, mainPending[^1].Migration.MigrationId, new Dictionary<string, string>(),
+            new EnvironmentApplier(ws.Owner, false), ct));
+        (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain("Payroll");
+        (await ChangesAsync(ws.ProdEnv, ct)).Should().BeEmpty();
+        (await FilesAtAsync((await Engine(m => m.SolutionViewAsync(ws.ProdEnv, hr.Id, ct))).Solution!.RepoFullName!, "production", ct))
+            .Should().Contain(f => f.StartsWith("roles/"));
+
+        // And back to main: HR's repository no longer holds it.
+        await Engine(m => m.MoveAsync(ws.DevEnv, "roles", "Payroll", null, null, ct));
+        (await FilesAtAsync(hr.RepoFullName!, "development", ct)).Should().NotContain(f => f.StartsWith("roles/"));
+        (await ChangesAsync(ws.DevEnv, ct)).Should().BeEmpty();
+    }
+
+    [DockerFact]
+    public async Task A_solution_name_is_checked_against_the_workspace_and_its_repositories()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ws = await WorkspaceAsync(_host.CreateClient(), ct);
+        foreach (var bad in new[] { "main", "configuration", "Has Space", "x" })
+        {
+            var refused = async () => await Engine(m => m.CreateSolutionAsync(ws.DevEnv, bad, bad, null, ct));
+            (await refused.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.badSolutionName");
+        }
+        await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        var again = async () => await Engine(m => m.CreateSolutionAsync(ws.ProdEnv, "hr", "HR", null, ct));
+        (await again.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.solutionNameTaken");
+    }
+}

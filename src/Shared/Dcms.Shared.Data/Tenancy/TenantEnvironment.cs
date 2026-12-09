@@ -8,7 +8,7 @@ namespace Dcms.Shared.Data.Tenancy;
 /// <para>Every tenant has its production environment, whose id is the tenant id, so every row
 /// written before environments existed is production's already.</para>
 /// </summary>
-public sealed class TenantEnvironment : TenantEntity
+public sealed class TenantEnvironment : TenantEntity, IConfigBranchState
 {
     public const string Production = "production";
 
@@ -74,12 +74,33 @@ public sealed class TenantEnvironment : TenantEntity
     /// <summary>ADR 0044 GC4.3: approvals a deploy request into this environment needs before it deploys. 0: none.</summary>
     public int RequiredApprovals { get; set; }
 
+    /// <summary>ADR 0045: the solution new items made here belong to; null for main.</summary>
+    public Guid? PreferredSolutionId { get; set; }
+
     public string BranchName => Branch ?? Name;
 
     public bool IsProduction => Id == TenantId;
 
     /// <summary>Act as this environment until disposed (<see cref="Rls.RlsScope.Environment"/>).</summary>
     public IDisposable Scope() => Rls.RlsScope.Environment(TenantId, Id);
+
+    /// <summary>
+    /// The solution this object is a view of (ADR 0045), not mapped: null for the environment itself,
+    /// which is its <see cref="Solution.Main"/> solution. A view carries the solution's branch, head,
+    /// fork and pipeline in this environment in place of the environment's own.
+    /// </summary>
+    public Solution? Solution { get; private set; }
+
+    /// <summary>This environment as it holds <paramref name="solution"/> at <paramref name="state"/>.</summary>
+    public TenantEnvironment ForSolution(Solution solution, SolutionEnvironment state)
+    {
+        var view = (TenantEnvironment)MemberwiseClone();
+        view.Solution = solution;
+        (view.Branch, view.HeadCommit, view.ForkCommit) = (state.Branch, state.HeadCommit, state.ForkCommit);
+        (view.PromotesFrom, view.RequiredApprovals, view.BranchSources, view.AutoDeployFrom) =
+            ([.. state.PromotesFrom], state.RequiredApprovals, state.BranchSources, state.AutoDeployFrom);
+        return view;
+    }
 }
 
 public enum EnvironmentPurpose

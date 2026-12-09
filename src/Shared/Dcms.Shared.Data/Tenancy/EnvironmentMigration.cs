@@ -34,6 +34,9 @@ public sealed class EnvironmentMigration : EnvironmentEntity
     public string ResolutionsJson { get; set; } = "{}";
     public DateTimeOffset? RolledBackAt { get; set; }
 
+    /// <summary>The solution this entry of the deployment log is about (ADR 0045); null for the workspace's own, main.</summary>
+    public Guid? SolutionId { get; set; }
+
     /// <summary>The commit this is in the configuration repository (ADR 0044): the commit cut, or the one deployed. Null before git.</summary>
     public string? CommitSha { get; set; }
 }
@@ -55,6 +58,9 @@ public sealed class EnvironmentBaseline : EnvironmentEntity
     /// <summary>The commit these items are (ADR 0044): HEAD of the environment's branch. Null before git.</summary>
     public string? CommitSha { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>The solution whose HEAD this is (ADR 0045); null for the workspace's own, main.</summary>
+    public Guid? SolutionId { get; set; }
 }
 
 /// <summary>

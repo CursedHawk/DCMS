@@ -254,8 +254,12 @@ public sealed partial class EnvironmentMigrator
     private async Task FreshHeadAsync(TenantEnvironment environment, CancellationToken ct)
     {
         using var rls = environment.Scope();
-        var now = await db.Environments.IgnoreTenantFilter().AsNoTracking()
-            .Where(e => e.Id == environment.Id).Select(e => new { e.HeadCommit, e.ForkCommit }).FirstOrDefaultAsync(ct);
+        var solutionId = SolutionIdOf(environment);
+        var now = solutionId is null
+            ? await db.Environments.IgnoreTenantFilter().AsNoTracking()
+                .Where(e => e.Id == environment.Id).Select(e => new { e.HeadCommit, e.ForkCommit }).FirstOrDefaultAsync(ct)
+            : await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+                .Where(e => e.EnvironmentId == environment.Id && e.SolutionId == solutionId).Select(e => new { e.HeadCommit, e.ForkCommit }).FirstOrDefaultAsync(ct);
         // An outside branch offered as a source (BranchSourceAsync) has no row: its head is the branch's.
         if (now is not null) (environment.HeadCommit, environment.ForkCommit) = (now.HeadCommit, now.ForkCommit);
     }
@@ -264,7 +268,7 @@ public sealed partial class EnvironmentMigrator
     public static Guid IdOf(string sha) => new(Convert.FromHexString(sha[..32]));
 
     private async Task<ConfigRepoGit> OpenGitAsync(TenantEnvironment environment, CancellationToken ct) =>
-        repository.Open(await ConfigRepoNameAsync(environment.TenantId, ct));
+        repository.Open(await RepoNameAsync(environment, ct));
 
     private async Task<string> ConfigRepoNameAsync(Guid tenantId, CancellationToken ct)
     {
@@ -285,7 +289,7 @@ public sealed partial class EnvironmentMigrator
     /// </summary>
     private async Task RequireApprovalsAsync(TenantEnvironment target, TenantEnvironment source, string upTo, EnvironmentApplier applier, CancellationToken ct)
     {
-        var users = await repository.ApproversAsync(await ConfigRepoNameAsync(target.TenantId, ct), source.BranchName, target.BranchName, upTo, ct);
+        var users = await repository.ApproversAsync(await RepoNameAsync(target, ct), source.BranchName, target.BranchName, upTo, ct);
         var approved = 0;
         // Each still a member who may deploy here, now; the deployer does not approve their own deployment.
         foreach (var user in users.Where(u => u != applier.UserId))
@@ -318,13 +322,17 @@ public sealed partial class EnvironmentMigrator
             throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
         }
         List<string> environmentBranches;
+        var solutionId = SolutionIdOf(target);
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
         {
-            environmentBranches = (await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == target.TenantId).ToListAsync(ct))
-                .Select(e => e.BranchName).ToList();
+            environmentBranches = solutionId is null
+                ? (await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == target.TenantId).ToListAsync(ct))
+                    .Select(e => e.BranchName).ToList()
+                : await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+                    .Where(e => e.TenantId == target.TenantId && e.SolutionId == solutionId && e.Branch != null).Select(e => e.Branch!).ToListAsync(ct);
         }
         if (environmentBranches.Contains(branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
-        var fullName = await ConfigRepoNameAsync(target.TenantId, ct);
+        var fullName = await RepoNameAsync(target, ct);
         await using var git = repository.Open(fullName);
         var tip = await git.ResolveAsync("refs/heads/" + branch, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
         var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
@@ -335,16 +343,19 @@ public sealed partial class EnvironmentMigrator
         var tree = new ConfigTree(_kinds);
         foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct))
         {
-            if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct)) is [var first, ..])
+            if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct), references: solutionId is null) is [var first, ..])
             {
                 throw new EnvironmentMigrationException("environments.errors.notChecked", $"{c.Sha[..12]} {c.Subject}: {first}");
             }
         }
-        return new TenantEnvironment
+        var source = new TenantEnvironment
         {
             Id = BranchPatterns.IdOf(branch), TenantId = target.TenantId, Name = branch, Branch = branch, HeadCommit = tip,
             Purpose = EnvironmentPurpose.Feature,
         };
+        return target.Solution is { IsMain: false } solution
+            ? source.ForSolution(solution, new SolutionEnvironment { Branch = branch, HeadCommit = tip })
+            : source;
     }
 
     /// <summary>A commit's configuration, decoded; a broken file is an error here, not a silent gap.</summary>
@@ -374,6 +385,7 @@ public sealed partial class EnvironmentMigrator
         var labels = read.Items.SelectMany(k => k.Value.Values.Where(i => i.Label is not null).Select(i => ((k.Key, i.Key), i.Label!)))
             .ToDictionary(x => x.Item1, x => x.Item2);
         var files = (await TreeAsync(environment.TenantId, ct)).Encode(Items(items, labels), read.Layout);
+        await CarryMetaAsync(git, head, files, ct);
         var sha = await git.CommitAsync(files, [head, .. extraParents], message, author ?? repository.Bot, repository.Bot, ct);
         if (!await git.PushAsync(environment.BranchName, sha, head, ct))
         {
@@ -387,9 +399,10 @@ public sealed partial class EnvironmentMigrator
     private async Task MoveHeadAsync(TenantEnvironment environment, string sha, CancellationToken ct)
     {
         using var rls = environment.Scope();
-        var row = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.Id == environment.Id, ct);
+        var row = await BranchRowAsync(environment, ct);
         row.HeadCommit = environment.HeadCommit = sha;
-        var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == environment.Id, ct);
+        var solutionId = SolutionIdOf(environment);
+        var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == environment.Id && b.SolutionId == solutionId, ct);
         if (baseline is not null) baseline.CommitSha = sha;
         // Saved here, in the environment's scope: row security hides its baseline from any other.
         await db.SaveChangesAsync(ct);
@@ -469,8 +482,9 @@ public sealed partial class EnvironmentMigrator
         List<string> rolledBack;
         using (target.Scope())
         {
+            var solutionId = SolutionIdOf(target);
             var rows = await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-                .Where(m => m.EnvironmentId == target.Id && m.CommitSha != null)
+                .Where(m => m.EnvironmentId == target.Id && m.SolutionId == solutionId && m.CommitSha != null)
                 .OrderBy(m => m.Order).Select(m => new { m.MigrationId, m.CommitSha, m.RolledBackAt }).ToListAsync(ct);
             var live = rows.Where(r => r.RolledBackAt == null).Select(r => r.MigrationId).ToHashSet();
             rolledBack = rows.Where(r => r.RolledBackAt != null && !live.Contains(r.MigrationId)).Select(r => r.CommitSha!).Distinct().ToList();
@@ -561,8 +575,18 @@ public sealed partial class EnvironmentMigrator
     private async Task<Dictionary<string, Dictionary<string, JsonElement>>> DeployedItemsAsync(TenantEnvironment target, CancellationToken ct)
     {
         using var rls = target.Scope();
-        var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(b => b.EnvironmentId == target.Id, ct);
-        return JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, JsonElement>>>(row.ItemsJson) ?? [];
+        var solutionId = SolutionIdOf(target);
+        var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(b => b.EnvironmentId == target.Id && b.SolutionId == solutionId, ct);
+        var items = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, JsonElement>>>(row.ItemsJson) ?? [];
+        // ADR 0045: what another solution took over here is not committed here again.
+        var owners = await OwnersAsync(target, ct);
+        if (owners.Rows.Count == 0) return items;
+        var (owns, ids) = (Owns(target, owners, orMain: false), IdsOf(row));
+        foreach (var (kind, held) in items)
+        {
+            foreach (var key in held.Keys.Where(k => !owns(kind, k, ids.GetValueOrDefault(kind)?.GetValueOrDefault(k))).ToList()) held.Remove(key);
+        }
+        return items;
     }
 
     /// <summary>A cut: a commit of the chosen changes, by whoever cut them.</summary>
@@ -611,26 +635,22 @@ public sealed partial class EnvironmentMigrator
         var read = await ReadCommitAsync(git, source.HeadCommit!, target.TenantId, ct);
         var labels = read.Items.SelectMany(k => k.Value.Values.Where(i => i.Label is not null).Select(i => ((k.Key, i.Key), i.Label!)))
             .ToDictionary(x => x.Item1, x => x.Item2);
-        var sha = await git.CommitAsync((await TreeAsync(target.TenantId, ct)).Encode(Items(items, labels), read.Layout), [source.HeadCommit!],
-            $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct);
-        Tenant tenant;
-        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
-        {
-            tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == target.TenantId.ToString(), ct);
-        }
+        var files = (await TreeAsync(target.TenantId, ct)).Encode(Items(items, labels), read.Layout);
+        await CarryMetaAsync(git, source.HeadCommit!, files, ct);
+        var sha = await git.CommitAsync(files, [source.HeadCommit!], $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct);
         // Locked before it exists (a rule needs no branch): who may push the repository's other
         // branches never gets a moment on this one.
-        await repository.ProtectAsync(tenant.ConfigRepoFullName!, branch, ct);
+        await repository.ProtectAsync(await RepoNameAsync(target, ct), branch, ct);
         // A branch left by an environment of the same name, deleted since, is this one's now.
         if (!await git.PushAsync(branch, sha, await git.ResolveAsync(branch, ct), ct))
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
         }
         using var rls = target.Scope();
-        var row = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.Id == target.Id, ct);
+        var row = await BranchRowAsync(target, ct);
         row.Branch = target.Branch = branch;
         row.HeadCommit = target.HeadCommit = sha;
-        row.CodeBranch ??= $"env/{target.Name}";
+        if (row is TenantEnvironment own) own.CodeBranch ??= $"env/{target.Name}";
         if (target.ForkedFrom == source.Id) row.ForkCommit = target.ForkCommit = source.HeadCommit;
     }
 
@@ -652,6 +672,20 @@ public sealed partial class EnvironmentMigrator
         }
         var problems = new List<string>();
         if (environments.Count == 0) return problems;
+        // ADR 0045: every solution's branch in each environment too, repository by repository.
+        var views = new List<TenantEnvironment>(environments);
+        foreach (var e in environments) views.AddRange((await SolutionViewsAsync(e, ct)).Where(InGit));
+        foreach (var repo in views.GroupBy(v => v.Solution?.Id))
+        {
+            await ReconcileRepoAsync([.. repo], problems, ct);
+        }
+        return problems;
+    }
+
+    private static string Named(TenantEnvironment e) => e.Solution is { } s ? $"{e.Name} ({s.UniqueName})" : e.Name;
+
+    private async Task ReconcileRepoAsync(List<TenantEnvironment> environments, List<string> problems, CancellationToken ct)
+    {
         await using var git = await OpenGitAsync(environments[0], ct);
         foreach (var e in environments)
         {
@@ -659,7 +693,7 @@ public sealed partial class EnvironmentMigrator
             if (remote == e.HeadCommit) continue;
             if (remote is null)
             {
-                problems.Add($"{e.Name}: its branch {e.BranchName} is gone");
+                problems.Add($"{Named(e)}: its branch {e.BranchName} is gone");
                 continue;
             }
             var read = await ReadCommitAsync(git, remote, e.TenantId, ct);
@@ -673,9 +707,8 @@ public sealed partial class EnvironmentMigrator
                 await db.SaveChangesAsync(ct);
                 continue;
             }
-            problems.Add($"{e.Name}: its branch {e.BranchName} is at {remote[..12]}, not {e.HeadCommit![..12]} as recorded");
+            problems.Add($"{Named(e)}: its branch {e.BranchName} is at {remote[..12]}, not {e.HeadCommit![..12]} as recorded");
         }
-        return problems;
     }
 }
 

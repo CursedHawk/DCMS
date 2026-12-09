@@ -106,15 +106,21 @@ public sealed partial class EnvironmentMigrator(
     private async Task<ConfigTree> TreeAsync(Guid tenantId, CancellationToken ct) => new(_kinds, await GitScopeAsync(tenantId, ct));
 
     /// <summary><c>{kind: {key: item}}</c>, in kind registration order; in git, only what git holds unless <paramref name="whole"/>.</summary>
-    public async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> ExportAsync(TenantEnvironment environment, CancellationToken ct, bool whole = false)
+    /// <remarks>Of a solution's view (ADR 0045), the items it owns there; <paramref name="whole"/> is every item of every solution.</remarks>
+    public Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> ExportAsync(TenantEnvironment environment, CancellationToken ct, bool whole = false) =>
+        ExportAsync(environment, whole ? Owned.All : Owned.Own, ct);
+
+    private async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> ExportAsync(TenantEnvironment environment, Owned owned, CancellationToken ct)
     {
         var snapshot = new Dictionary<string, Dictionary<string, EnvironmentConfigItem>>(StringComparer.Ordinal);
-        var scope = InGit(environment) && !whole ? await GitScopeAsync(environment.TenantId, ct) : null;
+        var scope = InGit(environment) && owned != Owned.All ? await GitScopeAsync(environment.TenantId, ct) : null;
+        var owns = owned == Owned.All ? null : Owns(environment, await OwnersAsync(environment, ct), owned == Owned.OwnOrMain);
         foreach (var kind in _kinds)
         {
             using var rls = environment.Scope();
             var items = await kind.ExportAsync(environment.TenantId, ct);
-            snapshot[kind.Kind] = items.Where(i => scope?.Invoke(kind.Kind, i.Key) ?? true).ToDictionary(i => i.Key, StringComparer.Ordinal);
+            snapshot[kind.Kind] = items.Where(i => (scope?.Invoke(kind.Kind, i.Key) ?? true) && (owns?.Invoke(kind.Kind, i.Key, i.LocalId) ?? true))
+                .ToDictionary(i => i.Key, StringComparer.Ordinal);
         }
         // What came from a variable is configuration's expression again, while it still agrees.
         var bindings = await BindingsAsync(environment, ct);
@@ -133,6 +139,7 @@ public sealed partial class EnvironmentMigrator(
     /// <summary>What changed in <paramref name="environment"/> since its baseline, leaving out what it owns itself.</summary>
     public async Task<List<ConfigChange>> UnpublishedAsync(TenantEnvironment environment, CancellationToken ct)
     {
+        await SyncOwnersAsync(environment, ct);
         var current = await ExportAsync(environment, ct);
         var baseline = await BaselineAsync(environment, current, ct);
         var policies = await PoliciesAsync(environment, ct);
@@ -150,6 +157,7 @@ public sealed partial class EnvironmentMigrator(
         TenantEnvironment environment, string name, string? description, Guid? userId, string? email, CancellationToken ct,
         IReadOnlyCollection<string>? only = null)
     {
+        await SyncOwnersAsync(environment, ct);
         var current = await ExportAsync(environment, ct);
         var baseline = await BaselineAsync(environment, current, ct);
         var policies = await PoliciesAsync(environment, ct);
@@ -175,6 +183,7 @@ public sealed partial class EnvironmentMigrator(
             ChangesJson = JsonSerializer.Serialize(changes.Select(ToJson)),
             Order = await NextOrderAsync(environment, ct),
             AppliedBy = userId,
+            SolutionId = SolutionIdOf(environment),
         };
         db.EnvironmentMigrations.Add(migration);
         foreach (var change in changes) Set(baseline.Items, change, change.After);
@@ -230,6 +239,9 @@ public sealed partial class EnvironmentMigrator(
                 .OrderBy(m => m.Order)
                 .ToListAsync(ct);
         }
+        // ADR 0045: the solutions the source holds, and what each owns there, come along.
+        var owners = await OwnersAsync(sourceEnvironment, ct);
+        var sourceViews = await SolutionViewsAsync(sourceEnvironment, ct);
         using var rls = target.Scope();
         var order = await NextOrderAsync(target, ct);
         foreach (var m in history)
@@ -238,17 +250,23 @@ public sealed partial class EnvironmentMigrator(
             {
                 Id = Guid.NewGuid(), TenantId = target.TenantId, EnvironmentId = target.Id, MigrationId = m.MigrationId, OriginEnvironmentId = m.OriginEnvironmentId,
                 Name = m.Name, Description = m.Description, AuthorUserId = m.AuthorUserId, AuthorEmail = m.AuthorEmail,
-                CreatedAt = m.CreatedAt, ChangesJson = m.ChangesJson, Order = order++, AppliedBy = m.AppliedBy,
+                CreatedAt = m.CreatedAt, ChangesJson = m.ChangesJson, Order = order++, AppliedBy = m.AppliedBy, SolutionId = m.SolutionId,
             });
         }
         // The baseline is the source's configuration, as written here: a site's release is the
         // commit this environment's repository got, not the source's, or every site would read
         // as changed here the moment the copy is done.
-        var copied = await ExportAsync(target, ct);
-        var items = source.ToDictionary(
-            k => k.Key, k => k.Value.ToDictionary(i => i.Key, i => AsWritten(k.Key, i.Key, i.Value.Value, copied)!.Value, StringComparer.Ordinal),
+        var copied = await ExportAsync(target, ct, whole: true);
+        Dictionary<string, Dictionary<string, JsonElement>> ItemsOf(Guid? solution) => source.ToDictionary(
+            k => k.Key, k => k.Value.Where(i => owners.Of(k.Key, i.Key, i.Value.LocalId) == solution)
+                .ToDictionary(i => i.Key, i => AsWritten(k.Key, i.Key, i.Value.Value, copied)!.Value, StringComparer.Ordinal),
             StringComparer.Ordinal);
-        var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == target.Id, ct);
+        db.SolutionComponents.AddRange(owners.Rows.Select(r => new SolutionComponent
+        {
+            Id = Guid.CreateVersion7(), TenantId = target.TenantId, EnvironmentId = target.Id, SolutionId = r.SolutionId, Kind = r.Kind, Key = r.Key,
+        }));
+        var items = ItemsOf(null);
+        var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == target.Id && b.SolutionId == null, ct);
         if (baseline is null)
         {
             baseline = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = target.TenantId, EnvironmentId = target.Id };
@@ -263,14 +281,40 @@ public sealed partial class EnvironmentMigrator(
             baseline.CommitSha = target.HeadCommit;
         }
         await db.SaveChangesAsync(ct);
+
+        // Each solution gets its branch here from its source's, its pipeline starting as this environment's own.
+        foreach (var from in sourceViews)
+        {
+            var solution = from.Solution!;
+            var state = new SolutionEnvironment
+            {
+                Id = Guid.CreateVersion7(), TenantId = target.TenantId, EnvironmentId = target.Id, SolutionId = solution.Id,
+                PromotesFrom = [.. target.PromotesFrom], RequiredApprovals = target.RequiredApprovals,
+                BranchSources = target.BranchSources, AutoDeployFrom = target.AutoDeployFrom,
+            };
+            var own = ItemsOf(solution.Id);
+            var row = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = target.TenantId, EnvironmentId = target.Id, SolutionId = solution.Id };
+            Store(row, own, copied);
+            db.SolutionEnvironments.Add(state);
+            db.EnvironmentBaselines.Add(row);
+            await db.SaveChangesAsync(ct);
+            if (InGit(from))
+            {
+                var view = target.ForSolution(solution, state);
+                await GitBranchCopyAsync(view, from, own, ct);
+                row.CommitSha = view.HeadCommit;
+                await db.SaveChangesAsync(ct);
+            }
+        }
     }
 
     /// <summary>The target's history, newest first.</summary>
     public async Task<List<EnvironmentMigration>> HistoryAsync(TenantEnvironment environment, CancellationToken ct)
     {
         using var rls = environment.Scope();
+        var solutionId = SolutionIdOf(environment);
         return await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-            .Where(m => m.EnvironmentId == environment.Id)
+            .Where(m => m.EnvironmentId == environment.Id && m.SolutionId == solutionId)
             .OrderByDescending(m => m.Order)
             .ToListAsync(ct);
     }
@@ -289,7 +333,8 @@ public sealed partial class EnvironmentMigrator(
         // ADR 0044: git says what is pending; what the target already took is behind the merge base.
         var sourceHistory = await GitPendingAsync(target, source, ct);
 
-        var current = await ExportAsync(target, ct);
+        // A solution may take over what main holds here (ADR 0045), so main's items are reviewed too.
+        var current = await ExportAsync(target, Owned.OwnOrMain, ct);
         var policies = await PoliciesAsync(target, ct);
         var deployed = (await BaselineAsync(target, current, ct)).Items;
         var pending = new List<PendingMigration>();
@@ -332,7 +377,7 @@ public sealed partial class EnvironmentMigrator(
         // review screen assumed every conflict overwritten, and a skipped one leaves the item as it
         // was for every later change — to the outcome of those changes and to what they add.
         var policies = await PoliciesAsync(target, ct);
-        var state = await ExportAsync(target, ct);
+        var state = await ExportAsync(target, Owned.OwnOrMain, ct);
         var before = Copy(state);
         var deployed = (await BaselineAsync(target, state, ct)).Items;
         var plans = new List<(EnvironmentMigration Migration, List<ReviewedChange> Changes, List<ChangeWrite> Writes, Dictionary<string, string> Chosen)>();
@@ -379,7 +424,7 @@ public sealed partial class EnvironmentMigrator(
         EnvironmentApplier applier, CancellationToken ct)
     {
         var (row, reviewed) = await RollbackPlanAsync(target, migrationId, ct);
-        var before = await ExportAsync(target, ct);
+        var before = await ExportAsync(target, Owned.OwnOrMain, ct);
         // A rollback restores what the migration replaced; no item is the target's to keep here.
         var (writes, chosen) = Choose(row.MigrationId, reviewed, resolutions, []);
         var context = await AuthorizeAsync(target, applier, writes, ct);
@@ -414,6 +459,7 @@ public sealed partial class EnvironmentMigrator(
         {
             baseline = (await BaselineAsync(target, before, CancellationToken.None)).Row.ItemsJson;
         }
+        var owners = await OwnersAsync(target, CancellationToken.None);
         var items = touched.Select(w => (w.Change.Kind, w.Change.Key, w.Change.PreviousKey)).Distinct().ToList();
         try
         {
@@ -424,7 +470,7 @@ public sealed partial class EnvironmentMigrator(
             var reason = failure is EnvironmentMigrationException m ? m.Detail ?? m.Key : failure.Message;
             db.ChangeTracker.Clear();
             var left = new List<string>();
-            var now = await ExportAsync(target, CancellationToken.None);
+            var now = await ExportAsync(target, Owned.OwnOrMain, CancellationToken.None);
             var order = _kinds.Select((k, i) => (k.Kind, i)).ToDictionary(x => x.Kind, x => x.i, StringComparer.Ordinal);
             foreach (var (kind, key, previous) in items.OrderByDescending(x => order.GetValueOrDefault(x.Kind)))
             {
@@ -453,7 +499,10 @@ public sealed partial class EnvironmentMigrator(
                 using var rls = target.Scope();
                 db.ChangeTracker.Clear();
                 await unrecord();
-                var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(r => r.EnvironmentId == target.Id, CancellationToken.None);
+                await RestoreOwnersAsync(target, owners, items.SelectMany(i => i.PreviousKey is { } p ? new[] { (i.Kind, i.Key), (i.Kind, p) } : [(i.Kind, i.Key)]));
+                var solutionId = SolutionIdOf(target);
+                var row = await db.EnvironmentBaselines.IgnoreTenantFilter()
+                    .FirstAsync(r => r.EnvironmentId == target.Id && r.SolutionId == solutionId, CancellationToken.None);
                 var (held, after) = await LeftoversAsync(target, before,
                     [.. items.SelectMany(i => i.PreviousKey is { } p ? new[] { (i.Kind, i.Key), (i.Kind, p) } : [(i.Kind, i.Key)])], baseline);
                 Store(row, held, after);
@@ -639,7 +688,7 @@ public sealed partial class EnvironmentMigrator(
             held = await permissions.GetPermissionsAsync(target.TenantId, userId, ct);
         }
         // What each role really holds as the writes go in: the live export, moved only by them.
-        var state = await ExportAsync(target, ct);
+        var state = await ExportAsync(target, Owned.OwnOrMain, ct);
         foreach (var w in writes)
         {
             var kind = KindOf(w.Change.Kind);
@@ -718,8 +767,9 @@ public sealed partial class EnvironmentMigrator(
     {
         await RequireGitAsync(environment, ct);
         using var rls = environment.Scope();
+        var solutionId = SolutionIdOf(environment);
         var row = await db.EnvironmentMigrations.IgnoreTenantFilter()
-            .Where(m => m.EnvironmentId == environment.Id && m.RolledBackAt == null)
+            .Where(m => m.EnvironmentId == environment.Id && m.SolutionId == solutionId && m.RolledBackAt == null)
             .OrderByDescending(m => m.Order)
             .FirstOrDefaultAsync(ct);
         if (row is null || row.MigrationId != migrationId)
@@ -760,8 +810,9 @@ public sealed partial class EnvironmentMigrator(
         EnvironmentMigration? row;
         using (target.Scope())
         {
+            var solutionId = SolutionIdOf(target);
             row = await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-                .Where(m => m.EnvironmentId == target.Id && m.RolledBackAt == null)
+                .Where(m => m.EnvironmentId == target.Id && m.SolutionId == solutionId && m.RolledBackAt == null)
                 .OrderByDescending(m => m.Order)
                 .FirstOrDefaultAsync(ct);
         }
@@ -776,7 +827,7 @@ public sealed partial class EnvironmentMigrator(
             throw new EnvironmentMigrationException("environments.errors.rollbackCutHere");
         }
         var inverse = Changes(row).AsEnumerable().Reverse().Select(c => c.Inverse()).ToList();
-        var current = await ExportAsync(target, ct);
+        var current = await ExportAsync(target, Owned.OwnOrMain, ct);
         var policies = await PoliciesAsync(target, ct);
         return (row, await NoticedAsync(target, Review(inverse, current, policies, forward: false), ct));
     }
@@ -785,6 +836,8 @@ public sealed partial class EnvironmentMigrator(
         TenantEnvironment target, EnvironmentMigration migration, IReadOnlyList<ReviewedChange> reviewed, IReadOnlyList<ChangeWrite> writes,
         Dictionary<string, string> chosen, Guid? userId, bool forward, CancellationToken ct)
     {
+        // ADR 0045: what a solution's deployment brought, or found already here, is that solution's now.
+        await StampOwnersAsync(target, [.. writes, .. reviewed.Where(r => r.Outcome == ChangeOutcome.Already).Select(r => new ChangeWrite(r.Change, r.Change.After))], ct);
         using var rls = target.Scope();
         var current = await ExportAsync(target, ct);
         var baseline = await BaselineAsync(target, current, ct);
@@ -821,6 +874,7 @@ public sealed partial class EnvironmentMigrator(
                 AppliedBy = userId,
                 ResolutionsJson = JsonSerializer.Serialize(chosen),
                 CommitSha = migration.CommitSha,
+                SolutionId = SolutionIdOf(target),
             });
         }
         else
@@ -1203,12 +1257,13 @@ public sealed partial class EnvironmentMigrator(
         TenantEnvironment environment, Dictionary<string, Dictionary<string, EnvironmentConfigItem>> current, CancellationToken ct)
     {
         using var rls = environment.Scope();
-        var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == environment.Id, ct);
+        var solutionId = SolutionIdOf(environment);
+        var row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == environment.Id && b.SolutionId == solutionId, ct);
         if (row is null)
         {
             var items = current.ToDictionary(
                 k => k.Key, k => k.Value.ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal), StringComparer.Ordinal);
-            row = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = environment.TenantId, EnvironmentId = environment.Id };
+            row = new EnvironmentBaseline { Id = Guid.NewGuid(), TenantId = environment.TenantId, EnvironmentId = environment.Id, SolutionId = solutionId };
             Store(row, items, current);
             db.EnvironmentBaselines.Add(row);
             try
@@ -1220,7 +1275,7 @@ public sealed partial class EnvironmentMigrator(
             {
                 // Made at the same moment elsewhere — the copy job finishing, a second reader: that one stands.
                 db.Entry(row).State = EntityState.Detached;
-                row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(b => b.EnvironmentId == environment.Id, ct);
+                row = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstAsync(b => b.EnvironmentId == environment.Id && b.SolutionId == solutionId, ct);
             }
         }
         var held = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, JsonElement>>>(row.ItemsJson) ?? [];
@@ -1238,9 +1293,20 @@ public sealed partial class EnvironmentMigrator(
         {
             held[kind] = current[kind].ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal);
         }
-        // A baseline from before renames were told apart learns its rows' ids from what is here now.
+        // ADR 0045: only what this solution owns here; what another took over is no longer its.
         var ids = IdsOf(row);
-        if (added.Count > 0 || _kinds.Any(k => k.SupportsRename && held.GetValueOrDefault(k.Kind)?.Count > 0 && !ids.ContainsKey(k.Kind)))
+        var owners = await OwnersAsync(environment, ct);
+        var taken = 0;
+        if (owners.Rows.Count > 0)
+        {
+            var owns = Owns(environment, owners, orMain: false);
+            foreach (var (kind, items) in held)
+            {
+                taken += items.Keys.Where(key => !owns(kind, key, ids.GetValueOrDefault(kind)?.GetValueOrDefault(key))).ToList().Count(items.Remove);
+            }
+        }
+        // A baseline from before renames were told apart learns its rows' ids from what is here now.
+        if (added.Count > 0 || taken > 0 || _kinds.Any(k => k.SupportsRename && held.GetValueOrDefault(k.Kind)?.Count > 0 && !ids.ContainsKey(k.Kind)))
         {
             Store(row, held, current);
             await db.SaveChangesAsync(ct);
@@ -1251,10 +1317,15 @@ public sealed partial class EnvironmentMigrator(
 
     private async Task<List<EnvironmentPolicy>> PoliciesAsync(TenantEnvironment environment, CancellationToken ct)
     {
+        var owners = await OwnersAsync(environment, ct);
         using var rls = environment.Scope();
-        return await db.EnvironmentPolicies.IgnoreTenantFilter().AsNoTracking()
+        var policies = await db.EnvironmentPolicies.IgnoreTenantFilter().AsNoTracking()
             .Where(p => p.EnvironmentId == environment.Id)
             .ToListAsync(ct);
+        // ADR 0045: another solution's item is not this one's to deploy here; first, as an item's own policy wins.
+        var mine = SolutionIdOf(environment);
+        return [.. owners.Others(mine)
+            .Select(r => new EnvironmentPolicy { Kind = r.Kind, ItemKey = r.Key, Mode = EnvironmentOwnership.Local }), .. policies];
     }
 
     public static EnvironmentOwnership Ownership(IEnumerable<EnvironmentPolicy> policies, string kind, string key) =>

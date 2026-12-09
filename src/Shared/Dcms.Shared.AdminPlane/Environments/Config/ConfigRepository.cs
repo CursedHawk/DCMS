@@ -50,6 +50,21 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         return repo.FullName;
     }
 
+    /// <summary>
+    /// A new, empty repository for a solution (ADR 0045), <c>{org}/{name}</c>, its pushes checked as
+    /// the configuration repository's; null when the org already has a repository of that name.
+    /// </summary>
+    public async Task<ForgejoClient.RepoInfo?> CreateSolutionRepoAsync(Tenant tenant, string name, CancellationToken ct)
+    {
+        if (!Enabled) throw new InvalidOperationException("Git is not configured here (no Forgejo token).");
+        var org = sites.OrgFor(tenant.Identifier);
+        await forgejo.EnsureOrgAsync(org, ct);
+        if (await forgejo.GetRepoAsync(org, name, ct) is not null) return null;
+        var repo = await forgejo.CreateRepoAsync(org, name, TenantEnvironment.Production, ct, autoInit: false);
+        try { await sites.EnsureWebhookAsync(repo.FullName, ct); } catch (HttpRequestException) { }
+        return repo;
+    }
+
     /// <summary>Lets only the bot push <paramref name="branch"/> of the configuration repository.</summary>
     public Task ProtectAsync(string fullName, string branch, CancellationToken ct)
     {

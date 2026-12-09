@@ -92,4 +92,27 @@ pointed commit into the target's live branch, so history moves with the code.
   `configuration` becomes solution `main`, which owns every item it holds.
 - Existing bare slugs stay as they are; only new items in a prefixed solution are prefixed.
 
+## As built
+
+**S1 (model).** The workspace's `main` solution has no row: its id is the tenant's, its repository
+is the configuration repository, and its branch, head and pipeline stay on `tenancy.environments`.
+So no conversion job and no feature flag were needed: a workspace without solutions works exactly
+as before. Any other solution has a `solutions` row, a `solution_environments` row per environment
+it is installed in, and `solution_components` for what it owns there; an item without a component
+is main's.
+
+The deployment engine takes a solution's *view* of an environment (`TenantEnvironment.ForSolution`)
+wherever it takes an environment. A view reads and writes the solution's repository, branch, head,
+baseline and log (`SolutionId` on baselines and log rows), and exports only the items it owns.
+- A solution's deployment may take over an item main holds in the target (it is reviewed against
+  main's value). Changes to items another solution owns there are skipped, as `Local`.
+- Items made while a solution is *preferred* are claimed by it when changes are next read. Changing
+  the preferred solution first settles what was made before: it goes to the old preferred solution
+  or is pinned to main (a component row naming the tenant).
+- Moving an item is a commit in both repositories, of its last committed value.
+- Installing a solution starts its branch there from the manifest alone (`.dcms/solution.json`,
+  carried by every commit). A new environment copies every solution its source holds.
+- Pushes to a solution's repository are checked, without the reference check, until S3 declares
+  cross-solution requirements. Pushes are never auto-deployed until S2's per-solution pipelines.
+
 The implementation plan, phases S0–S6, is tracked on the kanban epic.

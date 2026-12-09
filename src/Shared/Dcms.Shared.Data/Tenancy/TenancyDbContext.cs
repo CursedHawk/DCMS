@@ -37,6 +37,10 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
     public DbSet<EnvironmentMigration> EnvironmentMigrations => Set<EnvironmentMigration>();
     public DbSet<EnvironmentBaseline> EnvironmentBaselines => Set<EnvironmentBaseline>();
     public DbSet<EnvironmentPolicy> EnvironmentPolicies => Set<EnvironmentPolicy>();
+    public DbSet<Publisher> Publishers => Set<Publisher>();
+    public DbSet<Solution> Solutions => Set<Solution>();
+    public DbSet<SolutionEnvironment> SolutionEnvironments => Set<SolutionEnvironment>();
+    public DbSet<SolutionComponent> SolutionComponents => Set<SolutionComponent>();
     public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
     public DbSet<ConfigBinding> ConfigBindings => Set<ConfigBinding>();
     public DbSet<EnvironmentLink> EnvironmentLinks => Set<EnvironmentLink>();
@@ -201,6 +205,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Property(m => m.ResolutionsJson).HasColumnType("jsonb");
             e.HasIndex(m => new { m.TenantId, m.EnvironmentId, m.Order }).IsUnique();
             e.HasIndex(m => new { m.TenantId, m.MigrationId });
+            e.HasIndex(m => new { m.TenantId, m.EnvironmentId, m.SolutionId });
             e.HasQueryFilter(QueryFilters.Tenant, m => m.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, m => CurrentEnvironmentId == null || m.EnvironmentId == CurrentEnvironmentId);
         });
@@ -231,7 +236,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Property(b => b.ItemsJson).HasColumnType("jsonb");
             e.Property(b => b.IdsJson).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
             e.Property(b => b.CommitSha).HasMaxLength(64);
-            e.HasIndex(b => new { b.TenantId, b.EnvironmentId }).IsUnique();
+            e.HasIndex(b => new { b.TenantId, b.EnvironmentId, b.SolutionId }).IsUnique().AreNullsDistinct(false);
             e.HasQueryFilter(QueryFilters.Tenant, b => b.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, b => CurrentEnvironmentId == null || b.EnvironmentId == CurrentEnvironmentId);
         });
@@ -262,6 +267,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Ignore(x => x.IsProduction);
             e.Ignore(x => x.IsReady);
             e.Ignore(x => x.BranchName);
+            e.Ignore(x => x.Solution);
             e.Property(x => x.SetupJson).HasColumnType("jsonb");
             e.Property(x => x.Branch).HasMaxLength(200);
             e.Property(x => x.CodeBranch).HasMaxLength(200);
@@ -270,6 +276,58 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.HasIndex(x => new { x.TenantId, x.Branch }).IsUnique().HasFilter("\"Branch\" IS NOT NULL");
             e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
+        });
+
+        // ADR 0045: solutions, their publishers, where each environment holds them, and what they own.
+        builder.Entity<Publisher>(e =>
+        {
+            e.ToTable("publishers");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.UniqueName).HasMaxLength(64).IsRequired();
+            e.Property(p => p.DisplayName).HasMaxLength(200);
+            e.Property(p => p.Prefix).HasMaxLength(16);
+            e.HasIndex(p => new { p.TenantId, p.UniqueName }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, p => p.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<Solution>(e =>
+        {
+            e.ToTable("solutions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.UniqueName).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DisplayName).HasMaxLength(200);
+            e.Property(x => x.Description).HasMaxLength(2000);
+            e.Property(x => x.RepoFullName).HasMaxLength(256);
+            e.Ignore(x => x.IsMain);
+            e.HasIndex(x => new { x.TenantId, x.UniqueName }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<SolutionEnvironment>(e =>
+        {
+            e.ToTable("solution_environments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Branch).HasMaxLength(200);
+            e.Property(x => x.HeadCommit).HasMaxLength(64);
+            e.Property(x => x.ForkCommit).HasMaxLength(64);
+            e.Property(x => x.Version).HasMaxLength(32);
+            e.Property(x => x.PromotesFrom).HasDefaultValueSql("'{}'::uuid[]");
+            e.HasIndex(x => new { x.TenantId, x.EnvironmentId, x.SolutionId }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.SolutionId, x.Branch }).IsUnique().HasFilter("\"Branch\" IS NOT NULL");
+            e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId)
+                .HasQueryFilter(QueryFilters.Environment, x => CurrentEnvironmentId == null || x.EnvironmentId == CurrentEnvironmentId);
+        });
+
+        builder.Entity<SolutionComponent>(e =>
+        {
+            e.ToTable("solution_components");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Key).HasMaxLength(256).IsRequired();
+            e.HasIndex(x => new { x.TenantId, x.EnvironmentId, x.Kind, x.Key }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.EnvironmentId, x.SolutionId });
+            e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId)
+                .HasQueryFilter(QueryFilters.Environment, x => CurrentEnvironmentId == null || x.EnvironmentId == CurrentEnvironmentId);
         });
 
         builder.Entity<EnvironmentPolicy>(e =>

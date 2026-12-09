@@ -794,7 +794,10 @@ public static class SiteEndpoints
                 using (RlsScope.Platform())
                 {
                     configTenant = await tenancy.Tenants.IgnoreQueryFilters().AsNoTracking()
-                        .Where(t => t.ConfigRepoFullName == repoFull).Select(t => t.Id).FirstOrDefaultAsync(ct);
+                        .Where(t => t.ConfigRepoFullName == repoFull).Select(t => t.Id).FirstOrDefaultAsync(ct)
+                        // A solution's repository (ADR 0045) is checked the same way.
+                        ?? (await tenancy.Solutions.IgnoreQueryFilters().AsNoTracking()
+                            .Where(s => s.RepoFullName == repoFull).Select(s => (Guid?)s.TenantId).FirstOrDefaultAsync(ct))?.ToString();
                 }
                 if (configTenant is not null)
                 {

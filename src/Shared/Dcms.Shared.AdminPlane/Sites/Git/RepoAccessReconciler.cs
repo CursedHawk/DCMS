@@ -50,12 +50,17 @@ public sealed class RepoAccessReconciler(
             }
             Dcms.Shared.Data.Tenancy.Tenant? workspace;
             List<Dcms.Shared.Data.Tenancy.TenantEnvironment> environments;
+            List<string> configRepos;
             using (RlsScope.Tenant(tenantId))
             {
                 workspace = await tenancy.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId.ToString(), ct);
                 environments = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
+                // Solutions' repositories (ADR 0045) are reached as the configuration repository is.
+                configRepos = await tenancy.Solutions.IgnoreTenantFilter().AsNoTracking()
+                    .Where(s => s.TenantId == tenantId && s.RepoFullName != null).Select(s => s.RepoFullName!).ToListAsync(ct);
             }
-            if (repos.Count == 0 && workspace?.ConfigRepoFullName is null) return;
+            if (workspace?.ConfigRepoFullName is { } main) configRepos.Insert(0, main);
+            if (repos.Count == 0 && configRepos.Count == 0) return;
 
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return; // not provisioned yet; reconcile later
@@ -74,7 +79,7 @@ public sealed class RepoAccessReconciler(
             }
             // Each repository on its own: one Forgejo failure must not leave access the user was just
             // denied on every repository after it. The configuration repository first.
-            if (workspace?.ConfigRepoFullName is { } config)
+            foreach (var config in configRepos)
             {
                 await Each(config, () => ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct));
             }
