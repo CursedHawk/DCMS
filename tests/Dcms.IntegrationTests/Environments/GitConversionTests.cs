@@ -15,6 +15,8 @@ using Dcms.Shared.Data.Tenancy;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Dcms.AdminApi.Tenancy;
 
 namespace Dcms.IntegrationTests.Environments;
 
@@ -812,5 +814,65 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
 
         (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", owner, dev, new { patterns = "" }), ct)).IsSuccessStatusCode.Should().BeTrue();
         (await Uncommitted()).Should().NotContain(c => c.StartsWith("content/"), "out of git again, and nothing removed");
+    }
+
+    [DockerFact]
+    public async Task Sites_from_before_readable_keys_get_one_in_every_environment_without_a_change()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "sitekeys-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        var created = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", owner, slug, new { name = "Hr Portal!", renderMode = "ReactApp" }), ct), ct);
+        var siteId = created.GetProperty("id").GetGuid();
+        await using var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString);
+        await conn.OpenAsync(ct);
+        async Task<List<string?>> Keys()
+        {
+            await using var q = conn.CreateCommand();
+            q.CommandText = """SELECT "EnvironmentKey" FROM sites.sites WHERE "TenantId" = @t ORDER BY "EnvironmentId" """;
+            q.Parameters.AddWithValue("t", tenantId);
+            var keys = new List<string?>();
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) keys.Add(r.IsDBNull(0) ? null : r.GetString(0));
+            return keys;
+        }
+        (await Keys()).Single().Should().StartWith("hr-portal-", "a new site gets a readable key");
+
+        // As a site from before keys: none, so its id is its key; copied into development under it.
+        await using (var old = conn.CreateCommand())
+        {
+            old.CommandText = """UPDATE sites.sites SET "EnvironmentKey" = NULL WHERE "Id" = @id""";
+            old.Parameters.AddWithValue("id", siteId);
+            await old.ExecuteNonQueryAsync(ct);
+        }
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development", empty = true }), ct), ct))
+            .GetProperty("id").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(
+                await EnvironmentTarget.LoadAsync(host.Services, tenantId, devId), await EnvironmentTarget.LoadAsync(host.Services, tenantId, tenantId), ct);
+        }
+        (await Keys()).Should().BeEquivalentTo([null, siteId.ToString()]);
+        async Task<List<string>> SiteChanges(string env) => [.. (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", owner, env), ct), ct))
+            .EnumerateArray().Select(c => $"{c.GetProperty("kind").GetString()}/{c.GetProperty("key").GetString()}").Where(c => c.StartsWith("sites/"))];
+        (await SiteChanges(slug)).Should().BeEmpty();
+        (await SiteChanges($"{slug}/development")).Should().BeEmpty();
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var sp = scope.ServiceProvider;
+            await SiteKeyBackfill.ApplyAsync(sp.GetRequiredService<TenancyDbContext>(), sp.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>(),
+                sp.GetRequiredService<Dcms.Shared.Data.Cms.CmsDbContext>(), NullLogger.Instance, ct);
+            await SiteKeyBackfill.ApplyAsync(sp.GetRequiredService<TenancyDbContext>(), sp.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>(),
+                sp.GetRequiredService<Dcms.Shared.Data.Cms.CmsDbContext>(), NullLogger.Instance, ct);
+        }
+        (await Keys()).Should().BeEquivalentTo(["hr-portal", "hr-portal"], "the same readable key in every environment, once");
+        (await SiteChanges(slug)).Should().BeEmpty("the baselines moved with it");
+        (await SiteChanges($"{slug}/development")).Should().BeEmpty();
     }
 }

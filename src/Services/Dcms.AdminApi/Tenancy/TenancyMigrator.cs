@@ -154,6 +154,12 @@ public static class DcmsMigrationRunner
             scoped.GetRequiredService<FunctionsDbContext>(),
             logger,
             ct);
+        await SiteKeyBackfill.ApplyAsync(
+            scoped.GetRequiredService<TenancyDbContext>(),
+            scoped.GetRequiredService<SitesDbContext>(),
+            scoped.GetRequiredService<CmsDbContext>(),
+            logger,
+            ct);
         await OwnerPermissionBackfill.ApplyAsync(
             scoped.GetRequiredService<TenancyDbContext>(),
             scoped.GetRequiredService<CmsDbContext>(),

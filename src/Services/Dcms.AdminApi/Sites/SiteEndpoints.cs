@@ -73,11 +73,14 @@ public static class SiteEndpoints
             {
                 return Results.Conflict(new { error = TenantFeatures.Refusal($"A {mode} site") });
             }
+            var newId = Guid.NewGuid();
             var site = new Site
             {
-                Id = Guid.NewGuid(),
+                Id = newId,
                 TenantId = tenant.TenantId!.Value,
                 Name = body.Name,
+                // Readable in the configuration repository, the same in every environment it reaches.
+                EnvironmentKey = SiteKeys.ForNew(body.Name, newId),
                 RenderMode = mode,
                 // Git-backed modes seed their own starter file map on first open in
                 // the editor (the builder / IDE knows what a new site should contain),
