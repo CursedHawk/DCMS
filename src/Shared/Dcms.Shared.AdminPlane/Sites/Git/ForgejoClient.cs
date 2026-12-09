@@ -64,6 +64,24 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     }
 
     /// <summary>The repo, or null when it does not exist.</summary>
+    /// <summary>
+    /// The repository <paramref name="repo"/> was renamed to, if it was: Forgejo answers the old name
+    /// with a redirect, which the client follows without its token (and so to a 404). Asked here
+    /// without following, the token kept, and only within the same owner.
+    /// </summary>
+    public async Task<RepoInfo?> RenamedToAsync(string owner, string repo, CancellationToken ct)
+    {
+        using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+        using var once = new HttpClient(handler) { BaseAddress = http.BaseAddress };
+        once.DefaultRequestHeaders.Authorization = http.DefaultRequestHeaders.Authorization;
+        using var res = await once.GetAsync($"/api/v1/repos/{owner}/{repo}", ct);
+        if ((int)res.StatusCode is < 300 or >= 400 || res.Headers.Location is not { } location) return null;
+        var path = (location.IsAbsoluteUri ? location.AbsolutePath : location.OriginalString.Split('?')[0]).TrimEnd('/');
+        var prefix = $"/api/v1/repos/{owner}/";
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || path[prefix.Length..].Contains('/')) return null;
+        return await GetRepoAsync(owner, Uri.UnescapeDataString(path[prefix.Length..]), ct);
+    }
+
     public async Task<RepoInfo?> GetRepoAsync(string owner, string repo, CancellationToken ct)
     {
         using var res = await http.GetAsync($"/api/v1/repos/{owner}/{repo}", ct);

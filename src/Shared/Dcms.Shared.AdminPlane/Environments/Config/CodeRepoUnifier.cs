@@ -191,6 +191,12 @@ public sealed partial class CodeRepoUnifier(
     private async Task<string> RenameAsync(string canonical, Group group, CancellationToken ct)
     {
         var (org, name) = (canonical[..canonical.IndexOf('/')], canonical[(canonical.IndexOf('/') + 1)..]);
+        // Renamed already by a run that stopped before the rows followed: Forgejo redirects the old
+        // name to the new one. Taken from there, or the rename would go round it again.
+        if (await forgejo.GetRepoAsync(org, name, ct) is null && await forgejo.RenamedToAsync(org, name, ct) is { } current)
+        {
+            (canonical, name) = (current.FullName, current.Name);
+        }
         var wanted = NotAllowed().Replace(group.Name.ToLowerInvariant(), "-").Trim('-', '.');
         if (wanted.Length == 0 || Guid.TryParse(wanted, out _)) return canonical;
         foreach (var candidate in new[] { wanted, wanted + (group.IsSite ? "-site" : "-fn") })

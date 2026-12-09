@@ -383,6 +383,15 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         rows.Select(x => x.GitRepoFullName).Distinct().Should().HaveCount(2, "each environment has its own repository so far");
         var devRepo = rows.Single(x => x.EnvironmentId == devId).GitRepoFullName!;
 
+        // As a run that renamed production's repository and stopped before the rows followed would
+        // leave it: renamed in Forgejo, the old name in the rows.
+        var prodRepo = rows.Single(x => x.EnvironmentId == tenantId).GitRepoFullName!;
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>()
+                .RenameRepoAsync(prodRepo[..prodRepo.IndexOf('/')], prodRepo[(prodRepo.IndexOf('/') + 1)..], "marketing", ct);
+        }
+
         // A site left behind by an environment deleted before deletion swept its rows: its own
         // repository, its environment gone. Swept by the unify, not unified.
         var orphanId = Guid.NewGuid();
