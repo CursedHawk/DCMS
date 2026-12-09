@@ -604,6 +604,12 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await Access($"own{suffix}")).Should().Be("write", "the owner holds environments:commit");
         (await Access($"dep{suffix}")).Should().Be("read", "deploying reads, never pushes");
         (await Access($"edi{suffix}")).Should().BeNull("content alone sees no configuration");
+        // The workspace's organization is listed to whoever may reach one of its repositories, and only them.
+        var team = (await _forgejo!.GetJsonAsync($"/api/v1/orgs/tenant-{slug}/teams")).EnumerateArray()
+            .Single(t => t.GetProperty("name").GetString() == Dcms.AdminApi.Sites.Git.RepoAccessReconciler.MembersTeam).GetProperty("id").GetInt64();
+        (await _forgejo.GetJsonAsync($"/api/v1/teams/{team}/members")).EnumerateArray().Select(m => m.GetProperty("login").GetString())
+            .Should().BeEquivalentTo([$"own{suffix}", $"dep{suffix}"]);
+        (await _forgejo.GetJsonAsync($"/api/v1/teams/{team}/repos")).EnumerateArray().Should().BeEmpty("the team only lists the workspace");
         var protections = (await _forgejo!.GetJsonAsync($"/api/v1/repos/{repo}/branch_protections"))
             .EnumerateArray().Select(p => p.GetProperty("rule_name").GetString()).ToList();
         protections.Should().Contain(["production", "development"], "an environment's branch takes pushes from the platform only");

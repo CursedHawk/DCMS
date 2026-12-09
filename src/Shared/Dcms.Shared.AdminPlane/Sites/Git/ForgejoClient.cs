@@ -493,6 +493,28 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         return list?.Select(u => u.Login).ToList() ?? [];
     }
 
+    /// <summary>
+    /// Puts a user in, or takes them out of, the organization's team of that name, made (with no
+    /// repository of its own) when missing. Forgejo lists an organization only to its team members;
+    /// what the user may do there stays with their repository grants.
+    /// </summary>
+    public async Task SetTeamMemberAsync(string org, string team, string username, bool member, CancellationToken ct)
+    {
+        var id = (await AllPagesAsync<TeamInfo>($"/api/v1/orgs/{org}/teams", ct)).FirstOrDefault(t => t.Name == team)?.Id;
+        if (id is null)
+        {
+            if (!member) return;
+            using var created = await http.PostAsJsonAsync($"/api/v1/orgs/{org}/teams",
+                new CreateTeamOption(team, "Everyone the workspace's repositories are open to.", "read", false, ["repo.code"]), Json, ct);
+            if (!created.IsSuccessStatusCode) await ThrowFor(created, ct);
+            id = (await created.Content.ReadFromJsonAsync<TeamInfo>(Json, ct))!.Id;
+        }
+        var path = $"/api/v1/teams/{id}/members/{Uri.EscapeDataString(username)}";
+        using var res = member ? await http.PutAsync(path, null, ct) : await http.DeleteAsync(path, ct);
+        if (res.StatusCode is not (HttpStatusCode.NoContent or HttpStatusCode.OK) && !(res.StatusCode == HttpStatusCode.NotFound && !member))
+            await ThrowFor(res, ct);
+    }
+
     // ---------- clone URLs (for the IDE clone panel) ----------
 
     public string HttpCloneUrl(string owner, string repo) =>
@@ -567,6 +589,8 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
 
     private sealed record UserSearchResult(List<UserInfo>? Data, bool Ok);
     private sealed record UserInfo(long Id, string Login, string? Email);
+    private sealed record TeamInfo(long Id, string Name);
+    private sealed record CreateTeamOption(string Name, string Description, string Permission, bool IncludesAllRepositories, string[] Units);
     private sealed record AddCollaboratorOption(
         [property: JsonPropertyName("permission")] string Permission);
 }

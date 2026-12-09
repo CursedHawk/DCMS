@@ -1737,6 +1737,9 @@
       "environmentGitConvert": {
         "title": "Přesun konfigurace do gitu"
       },
+      "gitAccessSweep": {
+        "title": "Srovnání přístupu ke gitu"
+      },
       "environmentGitReconcile": {
         "title": "Kontrola větví konfigurace"
       },

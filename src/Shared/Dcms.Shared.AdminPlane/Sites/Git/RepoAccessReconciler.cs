@@ -29,6 +29,9 @@ public sealed class RepoAccessReconciler(
     IAuditRecorder audit,
     ILogger<RepoAccessReconciler> logger)
 {
+    /// <summary>The organization team that lists a workspace to its people; it opens no repository itself.</summary>
+    public const string MembersTeam = "Members";
+
     /// <summary>Reconcile the user's access to every site and plugin repository in the tenant.</summary>
     public async Task ReconcileUserAsync(
         Guid tenantId, Guid userId, string email, CancellationToken ct, bool isSuperAdmin = false)
@@ -58,16 +61,33 @@ public sealed class RepoAccessReconciler(
             if (username is null) return; // not provisioned yet; reconcile later
 
             var held = new Dictionary<Guid, IReadOnlySet<string>>();
+            // Per organization: whether the user may reach any of its repositories, and whether that is
+            // known (a repository that failed might have been the one).
+            var orgs = new Dictionary<string, (bool Any, bool Failed)>();
+            async Task Each(string repo, Func<Task<string?>> apply)
+            {
+                var org = SplitRepo(repo).Org;
+                var (any, failed) = orgs.GetValueOrDefault(org);
+                string? access = null;
+                var ok = await EachAsync(tenantId, userId, repo, async () => access = await apply());
+                orgs[org] = (any || access is not null, failed || !ok);
+            }
             // Each repository on its own: one Forgejo failure must not leave access the user was just
             // denied on every repository after it. The configuration repository first.
             if (workspace?.ConfigRepoFullName is { } config)
             {
-                await EachAsync(tenantId, userId, config,
-                    () => ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct));
+                await Each(config, () => ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct));
             }
             foreach (var repo in repos)
             {
-                await EachAsync(tenantId, userId, repo, () => ApplyRepoAsync(tenantId, userId, repo, username, isSuperAdmin, held, ct));
+                await Each(repo, () => ApplyRepoAsync(tenantId, userId, repo, username, isSuperAdmin, held, ct));
+            }
+            // The organization is listed to whoever may reach one of its repositories. Kept on a failure:
+            // the next reconcile decides.
+            foreach (var (org, (any, failed)) in orgs)
+            {
+                if (any || !failed)
+                    await EachAsync(tenantId, userId, org, () => forgejo.SetTeamMemberAsync(org, MembersTeam, username, any, ct));
             }
         }
         catch (Exception ex)
@@ -127,7 +147,7 @@ public sealed class RepoAccessReconciler(
     /// an environment builds or publishes from in a shared repository takes pushes from the platform
     /// only: write there moves nothing live. A plugin repository's release is locked before anyone gets write.
     /// </summary>
-    private async Task ApplyRepoAsync(Guid tenantId, Guid userId, string repoFullName, string username, bool isSuperAdmin,
+    private async Task<string?> ApplyRepoAsync(Guid tenantId, Guid userId, string repoFullName, string username, bool isSuperAdmin,
         Dictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct)
     {
         List<(Guid Id, Guid EnvironmentId, string Release)> siteRows;
@@ -184,6 +204,7 @@ public sealed class RepoAccessReconciler(
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
         else
             await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
+        return desired;
     }
 
     /// <summary>
@@ -193,7 +214,7 @@ public sealed class RepoAccessReconciler(
     /// platform only, locked before the grant: a pushed branch reaches an environment only through
     /// a deployment, by someone who may deploy there.
     /// </summary>
-    private async Task ApplyConfigRepoAsync(Guid tenantId, Guid userId, string repoFullName,
+    private async Task<string?> ApplyConfigRepoAsync(Guid tenantId, Guid userId, string repoFullName,
         List<Dcms.Shared.Data.Tenancy.TenantEnvironment> environments, string username, bool isSuperAdmin,
         Dictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct)
     {
@@ -224,13 +245,15 @@ public sealed class RepoAccessReconciler(
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
         else
             await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
+        return desired;
     }
 
-    private async Task EachAsync(Guid tenantId, Guid userId, string repo, Func<Task> apply)
+    private async Task<bool> EachAsync(Guid tenantId, Guid userId, string repo, Func<Task> apply)
     {
         try
         {
             await apply();
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -241,6 +264,7 @@ public sealed class RepoAccessReconciler(
                 .For("repository", repo)
                 .As(AuditCategory.Security, AuditSeverity.Warning)
                 .Failed(ex.Message);
+            return false;
         }
     }
 

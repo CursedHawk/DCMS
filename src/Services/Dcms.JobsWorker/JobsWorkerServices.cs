@@ -98,6 +98,7 @@ public static class JobsWorkerServices
         services.AddScoped<Dcms.Shared.Data.Audit.AuditRetention>();
         services.AddRecurringJob<AuditMaintenanceWorker>("audit.maintenance", TimeSpan.FromHours(1), "jobs.kinds.auditMaintenance.title");
         services.AddRecurringJob<ConfigPointerReconciler>(ConfigPointerReconciler.Kind, TimeSpan.FromMinutes(15), "jobs.kinds.environmentGitReconcile.title");
+        services.AddRecurringJob<GitAccessSweep>(GitAccessSweep.Kind, TimeSpan.FromHours(1), "jobs.kinds.gitAccessSweep.title");
         // analytics.events has no other retention: the daily rollups hold the aggregate.
         services.AddRecurringJob<AnalyticsRetentionWorker>("analytics.retention", TimeSpan.FromHours(6), "jobs.kinds.analyticsRetention.title");
         services.AddRecurringJob<NotificationRetentionWorker>("notifications.retention",

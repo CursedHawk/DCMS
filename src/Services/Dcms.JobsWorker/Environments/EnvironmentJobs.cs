@@ -1,5 +1,6 @@
 using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Audit;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Jobs;
 using Microsoft.EntityFrameworkCore;
@@ -178,7 +179,8 @@ public sealed class EnvironmentGitConvertJob(
             List<(Guid UserId, string Email)> members;
             using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
             {
-                members = (await db.Memberships.AsNoTracking().Where(m => m.TenantId == tenantId)
+                // A job has no tenant of its own: the filter would leave nobody (RLS still scopes it).
+                members = (await db.Memberships.IgnoreTenantFilter().AsNoTracking().Where(m => m.TenantId == tenantId)
                     .Select(m => new { m.UserId, m.Email }).ToListAsync(context.Cancellation)).Select(m => (m.UserId, m.Email)).ToList();
             }
             foreach (var (userId, email) in members)

@@ -1704,6 +1704,9 @@
       "environmentGitConvert": {
         "title": "Move configuration into git"
       },
+      "gitAccessSweep": {
+        "title": "Put git access in step"
+      },
       "environmentGitReconcile": {
         "title": "Check configuration branches"
       },
