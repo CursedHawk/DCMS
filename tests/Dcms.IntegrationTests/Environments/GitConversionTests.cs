@@ -119,6 +119,10 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         await Engine(m => m.ApplyAsync(staging, dev, alpha, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
         await Role($"{slug}/development", "Beta");
         await Cut($"{slug}/development", "Beta");
+        // Gamma is staging's own: staging's configuration now differs from development's in more than
+        // what development has pending, as code pointers always do.
+        await Role($"{slug}/staging", "Gamma");
+        await Cut($"{slug}/staging", "Gamma");
 
         var plan = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/git/convert", owner, slug), ct), ct);
         plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
@@ -163,13 +167,24 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
 
         (await Pending("development", "staging")).Should().Equal("roles/Beta");
-        (await Pending("staging", "production")).Should().Equal("roles/Alpha");
+        (await Pending("staging", "production")).Should().BeEquivalentTo(["roles/Alpha", "roles/Gamma"]);
+        // And as the engine offers it, commit by commit: nothing but those, each once -- not a detour
+        // through development's state on the way.
+        async Task<string[]> Offered(Guid targetId, Guid sourceId)
+        {
+            using var scope = host.Services.CreateScope();
+            var pending = await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().PendingAsync(
+                await EnvironmentTarget.LoadAsync(host.Services, tenantId, targetId), await EnvironmentTarget.LoadAsync(host.Services, tenantId, sourceId), ct);
+            return [.. pending.SelectMany(p => p.Changes).Select(c => c.Change.Id)];
+        }
+        (await Offered(staging.Id, dev.Id)).Should().Equal("roles/Beta");
+        (await Offered(tenantId, staging.Id)).Should().BeEquivalentTo(["roles/Alpha", "roles/Gamma"]);
         foreach (var e in envs)
         {
             (await git.ResolveAsync(e.Name, ct)).Should().Be(e.HeadCommit);
             var roles = (await At(e.HeadCommit!))["roles"].Keys;
             if (e.Name == "development") roles.Should().Contain(["Alpha", "Beta"]);
-            if (e.Name == "staging") roles.Should().Contain("Alpha").And.NotContain("Beta");
+            if (e.Name == "staging") roles.Should().Contain(["Alpha", "Gamma"]).And.NotContain("Beta");
             if (e.IsProduction) roles.Should().NotContain(["Alpha", "Beta"]);
         }
 

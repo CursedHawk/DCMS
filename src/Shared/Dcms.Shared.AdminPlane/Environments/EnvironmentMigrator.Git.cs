@@ -91,6 +91,9 @@ public sealed partial class EnvironmentMigrator
                 _ => await Commit(mine, lines, $"{x.Name}: the lines it deploys from, joined"),
             };
             // Where x is a target: a fork point for each source, from which that source's branch goes on.
+            // Each joins x's tip as another parent, never x's own line: a fork holds the source's values
+            // (its code commits, among others), and x's own targets read x's line, which must hold x's.
+            var forkCommits = new List<string>();
             foreach (var source in Sources(input.Environments, x))
             {
                 var fork = Copy(input.Baselines[source.Id]);
@@ -98,10 +101,12 @@ public sealed partial class EnvironmentMigrator
                 {
                     foreach (var change in Enumerable.Reverse(Changes(migration))) Set(fork, change.Inverse(), change.Before);
                 }
-                head = await Commit(fork, head is null ? [] : [head], $"{source.Name} as {x.Name} last took it");
-                forks[(source.Id, x.Id)] = (head, fork);
+                var forkCommit = await Commit(fork, head is null ? [] : [head], $"{source.Name} as {x.Name} last took it");
+                forks[(source.Id, x.Id)] = (forkCommit, fork);
+                forkCommits.Add(forkCommit);
             }
-            tips[x.Id] = await Commit(mine, head is null ? [] : [head], $"{x.Name} as it was deployed when its configuration moved to git");
+            List<string> parents = [.. head is null ? [] : new[] { head }, .. forkCommits];
+            tips[x.Id] = await Commit(mine, parents, $"{x.Name} as it was deployed when its configuration moved to git");
         }
 
         foreach (var x in input.Environments)
@@ -293,10 +298,12 @@ public sealed partial class EnvironmentMigrator
         await using var git = repository.Open(fullName);
         var tip = await git.ResolveAsync("refs/heads/" + branch, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
         var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
-        // Each first-parent commit is a step the deployment applies: each is checked here, again. The
-        // dcms/validate status says the same to people, but anyone who may push can also set it.
+        // Every commit the deployment could apply is checked here, again: all of base..tip, not one
+        // parent line, since pending follows whichever parent of a merge leads back to the base
+        // (MainLine). The dcms/validate status says the same to people, but anyone who may push can
+        // also set it.
         var tree = new ConfigTree(_kinds);
-        foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct, firstParent: true))
+        foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct))
         {
             if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct)) is [var first, ..])
             {
