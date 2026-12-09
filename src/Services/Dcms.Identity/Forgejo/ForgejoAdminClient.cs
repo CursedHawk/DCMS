@@ -58,12 +58,15 @@ public sealed class ForgejoAdminClient(HttpClient http, ILogger<ForgejoAdminClie
         if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
     }
 
-    /// <summary>Make the account a git-server administrator, who sees every repository, or not.</summary>
-    public async Task SetAdminAsync(string username, bool admin, CancellationToken ct)
+    /// <summary>
+    /// Whether the account administers the git server (sees every repository) and whether it may sign
+    /// in at all (password, SSH key and token alike); null leaves either as it is.
+    /// </summary>
+    public async Task SetAccessAsync(string username, bool? admin, bool? prohibitLogin, CancellationToken ct)
     {
         using var res = await http.PatchAsJsonAsync(
             $"/api/v1/admin/users/{Uri.EscapeDataString(username)}",
-            new EditUserOption(SourceId: 0, LoginName: username, Email: null, Password: null, Admin: admin), Json, ct);
+            new EditUserOption(SourceId: 0, LoginName: username, Email: null, Password: null, Admin: admin, ProhibitLogin: prohibitLogin), Json, ct);
         if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
     }
 
@@ -150,10 +153,10 @@ public sealed class ForgejoAdminClient(HttpClient http, ILogger<ForgejoAdminClie
     private sealed record EditUserOption(
         [property: JsonPropertyName("source_id")] long SourceId,
         [property: JsonPropertyName("login_name")] string LoginName,
-        string? Email, string? Password, bool? Admin = null);
+        string? Email, string? Password, bool? Admin = null, bool? ProhibitLogin = null);
 
     /// <summary>A Forgejo account as the admin listing gives it.</summary>
-    public sealed record ForgejoAccount(long Id, string Login, string? Email, bool IsAdmin);
+    public sealed record ForgejoAccount(long Id, string Login, string? Email, bool IsAdmin, bool ProhibitLogin);
 
     private sealed record CreateKeyOption(string Title, string Key, bool ReadOnly);
 

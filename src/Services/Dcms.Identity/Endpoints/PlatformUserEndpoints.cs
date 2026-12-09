@@ -155,15 +155,15 @@ public static class PlatformUserEndpoints
 
             // SEC-05: locking only stops the next sign-in unless the live tokens are killed too.
             await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
-            // A locked SuperAdmin no longer administers the git server.
-            await forgejo.DemoteNowAsync(user, ct);
+            // Nor git: no administrator rights, no sign-in by password, SSH key or token.
+            await forgejo.DemoteNowAsync(user, ct, block: true);
 
             audit.Declared?.Platform().About(id).With("email", user.Email);
             return Results.NoContent();
         }).WithAudit(AuditActions.PlatformUserLocked, category: AuditCategory.Auth);
 
         group.MapPost("/users/{id:guid}/unlock", async (
-            Guid id, UserManager<DcmsUser> users, IAuditRecorder audit) =>
+            Guid id, UserManager<DcmsUser> users, IAuditRecorder audit, Dcms.Identity.Forgejo.ForgejoUserSync forgejo, CancellationToken ct) =>
         {
             var user = await users.FindByIdAsync(id.ToString());
             if (user is null) return Results.NotFound();
@@ -173,6 +173,8 @@ public static class PlatformUserEndpoints
             // Failed attempts survive a lockout end date, so an account unlocked without this
             // re-locks itself on the next wrong password.
             await users.ResetAccessFailedCountAsync(user);
+            // Git sign-in comes back with the sync (and administration, if SuperAdmin).
+            await forgejo.DeferAsync(user, null, ct);
 
             audit.Declared?.Platform().About(id).With("email", user.Email);
             return Results.NoContent();

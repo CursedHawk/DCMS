@@ -218,7 +218,9 @@ public sealed partial class ForgejoUserSync
 
         // A platform super-administrator administers the git server too, and sees every repository;
         // nobody else does (repository access is granted per workspace and site).
-        await _admin.SetAdminAsync(user.ForgejoUsername!, await IsSuperAdminAsync(user.Id, ct), ct);
+        // and a locked account cannot use git at all.
+        var locked = user.LockoutEnd > DateTimeOffset.UtcNow;
+        await _admin.SetAccessAsync(user.ForgejoUsername!, !locked && await IsSuperAdminAsync(user.Id, ct), locked, ct);
 
         user.ForgejoSyncedAt = DateTimeOffset.UtcNow;
         if (!string.IsNullOrEmpty(password)) user.HasGitPassword = true;
@@ -238,16 +240,17 @@ public sealed partial class ForgejoUserSync
     private Task<bool> IsSuperAdminAsync(Guid userId, CancellationToken ct) => GitAdmins().AnyAsync(id => id == userId, ct);
 
     /// <summary>
-    /// Takes the git server administrator flag away now, on the request that removed the reason for
-    /// it (SuperAdmin revoked, account locked), not 15 seconds later through the outbox. A failure is
-    /// logged as an error; the queued sync and the periodic reconcile both try again.
+    /// Takes git server access away now, on the request that removed the reason for it, not 15 seconds
+    /// later through the outbox: SuperAdmin revoked → no longer an administrator; account locked → no
+    /// longer an administrator and no sign-in at all. A failure is logged as an error; the queued sync
+    /// and the periodic reconcile both try again.
     /// </summary>
-    public async Task DemoteNowAsync(DcmsUser user, CancellationToken ct)
+    public async Task DemoteNowAsync(DcmsUser user, CancellationToken ct, bool block = false)
     {
         if (!Enabled || user.ForgejoUsername is null) return;
         try
         {
-            await _admin.SetAdminAsync(user.ForgejoUsername, false, ct);
+            await _admin.SetAccessAsync(user.ForgejoUsername, false, block ? true : null, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -257,23 +260,26 @@ public sealed partial class ForgejoUserSync
 
     /// <summary>
     /// Every mirrored account's administrator flag set from the platform's SuperAdmin role (and not
-    /// locked): on start and every 15 minutes, so a demotion whose sync failed does not stay failed. Accounts that mirror no DCMS
+    /// locked), and its sign-in blocked exactly while the platform account is locked: on start and
+    /// every 15 minutes, so a demotion or block whose sync failed does not stay failed. Accounts that mirror no DCMS
     /// user (the platform's own bot above all) are never touched.
     /// </summary>
     public async Task ReconcileAdminsAsync(CancellationToken ct)
     {
         if (!Enabled) return;
+        var now = DateTimeOffset.UtcNow;
         var mirrored = await _db.Users.AsNoTracking().Where(u => u.ForgejoUsername != null)
-            .Select(u => new { u.Id, u.ForgejoUsername }).ToListAsync(ct);
+            .Select(u => new { u.Id, u.ForgejoUsername, Locked = u.LockoutEnd != null && u.LockoutEnd > now }).ToListAsync(ct);
         var supers = (await GitAdmins().ToListAsync(ct)).ToHashSet();
         var accounts = (await _admin.ListAccountsAsync(ct)).ToDictionary(a => a.Login, StringComparer.OrdinalIgnoreCase);
         foreach (var user in mirrored)
         {
             if (!accounts.TryGetValue(user.ForgejoUsername!, out var account)) continue;
-            var wanted = supers.Contains(user.Id);
-            if (account.IsAdmin == wanted) continue;
-            await _admin.SetAdminAsync(account.Login, wanted, ct);
-            _logger.LogInformation("Git server account {Login} is {State} an administrator, as its platform role says.", account.Login, wanted ? "now" : "no longer");
+            var admin = supers.Contains(user.Id);
+            if (account.IsAdmin == admin && account.ProhibitLogin == user.Locked) continue;
+            await _admin.SetAccessAsync(account.Login, admin, user.Locked, ct);
+            _logger.LogInformation("Git server account {Login}: administrator {Admin}, sign-in blocked {Blocked}, as its platform account says.",
+                account.Login, admin, user.Locked);
         }
     }
 
