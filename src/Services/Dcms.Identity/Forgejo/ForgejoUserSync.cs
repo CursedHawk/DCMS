@@ -224,14 +224,40 @@ public sealed partial class ForgejoUserSync
         if (!string.IsNullOrEmpty(password)) user.HasGitPassword = true;
     }
 
-    private Task<bool> IsSuperAdminAsync(Guid userId, CancellationToken ct) =>
-        _db.UserRoles.Where(ur => ur.UserId == userId)
-            .Join(_db.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name)
-            .AnyAsync(name => name == GlobalRoles.SuperAdmin, ct);
+    /// <summary>A SuperAdmin whose account is not locked: only they administer the git server.</summary>
+    private IQueryable<Guid> GitAdmins()
+    {
+        var now = DateTimeOffset.UtcNow;
+        return _db.UserRoles.Join(_db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+            .Where(x => x.Name == GlobalRoles.SuperAdmin)
+            .Join(_db.Users, x => x.UserId, u => u.Id, (x, u) => u)
+            .Where(u => u.LockoutEnd == null || u.LockoutEnd <= now)
+            .Select(u => u.Id);
+    }
+
+    private Task<bool> IsSuperAdminAsync(Guid userId, CancellationToken ct) => GitAdmins().AnyAsync(id => id == userId, ct);
 
     /// <summary>
-    /// Every mirrored account's administrator flag set from the platform's SuperAdmin role: on
-    /// start, for accounts made or edited before the sync set it. Accounts that mirror no DCMS
+    /// Takes the git server administrator flag away now, on the request that removed the reason for
+    /// it (SuperAdmin revoked, account locked), not 15 seconds later through the outbox. A failure is
+    /// logged as an error; the queued sync and the periodic reconcile both try again.
+    /// </summary>
+    public async Task DemoteNowAsync(DcmsUser user, CancellationToken ct)
+    {
+        if (!Enabled || user.ForgejoUsername is null) return;
+        try
+        {
+            await _admin.SetAdminAsync(user.ForgejoUsername, false, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not take git server administration away from {Login}; the sync retries.", user.ForgejoUsername);
+        }
+    }
+
+    /// <summary>
+    /// Every mirrored account's administrator flag set from the platform's SuperAdmin role (and not
+    /// locked): on start and every 15 minutes, so a demotion whose sync failed does not stay failed. Accounts that mirror no DCMS
     /// user (the platform's own bot above all) are never touched.
     /// </summary>
     public async Task ReconcileAdminsAsync(CancellationToken ct)
@@ -239,8 +265,7 @@ public sealed partial class ForgejoUserSync
         if (!Enabled) return;
         var mirrored = await _db.Users.AsNoTracking().Where(u => u.ForgejoUsername != null)
             .Select(u => new { u.Id, u.ForgejoUsername }).ToListAsync(ct);
-        var supers = (await _db.UserRoles.Join(_db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
-            .Where(x => x.Name == GlobalRoles.SuperAdmin).Select(x => x.UserId).ToListAsync(ct)).ToHashSet();
+        var supers = (await GitAdmins().ToListAsync(ct)).ToHashSet();
         var accounts = (await _admin.ListAccountsAsync(ct)).ToDictionary(a => a.Login, StringComparer.OrdinalIgnoreCase);
         foreach (var user in mirrored)
         {

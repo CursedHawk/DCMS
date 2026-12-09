@@ -24,6 +24,7 @@ public sealed class ForgejoSyncWorker(
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
     private const int MaxAttempts = 12;
+    private static readonly TimeSpan ReconcileInterval = TimeSpan.FromMinutes(15);
 
     /// <summary>
     /// Claims a batch for this replica. Columns are EF's default PascalCase identifiers (only the
@@ -42,18 +43,22 @@ public sealed class ForgejoSyncWorker(
     {
         if (!options.Value.Enabled) return; // provisioning not configured; nothing to do
 
-        try
-        {
-            using var scope = services.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<ForgejoUserSync>().ReconcileAdminsAsync(stoppingToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Setting git server administrators from platform roles failed; the next start tries again.");
-        }
-
+        var reconcileAt = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (DateTimeOffset.UtcNow >= reconcileAt)
+            {
+                reconcileAt = DateTimeOffset.UtcNow + ReconcileInterval;
+                try
+                {
+                    using var scope = services.CreateScope();
+                    await scope.ServiceProvider.GetRequiredService<ForgejoUserSync>().ReconcileAdminsAsync(stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(ex, "Setting git server administrators from platform roles failed; retrying in {Interval}.", ReconcileInterval);
+                }
+            }
             try
             {
                 await DrainAsync(stoppingToken);

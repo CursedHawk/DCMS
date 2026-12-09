@@ -122,7 +122,7 @@ public static class PlatformUserEndpoints
         group.MapPost("/users/{id:guid}/lock", async (
             Guid id, ClaimsPrincipal principal, UserManager<DcmsUser> users, IdentityDbContext db,
             IOpenIddictTokenManager tokens, IOpenIddictAuthorizationManager authorizations,
-            IAuditRecorder audit, CancellationToken ct) =>
+            IAuditRecorder audit, Dcms.Identity.Forgejo.ForgejoUserSync forgejo, CancellationToken ct) =>
         {
             var user = await users.FindByIdAsync(id.ToString());
             if (user is null) return Results.NotFound();
@@ -155,6 +155,8 @@ public static class PlatformUserEndpoints
 
             // SEC-05: locking only stops the next sign-in unless the live tokens are killed too.
             await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
+            // A locked SuperAdmin no longer administers the git server.
+            await forgejo.DemoteNowAsync(user, ct);
 
             audit.Declared?.Platform().About(id).With("email", user.Email);
             return Results.NoContent();
@@ -277,7 +279,11 @@ public static class PlatformUserEndpoints
             if (!await users.IsInRoleAsync(user, role)) return Results.NoContent();
 
             var result = await users.RemoveFromRoleAsync(user, role);
-            if (result.Succeeded) await forgejo.DeferAsync(user, null, ct);
+            if (result.Succeeded)
+            {
+                if (role == Dcms.Identity.Domain.GlobalRoles.SuperAdmin) await forgejo.DemoteNowAsync(user, ct);
+                await forgejo.DeferAsync(user, null, ct);
+            }
             if (!result.Succeeded) return IdentityProblem(result);
 
             audit.Declared?.Platform().About(id)
