@@ -112,7 +112,13 @@ public sealed partial class EnvironmentMigrator
         foreach (var x in input.Environments)
         {
             var branch = x.BranchName;
-            if (!await git.PushAsync(branch, tips[x.Id], await git.ResolveAsync(branch, ct), ct))
+            var current = await git.ResolveAsync(branch, ct);
+            // A branch an earlier conversion pushed moves to the new history: a force push, which a
+            // protected branch takes from nobody.
+            var pushed = current is null || current == tips[x.Id]
+                ? await git.PushAsync(branch, tips[x.Id], current, ct)
+                : await repository.UnprotectedAsync(fullName, branch, () => git.PushAsync(branch, tips[x.Id], current, ct), ct);
+            if (!pushed)
             {
                 throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
             }

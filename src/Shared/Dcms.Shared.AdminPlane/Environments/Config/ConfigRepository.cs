@@ -57,6 +57,27 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         return forgejo.ProtectBranchAsync(org, repo, branch, on: true, ct);
     }
 
+    /// <summary>
+    /// Lifts <paramref name="branch"/>'s protection while <paramref name="move"/> runs, then puts it
+    /// back. Forgejo refuses a force push to a protected branch to everyone, the bot included, so
+    /// moving an environment's branch to another history (a conversion run again) takes this.
+    /// shortcut: for that moment anyone with write may push the branch too; the push that follows
+    /// is with lease, and a push landing between it and the protection is the reconciler's to report.
+    /// </summary>
+    public async Task<T> UnprotectedAsync<T>(string fullName, string branch, Func<Task<T>> move, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        await forgejo.ProtectBranchAsync(org, repo, branch, on: false, ct);
+        try
+        {
+            return await move();
+        }
+        finally
+        {
+            await forgejo.ProtectBranchAsync(org, repo, branch, on: true, CancellationToken.None);
+        }
+    }
+
     /// <summary>The commit status a push's check posts (GC4.1).</summary>
     public const string CheckContext = "dcms/validate";
 

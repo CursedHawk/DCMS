@@ -189,9 +189,40 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
 
         // Done once: a second run changes nothing.
-        using var again = host.Services.CreateScope();
-        (await again.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
-            .ConvertAsync(tenantId, again.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeFalse();
+        using (var again = host.Services.CreateScope())
+        {
+            (await again.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, again.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeFalse();
+        }
+
+        // Converted again from the start (what repairing a conversion takes): the protected branches
+        // move to the new history, which only the platform's own account may do.
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var reset = conn.CreateCommand();
+            reset.CommandText = """
+                UPDATE tenancy.tenants SET "GitConfigAt" = NULL WHERE "Id" = @t;
+                UPDATE tenancy.environments SET "HeadCommit" = NULL, "ForkCommit" = NULL WHERE "TenantId" = @u;
+                UPDATE tenancy.environment_baselines SET "CommitSha" = NULL WHERE "TenantId" = @u;
+                """;
+            reset.Parameters.AddWithValue("t", tenantId.ToString());
+            reset.Parameters.AddWithValue("u", tenantId);
+            await reset.ExecuteNonQueryAsync(ct);
+        }
+        using (var again = host.Services.CreateScope())
+        {
+            (await again.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, again.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeTrue();
+        }
+        (await Offered(tenantId, staging.Id)).Should().BeEquivalentTo(["roles/Alpha", "roles/Gamma"]);
+        using (var http = new HttpClient { BaseAddress = new Uri(_forgejo!.BaseUrl) })
+        {
+            http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
+            (await http.GetFromJsonAsync<JsonElement>($"/api/v1/repos/{tenant.ConfigRepoFullName}/branch_protections", ct))
+                .EnumerateArray().Select(p => p.GetProperty("rule_name").GetString())
+                .Should().Contain(["development", "staging", "production"], "protected again once moved");
+        }
     }
 
     /// <summary>
