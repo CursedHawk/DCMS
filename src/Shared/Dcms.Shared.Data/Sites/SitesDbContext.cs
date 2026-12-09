@@ -98,8 +98,9 @@ public class SitesDbContext(DbContextOptions<SitesDbContext> options)
             e.Property(r => r.EditPermission).HasMaxLength(128);
             e.Property(r => r.PublishPermission).HasMaxLength(128);
             e.HasIndex(r => new { r.TenantId, r.EnvironmentId, r.InstanceId }).IsUnique();
-            // The webhook finds a push's owner by repository, across tenants.
-            e.HasIndex(r => r.RepoFullName).IsUnique();
+            // The webhook finds a push's owners by repository, across tenants. Not unique: a Functions app's repository is one for every environment (ADR 0044 GC3.5),
+            // each environment's binding naming it.
+            e.HasIndex(r => r.RepoFullName);
             e.HasQueryFilter(QueryFilters.Tenant, r => r.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, r => CurrentEnvironmentId == null || r.EnvironmentId == CurrentEnvironmentId);
         });

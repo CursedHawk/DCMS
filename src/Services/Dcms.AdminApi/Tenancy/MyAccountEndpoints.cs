@@ -67,8 +67,11 @@ public static class MyAccountEndpoints
             using var rls = RlsScope.Platform();
             var userId = me.RequireUserId();
             if (RepoNameOf(remote) is not { } name) return Results.BadRequest(new { error = "That is not a git remote." });
+            // One repository serves every environment of an app (ADR 0044 GC3.5): production's binding
+            // first, the rest by environment, so a link always lands in the same place.
             var binding = await sites.RepoBindings.IgnoreTenantFilter().AsNoTracking()
-                .FirstOrDefaultAsync(b => b.RepoFullName == name, ct);
+                .Where(b => b.RepoFullName == name).OrderBy(b => b.EnvironmentId == b.TenantId ? 0 : 1).ThenBy(b => b.EnvironmentId)
+                .FirstOrDefaultAsync(ct);
             if (binding is null
                 || !await db.Memberships.IgnoreTenantFilter().AnyAsync(m => m.UserId == userId && m.TenantId == binding.TenantId, ct))
             {

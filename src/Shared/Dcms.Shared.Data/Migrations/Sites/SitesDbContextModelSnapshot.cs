@@ -115,8 +115,7 @@ namespace Dcms.Shared.Data.Migrations.Sites
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RepoFullName")
-                        .IsUnique();
+                    b.HasIndex("RepoFullName");
 
                     b.HasIndex("TenantId", "EnvironmentId", "InstanceId")
                         .IsUnique();
