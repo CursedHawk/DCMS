@@ -6,8 +6,17 @@ using Dcms.IntegrationTests.Cms;
 namespace Dcms.IntegrationTests.DynamicApps;
 
 /// <summary>A tenant with one Dynamic Apps instance (<c>crm</c>), and the requests the tests send to it.</summary>
-public sealed class AppHarness(ContentFlowFixture fixture, HttpClient admin, Guid owner, string tenant, Guid instanceId)
+public sealed class AppHarness(ContentFlowFixture fixture, HttpClient admin, Guid owner, string tenant, Guid instanceId, IServiceProvider services, Guid tenantId)
 {
+    /// <summary>The admin-api the harness talks to: the fixture's, or its git-on copy.</summary>
+    public IServiceProvider Services => services;
+
+    /// <summary>
+    /// Moves the workspace into git (ADR 0044 GC2.6), once the environments it starts with are set
+    /// up: this fixture's worker, which copies them, has git off. Needs the harness made with git.
+    /// </summary>
+    public Task ConvertAsync(CancellationToken ct) => TestGit.ConvertAsync(services, tenantId, ct);
+
     public Guid InstanceId => instanceId;
 
     private static readonly Guid SuperAdmin = Guid.NewGuid();
@@ -16,19 +25,22 @@ public sealed class AppHarness(ContentFlowFixture fixture, HttpClient admin, Gui
     public Guid Owner => owner;
     public string Tenant => tenant;
 
-    public static async Task<AppHarness> CreateAsync(ContentFlowFixture fixture, CancellationToken ct)
+    /// <param name="git">A workspace in git (ADR 0044 GC2.6): what a test that deploys needs.</param>
+    public static async Task<AppHarness> CreateAsync(ContentFlowFixture fixture, CancellationToken ct, bool git = false)
     {
-        var admin = fixture.Admin.CreateClient();
+        var host = git ? await TestGit.HostAsync(fixture.Admin) : fixture.Admin;
+        var admin = host.CreateClient();
         var owner = Guid.NewGuid();
         var tenant = "da-" + Guid.NewGuid().ToString("N")[..8];
-        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, "", "SuperAdmin",
-            new { slug = tenant, name = tenant, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var made = await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, "", "SuperAdmin",
+            new { slug = tenant, name = tenant, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct);
+        made.StatusCode.Should().Be(HttpStatusCode.Created);
+        var tenantId = (await made.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("tenantId").GetGuid();
         var installed = await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
             body: new { pluginId = "dynamic-apps", slug = "crm", name = "CRM", config = """{"displayName":"Sales CRM"}""" }), ct);
         installed.StatusCode.Should().Be(HttpStatusCode.Created, await installed.Content.ReadAsStringAsync(ct));
         var instanceId = (await installed.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
-        return new AppHarness(fixture, admin, owner, tenant, instanceId);
+        return new AppHarness(fixture, admin, owner, tenant, instanceId, host.Services, tenantId);
     }
 
     /// <summary>A request to <c>/api/admin/plugins/crm{path}</c> as <paramref name="as"/> (the owner by default).</summary>

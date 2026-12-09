@@ -2694,6 +2694,7 @@
       "rollbackNotLast": "Only the most recent migration can be rolled back.",
       "rollbackCutHere": "This migration was cut here: withdraw it instead. Rolling it back would undo this environment's own work.",
       "withdrawNotLast": "Only the most recent migration can be withdrawn.",
+      "notInGit": "This workspace's configuration is still moving into git ({{detail}}). Try again in a minute.",
       "withdrawNotCutHere": "Only a migration cut in this environment can be withdrawn here.",
       "withdrawDeployed": "Another environment has deployed this migration already, so it can no longer be withdrawn.",
       "notAllowed": "You are not allowed to make one of these changes here.",

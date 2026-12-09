@@ -25,9 +25,16 @@ namespace Dcms.IntegrationTests.Environments;
 /// here by calling the engine they call, since the fixture keeps job lanes off.
 /// </summary>
 [Collection(AdminApiCollection.Name)]
-public class EnvironmentMigrationTests(AdminApiFixture fixture)
+public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
 {
     private static readonly Guid SuperAdmin = Guid.NewGuid();
+
+    /// <summary>The fixture's admin-api with git on: deployments run in git only (ADR 0044 GC2.6).</summary>
+    private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<AdminApiApp::Program> _host = null!;
+
+    public async ValueTask InitializeAsync() => _host = await TestGit.HostAsync(fixture.Factory);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private static HttpRequestMessage Req(HttpMethod method, string url, Guid sub, string? tenantSlug = null, object? body = null, string roles = "")
     {
@@ -58,22 +65,24 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         var owner = Guid.NewGuid();
         var created = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
             body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct);
+        // As the job its creation queues: the workspace moves into git before anything else.
+        await TestGit.ConvertAsync(_host.Services, created.GetProperty("tenantId").GetGuid(), ct);
         var dev = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct);
         var (prodId, devId) = (created.GetProperty("tenantId").GetGuid(), dev.GetProperty("id").GetGuid());
         var ws = new Workspace(slug, $"{slug}/development", prodId, devId, owner)
         {
-            ProdEnv = await EnvironmentTarget.LoadAsync(fixture.Factory.Services, prodId, prodId),
-            DevEnv = await EnvironmentTarget.LoadAsync(fixture.Factory.Services, prodId, devId),
+            ProdEnv = await EnvironmentTarget.LoadAsync(_host.Services, prodId, prodId),
+            DevEnv = await EnvironmentTarget.LoadAsync(_host.Services, prodId, devId),
         };
         // The copy job, as jobs-worker would run it.
         await Engine(m => m.CopyAsync(ws.DevEnv, ws.ProdEnv, ct));
-        await EnvironmentTarget.OpenAsync(fixture.Factory.Services, slug);
+        await EnvironmentTarget.OpenAsync(_host.Services, slug);
         return ws;
     }
 
     private async Task Engine(Func<EnvironmentMigrator, Task> act)
     {
-        using var scope = fixture.Factory.Services.CreateScope();
+        using var scope = _host.Services.CreateScope();
         await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>());
     }
 
@@ -102,7 +111,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_migration_takes_only_the_changes_chosen_and_leaves_the_rest_unpublished()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         (await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Created);
         (await Role(client, ws.Owner, ws.Dev, "Reviewers", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -127,7 +136,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_migration_is_withdrawn_where_it_was_cut_never_rolled_back_there()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         (await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Created);
         var cut = await CutAsync(client, ws, "Editors", ct);
@@ -155,7 +164,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_change_in_development_is_cut_reviewed_and_applied_in_production()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
 
         // A copied environment starts with nothing unpublished.
@@ -198,7 +207,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Changes_merge_into_what_production_edited_and_a_real_conflict_waits_for_the_reviewer()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"]);
         var first = await CutAsync(client, ws, "Add editors", ct);
@@ -251,7 +260,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_renamed_role_deploys_as_the_same_role_and_rolls_back_to_its_old_name()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         (await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Created);
         await Engine(async m => await m.ApplyAsync(ws.ProdEnv, ws.DevEnv, await CutAsync(client, ws, "Editors", ct),
@@ -292,7 +301,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_variable_deploys_as_its_expression_and_each_environment_resolves_its_own()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         async Task Ok(HttpRequestMessage req) => (await client.SendAsync(req, ct)).IsSuccessStatusCode.Should().BeTrue(req.RequestUri!.ToString());
         await Ok(Req(HttpMethod.Put, $"/api/admin/environments/{ws.DevId}/variables/API_HOST", ws.Owner, ws.Dev, new { value = "dev.api.invalid", secret = false }));
@@ -319,7 +328,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         var migration = await CutAsync(client, ws, "Tickets", ct);
         await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, migration, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
 
-        using var scope = fixture.Factory.Services.CreateScope();
+        using var scope = _host.Services.CreateScope();
         var cms = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
         ApiConnection Row(Guid environmentId)
         {
@@ -350,7 +359,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Configuration_carries_no_secret_ciphertext_or_row_id()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         async Task<JsonElement> Send(HttpMethod method, string url, object? body = null)
         {
@@ -386,7 +395,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Deployments_come_only_from_a_source_the_environment_lists()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
 
         // Production does not deploy into development: development lists no sources.
@@ -401,7 +410,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Plugin_instances_and_their_settings_move_with_a_migration()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, ws.Dev,
             new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -417,8 +426,11 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Published_content_deploys_when_chosen_with_its_references_resolved_here()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
+        // Content is in git only where the workspace says so (ADR 0044 GC5.1).
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", ws.Owner, ws.Prod, new { patterns = "news/post" }), ct))
+            .EnsureSuccessStatusCode();
         var news = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, ws.Dev,
             new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct), ct)).GetProperty("id").GetGuid();
         async Task<Guid> PublishAsync(string slug, object data)
@@ -465,7 +477,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_feature_environment_merges_only_its_own_changes_and_goes_once_merged()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         // Work in development that production has not taken.
         await Role(client, ws.Owner, ws.Dev, "Unreleased", ["content:read"]);
@@ -477,9 +489,9 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         feature.GetProperty("forkedFrom").GetGuid().Should().Be(ws.DevId);
         feature.GetProperty("purpose").GetString().Should().Be("feature");
         feature.GetProperty("mergesOwnChangesOnly").GetBoolean().Should().BeTrue("a feature merges only what it cut");
-        var featureEnv = await EnvironmentTarget.LoadAsync(fixture.Factory.Services, ws.ProdId, featureId);
+        var featureEnv = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, featureId);
         await Engine(m => m.CopyAsync(featureEnv, ws.DevEnv, ct));
-        await EnvironmentTarget.OpenAsync(fixture.Factory.Services, ws.Prod);
+        await EnvironmentTarget.OpenAsync(_host.Services, ws.Prod);
         var featureTarget = $"{ws.Prod}/development-feature1";
         await Role(client, ws.Owner, featureTarget, "Feature", ["media:read"]);
         var featureCut = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", ws.Owner, featureTarget,
@@ -491,7 +503,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         var later = await CutAsync(client, ws, "Development later", ct);
         var fromDev = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?from={ws.DevId}", ws.Owner, featureTarget), ct), ct);
         fromDev.EnumerateArray().Select(p => p.GetProperty("migration").GetProperty("name").GetString()).Should().Equal(["Development later"]);
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         {
             var job = ActivatorUtilities.CreateInstance<EnvironmentApplyJob>(scope.ServiceProvider);
             using var rls = RlsScope.Environment(ws.ProdId, featureId);
@@ -509,7 +521,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         // Merged into what it branched from (development), it goes.
         var devPending = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?from={featureId}", ws.Owner, ws.Dev), ct), ct);
         devPending.EnumerateArray().Should().ContainSingle();
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         {
             var job = ActivatorUtilities.CreateInstance<EnvironmentApplyJob>(scope.ServiceProvider);
             using var rls = RlsScope.Environment(ws.ProdId, ws.DevId);
@@ -525,7 +537,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_new_environment_stays_closed_until_its_copy_is_complete_and_shows_each_step()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         await Role(client, ws.Owner, ws.Prod, "Editors", ["content:read"]);
         var qa = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
@@ -540,7 +552,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
             .GetProperty("ready").GetBoolean().Should().BeFalse();
 
         // The copy job, as jobs-worker runs it, opens it when everything is in.
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         {
             var job = ActivatorUtilities.CreateInstance<EnvironmentCopyJob>(scope.ServiceProvider);
             using var rls = RlsScope.Environment(ws.ProdId, qa);
@@ -569,7 +581,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_link_to_a_service_environment_deploys_with_the_pipeline()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         var billing = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
             new { name = "billing", service = true, empty = true }), ct), ct)).GetProperty("id").GetGuid();
@@ -595,7 +607,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_deployment_cannot_grant_what_its_deployer_could_not()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
 
         // Development widens Member, the role everyone holds, to members:manage.
@@ -631,7 +643,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_skipped_change_is_not_counted_as_applied_when_a_later_change_is_authorised()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         async Task SetMember(string tenant, params string[] permissions)
         {
@@ -671,13 +683,13 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_change_left_out_in_one_environment_is_not_passed_on_from_it()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         var feature = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
             new { name = "development-f", from = ws.DevId, feature = true }), ct), ct)).GetProperty("id").GetGuid();
-        var featureEnv = await EnvironmentTarget.LoadAsync(fixture.Factory.Services, ws.ProdId, feature);
+        var featureEnv = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, feature);
         await Engine(m => m.CopyAsync(featureEnv, ws.DevEnv, ct));
-        await EnvironmentTarget.OpenAsync(fixture.Factory.Services, ws.Prod);
+        await EnvironmentTarget.OpenAsync(_host.Services, ws.Prod);
         var inFeature = $"{ws.Prod}/development-f";
         await Role(client, ws.Owner, inFeature, "Kept", ["content:read"]);
         await Role(client, ws.Owner, inFeature, "Left out", ["media:read"]);
@@ -698,9 +710,9 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Api_connections_move_without_their_key_and_user_roles_move_by_key()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         using (RlsScope.Environment(ws.ProdId, ws.DevId))
         {
             var cms = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
@@ -717,7 +729,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         var migration = await CutAsync(client, ws, "Events feed and sales role", ct);
         await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, migration, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
 
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         using (RlsScope.Tenant(ws.ProdId))
         {
             var connection = await scope.ServiceProvider.GetRequiredService<CmsDbContext>().ApiConnections.IgnoreTenantFilter()
@@ -738,7 +750,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         }), ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/connections/events/secret", ws.Owner, ws.Prod, new { secret = "prod-key" }), ct))
             .StatusCode.Should().Be(HttpStatusCode.OK);
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         using (RlsScope.Tenant(ws.ProdId))
         {
             var connection = await scope.ServiceProvider.GetRequiredService<CmsDbContext>().ApiConnections.IgnoreTenantFilter()
@@ -752,7 +764,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_site_keeps_its_identity_across_environments()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         var created = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", ws.Owner, ws.Dev,
             new { name = "Marketing", renderMode = "StaticPrerender" }), ct), ct);
@@ -768,7 +780,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
         prodSites[0].Id.Should().NotBe(devSite, "each environment's rows have ids of their own");
 
         // A rename later finds the same site, not a second one.
-        using (var scope = fixture.Factory.Services.CreateScope())
+        using (var scope = _host.Services.CreateScope())
         using (RlsScope.Environment(ws.ProdId, ws.DevId))
         {
             var sites = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>();
@@ -802,7 +814,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Configuration_left_to_deployments_is_refused_directly_and_local_items_are_skipped()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"]);
         await Role(client, ws.Owner, ws.Dev, "Reviewers", ["content:read"]);
@@ -880,7 +892,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_deployment_refused_on_a_conflict_is_asked_again_with_resolutions_and_after_a_rollback()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"]);
         var migration = await CutAsync(client, ws, "Editors", ct);
@@ -916,7 +928,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task The_reviewer_may_leave_any_change_out_and_a_later_deletion_needs_nothing_before_it()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         await Role(client, ws.Owner, ws.Dev, "Editors", ["content:read"]);
         await Role(client, ws.Owner, ws.Dev, "Temps", ["content:read"]);
@@ -939,7 +951,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task A_deployment_that_fails_partway_puts_back_everything_it_wrote()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         var billing = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
             new { name = "billing", service = true, empty = true }), ct), ct)).GetProperty("id").GetGuid();
@@ -978,7 +990,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task An_app_of_its_own_and_an_app_link_never_share_an_address()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         var billing = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
             new { name = "billing", service = true, empty = true }), ct), ct)).GetProperty("id").GetGuid();
@@ -1010,7 +1022,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task Deleting_a_stage_joins_the_stages_either_side_of_it()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
         var staging = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
             new { name = "staging", empty = true }), ct), ct)).GetProperty("id").GetGuid();
@@ -1033,9 +1045,9 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture)
     public async Task An_environment_another_process_made_is_found_before_the_cache_lapses()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = fixture.Factory.CreateClient();
+        var client = _host.CreateClient();
         var ws = await WorkspaceAsync(client, ct);
-        using var scope = fixture.Factory.Services.CreateScope();
+        using var scope = _host.Services.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<EnvironmentStore>();
         (await store.ListAsync(ws.ProdId, ct)).Should().HaveCount(2);
 

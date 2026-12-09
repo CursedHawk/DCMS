@@ -141,6 +141,17 @@ Decisions taken while implementing phases 4 and 5, beyond the plan above:
 - **Content in git** is `Tenant.ContentInGit` (app/type globs), applied to export, baseline, tree
   encode and tree decode alike. Narrowing it therefore never reads as unpublishing. Copies into a
   new environment stay whole.
-- **The migration rows are still the git engine's index** (GC2.6 open). Withdraw, rollback and
-  pending read them. They are retired after real workspaces have run on git.
+- **Deployments run in git only** (GC2.6, 2026-12-09). Cut, pending, deploy, rollback and withdraw
+  refuse an environment not in git (`environments.errors.notInGit`) instead of falling back to the
+  migrations engine, which is gone. A new workspace queues `environments.git-convert` when it is
+  created, and the 15-minute pointer check queues it again for any workspace still outside git
+  (one whose dry run names blockers is logged, not queued). Copying into a new environment and
+  exporting still work before conversion, which lays a branch for every environment there is.
+- **The migration rows are the deployment log**, the role the plan gave `config_deployments`: who
+  cut or deployed which commit (`CommitSha`), with what resolutions, and what was rolled back.
+  Pending never reads them except to offer a rolled-back commit again. No second table was made.
+- **Each git operation reads the environment's head from the database** first: the object may come
+  from `EnvironmentStore`'s 30-second cache or from before a cut made in another process.
+- **A feature's pending is its own first-parent chain** since its fork point, less what the target
+  already holds by any merge. Every other source reads its main line from the merge base.
 

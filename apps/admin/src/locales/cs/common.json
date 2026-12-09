@@ -2747,6 +2747,7 @@
       "rollbackNotLast": "Vrátit lze jen nejnovější migraci.",
       "rollbackCutHere": "Tato migrace vznikla zde: místo vrácení ji stáhněte. Vrácení by zrušilo vlastní práci tohoto prostředí.",
       "withdrawNotLast": "Stáhnout lze jen nejnovější migraci.",
+      "notInGit": "Konfigurace tohoto pracovního prostoru se ještě přesouvá do gitu ({{detail}}). Zkuste to za minutu.",
       "withdrawNotCutHere": "Zde lze stáhnout jen migraci vytvořenou v tomto prostředí.",
       "withdrawDeployed": "Tuto migraci už nasadilo jiné prostředí, proto ji nelze stáhnout.",
       "notAllowed": "Některou z těchto změn zde nesmíte provést.",

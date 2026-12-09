@@ -1,9 +1,12 @@
+using Dcms.AdminApi.Environments;
+using Dcms.AdminApi.Environments.Config;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Data.Tenancy;
+using Dcms.Shared.Jobs;
 using Dcms.Shared.Messaging;
 using Dcms.Shared.Security;
 
@@ -15,7 +18,8 @@ namespace Dcms.AdminApi.Tenancy;
 /// the new tenant id explicitly since there is no ambient tenant yet.
 /// </summary>
 public sealed class TenantProvisioning(
-    TenancyDbContext db, TenantStore store, IEventPublisher events, AuditScope audit, IPluginCatalog plugins)
+    TenancyDbContext db, TenantStore store, IEventPublisher events, AuditScope audit, IPluginCatalog plugins,
+    ConfigRepository configRepository, IJobQueue jobs)
 {
     public const string OwnerRole = "Owner";
     public const string MemberRoleName = "Member";
@@ -96,6 +100,16 @@ public sealed class TenantProvisioning(
                 new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, added), ct);
         }
 
+        // ADR 0044 GC2.6: a workspace's configuration lives in git from the start. The conversion is
+        // a job (it talks to Forgejo); the 15-minute pointer check converts one this did not reach.
+        if (configRepository.Enabled)
+        {
+            await jobs.EnqueueAsync(new JobSpec(
+                EnvironmentJobKinds.GitConvert, tenantId, new EnvironmentGitConvertPayload(ownerUserId),
+                "jobs.kinds.environmentGitConvert.title",
+                RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 3,
+                LinkPath: "/settings/environments"), ct);
+        }
         return tenant;
     }
 

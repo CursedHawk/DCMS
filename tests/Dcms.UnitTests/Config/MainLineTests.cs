@@ -37,4 +37,15 @@ public class MainLineTests
     {
         EnvironmentMigrator.MainLine(Graph, "join", null).Select(c => c.Sha).Should().Equal("forkS", "m1", "join");
     }
+
+    [Fact]
+    public void A_feature_offers_its_own_line_not_the_side_a_deployment_brought_in()
+    {
+        // A feature forked at dev1: its copy, its own cut, then development's later work merged in.
+        // Development (at dev2) is the base; only the feature's first-parent chain is its own.
+        var range = new List<ConfigRepoGit.LogEntry> { C("dev1"), C("copy", "dev1"), C("cut", "copy"), C("merge", "cut", "dev2") };
+        EnvironmentMigrator.OwnLine(range, "merge", "dev1").Select(c => c.Sha).Should().Equal("copy", "cut", "merge");
+        EnvironmentMigrator.MainLine(range, "merge", "dev2").Select(c => c.Sha).Should().Equal(new[] { "merge" },
+            "the main line follows the parent that reaches the base, and misses the feature's own cut");
+    }
 }

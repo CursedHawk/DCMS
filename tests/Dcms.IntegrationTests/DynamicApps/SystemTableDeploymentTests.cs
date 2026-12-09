@@ -34,7 +34,7 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
           { "op": "create", "type": "relationship", "value": { "apiName": "leave_type", "sourceTableId": "employees", "targetTableId": "leave_types" } } ]
         """;
 
-    private sealed class Env(AppHarness app, ContentFlowFixture fixture, CancellationToken ct)
+    private sealed class Env(AppHarness app, CancellationToken ct)
     {
         public Guid Prod, Dev;
         public string DevSlug => $"{app.Tenant}/development";
@@ -69,15 +69,15 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
 
         public async Task Engine(Func<EnvironmentMigrator, TenantEnvironment, TenantEnvironment, Task> act)
         {
-            using var scope = fixture.Admin.Services.CreateScope();
+            using var scope = app.Services.CreateScope();
             await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>(),
-                await Environments.EnvironmentTarget.LoadAsync(fixture.Admin.Services, Prod, Prod),
-                await Environments.EnvironmentTarget.LoadAsync(fixture.Admin.Services, Prod, Dev));
+                await Environments.EnvironmentTarget.LoadAsync(app.Services, Prod, Prod),
+                await Environments.EnvironmentTarget.LoadAsync(app.Services, Prod, Dev));
         }
 
-        public static async Task<Env> CreateAsync(AppHarness app, ContentFlowFixture fixture, CancellationToken ct)
+        public static async Task<Env> CreateAsync(AppHarness app, CancellationToken ct)
         {
-            var env = new Env(app, fixture, ct);
+            var env = new Env(app, ct);
             env.Dev = (await env.As(HttpMethod.Post, "/api/admin/environments", app.Tenant, new { name = "development" })).GetProperty("id").GetGuid();
             env.Prod = (await env.As(HttpMethod.Get, "/api/admin/environments", app.Tenant)).GetProperty("workspaceId").GetGuid();
             // This fixture runs job lanes: wait for the copy job, not its first kind.
@@ -91,6 +91,7 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
                 }
                 await Task.Delay(100, ct);
             }
+            await app.ConvertAsync(ct);
             return env;
         }
     }
@@ -101,9 +102,9 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
     public async Task A_system_tables_rows_deploy_are_paired_changed_and_taken_away_only_when_nothing_points_at_them()
     {
         var ct = TestContext.Current.CancellationToken;
-        var app = await AppHarness.CreateAsync(fixture, ct);
+        var app = await AppHarness.CreateAsync(fixture, ct, git: true);
         await app.PublishAsync(Model, ct);
-        var env = await Env.CreateAsync(app, fixture, ct);
+        var env = await Env.CreateAsync(app, ct);
         var prod = app.Tenant;
         var applier = new EnvironmentApplier(app.Owner, false);
 
@@ -175,9 +176,9 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
     public async Task A_system_table_requires_lookups_only_to_system_tables_and_is_held_to_its_row_limit()
     {
         var ct = TestContext.Current.CancellationToken;
-        var app = await AppHarness.CreateAsync(fixture, ct);
+        var app = await AppHarness.CreateAsync(fixture, ct, git: true);
         await app.PublishAsync(Model, ct);
-        var env = await Env.CreateAsync(app, fixture, ct);
+        var env = await Env.CreateAsync(app, ct);
         var prod = app.Tenant;
 
         // leave_types looks up categories, optionally: a system leave_types may (an empty lookup, or
@@ -199,14 +200,14 @@ public sealed class SystemTableDeploymentTests(ContentFlowFixture fixture)
         (await required.Content.ReadAsStringAsync(ct)).Should().Contain("a required lookup may only point at a system table");
 
         // The limit holds when a table becomes one, and for every row added after.
-        await using (var scope = fixture.Admin.Services.CreateAsyncScope())
+        await using (var scope = app.Services.CreateAsyncScope())
         {
             var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
             var tenant = await tenancy.Tenants.FindAsync([env.Prod.ToString()], ct);
             tenant!.LimitsJson = TenantLimits.Serialize(new Dictionary<string, long?> { [TenantLimits.DataSystemTableRows] = 2 });
             await tenancy.SaveChangesAsync(ct);
         }
-        (fixture.Admin.Services.GetRequiredService<ITenantLimits>() as TenantLimitsReader)?.Evict(env.Prod);
+        (app.Services.GetRequiredService<ITenantLimits>() as TenantLimitsReader)?.Evict(env.Prod);
         await env.AddAsync(prod, "categories", new { name = "A" });
         await env.AddAsync(prod, "categories", new { name = "B" });
         await env.AddAsync(prod, "categories", new { name = "C" });

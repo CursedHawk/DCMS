@@ -46,6 +46,9 @@ public sealed partial class EnvironmentMigrator
     /// </summary>
     public async Task<bool> ConvertAsync(Guid tenantId, ConfigRepository repository, CancellationToken ct)
     {
+        // Before anything is read: reading makes baselines that are missing, and a conversion that
+        // cannot reach git must leave the workspace as it found it.
+        if (!repository.Enabled) throw new EnvironmentMigrationException("environments.errors.cannotConvert", "git is not configured on this platform");
         Tenant tenant;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
         {
@@ -236,6 +239,26 @@ public sealed partial class EnvironmentMigrator
     /// <summary>Whether <paramref name="environment"/>'s configuration is held in git (its workspace converted).</summary>
     public static bool InGit(TenantEnvironment environment) => environment.HeadCommit is not null;
 
+    /// <summary>
+    /// Deployments happen in git only (GC2.6): an environment whose workspace has not moved there
+    /// yet -- created a moment ago, its conversion queued -- is refused, not served by another engine.
+    /// Its head is read again first: the object may come from a cache (30 s per process) or from
+    /// before a cut made in another process, and git would then offer what that head held.
+    /// </summary>
+    private async Task RequireGitAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        await FreshHeadAsync(environment, ct);
+        if (!InGit(environment)) throw new EnvironmentMigrationException("environments.errors.notInGit", environment.Name);
+    }
+
+    private async Task FreshHeadAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        using var rls = environment.Scope();
+        var now = await db.Environments.IgnoreTenantFilter().AsNoTracking()
+            .Where(e => e.Id == environment.Id).Select(e => new { e.HeadCommit, e.ForkCommit }).FirstOrDefaultAsync(ct);
+        (environment.HeadCommit, environment.ForkCommit) = (now?.HeadCommit, now?.ForkCommit);
+    }
+
     /// <summary>A deterministic id for a commit, where the console and the history speak of migrations by id.</summary>
     public static Guid IdOf(string sha) => new(Convert.FromHexString(sha[..32]));
 
@@ -378,6 +401,22 @@ public sealed partial class EnvironmentMigrator
     /// the target's own line, not a sibling's; each entry's chosen parent comes first, so a step's
     /// changes are what it changed on that line.
     /// </summary>
+    /// <summary>
+    /// The first-parent chain from <paramref name="tip"/> within <paramref name="range"/>, back to
+    /// <paramref name="fork"/> (not included), oldest first.
+    /// </summary>
+    public static List<ConfigRepoGit.LogEntry> OwnLine(IReadOnlyList<ConfigRepoGit.LogEntry> range, string tip, string? fork)
+    {
+        var bySha = range.ToDictionary(c => c.Sha, StringComparer.Ordinal);
+        var line = new List<ConfigRepoGit.LogEntry>();
+        for (var at = tip; at != fork && bySha.TryGetValue(at, out var c); at = c.Parents.Count > 0 ? c.Parents[0] : "")
+        {
+            line.Add(c);
+        }
+        line.Reverse();
+        return line;
+    }
+
     public static List<ConfigRepoGit.LogEntry> MainLine(IReadOnlyList<ConfigRepoGit.LogEntry> range, string tip, string? @base)
     {
         var bySha = range.ToDictionary(c => c.Sha, StringComparer.Ordinal);
@@ -411,8 +450,19 @@ public sealed partial class EnvironmentMigrator
     {
         await using var git = await OpenGitAsync(target, ct);
         var tip = source.HeadCommit!;
-        var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
-        var commits = MainLine(await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct), tip, @base);
+        List<ConfigRepoGit.LogEntry> commits;
+        if (source.MergesOwnChangesOnly)
+        {
+            // A feature's own work is its branch's first-parent chain since it forked (the platform
+            // commits on top of the head): what it inherited, and the other side of a deployment it
+            // took, are not its to merge -- nor is anything the target already holds, by any merge.
+            commits = OwnLine(await git.LogAsync($"{target.HeadCommit}..{tip}", ct), tip, source.ForkCommit);
+        }
+        else
+        {
+            var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
+            commits = MainLine(await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct), tip, @base);
+        }
         // What the target rolled back and has not taken again is offered again, first, as the
         // migrations' engine did: git's merge base is past it, so the log is what remembers it.
         List<string> rolledBack;
@@ -437,9 +487,12 @@ public sealed partial class EnvironmentMigrator
             if (trees.TryGetValue(sha, out var items)) return items;
             var read = await ReadCommitAsync(git, sha, target.TenantId, ct);
             layouts[sha] = read.Layout;
-            // The file's id is the item's identity: the same id under a new key is a rename.
-            return trees[sha] = read.Items.ToDictionary(k => k.Key, k => k.Value.ToDictionary(i => i.Key,
-                i => i.Value with { LocalId = read.Layout.Ids.GetValueOrDefault((k.Key, i.Key)) }, StringComparer.Ordinal), StringComparer.Ordinal);
+            // The file's id is the item's identity: the same id under a new key is a rename. Every kind,
+            // in registration order, as an export has them: the diff walks these kinds, so one whose last
+            // file went must still be here to show the removal, and a deployment writes in this order --
+            // an app's instance before its model, its model before its rows.
+            return trees[sha] = _kinds.ToDictionary(k => k.Kind, k => (read.Items.GetValueOrDefault(k.Kind) ?? []).ToDictionary(i => i.Key,
+                i => i.Value with { LocalId = read.Layout.Ids.GetValueOrDefault((k.Kind, i.Key)) }, StringComparer.Ordinal), StringComparer.Ordinal);
         }
         var pending = new List<EnvironmentMigration>();
         // A cut withdrawn before anyone took it is not offered, nor is its withdrawal -- only a pair

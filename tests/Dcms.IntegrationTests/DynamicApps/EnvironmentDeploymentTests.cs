@@ -27,7 +27,7 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
     public async Task A_published_application_in_development_is_deployed_to_production()
     {
         var ct = TestContext.Current.CancellationToken;
-        var app = await AppHarness.CreateAsync(fixture, ct);
+        var app = await AppHarness.CreateAsync(fixture, ct, git: true);
         async Task<JsonElement> As(HttpMethod method, string url, string tenant, object? body = null)
         {
             var res = await app.Admin.SendAsync(AppHarness.Req(method, url, app.Owner, tenant, body: body), ct);
@@ -51,6 +51,7 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
             }
             await Task.Delay(100, ct);
         }
+        await app.ConvertAsync(ct);
         (await As(HttpMethod.Get, "/api/admin/environments/changes", devSlug)).EnumerateArray()
             .Should().BeEmpty("the copy is complete and is the baseline");
 
@@ -67,11 +68,11 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
         pending[0].GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("id").GetString())
             .Should().Contain("dynamic-apps/crm");
 
-        using (var scope = fixture.Admin.Services.CreateScope())
+        using (var scope = app.Services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ApplyAsync(
-                await Environments.EnvironmentTarget.LoadAsync(fixture.Admin.Services, prod, prod),
-                await Environments.EnvironmentTarget.LoadAsync(fixture.Admin.Services, prod, dev), migration, new Dictionary<string, string>(), new EnvironmentApplier(app.Owner, false), ct);
+                await Environments.EnvironmentTarget.LoadAsync(app.Services, prod, prod),
+                await Environments.EnvironmentTarget.LoadAsync(app.Services, prod, dev), migration, new Dictionary<string, string>(), new EnvironmentApplier(app.Owner, false), ct);
         }
 
         var published = await As(HttpMethod.Get, "/api/admin/plugins/crm/_model/published", app.Tenant);
@@ -112,7 +113,7 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
     public async Task A_deployment_that_brought_a_new_application_rolls_back_and_deploys_again()
     {
         var ct = TestContext.Current.CancellationToken;
-        var app = await AppHarness.CreateAsync(fixture, ct);
+        var app = await AppHarness.CreateAsync(fixture, ct, git: true);
         async Task<JsonElement> As(HttpMethod method, string url, string tenant, object? body = null)
         {
             var res = await app.Admin.SendAsync(AppHarness.Req(method, url, app.Owner, tenant, body: body), ct);
@@ -132,6 +133,7 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
             }
             await Task.Delay(100, ct);
         }
+        await app.ConvertAsync(ct);
 
         // A new application, only in development.
         await As(HttpMethod.Post, "/api/admin/plugins/instances", devSlug, new { pluginId = "dynamic-apps", slug = "hr", name = "HR", config = "{}" });
@@ -143,11 +145,11 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
         var migration = (await As(HttpMethod.Post, "/api/admin/environments/migrations", devSlug, new { name = "HR" }))
             .GetProperty("migrationId").GetGuid();
 
-        var target = await Environments.EnvironmentTarget.LoadAsync(fixture.Admin.Services, prod, prod);
-        var source = await Environments.EnvironmentTarget.LoadAsync(fixture.Admin.Services, prod, dev);
+        var target = await Environments.EnvironmentTarget.LoadAsync(app.Services, prod, prod);
+        var source = await Environments.EnvironmentTarget.LoadAsync(app.Services, prod, dev);
         async Task Engine(Func<EnvironmentMigrator, Task> act)
         {
-            using var scope = fixture.Admin.Services.CreateScope();
+            using var scope = app.Services.CreateScope();
             await act(scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>());
         }
         async Task<bool?> HrEnabled() => (await As(HttpMethod.Get, "/api/admin/plugins/instances", app.Tenant)).EnumerateArray()

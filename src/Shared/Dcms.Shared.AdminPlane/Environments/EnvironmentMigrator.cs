@@ -158,6 +158,7 @@ public sealed partial class EnvironmentMigrator(
             .Where(c => only is null || only.Contains(c.Id))
             .ToList();
         if (changes.Count == 0) return null;
+        await RequireGitAsync(environment, ct);
 
         using var rls = environment.Scope();
         var migration = new EnvironmentMigration
@@ -178,12 +179,9 @@ public sealed partial class EnvironmentMigrator(
         db.EnvironmentMigrations.Add(migration);
         foreach (var change in changes) Set(baseline.Items, change, change.After);
         Store(baseline.Row, baseline.Items, current);
-        if (InGit(environment))
-        {
-            // ADR 0044: the cut is a commit; the row is its entry in the log.
-            var sha = await GitCommitCutAsync(environment, baseline.Items, changes, name, description, email, ct);
-            (migration.MigrationId, migration.CommitSha) = (IdOf(sha), sha);
-        }
+        // ADR 0044: the cut is a commit; the row is its entry in the deployment log.
+        var sha = await GitCommitCutAsync(environment, baseline.Items, changes, name, description, email, ct);
+        (migration.MigrationId, migration.CommitSha) = (IdOf(sha), sha);
         await db.SaveChangesAsync(ct);
         return migration;
     }
@@ -257,6 +255,8 @@ public sealed partial class EnvironmentMigrator(
             db.EnvironmentBaselines.Add(baseline);
         }
         Store(baseline, items, copied);
+        // A workspace not in git yet gets this environment's branch when it is converted.
+        await FreshHeadAsync(sourceEnvironment, ct);
         if (InGit(sourceEnvironment))
         {
             await GitBranchCopyAsync(target, sourceEnvironment, items, ct);
@@ -284,37 +284,16 @@ public sealed partial class EnvironmentMigrator(
     /// </summary>
     public async Task<List<PendingMigration>> PendingAsync(TenantEnvironment target, TenantEnvironment source, CancellationToken ct)
     {
-        List<EnvironmentMigration> sourceHistory;
-        HashSet<Guid> applied = [];
-        if (InGit(target) && InGit(source))
-        {
-            // ADR 0044: git says what is pending; what the target already took is behind the merge base.
-            sourceHistory = await GitPendingAsync(target, source, ct);
-        }
-        else
-        {
-            using (source.Scope())
-            {
-                sourceHistory = await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-                    .Where(m => m.EnvironmentId == source.Id && m.RolledBackAt == null
-                                && (!source.MergesOwnChangesOnly || m.OriginEnvironmentId == source.Id))
-                    .OrderBy(m => m.Order)
-                    .ToListAsync(ct);
-            }
-            using (target.Scope())
-            {
-                applied = (await db.EnvironmentMigrations.IgnoreTenantFilter().AsNoTracking()
-                    .Where(m => m.EnvironmentId == target.Id && m.RolledBackAt == null)
-                    .Select(m => m.MigrationId)
-                    .ToListAsync(ct)).ToHashSet();
-            }
-        }
+        await RequireGitAsync(target, ct);
+        await RequireGitAsync(source, ct);
+        // ADR 0044: git says what is pending; what the target already took is behind the merge base.
+        var sourceHistory = await GitPendingAsync(target, source, ct);
 
         var current = await ExportAsync(target, ct);
         var policies = await PoliciesAsync(target, ct);
         var deployed = (await BaselineAsync(target, current, ct)).Items;
         var pending = new List<PendingMigration>();
-        foreach (var migration in sourceHistory.Where(m => !applied.Contains(m.MigrationId)))
+        foreach (var migration in sourceHistory)
         {
             var reviewed = await NoticedAsync(target, Review(Changes(migration), current, policies, forward: true, deployed), ct);
             pending.Add(new PendingMigration(migration, reviewed));
@@ -346,8 +325,6 @@ public sealed partial class EnvironmentMigrator(
         if (last < 0) throw new EnvironmentMigrationException("environments.errors.migrationNotPending");
         if (target.RequiredApprovals > 0 && !applier.IsSuperAdmin)
         {
-            // Approvals live on deploy requests, which only git has: outside it, nothing can be approved.
-            if (!InGit(target) || !InGit(source)) throw new EnvironmentMigrationException("environments.errors.needsApproval", $"0/{target.RequiredApprovals}");
             await RequireApprovalsAsync(target, source, pending[last].Migration.CommitSha!, applier, ct);
         }
 
@@ -384,11 +361,8 @@ public sealed partial class EnvironmentMigrator(
                 await WriteAsync(target, writes, context, ct);
                 await RecordAsync(target, migration, reviewed, writes, chosen, applier.UserId, forward: true, ct);
             }
-            if (InGit(target) && InGit(source))
-            {
-                await GitMergeAsync(target, source, plans[^1].Migration, [.. plans.Select(p => p.Migration)], ct);
-                await db.SaveChangesAsync(ct);
-            }
+            await GitMergeAsync(target, source, plans[^1].Migration, [.. plans.Select(p => p.Migration)], ct);
+            await db.SaveChangesAsync(ct);
         }, async () =>
         {
             var ids = plans.Select(p => p.Migration.MigrationId).ToList();
@@ -413,11 +387,8 @@ public sealed partial class EnvironmentMigrator(
         {
             await WriteAsync(target, writes, context, ct);
             await RecordAsync(target, row, reviewed, writes, chosen, applier.UserId, forward: false, ct);
-            if (InGit(target))
-            {
-                await GitRevertAsync(target, row, ct);
-                await db.SaveChangesAsync(ct);
-            }
+            await GitRevertAsync(target, row, ct);
+            await db.SaveChangesAsync(ct);
         }, async () =>
         {
             var held = await db.EnvironmentMigrations.IgnoreTenantFilter()
@@ -745,6 +716,7 @@ public sealed partial class EnvironmentMigrator(
     /// </summary>
     public async Task WithdrawAsync(TenantEnvironment environment, Guid migrationId, CancellationToken ct)
     {
+        await RequireGitAsync(environment, ct);
         using var rls = environment.Scope();
         var row = await db.EnvironmentMigrations.IgnoreTenantFilter()
             .Where(m => m.EnvironmentId == environment.Id && m.RolledBackAt == null)
@@ -775,7 +747,7 @@ public sealed partial class EnvironmentMigrator(
         var baseline = await BaselineAsync(environment, current, ct);
         foreach (var change in Changes(row).AsEnumerable().Reverse()) Set(baseline.Items, change.Inverse(), change.Before);
         Store(baseline.Row, baseline.Items, current);
-        if (InGit(environment)) await GitWithdrawAsync(environment, row, ct);
+        await GitWithdrawAsync(environment, row, ct);
         db.EnvironmentMigrations.Remove(row);
         await db.SaveChangesAsync(ct);
     }
@@ -784,6 +756,7 @@ public sealed partial class EnvironmentMigrator(
     public async Task<(EnvironmentMigration Row, List<ReviewedChange> Changes)> RollbackPlanAsync(
         TenantEnvironment target, Guid migrationId, CancellationToken ct)
     {
+        await RequireGitAsync(target, ct);
         EnvironmentMigration? row;
         using (target.Scope())
         {
