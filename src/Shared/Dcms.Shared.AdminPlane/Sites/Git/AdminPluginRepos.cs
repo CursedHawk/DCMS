@@ -46,19 +46,13 @@ public sealed class AdminPluginRepos(
                 ?? throw new InvalidOperationException("Unknown tenant.");
             // ADR 0044: once the workspace's repositories are one per app, a new environment's
             // instance builds from its own code branch of the repository the others use.
-            var (shared, codeBranch) = await SharedRepoAsync(slug, environmentId, ct);
-            string repoName, defaultBranch;
-            if (shared is null)
-            {
-                var made = await git.EnsureRepoAsync(tenant.Identifier!, $"{caller.PluginId}-{instanceId}",
-                    input.Seed ?? new Dictionary<string, string>(), authorName: null, authorEmail: null, ct);
-                (repoName, defaultBranch) = (made.RepoFullName, made.DefaultBranch);
-            }
-            else
-            {
-                (repoName, defaultBranch) = (shared, SiteGitService.DefaultBranch);
-                await git.EnsureReleaseBranchAsync(shared, ct, codeBranch);
-            }
+            var shared = await SharedRepoAsync(slug, environmentId, ct);
+            var repoName = shared ?? (await git.EnsureRepoAsync(tenant.Identifier!, $"{caller.PluginId}-{instanceId}",
+                input.Seed ?? new Dictionary<string, string>(), authorName: null, authorEmail: null, ct)).RepoFullName;
+            // Its environment's own live and working branches (ADR 0045).
+            var (codeBranch, defaultBranch) = await SharedRepoBranches.HomeAsync(
+                services.GetRequiredService<TenancyDbContext>(), git, environmentId, repoName, ct);
+            await git.EnsureReleaseBranchAsync(repoName, ct, codeBranch);
             binding = new RepoBinding
             {
                 Id = Guid.NewGuid(),
@@ -120,6 +114,11 @@ public sealed class AdminPluginRepos(
         {
             throw new ContractValidationException("Commit to a working branch: release moves only by a merge.");
         }
+        var ownership = await OwnershipAsync(binding, ct);
+        if (!ownership.Owns(branch))
+        {
+            throw new ContractValidationException($"{branch} is another environment's code: it changes there, and reaches this one only by a deployment.");
+        }
         var puts = input.Put ?? new Dictionary<string, string>();
         var deletes = input.Delete ?? [];
         if (puts.Count + deletes.Count is 0 or > MaxCommitFiles || puts.Values.Sum(v => (long)v.Length) > MaxCommitChars)
@@ -135,6 +134,10 @@ public sealed class AdminPluginRepos(
         if (branches.All(b => b.Name != branch))
         {
             var from = input.From?.Trim() is { Length: > 0 } f ? f : binding.DefaultBranch;
+            if (!ownership.Owns(Real(binding, from)))
+            {
+                throw new ContractValidationException($"{from} is another environment's code: it reaches this one only by a deployment.");
+            }
             if (branches.All(b => b.Name != from))
             {
                 throw new ContractValidationException($"There is no branch '{from}' to start '{branch}' from.");
@@ -157,6 +160,11 @@ public sealed class AdminPluginRepos(
         if (string.IsNullOrWhiteSpace(input.Head))
         {
             throw new ContractValidationException("Name the branch to merge.");
+        }
+        var ownership = await OwnershipAsync(binding, ct);
+        if (!ownership.Owns(Real(binding, @base)) || !ownership.Owns(Real(binding, input.Head.Trim())))
+        {
+            throw new ContractValidationException("Another environment's code moves only by a deployment.");
         }
         if (@base == SiteGitService.ReleaseBranch)
         {
@@ -201,30 +209,32 @@ public sealed class AdminPluginRepos(
         return new RepoAdoptResult(await git.PutTreeAsync(sources, binding.RepoFullName, input.Sha.Trim(), branch, message, ct));
     }
 
-    /// <summary>The repository another environment's instance of the same slug uses, when the workspace shares them, and this environment's code branch.</summary>
-    private async Task<(string? Repo, string Branch)> SharedRepoAsync(string? slug, Guid environmentId, CancellationToken ct)
+    /// <summary>The repository another environment's instance of the same slug uses, when the workspace shares them.</summary>
+    private async Task<string?> SharedRepoAsync(string? slug, Guid environmentId, CancellationToken ct)
     {
-        var tenancy = services.GetRequiredService<Dcms.Shared.Data.Tenancy.TenancyDbContext>();
-        // rls: platform -- this tenant's flag and one environment's code branch; then this plugin's
-        // repository for the same slug in the tenant's other environments.
+        var tenancy = services.GetRequiredService<TenancyDbContext>();
+        // rls: platform -- this tenant's flag; then this plugin's repository for the same slug in the
+        // tenant's other environments.
         using var _ = RlsScope.Platform();
         var unified = await tenancy.Tenants.IgnoreQueryFilters().AsNoTracking()
             .Where(t => t.Id == caller.TenantId.ToString()).Select(t => t.CodeReposUnifiedAt).FirstOrDefaultAsync(ct);
-        if (unified is null || slug is null) return (null, SiteGitService.ReleaseBranch);
-        var branch = await tenancy.Environments.IgnoreQueryFilters().AsNoTracking()
-            .Where(e => e.Id == environmentId).Select(e => e.CodeBranch).FirstOrDefaultAsync(ct) ?? SiteGitService.ReleaseBranch;
+        if (unified is null || slug is null) return null;
         var instances = await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
             .Where(p => p.TenantId == caller.TenantId && p.PluginId == caller.PluginId && p.Slug == slug && p.EnvironmentId != environmentId)
             .Select(p => p.Id).ToListAsync(ct);
-        var repo = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
+        return await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
             .Where(b => b.TenantId == caller.TenantId && b.PluginId == caller.PluginId && instances.Contains(b.InstanceId))
             .Select(b => b.RepoFullName).FirstOrDefaultAsync(ct);
-        return (repo, repo is null ? SiteGitService.ReleaseBranch : branch);
     }
 
     /// <summary>A plugin's "release" is this environment's release branch, whatever it is named in a shared repository (ADR 0044).</summary>
     private static string Real(RepoBinding binding, string branch) =>
         branch == SiteGitService.ReleaseBranch ? binding.ReleaseBranch : branch;
+
+    /// <summary>This environment's branches of the binding's repository (ADR 0045).</summary>
+    private Task<BranchOwnership> OwnershipAsync(RepoBinding binding, CancellationToken ct) =>
+        SharedRepoBranches.OwnershipAsync(sites, services.GetRequiredService<TenancyDbContext>(),
+            binding.TenantId, binding.EnvironmentId, binding.RepoFullName, binding.ReleaseBranch, siteId: null, ct);
 
     /// <summary>A branch some environment builds from: moved only by a merge or a deployment, never committed to.</summary>
     private static bool IsEnvironmentBranch(RepoBinding binding, string branch) =>

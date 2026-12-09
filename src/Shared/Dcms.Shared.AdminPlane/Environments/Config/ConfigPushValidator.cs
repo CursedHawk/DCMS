@@ -6,8 +6,8 @@ namespace Dcms.AdminApi.Environments.Config;
 
 /// <summary>
 /// ADR 0044 GC4.1: a commit pushed to the configuration repository from outside is checked before
-/// anything may deploy it -- every file decodes into a kind this platform has, no id twice, and no
-/// secret written into a file -- and the outcome is posted on the commit as the
+/// anything may deploy it -- every file decodes into a kind this platform has, no id twice, nothing
+/// points at an item the commit lacks, and no secret written into a file -- and the outcome is posted on the commit as the
 /// <see cref="ConfigRepository.CheckContext"/> status. A deployment refuses a commit the platform
 /// did not make unless that status is green.
 /// </summary>
@@ -33,10 +33,15 @@ public sealed partial class ConfigPushValidator(ConfigRepository repository, IEn
         return problems;
     }
 
-    /// <summary>What is wrong with a tree: each file's decoding problems, then any secret written into a file.</summary>
+    /// <summary>
+    /// What is wrong with a tree: each file's decoding problems or, when it decodes, every item that
+    /// points at one the tree does not hold (ADR 0045); then any secret written into a file.
+    /// </summary>
     public static List<string> Problems(ConfigTree tree, IReadOnlyDictionary<string, byte[]> files)
     {
-        var problems = tree.Decode(files).Errors.ToList();
+        var read = tree.Decode(files);
+        var problems = read.Errors.ToList();
+        if (problems.Count == 0) problems.AddRange(tree.MissingReferences(read.Items));
         foreach (var (path, bytes) in files)
         {
             if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;

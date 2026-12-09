@@ -54,6 +54,33 @@ public class EnvironmentLifecycleTests(AdminApiFixture fixture)
         return (await JsonAsync(res, ct)).GetProperty("environments").EnumerateArray().ToList();
     }
 
+    /// <summary>
+    /// A non-production environment signs in under <c>{workspace}-{environment}</c>: no workspace or
+    /// environment may take a realm name another already has.
+    /// </summary>
+    [DockerFact]
+    public async Task Workspaces_and_environments_never_share_a_sign_in_realm()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (slug, _, owner) = await WorkspaceAsync(client, ct);
+        await AddAsync(client, slug, owner, "dev", ct);
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug = $"{slug}-dev", name = "clash", ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "the workspace's dev environment signs in as {0}-dev", slug);
+
+        // The other way round: a workspace named like another's environment-to-be, and two environments.
+        var (other, _, otherOwner) = await WorkspaceAsync(client, ct);
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug = $"{other}-qa", name = "qa", ownerUserId = otherOwner, ownerEmail = $"{otherOwner:N}@dcms.test" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", otherOwner, other, new { name = "qa", empty = true }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await AddAsync(client, $"{other}-qa", otherOwner, "x", ct);
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", otherOwner, other, new { name = "qa-x", empty = true }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "{0}-qa's x already signs in as {0}-qa-x", other);
+    }
+
     [DockerFact]
     public async Task Adding_environments_upstream_builds_the_pipeline_inside_the_one_tenant()
     {

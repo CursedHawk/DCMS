@@ -139,6 +139,10 @@ public static class EnvironmentEndpoints
             {
                 return Results.Conflict(new { error = "The workspace already has an environment of that name." });
             }
+            if (await RealmNames.TakenAsync(db, RealmNames.Of(tenant.TenantSlug ?? "", name), ct))
+            {
+                return Results.Conflict(new { error = RealmTaken });
+            }
             var source = body.From is { } from ? all.FirstOrDefault(e => e.Id == from) : all.Single(e => e.IsProduction);
             if (source is null) return Results.BadRequest(new { error = "There is no environment to copy from of that id." });
             var scopes = (body.Copy ?? []).Distinct(StringComparer.Ordinal).ToList();
@@ -242,6 +246,11 @@ public static class EnvironmentEndpoints
                 if (all.Any(e => e.Id != id && e.Name == name))
                 {
                     return Results.Conflict(new { error = "The workspace already has an environment of that name." });
+                }
+                if (!target.IsProduction && name != target.Name
+                    && await RealmNames.TakenAsync(db, RealmNames.Of(tenant.TenantSlug ?? "", name), ct, except: target.Id))
+                {
+                    return Results.Conflict(new { error = RealmTaken });
                 }
                 target.Name = name;
             }
@@ -652,6 +661,8 @@ public static class EnvironmentEndpoints
     // environment the request names.
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (CanManageAsync).";
 
+
+    private const string RealmTaken = "Another workspace signs its users in under that name already: choose another name.";
 
     private static bool IsEnvironmentName(string value) =>
         value.Length is > 0 and <= 32

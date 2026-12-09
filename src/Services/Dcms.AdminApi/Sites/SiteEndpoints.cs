@@ -362,7 +362,7 @@ public static class SiteEndpoints
                 var seed = SiteFileMap.Parse(site.DraftDefinitionJson);
                 var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, seed, null, null, ct);
                 site.GitRepoFullName = info.RepoFullName;
-                site.GitDefaultBranch = info.DefaultBranch;
+                await HomeAsync(site, services.GetRequiredService<TenancyDbContext>(), git, ct);
                 site.GitProvisionedAt ??= DateTimeOffset.UtcNow;
                 site.UpdatedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
@@ -397,7 +397,7 @@ public static class SiteEndpoints
         app.MapPost("/api/admin/sites/{id:guid}/publish", async (
             Guid id, string? branch, SitesDbContext db, CmsDbContext cms, ITenantContext tenant,
             IEventPublisher events, CurrentUser user, Dcms.AdminApi.Sites.Git.SiteGitService git,
-            SiteLiveUpdates live, CancellationToken ct) =>
+            SiteLiveUpdates live, IServiceProvider services, CancellationToken ct) =>
         {
             var site = await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct);
             if (site is null)
@@ -415,6 +415,8 @@ public static class SiteEndpoints
                 var release = site.GitReleaseBranch;
                 var sourceBranch = ResolveBranch(branch, site);
                 if (sourceBranch == Dcms.AdminApi.Sites.Git.SiteGitService.ReleaseBranch) sourceBranch = release;
+                // Another environment's code reaches this one only by a deployment (ADR 0045).
+                if (await Workspace(site, live, services, tenant).RefuseOtherEnvironmentAsync(sourceBranch, ct) is { } foreign) return foreign;
                 await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct, release);
                 try { await git.EnsureWebhookAsync(site.GitRepoFullName, ct); } catch { /* best effort */ }
 
@@ -503,7 +505,7 @@ public static class SiteEndpoints
         // Provisioning is idempotent: ensures the tenant org + site repo exist and, on
         // first creation, commits the current draft file map as the initial history.
         app.MapPost("/api/admin/sites/{id:guid}/git/provision", async (
-            Guid id, SitesDbContext db, ITenantContext tenant, Dcms.AdminApi.Sites.Git.SiteGitService git,
+            Guid id, SitesDbContext db, TenancyDbContext tenancy, ITenantContext tenant, Dcms.AdminApi.Sites.Git.SiteGitService git,
             CancellationToken ct) =>
         {
             if (!git.Enabled) return Results.Problem("Git backend is not configured.", statusCode: 503);
@@ -519,7 +521,7 @@ public static class SiteEndpoints
             var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, files, authorName: null, authorEmail: null, ct);
 
             site.GitRepoFullName = info.RepoFullName;
-            site.GitDefaultBranch = info.DefaultBranch;
+            await HomeAsync(site, tenancy, git, ct);
             site.GitProvisionedAt ??= DateTimeOffset.UtcNow;
             site.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
@@ -527,7 +529,7 @@ public static class SiteEndpoints
             return Results.Ok(new
             {
                 repo = info.RepoFullName,
-                branch = info.DefaultBranch,
+                branch = site.GitDefaultBranch,
                 head = info.HeadSha,
                 httpUrl = info.HttpCloneUrl,
                 sshUrl = info.SshCloneUrl,
@@ -538,7 +540,7 @@ public static class SiteEndpoints
         // Git status for a Mode B site. Auto-provisions the repo on first open so the
         // IDE never needs a manual provision step. Returns clone URLs for the panel.
         app.MapGet("/api/admin/sites/{id:guid}/git", async (
-            Guid id, SitesDbContext db, ITenantContext tenant, Dcms.AdminApi.Sites.Git.SiteGitService git,
+            Guid id, SitesDbContext db, TenancyDbContext tenancy, ITenantContext tenant, Dcms.AdminApi.Sites.Git.SiteGitService git,
             CurrentUser user, Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             var site = await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct);
@@ -551,7 +553,7 @@ public static class SiteEndpoints
                 var files = SiteFileMap.Parse(site.DraftDefinitionJson);
                 var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, files, null, null, ct);
                 site.GitRepoFullName = info.RepoFullName;
-                site.GitDefaultBranch = info.DefaultBranch;
+                await HomeAsync(site, tenancy, git, ct);
                 site.GitProvisionedAt ??= DateTimeOffset.UtcNow;
                 site.UpdatedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
@@ -1048,15 +1050,26 @@ public static class SiteEndpoints
 
     /// <summary>A site as an IDE workspace: drafts keyed by the site, its live-update group, and
     /// its release left to deployments where its environment says so.</summary>
-    private static GitWorkspace Workspace(Site site, SiteLiveUpdates live, IServiceProvider services, ITenantContext tenant) => new(
-        site.Id, site.TenantId, site.GitRepoFullName, site.GitDefaultBranch ?? Dcms.AdminApi.Sites.Git.SiteGitService.DefaultBranch,
-        (branch, sha, message, author, actor, ct) => AnnounceCommitAsync(live, site, branch, sha, message, author, actor, ct),
-        (update, ct) => live.DraftChangedAsync(site.TenantId, update, ct),
-        ct => Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct),
-        site.GitReleaseBranch,
-        ct => site.GitRepoFullName is { } repo
-            ? Dcms.AdminApi.Sites.Git.SharedRepoBranches.OthersAsync(services.GetRequiredService<SitesDbContext>(), repo, site.EnvironmentId, ct)
-            : Task.FromResult(new HashSet<string>()));
+    private static GitWorkspace Workspace(Site site, SiteLiveUpdates live, IServiceProvider services, ITenantContext tenant)
+    {
+        Task<Dcms.AdminApi.Sites.Git.BranchOwnership>? ownership = null; // once per request
+        return new(
+            site.Id, site.TenantId, site.GitRepoFullName, site.GitDefaultBranch ?? Dcms.AdminApi.Sites.Git.SiteGitService.DefaultBranch,
+            (branch, sha, message, author, actor, ct) => AnnounceCommitAsync(live, site, branch, sha, message, author, actor, ct),
+            (update, ct) => live.DraftChangedAsync(site.TenantId, update, ct),
+            ct => Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct),
+            site.GitReleaseBranch,
+            site.GitRepoFullName is { } repo
+                ? ct => ownership ??= Dcms.AdminApi.Sites.Git.SharedRepoBranches.OwnershipAsync(
+                    services.GetRequiredService<SitesDbContext>(), services.GetRequiredService<TenancyDbContext>(),
+                    site.TenantId, site.EnvironmentId, repo, site.GitReleaseBranch, site.Id, ct)
+                : null);
+    }
+
+    /// <summary>A new repository's branches for the site's environment (ADR 0045): its own live and working branch.</summary>
+    private static async Task HomeAsync(Site site, TenancyDbContext tenancy, Dcms.AdminApi.Sites.Git.SiteGitService git, CancellationToken ct) =>
+        (site.GitReleaseBranch, site.GitDefaultBranch) =
+            await Dcms.AdminApi.Sites.Git.SharedRepoBranches.HomeAsync(tenancy, git, site.EnvironmentId, site.GitRepoFullName!, ct);
 
     /// <summary>The effective branch for an IDE/git request: the given branch, else the
     /// site's default branch, else <c>main</c>.</summary>

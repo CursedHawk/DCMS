@@ -49,6 +49,16 @@ public sealed class PreviewEnvironments(
         if (all.FirstOrDefault(e => e.BranchName == BranchOf(branch)) is { } existing) return existing;
         var source = all.Where(e => e.Purpose == EnvironmentPurpose.Stage && e.HeadCommit is not null).MinBy(e => e.Order)
                      ?? all.Single(e => e.IsProduction);
+        string? identifier;
+        using (RlsScope.Tenant(tenantId))
+        {
+            identifier = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.Identifier).FirstOrDefaultAsync(ct);
+        }
+        if (identifier is null || await Dcms.AdminApi.Tenancy.RealmNames.TakenAsync(db, Dcms.AdminApi.Tenancy.RealmNames.Of(identifier, NameOf(branch)), ct))
+        {
+            logger.LogWarning("No preview environment for {Branch} in workspace {Tenant}: another workspace's sign-in realm has its name.", branch, tenantId);
+            return null;
+        }
         var created = new TenantEnvironment
         {
             Id = Guid.NewGuid(), TenantId = tenantId, Name = NameOf(branch), Order = source.Order,

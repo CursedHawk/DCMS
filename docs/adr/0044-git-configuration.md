@@ -1,6 +1,6 @@
 # ADR 0044: Git is the source of truth for configuration and code
 
-**Status:** accepted (2026-12-08), not yet implemented · kanban epic #716 (items #717–#749)
+**Status:** accepted (2026-12-08), built (2026-12-09); its single configuration repository is superseded by [ADR 0045](0045-solutions.md) · kanban epic #716 (items #717–#749)
 
 ## Context
 
@@ -152,6 +152,9 @@ Decisions taken while implementing phases 4 and 5, beyond the plan above:
   Pending never reads them except to offer a rolled-back commit again. No second table was made.
 - **Each git operation reads the environment's head from the database** first: the object may come
   from `EnvironmentStore`'s 30-second cache or from before a cut made in another process.
+- **There is no `tenancy.code_repos` table.** A code repository is named on the rows that use it
+  (`sites.sites.GitRepoFullName`, `sites.repo_bindings.RepoFullName`); the unification renames it
+  and moves every row onto it.
 - **A feature's pending is its own first-parent chain** since its fork point, less what the target
   already holds by any merge. Every other source reads its main line from the merge base.
 

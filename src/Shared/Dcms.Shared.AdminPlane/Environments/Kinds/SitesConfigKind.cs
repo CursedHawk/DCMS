@@ -25,7 +25,7 @@ namespace Dcms.AdminApi.Environments.Kinds;
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
 public sealed class SitesConfigKind(
     SitesDbContext db, TenancyDbContext tenancy, SiteGitService git, SiteDeleter deleter,
-    IEventPublisher events, ILogger<SitesConfigKind> logger)
+    IEventPublisher events, ILogger<SitesConfigKind> logger, Config.ConfigRepository repository)
     : IEnvironmentConfigKind
 {
     public string Kind => "sites";
@@ -99,11 +99,13 @@ public sealed class SitesConfigKind(
                 .Select(t => new { t.Identifier, t.CodeReposUnifiedAt }).FirstAsync(ct);
             if (tenant.CodeReposUnifiedAt is not null && sources.Count > 0)
             {
-                // ADR 0044: one repository for every environment; this one builds from its own code branch there.
-                var codeBranch = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking()
-                    .Where(e => e.Id == site.EnvironmentId).Select(e => e.CodeBranch).FirstOrDefaultAsync(ct);
-                (site.GitRepoFullName, site.GitDefaultBranch, site.GitReleaseBranch, site.GitProvisionedAt) =
-                    (sources[0], SiteGitService.DefaultBranch, codeBranch ?? SiteGitService.ReleaseBranch, DateTimeOffset.UtcNow);
+                // ADR 0044: one repository for every environment; this one builds from its own code branch
+                // there and works in its own namespace (ADR 0045).
+                (site.GitRepoFullName, site.GitProvisionedAt) = (sources[0], DateTimeOffset.UtcNow);
+                // Its live branch starts at the deployed commit itself, where it is not there yet.
+                var environment = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().FirstOrDefaultAsync(e => e.Id == site.EnvironmentId, ct);
+                await FastForwardAsync(sources[0], SharedRepoBranches.LiveBranch(environment), null, sha, ct);
+                (site.GitReleaseBranch, site.GitDefaultBranch) = await SharedRepoBranches.HomeAsync(tenancy, git, site.EnvironmentId, sources[0], ct);
                 await db.SaveChangesAsync(ct);
                 await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct, site.GitReleaseBranch);
                 shared = true; // its editor's branch is already there
@@ -111,12 +113,13 @@ public sealed class SitesConfigKind(
             else
             {
                 var info = await git.EnsureRepoAsync(tenant.Identifier, site.Id, new Dictionary<string, string>(), null, null, ct);
-                (site.GitRepoFullName, site.GitDefaultBranch, site.GitProvisionedAt) = (info.RepoFullName, info.DefaultBranch, DateTimeOffset.UtcNow);
+                (site.GitRepoFullName, site.GitProvisionedAt) = (info.RepoFullName, DateTimeOffset.UtcNow);
+                (site.GitReleaseBranch, site.GitDefaultBranch) = await SharedRepoBranches.HomeAsync(tenancy, git, site.EnvironmentId, info.RepoFullName, ct);
                 await db.SaveChangesAsync(ct);
             }
             // A branch an environment builds from in a repository environments share is the platform's alone.
             if (shared || site.GitReleaseBranch.StartsWith("env/", StringComparison.Ordinal)
-                || await Dcms.AdminApi.Sites.Git.SharedRepoBranches.IsSharedAsync(db, site.GitRepoFullName, ct)
+                || await SharedRepoBranches.IsSharedAsync(db, site.GitRepoFullName, ct)
                 || await EnvironmentPolicies.IsManagedAsync(tenancy, tenantId, site.EnvironmentId, Kind, key, ct))
             {
                 await git.LockReleaseAsync(site.GitRepoFullName, locked: true, ct, site.GitReleaseBranch);
@@ -124,6 +127,12 @@ public sealed class SitesConfigKind(
         }
         var head = await git.HeadShaAsync(site.GitRepoFullName, site.GitReleaseBranch, ct);
         if (head == sha) return;
+        // ADR 0044/0045: in the repository environments share, the deployed commit itself becomes this
+        // environment's code when nothing here moved past it -- one commit id everywhere, history kept.
+        if (sources.Contains(site.GitRepoFullName, StringComparer.Ordinal) && await FastForwardAsync(site.GitRepoFullName, site.GitReleaseBranch, head, sha, ct))
+        {
+            return;
+        }
 
         var from = context.Before?.Deserialize<Value>()?.Release;
         if (!created && head is not null && from is not null && head != from)
@@ -156,6 +165,16 @@ public sealed class SitesConfigKind(
     }
 
     private static string Short(string sha) => sha[..Math.Min(sha.Length, 12)];
+
+    /// <summary>Moves <paramref name="branch"/> to <paramref name="sha"/> when that is a fast-forward from <paramref name="head"/>; false otherwise.</summary>
+    private async Task<bool> FastForwardAsync(string repo, string branch, string? head, string sha, CancellationToken ct)
+    {
+        if (!repository.Enabled) return false;
+        await using var clone = repository.Open(repo);
+        if (await clone.ResolveAsync(sha, ct) is null) return false;
+        if (head is not null && !await clone.IsAncestorAsync(head, sha, ct)) return false;
+        return await clone.PushAsync(branch, sha, head, ct);
+    }
 
     private Task<Site?> FindAsync(Guid tenantId, string key, CancellationToken ct)
     {

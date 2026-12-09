@@ -28,6 +28,15 @@ public sealed class RolesConfigKind(TenancyDbContext db, TenancyPermissionResolv
 
     private sealed record Value(bool System, string[] Permissions);
 
+    /// <summary>The instances a role grants on: optional, a grant on an instance that is gone does nothing.</summary>
+    public IEnumerable<ConfigReference> References(string key, JsonElement value) =>
+        PluginInstancesIn(value.Deserialize<Value>()?.Permissions);
+
+    /// <summary>The instance slugs <c>plugin:{id}:{slug}:{action}</c> keys name, as optional references.</summary>
+    public static IEnumerable<ConfigReference> PluginInstancesIn(IEnumerable<string>? permissions) =>
+        (permissions ?? []).Select(p => PluginPermissions.TryParse(p, out _, out var slug, out _) ? slug : null)
+            .OfType<string>().Distinct(StringComparer.Ordinal).Select(slug => new ConfigReference("plugins", slug, Optional: true));
+
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
     {
         var roles = await db.TenantRoles.IgnoreTenantFilter().AsNoTracking()

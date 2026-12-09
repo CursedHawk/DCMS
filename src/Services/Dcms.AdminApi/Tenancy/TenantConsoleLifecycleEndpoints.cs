@@ -48,7 +48,8 @@ public static class TenantConsoleLifecycleEndpoints
             {
                 return Results.BadRequest(new { error = "The owner's email address is required." });
             }
-            if (await db.Tenants.IgnoreTenantFilter().AnyAsync(t => t.Identifier == slug, ct))
+            // Another workspace's environment may sign in under this name already (RealmNames).
+            if (await db.Tenants.IgnoreTenantFilter().AnyAsync(t => t.Identifier == slug, ct) || await RealmNames.TakenAsync(db, slug, ct))
             {
                 return Results.Conflict(new { error = "That address name is taken." });
             }

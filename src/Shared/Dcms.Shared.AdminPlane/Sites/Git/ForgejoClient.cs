@@ -438,6 +438,45 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         if (created.StatusCode != HttpStatusCode.Created) await ThrowFor(created, ct);
     }
 
+    /// <summary>
+    /// ADR 0045: lets <paramref name="username"/> push to the branches <paramref name="rule"/> (a glob,
+    /// e.g. <c>development/**</c>) covers, or stops it; the bot always may. Creates the rule when it
+    /// is missing. Forgejo 11 has no rule priority and picks among overlapping globs unreliably, so
+    /// callers give it rules that never overlap; exact branch names are matched before any glob.
+    /// shortcut: read-modify-write of the allow-list, so two reconciles at once can lose one change;
+    /// the next reconcile of that user puts it back. Upgrade to a whole-repository reconcile if that bites.
+    /// </summary>
+    public async Task AllowPushAsync(string owner, string repo, string rule, string username, bool allowed, CancellationToken ct)
+    {
+        var path = $"/api/v1/repos/{owner}/{repo}/branch_protections/{Uri.EscapeDataString(rule)}";
+        var bot = (await http.GetFromJsonAsync<UserInfo>("/api/v1/user", Json, ct)
+                   ?? throw new InvalidOperationException("Forgejo did not say who the bot is.")).Login;
+        using var current = await http.GetAsync(path, ct);
+        if (current.StatusCode != HttpStatusCode.OK && current.StatusCode != HttpStatusCode.NotFound) await ThrowFor(current, ct);
+        var exists = current.StatusCode == HttpStatusCode.OK;
+        var list = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { bot };
+        if (exists && (await current.Content.ReadFromJsonAsync<JsonElement>(ct)).TryGetProperty("push_whitelist_usernames", out var names)
+            && names.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var name in names.EnumerateArray()) if (name.GetString() is { } n) list.Add(n);
+        }
+        var changed = allowed ? list.Add(username) : list.Remove(username);
+        if (exists && !changed) return;
+        var body = new
+        {
+            rule_name = rule,
+            enable_push = true,
+            enable_push_whitelist = true,
+            push_whitelist_usernames = list.ToArray(),
+            enable_merge_whitelist = true,
+            merge_whitelist_usernames = list.ToArray(),
+        };
+        using var res = exists
+            ? await http.PatchAsJsonAsync(path, body, Json, ct)
+            : await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/branch_protections", body, Json, ct);
+        if (res.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created)) await ThrowFor(res, ct);
+    }
+
     /// <summary>Archives a repository: read-only, kept, out of the way (ADR 0044: a per-environment repository once unified).</summary>
     public async Task ArchiveRepoAsync(string owner, string repo, CancellationToken ct)
     {

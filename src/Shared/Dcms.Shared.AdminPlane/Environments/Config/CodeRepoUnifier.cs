@@ -28,7 +28,8 @@ public sealed partial class CodeRepoUnifier(
     TenancyDbContext tenancy, SitesDbContext sites, CmsDbContext cms, ConfigRepository repository, ForgejoClient forgejo,
     SiteGitService git, Dcms.AdminApi.Tenancy.TenantDeleter deleter, ILogger<CodeRepoUnifier> logger)
 {
-    private sealed record Row(TenantEnvironment Environment, Guid Id, string Repo);
+    /// <param name="Live">The branch the row builds from in its own repository: <c>release</c>, or its environment's own (ADR 0045).</param>
+    private sealed record Row(TenantEnvironment Environment, Guid Id, string Repo, string Live);
 
     /// <param name="Name">What the repository is named after: the app's slug, the site's key or, where that is its id, its name.</param>
     private sealed record Group(bool IsSite, string Name, List<Row> Rows);
@@ -78,14 +79,14 @@ public sealed partial class CodeRepoUnifier(
                 .Where(s => s.TenantId == tenantId && s.GitRepoFullName != null).ToListAsync(ct);
             groups.AddRange(siteRows.GroupBy(s => s.KeyAcrossEnvironments).Select(g => new Group(true,
                 Guid.TryParse(g.Key, out _) ? (g.FirstOrDefault(s => s.EnvironmentId == tenantId) ?? g.First()).Name : g.Key,
-                [.. g.Select(s => new Row(environments.First(e => e.Id == s.EnvironmentId), s.Id, s.GitRepoFullName!))])));
+                [.. g.Select(s => new Row(environments.First(e => e.Id == s.EnvironmentId), s.Id, s.GitRepoFullName!, s.GitReleaseBranch))])));
             var bindings = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking().Where(b => b.TenantId == tenantId).ToListAsync(ct);
             var ids = bindings.Select(b => b.InstanceId).ToList();
             var slugs = await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
                 .Where(p => p.TenantId == tenantId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Slug, ct);
             groups.AddRange(bindings.Where(b => slugs.ContainsKey(b.InstanceId)).GroupBy(b => (b.PluginId, Slug: slugs[b.InstanceId]))
                 .Select(g => new Group(false, g.Key.Slug,
-                    [.. g.Select(b => new Row(environments.First(e => e.Id == b.EnvironmentId), b.Id, b.RepoFullName))])));
+                    [.. g.Select(b => new Row(environments.First(e => e.Id == b.EnvironmentId), b.Id, b.RepoFullName, b.ReleaseBranch))])));
         }
 
         var unused = new List<string>();
@@ -155,7 +156,7 @@ public sealed partial class CodeRepoUnifier(
                 await clone.FetchAsync(repository.UrlFor(row.Repo), fetched, ct);
                 foreach (var (name, sha) in await clone.ListRefsAsync(fetched, ct))
                 {
-                    var target = Target(row.Environment, name, publishing);
+                    var target = Target(row, name, publishing);
                     var current = await clone.ResolveAsync($"refs/heads/{target}", ct);
                     if (current == sha) continue;
                     // An environment's code branch a stopped run already brought in (and protected)
@@ -180,14 +181,20 @@ public sealed partial class CodeRepoUnifier(
         return [.. others.Select(r => r.Repo).Where(r => r != canonical)];
     }
 
-    private static string CodeBranch(TenantEnvironment environment) =>
-        environment.CodeBranch ?? (environment.IsProduction ? SiteGitService.ReleaseBranch : $"env/{environment.Name}");
+    private static string CodeBranch(TenantEnvironment environment) => SharedRepoBranches.LiveBranch(environment);
 
-    /// <summary>Where one of another environment's branches goes in the shared repository.</summary>
-    private static string Target(TenantEnvironment environment, string branch, IReadOnlySet<string> publishing) =>
-        branch == SiteGitService.ReleaseBranch ? CodeBranch(environment)
-        : publishing.Contains(branch) ? $"{environment.Name}/{branch}"
-        : $"import/{environment.Name}/{branch}";
+    /// <summary>
+    /// Where one of another environment's branches goes in the shared repository: the one it builds
+    /// from to its code branch; one already in its namespace (ADR 0045) stays as it is.
+    /// </summary>
+    private static string Target(Row row, string branch, IReadOnlySet<string> publishing)
+    {
+        var environment = row.Environment;
+        return branch == row.Live || branch == SiteGitService.ReleaseBranch && row.Live == SiteGitService.ReleaseBranch ? CodeBranch(environment)
+            : branch.StartsWith(environment.Name + "/", StringComparison.Ordinal) ? branch
+            : publishing.Contains(branch) ? $"{environment.Name}/{branch}"
+            : $"import/{environment.Name}/{branch}";
+    }
 
     private async Task<IReadOnlySet<string>> PublishingAsync(Guid tenantId, Group group, Row row, CancellationToken ct)
     {
@@ -239,18 +246,19 @@ public sealed partial class CodeRepoUnifier(
                 var publishing = (await PublishingAsync(tenantId, group, row, ct));
                 foreach (var p in await sites.PublishBranches.IgnoreTenantFilter().Where(p => p.SiteId == site.Id).ToListAsync(ct))
                 {
-                    p.Branch = Target(environment, p.Branch, publishing);
+                    p.Branch = Target(row, p.Branch, publishing);
                 }
                 foreach (var d in await tenancy.Domains.IgnoreTenantFilter().Where(d => d.SiteId == site.Id && d.Branch != null).ToListAsync(ct))
                 {
-                    d.Branch = Target(environment, d.Branch!, publishing);
+                    d.Branch = Target(row, d.Branch!, publishing);
                 }
                 await tenancy.SaveChangesAsync(ct);
                 foreach (var draft in await sites.Drafts.IgnoreTenantFilter().Where(d => d.SiteId == site.Id).ToListAsync(ct))
                 {
-                    draft.Branch = Target(environment, draft.Branch, publishing);
+                    draft.Branch = Target(row, draft.Branch, publishing);
                 }
-                (site.GitReleaseBranch, site.GitDefaultBranch) = (codeBranch!, SiteGitService.DefaultBranch);
+                // Its editors open the default branch it had, brought in under its own name: main is production's.
+                (site.GitReleaseBranch, site.GitDefaultBranch) = (codeBranch!, Target(row, site.GitDefaultBranch ?? SiteGitService.DefaultBranch, publishing));
             }
             site.GitRepoFullName = repo;
         }
@@ -261,9 +269,9 @@ public sealed partial class CodeRepoUnifier(
             {
                 foreach (var draft in await sites.Drafts.IgnoreTenantFilter().Where(d => d.SiteId == binding.Id).ToListAsync(ct))
                 {
-                    draft.Branch = Target(environment, draft.Branch, new HashSet<string>());
+                    draft.Branch = Target(row, draft.Branch, new HashSet<string>());
                 }
-                (binding.ReleaseBranch, binding.DefaultBranch) = (codeBranch!, SiteGitService.DefaultBranch);
+                (binding.ReleaseBranch, binding.DefaultBranch) = (codeBranch!, Target(row, binding.DefaultBranch, new HashSet<string>()));
             }
             binding.RepoFullName = repo;
         }

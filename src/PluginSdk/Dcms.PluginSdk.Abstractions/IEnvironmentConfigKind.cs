@@ -44,6 +44,15 @@ public interface IEnvironmentConfigKind
     int Order => 100;
 
     /// <summary>
+    /// The other items <paramref name="value"/> points at, by kind and key (ADR 0045): what a commit
+    /// must also hold for it to apply, and what a solution brings along. A reference that is not
+    /// <see cref="ConfigReference.Optional"/> must be there; an optional one (a role's grant on an
+    /// instance) is merely reported. The instance <see cref="InstanceOf"/> names is a reference the
+    /// engine adds itself, so a kind lists only the others. None, the default.
+    /// </summary>
+    IEnumerable<ConfigReference> References(string key, JsonElement value) => [];
+
+    /// <summary>
     /// What applying <paramref name="value"/> needs its applier to hold beyond
     /// <see cref="Permission"/>: an item that acts with its publisher's authority — a Dynamic Apps
     /// flow using a permissioned action — must be deployed by someone who holds it. The engine
@@ -159,3 +168,9 @@ public sealed record EnvironmentConfigItem(string Key, JsonElement Value)
 /// <paramref name="reason"/> rather than leaving the item silently different from what was reviewed.
 /// </summary>
 public sealed class EnvironmentConfigException(string reason) : Exception(reason);
+
+/// <summary>One item another item points at (<see cref="IEnvironmentConfigKind.References"/>).</summary>
+/// <param name="Kind">The kind of the item pointed at, e.g. <c>plugins</c>.</param>
+/// <param name="Key">Its key in that kind.</param>
+/// <param name="Optional">Whether the pointing item still applies without it (a stale grant, an unused binding).</param>
+public sealed record ConfigReference(string Kind, string Key, bool Optional = false);

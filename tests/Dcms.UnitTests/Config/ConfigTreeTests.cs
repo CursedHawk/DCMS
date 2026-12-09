@@ -225,6 +225,32 @@ public sealed class ConfigTreeTests
         Assert.Contains(ConfigPushValidator.Problems(_tree, unknown), p => p.Contains("x.json"));
     }
 
+    [Fact]
+    public void An_item_pointing_at_one_the_tree_lacks_is_named()
+    {
+        var tree = new ConfigTree([new StubKind("plugins"), new AppKind(), new StubKind("roles")]);
+        static EnvironmentConfigItem Item(string key) => new(key, JsonSerializer.SerializeToElement(new { }));
+        var items = new Dictionary<string, Dictionary<string, EnvironmentConfigItem>>
+        {
+            ["plugins"] = new() { ["crm"] = Item("crm") },
+            ["apps"] = new() { ["crm"] = Item("crm"), ["hr"] = Item("hr") },
+        };
+
+        Assert.Equal(["apps 'hr' needs plugins 'hr', which is not here"], tree.MissingReferences(items));
+        Assert.Equal([new ConfigReference("plugins", "crm"), new ConfigReference("roles", "admin", Optional: true)],
+            ConfigTree.ReferencesOf(new AppKind(), "crm", Item("crm").Value));
+    }
+
+    /// <summary>A kind whose items are an instance's (InstanceOf) and grant on a role, optionally.</summary>
+    private sealed class AppKind : IEnvironmentConfigKind
+    {
+        public string Kind => "apps";
+        public string? InstanceOf(string key) => key;
+        public IEnumerable<ConfigReference> References(string key, JsonElement value) => [new ConfigReference("roles", "admin", Optional: true)];
+        public Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct) => throw new NotSupportedException();
+        public Task ApplyAsync(Guid tenantId, string key, JsonElement? value, EnvironmentApplyContext context, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class StubKind(string kind, IConfigFileCodec? codec = null) : IEnvironmentConfigKind
     {
         public string Kind => kind;

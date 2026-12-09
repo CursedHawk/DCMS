@@ -24,10 +24,14 @@ public sealed record GitWorkspace(
     Func<DraftUpdate, CancellationToken, Task>? AnnounceDraft = null,
     Func<CancellationToken, Task<IResult?>>? RefuseRelease = null,
     string LiveBranch = SiteGitService.ReleaseBranch,
-    Func<CancellationToken, Task<HashSet<string>>>? OtherEnvironmentBranches = null)
+    Func<CancellationToken, Task<BranchOwnership>>? Ownership = null)
 {
     /// <summary>The effective branch of a request: the given one, else the workspace's default.</summary>
     public string Branch(string? branch) => string.IsNullOrWhiteSpace(branch) ? DefaultBranch : branch.Trim();
+
+    /// <summary>The name a new branch gets: in this environment's namespace unless it is already its own.</summary>
+    public async Task<string> NameForAsync(string wanted, CancellationToken ct) =>
+        Ownership is null ? wanted : (await Ownership(ct)).NameFor(wanted);
 
     /// <summary>
     /// The branch a request means: <c>release</c> (or nothing) is this environment's live branch,
@@ -37,16 +41,14 @@ public sealed record GitWorkspace(
         string.IsNullOrWhiteSpace(branch) || branch.Trim() == SiteGitService.ReleaseBranch ? LiveBranch : branch.Trim();
 
     /// <summary>
-    /// A branch another environment builds or publishes from (in a shared repository): it moves only
-    /// by a deployment there, never from this one's IDE.
+    /// A branch that is not this environment's code (ADR 0045): another environment's live or
+    /// publishing branch, or a branch in its namespace. It changes there, and reaches this
+    /// environment only by a deployment, never from this one's IDE.
     /// </summary>
-    public async Task<IResult?> RefuseOtherEnvironmentAsync(string branch, CancellationToken ct)
-    {
-        if (branch == LiveBranch) return null;
-        var foreign = branch == SiteGitService.ReleaseBranch || branch.StartsWith("env/", StringComparison.Ordinal)
-                      || (OtherEnvironmentBranches is { } others && (await others(ct)).Contains(branch));
-        return foreign ? Results.Conflict(new { error = "That is another environment's code: it moves only by a deployment." }) : null;
-    }
+    public async Task<IResult?> RefuseOtherEnvironmentAsync(string branch, CancellationToken ct) =>
+        branch == LiveBranch || Ownership is null || (await Ownership(ct)).Owns(branch)
+            ? null
+            : Results.Conflict(new { error = $"{branch} is another environment's code: it changes there, and reaches this one only by a deployment." });
 }
 
 public sealed record SaveFilesRequest(int? BaseVersion, Dictionary<string, FileWrite>? Put, DeleteEntry[]? Delete, string? ClientId, string? Origin);
@@ -75,6 +77,9 @@ public static class GitWorkspaces
     {
         var userId = user.UserId ?? Guid.Empty;
         var b = ws.Branch(branch);
+        // Another environment's branch (a stale choice of the IDE's) opens this environment's own instead.
+        if (await ws.RefuseOtherEnvironmentAsync(b, ct) is not null)
+            b = await ws.RefuseOtherEnvironmentAsync(ws.DefaultBranch, ct) is null ? ws.DefaultBranch : ws.LiveBranch;
         var draft = await db.Drafts.FirstOrDefaultAsync(d => d.SiteId == ws.Id && d.UserId == userId && d.Branch == b, ct);
 
         if (draft is null)
@@ -141,6 +146,7 @@ public static class GitWorkspaces
     {
         var userId = user.UserId ?? Guid.Empty;
         var b = ws.Branch(branch);
+        if (await ws.RefuseOtherEnvironmentAsync(b, ct) is { } other) return other;
         var draft = await db.Drafts.FirstOrDefaultAsync(d => d.SiteId == ws.Id && d.UserId == userId && d.Branch == b, ct);
         if (draft is null)
             return Results.BadRequest(new { error = "Open the branch before saving." });
@@ -214,7 +220,9 @@ public static class GitWorkspaces
     {
         if (ws.RepoFullName is null) return Results.Ok(Array.Empty<object>());
         var branches = await git.BranchesAsync(ws.RepoFullName, ct);
-        return Results.Ok(branches.Select(b => new { name = b.Name, sha = b.Commit?.Id }));
+        // Only this environment's code: another's is neither edited nor merged from here.
+        var ownership = ws.Ownership is { } load ? await load(ct) : null;
+        return Results.Ok(branches.Where(b => ownership is null || ownership.Owns(b.Name)).Select(b => new { name = b.Name, sha = b.Commit?.Id }));
     }
 
     public static async Task<IResult> HistoryAsync(GitWorkspace ws, string? branch, int? limit, SiteGitService git, CancellationToken ct)
@@ -294,10 +302,11 @@ public static class GitWorkspaces
 
         var userId = user.UserId ?? Guid.Empty;
         var sourceBranch = ws.Branch(body.Branch);
+        if (await ws.RefuseOtherEnvironmentAsync(sourceBranch, ct) is { } foreign) return foreign;
         var draft = await db.Drafts.FirstOrDefaultAsync(d => d.SiteId == ws.Id && d.UserId == userId && d.Branch == sourceBranch, ct);
         if (draft is null) return Results.BadRequest(new { error = "Nothing to commit — open the branch first." });
 
-        var target = !string.IsNullOrWhiteSpace(body.NewBranch) ? body.NewBranch!.Trim()
+        var target = !string.IsNullOrWhiteSpace(body.NewBranch) ? await ws.NameForAsync(body.NewBranch!.Trim(), ct)
             : string.IsNullOrWhiteSpace(body.TargetBranch) ? sourceBranch : body.TargetBranch!.Trim();
         // A release this environment leaves to deployments moves by a deployment only; the
         // platform commits as a git admin, past the branch's protection. Checked whichever way
@@ -409,8 +418,12 @@ public static class GitWorkspaces
         if (ws.RepoFullName is null)
             return Results.BadRequest(new { error = "This workspace has no git repository." });
         var from = ws.Branch(body.From);
-        await git.CreateBranchAsync(ws.RepoFullName, body.Name!.Trim(), from, ct);
-        return Results.Ok(new { name = body.Name!.Trim(), from });
+        // Code comes into an environment by a deployment, never by branching another's.
+        if (await ws.RefuseOtherEnvironmentAsync(from, ct) is { } other) return other;
+        var name = await ws.NameForAsync(body.Name!.Trim(), ct);
+        if (await ws.RefuseOtherEnvironmentAsync(name, ct) is { } taken) return taken;
+        await git.CreateBranchAsync(ws.RepoFullName, name, from, ct);
+        return Results.Ok(new { name, from });
     }
 
     /// <summary>Pre-merge review: what merging <c>head</c> into <c>base</c> (default release) would bring.</summary>
@@ -441,6 +454,7 @@ public static class GitWorkspaces
 
         var @base = ws.Live(body.Base);
         if (await ws.RefuseOtherEnvironmentAsync(@base, ct) is { } other) return other;
+        if (await ws.RefuseOtherEnvironmentAsync(body.Head!.Trim(), ct) is { } foreign) return foreign;
         if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         // Re-assert the webhook when shipping to release (recovers a repo whose initial hook
@@ -484,6 +498,7 @@ public static class GitWorkspaces
 
         var @base = ws.Live(body.Base);
         if (await ws.RefuseOtherEnvironmentAsync(@base, ct) is { } other) return other;
+        if (await ws.RefuseOtherEnvironmentAsync(body.Head!.Trim(), ct) is { } foreign) return foreign;
         if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         var sha = await git.ResolveMergeAsync(
@@ -506,6 +521,7 @@ public static class GitWorkspaces
 
         var userId = user.UserId ?? Guid.Empty;
         var b = ws.Branch(branch);
+        if (await ws.RefuseOtherEnvironmentAsync(b, ct) is { } other) return other;
         var files = await git.ReadFilesAsync(ws.RepoFullName, body.Sha, ct);
 
         var draft = await db.Drafts.FirstOrDefaultAsync(d => d.SiteId == ws.Id && d.UserId == userId && d.Branch == b, ct);

@@ -521,6 +521,174 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     /// <summary>
+    /// ADR 0045: a site's code is its environment's. Born in development it builds from
+    /// env/development and works on development/…; from there nobody opens, branches, commits to
+    /// or merges production's branches. A row made before the rule is moved onto its own branches.
+    /// </summary>
+    [DockerFact]
+    public async Task An_environment_changes_only_its_own_code()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "codelock-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        using (var scope = host.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(devId), await Env(tenantId), ct);
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { promotesFrom = new[] { devId } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeTrue();
+        }
+        var dev = $"{slug}/development";
+        async Task<Guid> NewSite(string name)
+        {
+            var id = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", owner, dev,
+                new { name, renderMode = "StaticPrerender" }), ct), ct)).GetProperty("id").GetGuid();
+            (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{id}/git/provision", owner, dev), ct)).IsSuccessStatusCode.Should().BeTrue();
+            return id;
+        }
+        async Task<Dcms.Shared.Data.Sites.Site> Row(Guid id)
+        {
+            using var scope = host.Services.CreateScope();
+            using var rls = RlsScope.Platform();
+            return await scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>().Sites.IgnoreQueryFilters()
+                .AsNoTracking().FirstAsync(x => x.Id == id, ct);
+        }
+
+        var site = await NewSite("Portal");
+        var row = await Row(site);
+        (row.GitReleaseBranch, row.GitDefaultBranch).Should().Be(("env/development", "development/main"));
+
+        // Production's main is not development's to open: the IDE opens its own branch instead.
+        (await Json(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/sites/{site}/ide?branch=main", owner, dev), ct), ct))
+            .GetProperty("branch").GetString().Should().Be("development/main");
+        var branch = (await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/branches", owner, dev,
+            new { name = "login", from = "development/main" }), ct), ct)).GetProperty("name").GetString();
+        branch.Should().Be("development/login");
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/branches", owner, dev,
+            new { name = "copy", from = "main" }), ct)).StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict, "code is not branched from another environment");
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/commit", owner, dev,
+            new { branch = "development/main", targetBranch = "main", message = "into production's" }), ct))
+            .StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/merge", owner, dev,
+            new { head = "main", @base = "development/main" }), ct)).StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        var listed = (await Json(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/sites/{site}/git/branches", owner, dev), ct), ct))
+            .EnumerateArray().Select(b => b.GetProperty("name").GetString()).ToList();
+        listed.Should().Contain(["env/development", "development/main", "development/login"]).And.NotContain(["main", "release"]);
+
+        // A row from before the rule: born here, building from release and opening main.
+        var legacy = await NewSite("Legacy");
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var old = conn.CreateCommand();
+            old.CommandText = """UPDATE sites.sites SET "GitReleaseBranch" = 'release', "GitDefaultBranch" = 'main' WHERE "Id" = @id""";
+            old.Parameters.AddWithValue("id", legacy);
+            await old.ExecuteNonQueryAsync(ct);
+        }
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<CodeBranchHomes>().RehomeAsync(tenantId, ct)).Should().Be(1);
+            (await scope.ServiceProvider.GetRequiredService<CodeBranchHomes>().RehomeAsync(tenantId, ct)).Should().Be(0, "a row at home stays");
+        }
+        row = await Row(legacy);
+        (row.GitReleaseBranch, row.GitDefaultBranch).Should().Be(("env/development", "development/main"));
+
+        // Outside the console: once production has the site too, someone who edits only in
+        // development pushes to development's branches and to none of production's.
+        var cut = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, dev,
+            new { name = "Portal" }), ct), ct)).GetProperty("migrationId").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ApplyAsync(await Env(tenantId), await Env(devId), cut, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct);
+            (await scope.ServiceProvider.GetRequiredService<CodeRepoUnifier>().UnifyAsync(tenantId, ct)).Should().BeTrue();
+        }
+        var editor = Guid.NewGuid();
+        var editorEmail = $"{editor:N}@dcms.test";
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var insert = conn.CreateCommand();
+            insert.CommandText = """
+                WITH role AS (
+                    INSERT INTO tenancy.tenant_roles ("Id", "TenantId", "EnvironmentId", "Name", "IsSystem")
+                    VALUES (gen_random_uuid(), @tenant, @env, 'Site editor', false) RETURNING "Id"),
+                grant_it AS (
+                    INSERT INTO tenancy.tenant_role_permissions ("Id", "TenantId", "EnvironmentId", "TenantRoleId", "Permission")
+                    SELECT gen_random_uuid(), @tenant, @env, "Id", 'site:edit' FROM role),
+                membership AS (
+                    INSERT INTO tenancy.tenant_memberships ("Id", "TenantId", "UserId", "Email", "CreatedAt")
+                    VALUES (gen_random_uuid(), @tenant, @user, @email, now()) RETURNING "Id")
+                INSERT INTO tenancy.member_roles ("Id", "TenantId", "EnvironmentId", "MembershipId", "TenantRoleId")
+                SELECT gen_random_uuid(), @tenant, @env, membership."Id", role."Id" FROM membership, role;
+                """;
+            insert.Parameters.AddWithValue("tenant", tenantId);
+            insert.Parameters.AddWithValue("env", devId);
+            insert.Parameters.AddWithValue("user", editor);
+            insert.Parameters.AddWithValue("email", editorEmail);
+            await insert.ExecuteNonQueryAsync(ct);
+        }
+        var login = $"dev{slug[^8..]}";
+        await _forgejo!.CreateUserAsync(login, editorEmail);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.RepoAccessReconciler>().ReconcileUserAsync(tenantId, editor, editorEmail, ct);
+        }
+        var repo = (await Row(site)).GitRepoFullName!;
+        async Task<List<string?>> Pushers(string rule) =>
+            [.. (await _forgejo.GetJsonAsync($"/api/v1/repos/{repo}/branch_protections/{Uri.EscapeDataString(rule)}"))
+                .GetProperty("push_whitelist_usernames").EnumerateArray().Select(u => u.GetString())];
+        (await Pushers("development/**")).Should().Contain(login);
+        (await Pushers("*")).Should().NotContain(login, "production's main is not theirs");
+        (await Pushers("release")).Should().Equal("bot");
+
+        // Deploying moves the pointer: a new environment's live branch starts at the deployed commit
+        // itself, and a later deployment fast-forwards it -- one commit id in both environments.
+        async Task<string?> Head(string branch)
+        {
+            using var scope = host.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.SiteGitService>().HeadShaAsync(repo, branch, ct);
+        }
+        var stagingId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug,
+            new { name = "staging", from = devId, empty = true }), ct), ct)).GetProperty("id").GetGuid();
+        using (var scope = host.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(stagingId), await Env(devId), ct);
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        (await Head("env/staging")).Should().Be(await Head("env/development"));
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
+            await using var clone = repository.Open(repo);
+            var tip = (await clone.ResolveAsync("env/development", ct))!;
+            var files = await clone.ReadTreeAsync(tip, ct);
+            files["about.html"] = "<p>about</p>"u8.ToArray();
+            var next = await clone.CommitAsync(files, [tip], "About page", repository.Bot, repository.Bot, ct);
+            (await clone.PushAsync("env/development", next, tip, ct)).Should().BeTrue();
+        }
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{stagingId}", owner, slug, new { promotesFrom = new[] { devId } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        var about = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, dev,
+            new { name = "About" }), ct), ct)).GetProperty("migrationId").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ApplyAsync(await Env(stagingId), await Env(devId), about, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct);
+        }
+        (await Head("env/staging")).Should().Be(await Head("env/development"), "a fast-forward, not a copy of the files");
+    }
+
+    /// <summary>
     /// GC4.2: the configuration repository is read by whoever deploys or manages environments and
     /// pushed to by holders of environments:commit -- never onto an environment's own branch.
     /// </summary>

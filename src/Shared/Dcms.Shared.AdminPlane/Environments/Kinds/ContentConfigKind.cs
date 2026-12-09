@@ -34,6 +34,10 @@ public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog) :
     // After plugins (20), whose instances hold the content.
     public int Order => 60;
 
+    /// <summary>An entry lives in its app: <c>{app}/{type}/{slug}</c>.</summary>
+    public IEnumerable<ConfigReference> References(string key, JsonElement value) =>
+        key.IndexOf('/') is > 0 and var i ? [new ConfigReference("plugins", key[..i])] : [];
+
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
     {
         var keys = await KeysAsync(tenantId, ct);

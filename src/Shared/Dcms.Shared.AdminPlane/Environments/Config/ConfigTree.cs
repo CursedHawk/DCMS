@@ -123,6 +123,33 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds, Func<s
     /// not <c>*.json</c>, a <c>README</c>, anything under <c>.dcms/</c> — are ignored; a file that
     /// claims to be configuration and is not is an error, and its item is left out.
     /// </summary>
+    /// <summary>
+    /// What one item points at (ADR 0045): its kind's <see cref="IEnvironmentConfigKind.References"/>
+    /// and the plugin instance <see cref="IEnvironmentConfigKind.InstanceOf"/> names.
+    /// </summary>
+    public static IEnumerable<ConfigReference> ReferencesOf(IEnvironmentConfigKind kind, string key, JsonElement value) =>
+        (kind.InstanceOf(key) is { } slug && kind.Kind != "plugins" ? [new ConfigReference("plugins", slug)] : Array.Empty<ConfigReference>())
+        .Concat(kind.References(key, value)).Distinct();
+
+    /// <summary>Each item's required reference that <paramref name="items"/> does not hold, as a problem.</summary>
+    public IEnumerable<string> MissingReferences(IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items)
+    {
+        foreach (var (kindName, entries) in items.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            if (!_kinds.TryGetValue(kindName, out var kind)) continue;
+            foreach (var (key, item) in entries.OrderBy(e => e.Key, StringComparer.Ordinal))
+            {
+                foreach (var need in ReferencesOf(kind, key, item.Value).Where(r => !r.Optional))
+                {
+                    if (!(items.TryGetValue(need.Kind, out var held) && held.ContainsKey(need.Key)))
+                    {
+                        yield return $"{kindName} '{key}' needs {need.Kind} '{need.Key}', which is not here";
+                    }
+                }
+            }
+        }
+    }
+
     public ConfigTreeRead Decode(IReadOnlyDictionary<string, byte[]> files)
     {
         var errors = new List<string>();

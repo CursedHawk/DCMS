@@ -26,6 +26,14 @@ internal sealed class UserAuthConfigKind(UserAuthDbContext db, CmsDbContext cms)
 
     private sealed record ApiValue(string Access);
 
+    /// <summary>API access is an app's (<c>api:{slug}</c>), which must be there; a role's grants are optional.</summary>
+    public IEnumerable<ConfigReference> References(string key, JsonElement value) =>
+        key.StartsWith("api:", StringComparison.Ordinal) ? [new ConfigReference("plugins", key[4..])]
+        : key.StartsWith("role:", StringComparison.Ordinal)
+            ? (value.Deserialize<RoleValue>()?.Permissions ?? []).Select(p => p.Split(':')).Where(p => p.Length > 2 && p[0] == "dynamic-apps")
+                .Select(p => p[1]).Distinct(StringComparer.Ordinal).Select(slug => new ConfigReference("plugins", slug, Optional: true))
+            : [];
+
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
     {
         var roles = await db.Roles.IgnoreTenantFilter().AsNoTracking().Where(r => r.TenantId == tenantId).ToListAsync(ct);

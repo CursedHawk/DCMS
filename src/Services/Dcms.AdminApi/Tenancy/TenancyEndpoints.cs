@@ -89,7 +89,7 @@ public static class TenancyEndpoints
             {
                 return Results.BadRequest(new { error = "slug must be kebab-case." });
             }
-            if (await db.Tenants.AnyAsync(t => t.Identifier == body.Slug, ct))
+            if (await db.Tenants.AnyAsync(t => t.Identifier == body.Slug, ct) || await RealmNames.TakenAsync(db, body.Slug, ct))
             {
                 return Results.Conflict(new { error = "slug already in use." });
             }

@@ -1,5 +1,6 @@
 using Dcms.AdminApi.Environments;
 using Dcms.AdminApi.Tenancy;
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Audit;
@@ -161,6 +162,7 @@ public static class RepoEndpoints
         }
         // The repository's live channel (ADR 0031): open IDEs learn of commits, merges and draft writes as they happen.
         var live = services.GetRequiredService<SiteLiveUpdates>();
+        Task<BranchOwnership>? ownership = null; // once per request
         var workspace = new GitWorkspace(binding.Id, binding.TenantId, binding.RepoFullName, binding.DefaultBranch,
             Announce: (branch, sha, message, author, actor, token) => AnnounceAsync(live, binding, branch, sha, message, author, actor, token),
             AnnounceDraft: (update, token) => live.DraftChangedAsync(binding.TenantId, update, token),
@@ -180,8 +182,9 @@ public static class RepoEndpoints
                     : Results.Forbid();
             },
             LiveBranch: binding.ReleaseBranch,
-            OtherEnvironmentBranches: token => SharedRepoBranches.OthersAsync(
-                services.GetRequiredService<SitesDbContext>(), binding.RepoFullName, binding.EnvironmentId, token));
+            Ownership: token => ownership ??= SharedRepoBranches.OwnershipAsync(
+                services.GetRequiredService<SitesDbContext>(), services.GetRequiredService<TenancyDbContext>(),
+                binding.TenantId, binding.EnvironmentId, binding.RepoFullName, binding.ReleaseBranch, siteId: null, token));
         return await handle(binding, workspace);
     }
 

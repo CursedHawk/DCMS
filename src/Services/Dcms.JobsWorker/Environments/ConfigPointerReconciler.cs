@@ -12,6 +12,8 @@ namespace Dcms.AdminApi.Environments;
 /// alert on this service's error log reaches someone; one workspace failing does not stop the rest.
 /// A workspace not in git yet (GC2.6: its conversion at creation failed, or never ran) gets its
 /// conversion queued again, unless its dry run names blockers, which only a person can clear.
+/// Each workspace's site and app rows are also moved onto their environment's own branches
+/// (<see cref="CodeBranchHomes"/>, ADR 0045).
 /// </summary>
 public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<ConfigPointerReconciler> logger)
     : IJobHandler<RecurringTick>
@@ -61,11 +63,14 @@ public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<C
             }
         }
         var disagreeing = 0;
+        var rehomed = 0;
         foreach (var tenantId in tenants)
         {
             try
             {
                 using var scope = services.CreateScope();
+                // ADR 0045: each environment's code on its own branches (a no-op once they are).
+                rehomed += await scope.ServiceProvider.GetRequiredService<CodeBranchHomes>().RehomeAsync(tenantId, context.Cancellation);
                 foreach (var problem in await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ReconcileAsync(tenantId, context.Cancellation))
                 {
                     disagreeing++;
@@ -77,6 +82,6 @@ public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<C
                 logger.LogError(ex, "Could not check the configuration branches of workspace {Tenant}.", tenantId);
             }
         }
-        return new { tenants = tenants.Count, disagreeing, conversionsQueued = queued };
+        return new { tenants = tenants.Count, disagreeing, conversionsQueued = queued, rehomed };
     }
 }

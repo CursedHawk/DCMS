@@ -200,11 +200,49 @@ public sealed class RepoAccessReconciler(
                 }
             }
         }
+        // ADR 0045: write is repository-wide, but each environment's branches take pushes from its own
+        // writers only. Every rule exists, without this user where they may not push, before the grant,
+        // so a new writer never reaches another environment's branches; they are added where they may
+        // after it, because Forgejo drops from an allow-list whoever cannot write yet.
+        var namespaces = shared ? await NamespacesAsync(tenantId, siteRows, bindingRows, Held, isSuperAdmin, ct) : [];
+        foreach (var (rule, _) in namespaces.Where(n => !n.Allowed))
+        {
+            await forgejo.AllowPushAsync(org, repo, rule, username, allowed: false, ct);
+        }
         if (desired is not null)
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
         else
             await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
+        foreach (var (rule, _) in namespaces.Where(n => n.Allowed))
+        {
+            await forgejo.AllowPushAsync(org, repo, rule, username, allowed: true, ct);
+        }
         return desired;
+    }
+
+    /// <summary>Each branch namespace of a shared repository (ADR 0045), and whether the user may push there: write in that environment.</summary>
+    private async Task<List<(string Rule, bool Allowed)>> NamespacesAsync(
+        Guid tenantId, List<(Guid Id, Guid EnvironmentId, string Release)> siteRows, List<RepoBinding> bindingRows,
+        Func<Guid, Task<IReadOnlySet<string>>> held, bool isSuperAdmin, CancellationToken ct)
+    {
+        Dictionary<Guid, Dcms.Shared.Data.Tenancy.TenantEnvironment> environments;
+        // rls: platform -- the names of this tenant's environments, which name the branch namespaces.
+        using (RlsScope.Platform())
+        {
+            environments = await tenancy.Environments.IgnoreQueryFilters().AsNoTracking()
+                .Where(e => e.TenantId == tenantId).ToDictionaryAsync(e => e.Id, ct);
+        }
+        var result = new List<(string, bool)>();
+        foreach (var environmentId in siteRows.Select(s => s.EnvironmentId).Concat(bindingRows.Select(b => b.EnvironmentId)).Distinct())
+        {
+            if (!environments.TryGetValue(environmentId, out var environment)) continue;
+            var perms = await held(environmentId);
+            string? here = null;
+            foreach (var (siteId, _, _) in siteRows.Where(s => s.EnvironmentId == environmentId)) here = Best(here, SiteAccess(siteId, perms, isSuperAdmin));
+            foreach (var binding in bindingRows.Where(b => b.EnvironmentId == environmentId)) here = Best(here, AccessFor(binding, perms, isSuperAdmin));
+            result.AddRange(SharedRepoBranches.Namespaces(environment).Select(rule => (rule, here == "write")));
+        }
+        return result;
     }
 
     /// <summary>

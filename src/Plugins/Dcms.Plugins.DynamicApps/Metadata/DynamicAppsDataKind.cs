@@ -30,6 +30,9 @@ internal sealed class DynamicAppsDataKind(CmsDbContext cms, PluginContextFactory
 
     public string? InstanceOf(string key) => Parse(key).App;
 
+    /// <summary>A system row lives in its app's published model, whose tables it fills.</summary>
+    public IEnumerable<ConfigReference> References(string key, JsonElement value) => [new ConfigReference("dynamic-apps", Parse(key).App)];
+
     /// <summary>After the applications (100): a row lands in the table its model brought.</summary>
     public int Order => 110;
 

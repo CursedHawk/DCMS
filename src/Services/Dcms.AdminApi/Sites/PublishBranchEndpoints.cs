@@ -54,7 +54,7 @@ public static partial class PublishBranchEndpoints
         // Start publishing a branch: it must exist in the site's repository. Its head is built at
         // once, so a domain linked next has something to serve.
         app.MapPost("/api/admin/sites/{id:guid}/publish-branches", async (
-            Guid id, AddPublishBranchRequest body, SitesDbContext db, CmsDbContext cms,
+            Guid id, AddPublishBranchRequest body, SitesDbContext db, CmsDbContext cms, TenancyDbContext tenancy,
             IEventPublisher events, CurrentUser user, SiteGitService git, SiteLiveUpdates live,
             AuditScope scope, CancellationToken ct) =>
         {
@@ -70,9 +70,9 @@ public static partial class PublishBranchEndpoints
                 return Results.BadRequest(new { error = "That is not a branch name." });
             if (await db.PublishBranches.AnyAsync(p => p.SiteId == id && p.Branch == branch, ct))
                 return Results.Conflict(new { error = $"The branch {branch} already publishes." });
-            // ADR 0044: in a repository environments share, another environment's branch stays its own.
-            if (branch == site.GitReleaseBranch || branch.StartsWith("env/", StringComparison.Ordinal)
-                || (await Dcms.AdminApi.Sites.Git.SharedRepoBranches.OthersAsync(db, site.GitRepoFullName, site.EnvironmentId, ct)).Contains(branch))
+            // ADR 0044/0045: in a repository environments share, another environment's branch stays its own.
+            if (branch == site.GitReleaseBranch || !(await Dcms.AdminApi.Sites.Git.SharedRepoBranches.OwnershipAsync(
+                    db, tenancy, site.TenantId, site.EnvironmentId, site.GitRepoFullName, site.GitReleaseBranch, site.Id, ct)).Owns(branch))
                 return Results.Conflict(new { error = $"The branch {branch} is another environment's: it publishes there." });
             if (await git.HeadShaAsync(site.GitRepoFullName, branch, ct) is null)
                 return Results.BadRequest(new { error = $"The site's repository has no branch {branch}." });

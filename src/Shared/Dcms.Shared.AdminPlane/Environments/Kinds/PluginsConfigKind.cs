@@ -59,6 +59,24 @@ public sealed class PluginsConfigKind(
 
     private sealed record Value(string PluginId, string Name, string Description, JsonNode? Config, bool Enabled, bool AiToolsEnabled);
 
+    /// <summary>
+    /// The instances its configuration binds a consumed contract to, by slug (<see cref="ContractRequirement.BindingConfigKey"/>);
+    /// a binding by id names another environment's row and is not followed.
+    /// </summary>
+    public IEnumerable<ConfigReference> References(string key, JsonElement value)
+    {
+        if (!value.TryGetProperty(nameof(Value.PluginId), out var id) || catalog.Find(id.GetString() ?? "") is not { } manifest
+            || !value.TryGetProperty(nameof(Value.Config), out var config) || config.ValueKind != JsonValueKind.Object) yield break;
+        foreach (var need in manifest.Consumes ?? [])
+        {
+            if (need.BindingConfigKey is { } binding && config.TryGetProperty(binding, out var bound) && bound.ValueKind == JsonValueKind.String
+                && bound.GetString() is { Length: > 0 } slug && !Guid.TryParse(slug, out _) && slug != key && !slug.Contains("${{", StringComparison.Ordinal))
+            {
+                yield return new ConfigReference(Kind, slug, need.Optional);
+            }
+        }
+    }
+
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
     {
         var instances = await db.PluginInstances.IgnoreTenantFilter().AsNoTracking()
