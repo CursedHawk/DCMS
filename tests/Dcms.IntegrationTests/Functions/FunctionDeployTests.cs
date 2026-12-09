@@ -680,7 +680,8 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         await using var conn = new NpgsqlConnection(fixture.PostgresConnectionString);
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """SELECT "DedupeKey" FROM jobs.jobs WHERE "TenantId" = @tenant""";
+        // Not the job a new workspace queues to move into git (GC2.6).
+        cmd.CommandText = """SELECT "DedupeKey" FROM jobs.jobs WHERE "TenantId" = @tenant AND "Kind" <> 'environments.git-convert'""";
         cmd.Parameters.AddWithValue("tenant", tenantId);
         var keys = new List<string>();
         await using (var reader = await cmd.ExecuteReaderAsync(ct))

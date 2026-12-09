@@ -256,7 +256,8 @@ public sealed partial class EnvironmentMigrator
         using var rls = environment.Scope();
         var now = await db.Environments.IgnoreTenantFilter().AsNoTracking()
             .Where(e => e.Id == environment.Id).Select(e => new { e.HeadCommit, e.ForkCommit }).FirstOrDefaultAsync(ct);
-        (environment.HeadCommit, environment.ForkCommit) = (now?.HeadCommit, now?.ForkCommit);
+        // An outside branch offered as a source (BranchSourceAsync) has no row: its head is the branch's.
+        if (now is not null) (environment.HeadCommit, environment.ForkCommit) = (now.HeadCommit, now.ForkCommit);
     }
 
     /// <summary>A deterministic id for a commit, where the console and the history speak of migrations by id.</summary>

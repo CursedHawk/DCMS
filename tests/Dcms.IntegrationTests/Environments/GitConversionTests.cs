@@ -113,17 +113,8 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         staging.PromotesFrom.Should().Equal(dev.Id);
         prod.PromotesFrom.Should().Equal(staging.Id);
 
-        // Alpha has reached staging and waits for production; Beta waits for staging.
-        await Role($"{slug}/development", "Alpha");
-        var alpha = await Cut($"{slug}/development", "Alpha");
-        await Engine(m => m.ApplyAsync(staging, dev, alpha, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
-        await Role($"{slug}/development", "Beta");
-        await Cut($"{slug}/development", "Beta");
-        // Gamma is staging's own: staging's configuration now differs from development's in more than
-        // what development has pending, as code pointers always do.
-        await Role($"{slug}/staging", "Gamma");
-        await Cut($"{slug}/staging", "Gamma");
-
+        // Deployments run in git only (GC2.6): the workspace moves there first, and its history is
+        // made there. Converting it again from the start (below) must find the same in that history.
         var plan = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/git/convert", owner, slug), ct), ct);
         plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
 
@@ -134,6 +125,17 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
                 .ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
         }
         converted.Should().BeTrue();
+
+        // Alpha has reached staging and waits for production; Beta waits for staging.
+        await Role($"{slug}/development", "Alpha");
+        var alpha = await Cut($"{slug}/development", "Alpha");
+        await Engine(m => m.ApplyAsync(staging, dev, alpha, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct));
+        await Role($"{slug}/development", "Beta");
+        await Cut($"{slug}/development", "Beta");
+        // Gamma is staging's own: staging's configuration now differs from development's in more than
+        // what development has pending, as code pointers always do.
+        await Role($"{slug}/staging", "Gamma");
+        await Cut($"{slug}/staging", "Gamma");
 
         using var check = host.Services.CreateScope();
         var db = check.ServiceProvider.GetRequiredService<TenancyDbContext>();
@@ -354,6 +356,12 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         await EnvironmentTarget.OpenAsync(host.Services, slug);
         (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { promotesFrom = new[] { devId } }), ct))
             .IsSuccessStatusCode.Should().BeTrue();
+        // Deployments run in git only (GC2.6).
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeTrue();
+        }
         var dev = await Env(devId);
 
         var created = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", owner, $"{slug}/development",
