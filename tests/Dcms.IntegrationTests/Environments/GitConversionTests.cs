@@ -841,7 +841,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             while (await r.ReadAsync(ct)) keys.Add(r.IsDBNull(0) ? null : r.GetString(0));
             return keys;
         }
-        (await Keys()).Single().Should().StartWith("hr-portal-", "a new site gets a readable key");
+        (await Keys()).Single().Should().Be("hr-portal", "a new site gets a readable key");
 
         // As a site from before keys: none, so its id is its key; copied into development under it.
         await using (var old = conn.CreateCommand())
@@ -867,9 +867,9 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         {
             var sp = scope.ServiceProvider;
             await SiteKeyBackfill.ApplyAsync(sp.GetRequiredService<TenancyDbContext>(), sp.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>(),
-                sp.GetRequiredService<Dcms.Shared.Data.Cms.CmsDbContext>(), NullLogger.Instance, ct);
+                sp.GetRequiredService<Dcms.Shared.Data.Cms.CmsDbContext>(), sp.GetRequiredService<Dcms.Shared.Audit.IAuditRecorder>(), NullLogger.Instance, ct);
             await SiteKeyBackfill.ApplyAsync(sp.GetRequiredService<TenancyDbContext>(), sp.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>(),
-                sp.GetRequiredService<Dcms.Shared.Data.Cms.CmsDbContext>(), NullLogger.Instance, ct);
+                sp.GetRequiredService<Dcms.Shared.Data.Cms.CmsDbContext>(), sp.GetRequiredService<Dcms.Shared.Audit.IAuditRecorder>(), NullLogger.Instance, ct);
         }
         (await Keys()).Should().BeEquivalentTo(["hr-portal", "hr-portal"], "the same readable key in every environment, once");
         (await SiteChanges(slug)).Should().BeEmpty("the baselines moved with it");

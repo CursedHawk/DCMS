@@ -14,7 +14,6 @@ public class SiteKeyTests
         var taken = new HashSet<string>(StringComparer.Ordinal) { "hr-portal" };
         SiteKeys.Unique("HR portal", taken).Should().Be("hr-portal-2");
         SiteKeys.Unique("HR portal", taken).Should().Be("hr-portal-3");
-        SiteKeys.ForNew("Shop", Guid.Parse("0123456789abcdef0123456789abcdef")).Should().Be("shop-012345");
     }
 
     [Fact]

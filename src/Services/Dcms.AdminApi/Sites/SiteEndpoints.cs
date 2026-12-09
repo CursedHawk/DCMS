@@ -74,13 +74,24 @@ public static class SiteEndpoints
                 return Results.Conflict(new { error = TenantFeatures.Refusal($"A {mode} site") });
             }
             var newId = Guid.NewGuid();
+            var tenantId = tenant.TenantId!.Value;
+            HashSet<string> taken;
+            // rls: platform -- this tenant's site keys in every environment (a key names the site in all
+            // of them), read to pick an unused one; no other column, no other tenant.
+            using (RlsScope.Platform())
+            {
+                taken = (await db.Sites.IgnoreQueryFilters().AsNoTracking().Where(s => s.TenantId == tenantId)
+                    .Select(s => s.EnvironmentKey ?? s.Id.ToString()).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            }
             var site = new Site
             {
                 Id = newId,
                 TenantId = tenant.TenantId!.Value,
                 Name = body.Name,
                 // Readable in the configuration repository, the same in every environment it reaches.
-                EnvironmentKey = SiteKeys.ForNew(body.Name, newId),
+                // shortcut: two sites of one name created in the same instant could share a key; a unique
+                // (environment, key) index would make the second retry, add one if that is ever seen.
+                EnvironmentKey = SiteKeys.Unique(body.Name, taken),
                 RenderMode = mode,
                 // Git-backed modes seed their own starter file map on first open in
                 // the editor (the builder / IDE knows what a new site should contain),

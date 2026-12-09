@@ -158,6 +158,7 @@ public static class DcmsMigrationRunner
             scoped.GetRequiredService<TenancyDbContext>(),
             scoped.GetRequiredService<SitesDbContext>(),
             scoped.GetRequiredService<CmsDbContext>(),
+            scoped.GetRequiredService<IAuditRecorder>(),
             logger,
             ct);
         await OwnerPermissionBackfill.ApplyAsync(

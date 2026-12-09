@@ -1,3 +1,4 @@
+using Dcms.Shared.Audit;
 using System.Text.Json.Nodes;
 using Dcms.Shared.Data;
 using Dcms.Shared.Data.Cms;
@@ -19,7 +20,7 @@ namespace Dcms.AdminApi.Tenancy;
 /// </summary>
 public static class SiteKeyBackfill
 {
-    public static async Task ApplyAsync(TenancyDbContext db, SitesDbContext sites, CmsDbContext cms, ILogger logger, CancellationToken ct)
+    public static async Task ApplyAsync(TenancyDbContext db, SitesDbContext sites, CmsDbContext cms, IAuditRecorder audit, ILogger logger, CancellationToken ct)
     {
         using var rls = RlsScope.Platform();
         var inGit = (await db.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => t.GitConfigAt != null).Select(t => t.Id).ToListAsync(ct))
@@ -63,10 +64,12 @@ public static class SiteKeyBackfill
                 migration.ChangesJson = RenameChanges(migration.ChangesJson, map);
             }
             await db.SaveChangesAsync(ct);
-            foreach (var ga in await cms.PluginInstances.IgnoreTenantFilter()
-                         .Where(p => p.TenantId == tenantId && p.PluginId == "google-analytics").ToListAsync(ct))
+            // Plugin settings keyed by site (Google Analytics' "sites" map): any instance's, since a site id
+            // is a GUID nothing else is keyed by.
+            foreach (var instance in (await cms.PluginInstances.IgnoreTenantFilter().Where(p => p.TenantId == tenantId).ToListAsync(ct))
+                         .Where(p => p.ConfigJson is { } c && map.Keys.Any(k => c.Contains(k, StringComparison.OrdinalIgnoreCase))))
             {
-                if (ga.ConfigJson is { } config) ga.ConfigJson = RenameKeys(config, map);
+                instance.ConfigJson = RenameKeys(instance.ConfigJson!, map);
             }
             await cms.SaveChangesAsync(ct);
             foreach (var (from, to) in map)
@@ -76,6 +79,11 @@ public static class SiteKeyBackfill
                     .Where(s => s.TenantId == tenantId && (s.EnvironmentKey == from || (s.EnvironmentKey == null && s.Id == id)))
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.EnvironmentKey, to), ct);
             }
+            // The per-row UPDATEs above say only that rows changed; this says what they became.
+            audit.Record(AuditActions.SiteUpdated)
+                .InTenant(tenantId)
+                .With("keys_renamed", map.Select(m => $"{m.Key} -> {m.Value}").ToList())
+                .With("reason", "sites get readable keys across environments (ADR 0044)");
             logger.LogInformation("Gave {Count} sites of tenant {Tenant} readable keys: {Keys}", map.Count, tenantId,
                 string.Join(", ", map.Select(m => $"{m.Key} → {m.Value}")));
         }

@@ -15,9 +15,6 @@ public static class SiteKeys
         return slug.Length == 0 ? "site" : slug;
     }
 
-    /// <summary>A new site's key: its slug and a short part of its id, unique without asking other environments.</summary>
-    public static string ForNew(string? name, Guid id) => $"{Slug(name)}-{id.ToString("N")[..6]}";
-
     /// <summary>The first of <c>slug</c>, <c>slug-2</c>, … not in <paramref name="taken"/>, which it joins.</summary>
     public static string Unique(string? name, ISet<string> taken)
     {
