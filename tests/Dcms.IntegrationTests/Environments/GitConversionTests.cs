@@ -371,18 +371,30 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             branches.Select(b => b.Name).Should().Contain(["release", "main", "env/development", "import/development/main"]);
             using var http = new HttpClient { BaseAddress = new Uri(_forgejo!.BaseUrl) };
             http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
-            (await http.GetFromJsonAsync<JsonElement>($"/api/v1/repos/{devRepo}", ct)).GetProperty("archived").GetBoolean()
-                .Should().BeTrue("the old repository is kept, archived");
+            (await http.GetAsync($"/api/v1/repos/{devRepo}", ct)).StatusCode
+                .Should().Be(System.Net.HttpStatusCode.NotFound, "the old repository is deleted: its branches are in the shared one");
             var protectedBranches = (await http.GetFromJsonAsync<JsonElement>($"/api/v1/repos/{shared}/branch_protections", ct))
                 .EnumerateArray().Select(p => p.GetProperty("rule_name").GetString()).ToList();
             protectedBranches.Should().Contain(["release", "env/development"],
                 "every branch an environment builds from takes pushes from the platform only, once shared");
         }
 
-        // Done once; and a deployment afterwards still finds the site's code.
+        // Done once: a run after it only deletes what an earlier run archived, never a repository in use.
+        // And a deployment afterwards still finds the site's code.
+        var leftover = $"{shared[..shared.IndexOf('/')]}/left-over-{Guid.NewGuid():N}"[..60];
         using (var scope = host.Services.CreateScope())
         {
+            var forgejo = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>();
+            await forgejo.CreateRepoAsync(leftover[..leftover.IndexOf('/')], leftover[(leftover.IndexOf('/') + 1)..], "main", ct);
+            await forgejo.ArchiveRepoAsync(leftover[..leftover.IndexOf('/')], leftover[(leftover.IndexOf('/') + 1)..], ct);
+            await forgejo.ArchiveRepoAsync(shared[..shared.IndexOf('/')], shared[(shared.IndexOf('/') + 1)..], ct);
             (await scope.ServiceProvider.GetRequiredService<CodeRepoUnifier>().UnifyAsync(tenantId, ct)).Should().BeFalse();
+            using var http = new HttpClient { BaseAddress = new Uri(_forgejo!.BaseUrl) };
+            http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
+            (await http.GetAsync($"/api/v1/repos/{leftover}", ct)).StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
+            (await http.GetAsync($"/api/v1/repos/{shared}", ct)).IsSuccessStatusCode.Should().BeTrue("a site still names it");
+            using var unarchive = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/repos/{shared}") { Content = JsonContent.Create(new { archived = false }) };
+            (await http.SendAsync(unarchive, ct)).EnsureSuccessStatusCode();
         }
         var site = rows.Single(x => x.EnvironmentId == devId).Id;
         (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/sites/{site}/search", owner, $"{slug}/development",

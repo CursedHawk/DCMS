@@ -19,7 +19,8 @@ namespace Dcms.AdminApi.Environments.Config;
 /// <item>its publishing branches → <c>&lt;env&gt;/&lt;branch&gt;</c>, with their domains;</item>
 /// <item>anything else → <c>import/&lt;env&gt;/&lt;branch&gt;</c>, with its IDE drafts;</item>
 /// </list>
-/// then the rows point at it and the old repositories are archived, never deleted. Each branch
+/// then the rows point at it and the old repositories are deleted (their branches live on in the
+/// shared one; a repository any site or app still names is never deleted). Each branch
 /// keeps its commits, so what every environment exports (its live commit) is unchanged. Idempotent:
 /// a branch already where it should be is left alone, and a workspace done once is done.
 /// </summary>
@@ -42,7 +43,13 @@ public sealed partial class CodeRepoUnifier(
             tenant = await tenancy.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
             environments = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
         }
-        if (tenant.CodeReposUnifiedAt is not null) return false;
+        if (tenant.CodeReposUnifiedAt is not null)
+        {
+            // Done before: what is left is the archived repositories an earlier run kept.
+            var org = git.OrgFor(tenant.Identifier);
+            await DeleteUnusedAsync(tenantId, [.. (await forgejo.ListOrgReposAsync(org, ct)).Where(r => r.Archived).Select(r => r.FullName)], ct);
+            return false;
+        }
 
         var groups = new List<Group>();
         // rls: platform -- this tenant's site and plugin repositories in each of its environments, by
@@ -63,22 +70,12 @@ public sealed partial class CodeRepoUnifier(
                     [.. g.Select(b => new Row(environments.First(e => e.Id == b.EnvironmentId), b.Id, b.RepoFullName))])));
         }
 
-        var archive = new List<string>();
+        var unused = new List<string>();
         foreach (var group in groups)
         {
-            archive.AddRange(await UnifyAsync(tenantId, group, ct));
+            unused.AddRange(await UnifyAsync(tenantId, group, ct));
         }
-        foreach (var old in archive.Distinct())
-        {
-            try
-            {
-                await forgejo.ArchiveRepoAsync(old[..old.IndexOf('/')], old[(old.IndexOf('/') + 1)..], ct);
-            }
-            catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
-            {
-                logger.LogWarning(e, "Could not archive {Repo}; it is no longer used.", old);
-            }
-        }
+        await DeleteUnusedAsync(tenantId, unused, ct);
         using (RlsScope.Tenant(tenantId))
         {
             var row = await tenancy.Tenants.FirstAsync(t => t.Id == tenantId.ToString(), ct);
@@ -86,6 +83,36 @@ public sealed partial class CodeRepoUnifier(
             await tenancy.SaveChangesAsync(ct);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Deletes <paramref name="repos"/>, permanently, except any that a site or app of the workspace,
+    /// in any environment, still names: those are in use whatever else is true of them.
+    /// </summary>
+    private async Task DeleteUnusedAsync(Guid tenantId, IReadOnlyCollection<string> repos, CancellationToken ct)
+    {
+        if (repos.Count == 0) return;
+        HashSet<string> used;
+        // rls: platform -- the repository names this tenant's sites and apps use, in every environment.
+        using (RlsScope.Platform())
+        {
+            used = [.. await sites.Sites.IgnoreQueryFilters().AsNoTracking().Where(s => s.TenantId == tenantId && s.GitRepoFullName != null)
+                .Select(s => s.GitRepoFullName!).ToListAsync(ct)];
+            used.UnionWith(await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking().Where(b => b.TenantId == tenantId)
+                .Select(b => b.RepoFullName).ToListAsync(ct));
+        }
+        foreach (var old in repos.Distinct(StringComparer.OrdinalIgnoreCase).Where(r => !used.Contains(r, StringComparer.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                await forgejo.DeleteRepoAsync(old[..old.IndexOf('/')], old[(old.IndexOf('/') + 1)..], ct);
+                logger.LogInformation("Deleted {Repo}: its branches are in the shared repository now.", old);
+            }
+            catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
+            {
+                logger.LogWarning(e, "Could not delete {Repo}; it is no longer used.", old);
+            }
+        }
     }
 
     /// <summary>One site or app: its environments' code into production's repository. Returns the repositories it no longer uses.</summary>

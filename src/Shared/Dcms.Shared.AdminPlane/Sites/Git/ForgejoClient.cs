@@ -273,6 +273,13 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     public async Task<string> BotLoginAsync(CancellationToken ct) =>
         (await http.GetFromJsonAsync<UserInfo>("/api/v1/user", Json, ct))?.Login ?? throw new InvalidOperationException("Forgejo did not say who the bot is.");
 
+    /// <summary>A repository of an organization, as its listing gives it.</summary>
+    public sealed record OrgRepo(string Name, string FullName, bool Archived);
+
+    /// <summary>Every repository of <paramref name="org"/>, archived ones included.</summary>
+    public Task<List<OrgRepo>> ListOrgReposAsync(string org, CancellationToken ct) =>
+        AllPagesAsync<OrgRepo>($"/api/v1/orgs/{Uri.EscapeDataString(org)}/repos", ct);
+
     private async Task<List<T>> AllPagesAsync<T>(string path, CancellationToken ct)
     {
         const int limit = 50;
