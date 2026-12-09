@@ -291,6 +291,28 @@ public sealed class TenantDeleter(
     /// One environment's rows, deleted as that environment, sites first: that removes their
     /// repositories and artifacts. Returns how many sites went.
     /// </summary>
+    /// <summary>
+    /// What an environment deleted before deletion swept its rows (October 2026) left behind: its
+    /// sites (and their repositories), plugin repositories and the rest, swept as deleting it would
+    /// now. Refused while the environment exists: then it is not left behind.
+    /// </summary>
+    public async Task<int> SweepVanishedEnvironmentAsync(Guid tenantId, Guid environmentId, CancellationToken ct)
+    {
+        using (RlsScope.Tenant(tenantId))
+        {
+            if (await tenancy.Environments.IgnoreTenantFilter().AnyAsync(e => e.TenantId == tenantId && e.Id == environmentId, ct))
+            {
+                throw new InvalidOperationException("That environment exists; delete it instead.");
+            }
+        }
+        using var _ = scope.SuppressBulkCapture();
+        var manifest = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var swept = await SweepEnvironmentAsync(tenantId, environmentId, manifest, ct);
+        logger.LogWarning("Swept what deleted environment {Environment} of tenant {Tenant} left: {Sites} sites, {Manifest}.",
+            environmentId, tenantId, swept, string.Join(", ", manifest.Select(m => $"{m.Key}={m.Value}")));
+        return swept;
+    }
+
     private async Task<int> SweepEnvironmentAsync(Guid tenantId, Guid environmentId, Dictionary<string, object?> manifest, CancellationToken ct)
     {
         using var rls = RlsScope.Environment(tenantId, environmentId);

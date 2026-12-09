@@ -26,7 +26,7 @@ namespace Dcms.AdminApi.Environments.Config;
 /// </summary>
 public sealed partial class CodeRepoUnifier(
     TenancyDbContext tenancy, SitesDbContext sites, CmsDbContext cms, ConfigRepository repository, ForgejoClient forgejo,
-    SiteGitService git, ILogger<CodeRepoUnifier> logger)
+    SiteGitService git, Dcms.AdminApi.Tenancy.TenantDeleter deleter, ILogger<CodeRepoUnifier> logger)
 {
     private sealed record Row(TenantEnvironment Environment, Guid Id, string Repo);
 
@@ -49,6 +49,24 @@ public sealed partial class CodeRepoUnifier(
             var org = git.OrgFor(tenant.Identifier);
             await DeleteUnusedAsync(tenantId, [.. (await forgejo.ListOrgReposAsync(org, ct)).Where(r => r.Archived).Select(r => r.FullName)], ct);
             return false;
+        }
+
+        // Sites and plugin repositories of environments deleted before deletion swept them: nothing
+        // shows or builds them, so they are swept now, not unified.
+        List<Guid> vanished;
+        // rls: platform -- which environments this tenant's site and plugin repositories belong to.
+        using (RlsScope.Platform())
+        {
+            var known = environments.Select(e => e.Id).ToList();
+            vanished = [.. (await sites.Sites.IgnoreQueryFilters().AsNoTracking().Where(s => s.TenantId == tenantId && !known.Contains(s.EnvironmentId))
+                    .Select(s => s.EnvironmentId).ToListAsync(ct))
+                .Concat(await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking().Where(b => b.TenantId == tenantId && !known.Contains(b.EnvironmentId))
+                    .Select(b => b.EnvironmentId).ToListAsync(ct))
+                .Distinct()];
+        }
+        foreach (var gone in vanished)
+        {
+            await deleter.SweepVanishedEnvironmentAsync(tenantId, gone, ct);
         }
 
         var groups = new List<Group>();

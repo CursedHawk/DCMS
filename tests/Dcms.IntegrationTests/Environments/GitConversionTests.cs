@@ -383,9 +383,47 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         rows.Select(x => x.GitRepoFullName).Distinct().Should().HaveCount(2, "each environment has its own repository so far");
         var devRepo = rows.Single(x => x.EnvironmentId == devId).GitRepoFullName!;
 
+        // A site left behind by an environment deleted before deletion swept its rows: its own
+        // repository, its environment gone. Swept by the unify, not unified.
+        var orphanId = Guid.NewGuid();
+        var orphanRepo = $"{devRepo[..devRepo.IndexOf('/')]}/site-{orphanId}";
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>()
+                .CreateRepoAsync(orphanRepo[..orphanRepo.IndexOf('/')], orphanRepo[(orphanRepo.IndexOf('/') + 1)..], "main", ct);
+        }
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var copy = conn.CreateCommand();
+            copy.CommandText = """
+                CREATE TEMP TABLE orphan AS SELECT * FROM sites.sites WHERE "Id" = @from;
+                UPDATE orphan SET "Id" = @id, "EnvironmentId" = @gone, "GitRepoFullName" = @repo, "EnvironmentKey" = 'left-behind';
+                INSERT INTO sites.sites SELECT * FROM orphan;
+                """;
+            copy.Parameters.AddWithValue("from", rows.Single(x => x.EnvironmentId == devId).Id);
+            copy.Parameters.AddWithValue("id", orphanId);
+            copy.Parameters.AddWithValue("gone", Guid.NewGuid());
+            copy.Parameters.AddWithValue("repo", orphanRepo);
+            await copy.ExecuteNonQueryAsync(ct);
+        }
+
         using (var scope = host.Services.CreateScope())
         {
             (await scope.ServiceProvider.GetRequiredService<CodeRepoUnifier>().UnifyAsync(tenantId, ct)).Should().BeTrue();
+        }
+        await using (var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var left = conn.CreateCommand();
+            left.CommandText = """SELECT count(*) FROM sites.sites WHERE "Id" = @id""";
+            left.Parameters.AddWithValue("id", orphanId);
+            ((long)(await left.ExecuteScalarAsync(ct))!).Should().Be(0, "a deleted environment's site is swept");
+        }
+        using (var http = new HttpClient { BaseAddress = new Uri(_forgejo!.BaseUrl) })
+        {
+            http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
+            (await http.GetAsync($"/api/v1/repos/{orphanRepo}", ct)).StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
         }
 
         rows = await Sites();
