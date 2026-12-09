@@ -359,6 +359,36 @@ public sealed partial class EnvironmentMigrator
     }
 
     /// <summary>
+    /// The source's line since <paramref name="base"/>, oldest first: from the tip, parent by parent,
+    /// the first parent where it leads back to the base, else the parent that does. A merge that joins
+    /// lines for several targets (a converted source deploying to two environments) is then read along
+    /// the target's own line, not a sibling's; each entry's chosen parent comes first, so a step's
+    /// changes are what it changed on that line.
+    /// </summary>
+    public static List<ConfigRepoGit.LogEntry> MainLine(IReadOnlyList<ConfigRepoGit.LogEntry> range, string tip, string? @base)
+    {
+        var bySha = range.ToDictionary(c => c.Sha, StringComparer.Ordinal);
+        var leads = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool LeadsToBase(string sha)
+        {
+            if (@base is null || sha == @base) return true;
+            if (leads.TryGetValue(sha, out var known)) return known;
+            leads[sha] = false; // a cycle cannot happen in git; this only guards the recursion
+            return leads[sha] = bySha.TryGetValue(sha, out var c) && c.Parents.Any(LeadsToBase);
+        }
+        var line = new List<ConfigRepoGit.LogEntry>();
+        for (var sha = tip; sha != @base && bySha.TryGetValue(sha, out var c);)
+        {
+            var next = c.Parents.FirstOrDefault(LeadsToBase) ?? c.Parents.FirstOrDefault();
+            line.Add(next is null ? c : c with { Parents = [next, .. c.Parents.Where(p => p != next)] });
+            if (next is null) break;
+            sha = next;
+        }
+        line.Reverse();
+        return line;
+    }
+
+    /// <summary>
     /// What <paramref name="target"/> has not yet taken from <paramref name="source"/>, from git: the
     /// commits of the source's branch since the two last met, first parent only — a deployment is one
     /// merge there, and what that environment left out is not passed on — each as the migration of
@@ -369,7 +399,7 @@ public sealed partial class EnvironmentMigrator
         await using var git = await OpenGitAsync(target, ct);
         var tip = source.HeadCommit!;
         var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
-        var commits = await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct, firstParent: true);
+        var commits = MainLine(await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct), tip, @base);
         // What the target rolled back and has not taken again is offered again, first, as the
         // migrations' engine did: git's merge base is past it, so the log is what remembers it.
         List<string> rolledBack;
