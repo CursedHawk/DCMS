@@ -34,6 +34,7 @@ import { useJobs } from '../jobs/api';
 import { useTabParam } from '../../lib/useTabParam';
 import { LinksPanel } from './LinksPanel';
 import { LocksPanel } from './LocksPanel';
+import { GitPanel } from './GitPanel';
 import { VariablesPanel } from './VariablesPanel';
 import { ENVIRONMENT_NAME, NewEnvironmentDialog } from './NewEnvironmentDialog';
 import { lockState, useDeleteEnvironment, useEnvironments, useLinks, usePolicies, useUpdateEnvironment, type Environment, type SetupStep } from './api';
@@ -41,7 +42,7 @@ import { lockState, useDeleteEnvironment, useEnvironments, useLinks, usePolicies
 // Typed as plain strings: the router's route union is built from routes.tsx, which imports this page.
 const DEPLOYMENTS: string = '/deployments';
 const SELF: string = '/settings/environments';
-const TABS = ['overview', 'locks', 'variables', 'links'] as const;
+const TABS = ['overview', 'locks', 'variables', 'links', 'git'] as const;
 
 const COPY = 'environments.copy';
 
@@ -323,7 +324,7 @@ function EnvironmentDetail({ env, all, onDeleted }: { env: Environment; all: Env
       {env.ready !== false ? (
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          {TABS.map((v) => (
+          {TABS.filter((v) => v !== 'git' || env.headCommit).map((v) => (
             <TabsTrigger key={v} value={v}>
               {t(`environments.tabs.${v}`)}
             </TabsTrigger>
@@ -334,6 +335,9 @@ function EnvironmentDetail({ env, all, onDeleted }: { env: Environment; all: Env
         </TabsContent>
         <TabsContent value="locks">
           <LocksPanel environmentId={env.id} />
+        </TabsContent>
+        <TabsContent value="git">
+          {env.headCommit ? <GitPanel env={env} /> : null}
         </TabsContent>
         <TabsContent value="variables">
           <VariablesPanel environmentId={env.id} />

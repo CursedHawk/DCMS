@@ -2747,7 +2747,8 @@
       "overview": "Overview",
       "locks": "Locks",
       "links": "Links",
-      "variables": "Variables"
+      "variables": "Variables",
+      "git": "Git"
     },
     "tile": {
       "outside": "Outside the pipeline",
@@ -2924,6 +2925,42 @@
       "expression": "Expression",
       "pickSecret": "Pick a secret",
       "bindSubmit": "Use it"
+    },
+    "git": {
+      "sourcesTitle": "What it takes, and how",
+      "sourcesHint": "Configuration branches it takes deployments from besides its environments (globs, e.g. feature/*), what it deploys by itself once checked, and how many approvals a deployment here needs.",
+      "branchSources": "Takes from branches",
+      "autoDeployFrom": "Deploys by itself from",
+      "requiredApprovals": "Approvals needed",
+      "save": "Save",
+      "saved": "Saved.",
+      "branchesTitle": "Branches",
+      "branchesHint": "The configuration repository's branches, each one's check, and whether this environment takes from it.",
+      "check": "check: {{state}}",
+      "deploysHere": "takes from it",
+      "autoDeploys": "deploys it by itself",
+      "requestDeploy": "Request deploy",
+      "requested": "Deploy request #{{number}} opened.",
+      "requestsTitle": "Deploy requests",
+      "requestsHint": "Waiting to deploy here. Approve in DCMS: an approval counts on the request's current commit, never your own deployment's.",
+      "noRequests": "No deploy request is open.",
+      "approvals": "{{count}}/{{required}} approvals",
+      "approve": "Approve",
+      "open": "Open request #{{number}}",
+      "workspaceTitle": "Workspace git",
+      "workspaceHint": "The configuration repository, which branches get a preview environment, which content goes into git, and where it is mirrored.",
+      "previewBranches": "Preview branches",
+      "previewHint": "Each pushed branch matching these (e.g. feature/*) gets an environment of its own, following it push by push and gone with it.",
+      "contentInGit": "Content in git",
+      "contentHint": "Published content of these app/type (e.g. blog/post, docs/*) goes into git with the configuration; the rest stays each environment's.",
+      "contentSaved": "Saved: {{count}} published items go into git here.",
+      "mirrorsTitle": "Mirrors",
+      "mirrorsHint": "Copies at GitHub, GitLab or any https git host, pushed on every commit. The token goes to the git server and is never shown again.",
+      "mirrorAddress": "Remote address",
+      "mirrorUser": "Username",
+      "mirrorToken": "Token",
+      "addMirror": "Mirror",
+      "removeMirror": "Stop mirroring to {{address}}"
     }
   },
   "deployments": {

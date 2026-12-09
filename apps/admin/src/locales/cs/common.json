@@ -2800,7 +2800,8 @@
       "overview": "Přehled",
       "locks": "Zámky",
       "links": "Propojení",
-      "variables": "Proměnné"
+      "variables": "Proměnné",
+      "git": "Git"
     },
     "tile": {
       "outside": "Mimo pipeline",
@@ -2982,6 +2983,42 @@
       "expression": "Výraz",
       "pickSecret": "Vyberte tajný údaj",
       "bindSubmit": "Použít"
+    },
+    "git": {
+      "sourcesTitle": "Odkud bere a jak",
+      "sourcesHint": "Větve konfigurace, ze kterých přijímá nasazení vedle svých prostředí (vzory, např. feature/*), co nasazuje samo po kontrole a kolik schválení nasazení sem potřebuje.",
+      "branchSources": "Bere z větví",
+      "autoDeployFrom": "Samo nasazuje z",
+      "requiredApprovals": "Potřebná schválení",
+      "save": "Uložit",
+      "saved": "Uloženo.",
+      "branchesTitle": "Větve",
+      "branchesHint": "Větve repozitáře konfigurace, kontrola každé z nich a zda z ní toto prostředí bere.",
+      "check": "kontrola: {{state}}",
+      "deploysHere": "bere z ní",
+      "autoDeploys": "nasazuje ji samo",
+      "requestDeploy": "Požádat o nasazení",
+      "requested": "Žádost o nasazení #{{number}} otevřena.",
+      "requestsTitle": "Žádosti o nasazení",
+      "requestsHint": "Čekají na nasazení sem. Schvalujte v DCMS: schválení platí pro aktuální commit žádosti, nikdy ne pro vaše vlastní nasazení.",
+      "noRequests": "Žádná žádost o nasazení není otevřená.",
+      "approvals": "{{count}}/{{required}} schválení",
+      "approve": "Schválit",
+      "open": "Otevřít žádost #{{number}}",
+      "workspaceTitle": "Git pracovního prostoru",
+      "workspaceHint": "Repozitář konfigurace, které větve dostanou náhledové prostředí, jaký obsah jde do gitu a kam se zrcadlí.",
+      "previewBranches": "Náhledové větve",
+      "previewHint": "Každá odeslaná větev odpovídající vzoru (např. feature/*) dostane vlastní prostředí, které ji sleduje a zmizí s ní.",
+      "contentInGit": "Obsah v gitu",
+      "contentHint": "Publikovaný obsah těchto aplikací/typů (např. blog/post, docs/*) jde do gitu s konfigurací; ostatní zůstává v každém prostředí.",
+      "contentSaved": "Uloženo: {{count}} publikovaných položek jde zde do gitu.",
+      "mirrorsTitle": "Zrcadla",
+      "mirrorsHint": "Kopie na GitHubu, GitLabu nebo jiném https git serveru, odesílané při každém commitu. Token si ponechá git server a už se nezobrazí.",
+      "mirrorAddress": "Adresa vzdáleného repozitáře",
+      "mirrorUser": "Uživatelské jméno",
+      "mirrorToken": "Token",
+      "addMirror": "Zrcadlit",
+      "removeMirror": "Přestat zrcadlit do {{address}}"
     }
   },
   "deployments": {

@@ -27,6 +27,12 @@ export interface Environment {
   /** The configuration repository's branch it follows, once the workspace is held in git (ADR 0044). */
   branch?: string | null;
   headCommit?: string | null;
+  /** Configuration branches (globs) it takes deployments from, besides environments (ADR 0044 GC4.3). */
+  branchSources?: string | null;
+  /** What it deploys by itself when checked: environments or branches, by name (GC4.4). */
+  autoDeployFrom?: string | null;
+  /** Approvals a deployment into it needs, on a deploy request (GC4.3). */
+  requiredApprovals?: number;
 }
 
 /** One step of making an environment: a kind of configuration (`kind:sites`) or a scope of data (`data:…`). */
@@ -110,6 +116,9 @@ export const useUpdateEnvironment = () =>
       promotesFrom?: string[];
       mergesOwnChangesOnly?: boolean;
       deleteWhenMerged?: boolean;
+      branchSources?: string;
+      autoDeployFrom?: string;
+      requiredApprovals?: number;
     }) =>
       api.patch<Environment>(`/admin/environments/${id}`, body),
   );
@@ -444,3 +453,110 @@ export const fetchCodeStatus = (of?: string) =>
 
 /** The sites and apps a commit or deployment would leave code behind for. */
 export const codeLeftBehind = (status: CodeStatus[]) => status.filter((s) => s.drafts.length > 0 || s.unbuilt);
+
+// ---------- git (ADR 0044 GC4/GC5) ----------
+
+export interface ConfigBranch {
+  name: string;
+  head: string;
+  environment: string | null;
+  check: string | null;
+  deploysHere: boolean;
+  autoDeploys: boolean;
+}
+export interface DeployRequest {
+  number: number;
+  title: string | null;
+  url: string | null;
+  from: string | null;
+  head: string | null;
+  approvals: number;
+  required: number;
+}
+export interface GitSettings {
+  convertedAt: string | null;
+  repository: string | null;
+  previewBranches: string | null;
+  contentInGit: string | null;
+  cloneUrl: string | null;
+  sshUrl: string | null;
+}
+export interface Mirror {
+  name: string;
+  address: string | null;
+  lastUpdate: string | null;
+  lastError: string | null;
+  interval: string | null;
+}
+
+/** These routes act on the environment the header names: the one on the page, not the switcher's. */
+const on = (environment: string) => ({ headers: { 'X-Dcms-Environment': environment } });
+
+export function useConfigBranches(environment: string) {
+  return useQuery({
+    queryKey: ['environments', 'git', 'branches', environment],
+    queryFn: () => api.get<ConfigBranch[]>('/admin/environments/branches', on(environment)),
+  });
+}
+
+export function useDeployRequests(environment: string) {
+  return useQuery({
+    queryKey: ['environments', 'git', 'requests', environment],
+    queryFn: () => api.get<DeployRequest[]>('/admin/environments/deploy-requests', on(environment)),
+  });
+}
+
+export function useDeployRequestMutations(environment: string) {
+  const qc = useQueryClient();
+  const onSuccess = () => void qc.invalidateQueries({ queryKey: ['environments', 'git'] });
+  return {
+    request: useMutation({
+      mutationFn: (branch: string) =>
+        api.post<{ number: number; url: string | null }>('/admin/environments/deploy-requests', { branch }, on(environment)),
+      onSuccess,
+    }),
+    approve: useMutation({
+      mutationFn: (number: number) => api.post(`/admin/environments/deploy-requests/${number}/approve`, undefined, on(environment)),
+      onSuccess,
+    }),
+  };
+}
+
+export function useGitSettings() {
+  return useQuery({
+    queryKey: ['environments', 'git', 'settings'],
+    queryFn: () => api.get<GitSettings>('/admin/environments/git/convert'),
+  });
+}
+
+export function useGitSettingMutations() {
+  const qc = useQueryClient();
+  const onSuccess = () => void qc.invalidateQueries({ queryKey: ['environments', 'git'] });
+  return {
+    previews: useMutation({
+      mutationFn: (patterns: string) => api.put('/admin/environments/git/preview-branches', { patterns }),
+      onSuccess,
+    }),
+    content: useMutation({
+      mutationFn: (patterns: string) =>
+        api.put<{ types: { type: string; count: number }[]; warnings: string[] }>('/admin/environments/git/content', { patterns }),
+      onSuccess,
+    }),
+  };
+}
+
+export function useMirrors() {
+  return useQuery({ queryKey: ['environments', 'git', 'mirrors'], queryFn: () => api.get<Mirror[]>('/admin/config/mirrors') });
+}
+
+export function useMirrorMutations() {
+  const qc = useQueryClient();
+  const onSuccess = () => void qc.invalidateQueries({ queryKey: ['environments', 'git', 'mirrors'] });
+  return {
+    add: useMutation({
+      mutationFn: (m: { address: string; username: string; token: string }) => api.post('/admin/config/mirrors', m),
+      onSuccess,
+    }),
+    remove: useMutation({ mutationFn: (name: string) => api.del(`/admin/config/mirrors/${encodeURIComponent(name)}`), onSuccess }),
+  };
+}
