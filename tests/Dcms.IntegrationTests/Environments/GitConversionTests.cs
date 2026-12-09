@@ -390,6 +390,14 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         {
             await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>()
                 .RenameRepoAsync(prodRepo[..prodRepo.IndexOf('/')], prodRepo[(prodRepo.IndexOf('/') + 1)..], "marketing", ct);
+            // ...having brought in development's code branch, protected, at a commit development's
+            // own repository no longer holds.
+            var renamed = $"{prodRepo[..prodRepo.IndexOf('/')]}/marketing";
+            var repository = scope.ServiceProvider.GetRequiredService<ConfigRepository>();
+            await using var stale = repository.Open(renamed);
+            var commit = await stale.CommitAsync(new Dictionary<string, byte[]> { ["stale.txt"] = "stale"u8.ToArray() }, [], "stale", repository.Bot, repository.Bot, ct);
+            (await stale.PushAsync("env/development", commit, null, ct)).Should().BeTrue();
+            await repository.ProtectAsync(renamed, "env/development", ct);
         }
 
         // A site left behind by an environment deleted before deletion swept its rows: its own

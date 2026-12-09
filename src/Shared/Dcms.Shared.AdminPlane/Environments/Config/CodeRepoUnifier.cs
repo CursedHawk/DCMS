@@ -138,6 +138,13 @@ public sealed partial class CodeRepoUnifier(
     {
         var keep = group.Rows.FirstOrDefault(r => r.Environment.IsProduction) ?? group.Rows.OrderBy(r => r.Environment.Order).First();
         var canonical = keep.Repo;
+        // Renamed already by a run that stopped before the rows followed: Forgejo's API knows it only
+        // by its new name (git still follows the old one), so everything below uses that.
+        var (keptOrg, keptName) = (canonical[..canonical.IndexOf('/')], canonical[(canonical.IndexOf('/') + 1)..]);
+        if (await forgejo.GetRepoAsync(keptOrg, keptName, ct) is null && await forgejo.RenamedToAsync(keptOrg, keptName, ct) is { } renamed)
+        {
+            canonical = renamed.FullName;
+        }
         var others = group.Rows.Where(r => r != keep).ToList();
         await using (var clone = repository.Open(canonical))
         {
@@ -151,7 +158,13 @@ public sealed partial class CodeRepoUnifier(
                     var target = Target(row.Environment, name, publishing);
                     var current = await clone.ResolveAsync($"refs/heads/{target}", ct);
                     if (current == sha) continue;
-                    if (!await clone.PushAsync(target, sha, current, ct))
+                    // An environment's code branch a stopped run already brought in (and protected)
+                    // moves to what that environment's own repository holds now: a force push, which a
+                    // protected branch takes from nobody, so its protection is lifted for it.
+                    var pushed = current is not null && target == CodeBranch(row.Environment)
+                        ? await repository.UnprotectedAsync(canonical, target, () => clone.PushAsync(target, sha, current, ct), ct)
+                        : await clone.PushAsync(target, sha, current, ct);
+                    if (!pushed)
                     {
                         throw new InvalidOperationException($"{target} of {canonical} moved while its code was being brought in; run it again.");
                     }
