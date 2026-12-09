@@ -69,7 +69,15 @@ public static class SiteKeyBackfill
             foreach (var instance in (await cms.PluginInstances.IgnoreTenantFilter().Where(p => p.TenantId == tenantId).ToListAsync(ct))
                          .Where(p => p.ConfigJson is { } c && map.Keys.Any(k => c.Contains(k, StringComparison.OrdinalIgnoreCase))))
             {
-                instance.ConfigJson = RenameKeys(instance.ConfigJson!, map);
+                // Tenant-written: a value that does not parse is left as it is, never a failed start.
+                try
+                {
+                    instance.ConfigJson = RenameKeys(instance.ConfigJson!, map);
+                }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    logger.LogWarning(ex, "Plugin instance {Instance} of tenant {Tenant}: settings unreadable, site keys left in them.", instance.Id, tenantId);
+                }
             }
             await cms.SaveChangesAsync(ct);
             foreach (var (from, to) in map)
