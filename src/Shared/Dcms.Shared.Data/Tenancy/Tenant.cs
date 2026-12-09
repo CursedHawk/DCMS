@@ -60,6 +60,13 @@ public sealed class Tenant : ITenantInfo
     /// </summary>
     public string? PreviewBranches { get; set; }
 
+    /// <summary>
+    /// ADR 0044 GC5.1: which published content goes into git with the configuration, as
+    /// comma-separated globs of <c>{app}/{type}</c> (e.g. <c>blog/post, docs/*</c>); none when null.
+    /// Content outside stays each environment's, moved by choosing it per deployment as before git.
+    /// </summary>
+    public string? ContentInGit { get; set; }
+
     public Guid TenantId => Guid.Parse(Id);
 }
 

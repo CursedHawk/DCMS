@@ -313,6 +313,37 @@ public static class EnvironmentEndpoints
         }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentUpdated, "workspace")
           .Cli("environments.preview-branches", "Sets which configuration branches (comma-separated globs, e.g. feature/*) get a preview environment; empty turns previews off.", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0044 GC5.1/5.2: which published content goes into git with the configuration.
+        app.MapPut("/api/admin/environments/git/content", async (
+            PreviewBranchesRequest body, ITenantContext tenant, CurrentUser me, IPermissionResolver permissions,
+            TenancyDbContext db, Dcms.Shared.Data.Cms.CmsDbContext cms, AuditScope audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var patterns = string.IsNullOrWhiteSpace(body.Patterns) ? null : body.Patterns.Trim();
+            if (patterns is { Length: > 500 }) return Results.BadRequest(new { error = "At most 500 characters of app/type patterns." });
+            var row = await db.Tenants.FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            audit.Declared?.For("workspace", tenantId, row.Identifier).With("contentInGit", patterns).With("previous", row.ContentInGit);
+            row.ContentInGit = patterns;
+            await db.SaveChangesAsync(ct);
+            // What that brings into git here, per app and type; a type past the guard is better left out.
+            const int guard = 500;
+            var slugs = await cms.PluginInstances.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Slug, ct);
+            var counts = (await cms.ContentItems.AsNoTracking().Where(c => c.PublishedVersionId != null)
+                    .GroupBy(c => new { c.PluginInstanceId, c.ContentType }).Select(g => new { g.Key.PluginInstanceId, g.Key.ContentType, Count = g.Count() })
+                    .ToListAsync(ct))
+                .Where(c => slugs.ContainsKey(c.PluginInstanceId))
+                .Select(c => new { type = $"{slugs[c.PluginInstanceId]}/{c.ContentType}", count = c.Count })
+                .Where(c => Dcms.AdminApi.Environments.Config.BranchPatterns.Matches(patterns, c.type))
+                .OrderBy(c => c.type, StringComparer.Ordinal).ToList();
+            return Results.Ok(new
+            {
+                contentInGit = patterns, types = counts,
+                warnings = counts.Where(c => c.count > guard).Select(c => $"{c.type} has {c.count} published items; git holds one file each.").ToList(),
+            });
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentUpdated, "workspace")
+          .Cli("environments.content-in-git", "Sets which published content goes into git with the configuration (comma-separated app/type globs, e.g. blog/post); empty keeps content out.", CliRisk.Safe, crossEnvironment: true);
+
         // ADR 0044 GC1.3: the workspace's configuration moving into its configuration repository.
         app.MapGet("/api/admin/environments/git/convert", async (
             ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
@@ -324,7 +355,7 @@ public static class EnvironmentEndpoints
             var urls = row.ConfigRepoFullName is { } full && git.Enabled ? git.CloneUrls(full) : default;
             var plan = await migrator.PlanConversionAsync(tenantId, ct);
             var blockers = repository.Enabled ? plan.Blockers : [.. plan.Blockers, "git is not configured on this platform"];
-            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, cloneUrl = urls.Http, sshUrl = urls.Ssh, blockers, environments = plan.Environments });
+            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, contentInGit = row.ContentInGit, cloneUrl = urls.Http, sshUrl = urls.Ssh, blockers, environments = plan.Environments });
         }).RequireAuthorization().PermissionExempt(ProductionGate)
           .Cli("environments.git-convert-plan", "Whether the workspace's configuration can move into git, and each environment's branch and what it still offers.", CliRisk.Read, crossEnvironment: true);
 

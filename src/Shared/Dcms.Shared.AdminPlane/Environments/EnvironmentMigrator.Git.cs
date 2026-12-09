@@ -57,7 +57,7 @@ public sealed partial class EnvironmentMigrator
 
         var fullName = await repository.EnsureAsync(tenant, input!.Environments, ct);
         await using var git = repository.Open(fullName);
-        var tree = new ConfigTree(_kinds);
+        var tree = await TreeAsync(tenantId, ct);
         var layout = new ConfigLayout();
         var bot = repository.Bot;
         Task<string> Commit(Dictionary<string, Dictionary<string, JsonElement>> items, IReadOnlyList<string> parents, string message,
@@ -311,9 +311,9 @@ public sealed partial class EnvironmentMigrator
     }
 
     /// <summary>A commit's configuration, decoded; a broken file is an error here, not a silent gap.</summary>
-    private async Task<ConfigTreeRead> ReadCommitAsync(ConfigRepoGit git, string sha, CancellationToken ct)
+    private async Task<ConfigTreeRead> ReadCommitAsync(ConfigRepoGit git, string sha, Guid tenantId, CancellationToken ct)
     {
-        var read = new ConfigTree(_kinds).Decode(await git.ReadTreeAsync(sha, ct));
+        var read = (await TreeAsync(tenantId, ct)).Decode(await git.ReadTreeAsync(sha, ct));
         if (read.Errors.Count > 0) throw new EnvironmentMigrationException("environments.errors.badCommit", $"{sha[..12]}: {read.Errors[0]}");
         return read;
     }
@@ -328,7 +328,7 @@ public sealed partial class EnvironmentMigrator
         (string Name, string Email)? author, IEnumerable<ConfigChange> renames, CancellationToken ct)
     {
         var head = environment.HeadCommit!;
-        var read = await ReadCommitAsync(git, head, ct);
+        var read = await ReadCommitAsync(git, head, environment.TenantId, ct);
         // A renamed item keeps its id, so it keeps its file.
         foreach (var r in renames.Where(r => r.PreviousKey is not null))
         {
@@ -336,7 +336,7 @@ public sealed partial class EnvironmentMigrator
         }
         var labels = read.Items.SelectMany(k => k.Value.Values.Where(i => i.Label is not null).Select(i => ((k.Key, i.Key), i.Label!)))
             .ToDictionary(x => x.Item1, x => x.Item2);
-        var files = new ConfigTree(_kinds).Encode(Items(items, labels), read.Layout);
+        var files = (await TreeAsync(environment.TenantId, ct)).Encode(Items(items, labels), read.Layout);
         var sha = await git.CommitAsync(files, [head, .. extraParents], message, author ?? repository.Bot, repository.Bot, ct);
         if (!await git.PushAsync(environment.BranchName, sha, head, ct))
         {
@@ -392,7 +392,7 @@ public sealed partial class EnvironmentMigrator
         async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> At(string sha)
         {
             if (trees.TryGetValue(sha, out var items)) return items;
-            var read = await ReadCommitAsync(git, sha, ct);
+            var read = await ReadCommitAsync(git, sha, target.TenantId, ct);
             layouts[sha] = read.Layout;
             // The file's id is the item's identity: the same id under a new key is a rename.
             return trees[sha] = read.Items.ToDictionary(k => k.Key, k => k.Value.ToDictionary(i => i.Key,
@@ -511,10 +511,10 @@ public sealed partial class EnvironmentMigrator
     {
         await using var git = await OpenGitAsync(target, ct);
         var branch = target.Branch ?? target.Name;
-        var read = await ReadCommitAsync(git, source.HeadCommit!, ct);
+        var read = await ReadCommitAsync(git, source.HeadCommit!, target.TenantId, ct);
         var labels = read.Items.SelectMany(k => k.Value.Values.Where(i => i.Label is not null).Select(i => ((k.Key, i.Key), i.Label!)))
             .ToDictionary(x => x.Item1, x => x.Item2);
-        var sha = await git.CommitAsync(new ConfigTree(_kinds).Encode(Items(items, labels), read.Layout), [source.HeadCommit!],
+        var sha = await git.CommitAsync((await TreeAsync(target.TenantId, ct)).Encode(Items(items, labels), read.Layout), [source.HeadCommit!],
             $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct);
         Tenant tenant;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
@@ -565,7 +565,7 @@ public sealed partial class EnvironmentMigrator
                 problems.Add($"{e.Name}: its branch {e.BranchName} is gone");
                 continue;
             }
-            var read = await ReadCommitAsync(git, remote, ct);
+            var read = await ReadCommitAsync(git, remote, e.TenantId, ct);
             var deployed = await DeployedItemsAsync(e, ct);
             var same = read.Items.All(k => k.Value.All(i => deployed.TryGetValue(k.Key, out var d) && d.TryGetValue(i.Key, out var v)
                                                            && JsonElement.DeepEquals(v, i.Value.Value)))

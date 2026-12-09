@@ -33,7 +33,11 @@ public sealed record ConfigTreeRead(
 /// so files can be moved and renamed freely. Writing is canonical — object keys sorted in every
 /// spec, two-space indent, LF, a final newline — so the same configuration is the same bytes.
 /// </summary>
-public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds)
+/// <param name="include">
+/// Which items belong in git at all (GC5.1: the content opted in); null for every item. What it
+/// leaves out is neither written nor read, so narrowing it never reads as a removal.
+/// </param>
+public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds, Func<string, string, bool>? include = null)
 {
     private readonly Dictionary<string, IEnvironmentConfigKind> _kinds = kinds.ToDictionary(k => k.Kind, StringComparer.Ordinal);
 
@@ -55,6 +59,7 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds)
     public SortedDictionary<string, byte[]> Encode(
         IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items, ConfigLayout layout)
     {
+        if (include is not null) items = Scoped(items, include);
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         // A known file keeps its path; a new one never takes a path a known file has.
         var reserved = new HashSet<string>(layout.Paths.Values, StringComparer.Ordinal);
@@ -106,6 +111,12 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds)
         }
         return files;
     }
+
+    /// <summary>The items <paramref name="include"/> keeps, kind by kind.</summary>
+    public static Dictionary<string, Dictionary<string, EnvironmentConfigItem>> Scoped(
+        IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items, Func<string, string, bool> include) =>
+        items.ToDictionary(k => k.Key, k => k.Value.Where(i => include(k.Key, i.Key)).ToDictionary(i => i.Key, i => i.Value, StringComparer.Ordinal),
+            StringComparer.Ordinal);
 
     /// <summary>
     /// The configuration <paramref name="files"/> hold. Files outside it — without a <c>kind</c>,
@@ -234,7 +245,7 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds)
             foreach (var (part, path) in mine) layout.Paths[FileKey(id, part.Id)] = path;
         }
 
-        return new ConfigTreeRead(read, layout, errors);
+        return new ConfigTreeRead(include is null ? read : Scoped(read, include), layout, errors);
     }
 
     /// <summary>A deep copy with every object's keys in ordinal order; arrays keep theirs.</summary>

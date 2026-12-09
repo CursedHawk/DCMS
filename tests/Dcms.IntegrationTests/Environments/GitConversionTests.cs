@@ -770,4 +770,47 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/config/mirrors/{name}", owner, slug), ct)).StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
         (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/config/mirrors", owner, slug), ct), ct)).GetArrayLength().Should().Be(0);
     }
+
+    [DockerFact]
+    public async Task Content_goes_into_git_only_where_opted_in_and_opting_out_removes_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var slug = "content-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(devId), await Env(tenantId), ct);
+        }
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct);
+        }
+        await Env(devId); // the admin API's environments, as converted
+        var dev = $"{slug}/development";
+        var news = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, dev,
+            new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct), ct)).GetProperty("id").GetGuid();
+        var post = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/content", owner, dev,
+            new { pluginInstanceId = news, contentType = "post", slug = "hello", data = new { title = "Hello" } }), ct), ct)).GetProperty("id").GetGuid();
+        await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{post}/publish", owner, dev), ct), ct);
+
+        async Task<List<string>> Uncommitted() => [.. (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", owner, dev), ct), ct))
+            .EnumerateArray().Select(c => $"{c.GetProperty("kind").GetString()}/{c.GetProperty("key").GetString()}")];
+
+        (await Uncommitted()).Should().Contain("plugins/news").And.NotContain(c => c.StartsWith("content/"), "content stays out of git by default");
+
+        var opted = await Json(await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", owner, dev, new { patterns = "news/*" }), ct), ct);
+        opted.GetProperty("types").EnumerateArray().Single().GetProperty("count").GetInt32().Should().Be(1);
+        (await Uncommitted()).Should().Contain("content/news/post/hello");
+
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", owner, dev, new { patterns = "" }), ct)).IsSuccessStatusCode.Should().BeTrue();
+        (await Uncommitted()).Should().NotContain(c => c.StartsWith("content/"), "out of git again, and nothing removed");
+    }
 }

@@ -631,6 +631,9 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<long?>("ConfigRepoId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ContentInGit")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 

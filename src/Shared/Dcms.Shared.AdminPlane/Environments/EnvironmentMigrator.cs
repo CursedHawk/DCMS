@@ -85,15 +85,36 @@ public sealed partial class EnvironmentMigrator(
 
     private readonly IReadOnlyList<IEnvironmentConfigKind> _kinds = kinds.OrderBy(k => k.Order).ToList();
 
-    /// <summary><c>{kind: {key: item}}</c>, in kind registration order.</summary>
-    public async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> ExportAsync(TenantEnvironment environment, CancellationToken ct)
+    private readonly Dictionary<Guid, Func<string, string, bool>> _gitScopes = [];
+
+    /// <summary>
+    /// ADR 0044 GC5.1: what of a workspace's configuration git holds -- everything but content, and
+    /// of content only the <c>{app}/{type}</c> its <see cref="Tenant.ContentInGit"/> names.
+    /// </summary>
+    private async Task<Func<string, string, bool>> GitScopeAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (_gitScopes.TryGetValue(tenantId, out var known)) return known;
+        string? patterns;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
+        {
+            patterns = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.ContentInGit).FirstOrDefaultAsync(ct);
+        }
+        return _gitScopes[tenantId] = (kind, key) => kind != "content"
+            || (key.Split('/', 3) is [var app, var type, _] && Config.BranchPatterns.Matches(patterns, $"{app}/{type}"));
+    }
+
+    private async Task<ConfigTree> TreeAsync(Guid tenantId, CancellationToken ct) => new(_kinds, await GitScopeAsync(tenantId, ct));
+
+    /// <summary><c>{kind: {key: item}}</c>, in kind registration order; in git, only what git holds unless <paramref name="whole"/>.</summary>
+    public async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> ExportAsync(TenantEnvironment environment, CancellationToken ct, bool whole = false)
     {
         var snapshot = new Dictionary<string, Dictionary<string, EnvironmentConfigItem>>(StringComparer.Ordinal);
+        var scope = InGit(environment) && !whole ? await GitScopeAsync(environment.TenantId, ct) : null;
         foreach (var kind in _kinds)
         {
             using var rls = environment.Scope();
             var items = await kind.ExportAsync(environment.TenantId, ct);
-            snapshot[kind.Kind] = items.ToDictionary(i => i.Key, StringComparer.Ordinal);
+            snapshot[kind.Kind] = items.Where(i => scope?.Invoke(kind.Kind, i.Key) ?? true).ToDictionary(i => i.Key, StringComparer.Ordinal);
         }
         // What came from a variable is configuration's expression again, while it still agrees.
         var bindings = await BindingsAsync(environment, ct);
@@ -179,7 +200,8 @@ public sealed partial class EnvironmentMigrator(
     public async Task CopyAsync(TenantEnvironment target, TenantEnvironment sourceEnvironment, CancellationToken ct,
         Func<string, int, int, string?, Task>? progress = null)
     {
-        var source = await ExportAsync(sourceEnvironment, ct);
+        // A copy brings everything, published content included, as before git; the branch it gets holds what git does.
+        var source = await ExportAsync(sourceEnvironment, ct, whole: true);
         await CopyVariablesAsync(sourceEnvironment, target, ct);
         foreach (var kind in _kinds)
         {
@@ -1229,6 +1251,13 @@ public sealed partial class EnvironmentMigrator(
             }
         }
         var held = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, JsonElement>>>(row.ItemsJson) ?? [];
+        if (InGit(environment))
+        {
+            // As the export: what git does not hold is on neither side, so it never reads as removed.
+            var scope = await GitScopeAsync(environment.TenantId, ct);
+            held = held.ToDictionary(k => k.Key, k => k.Value.Where(i => scope(k.Key, i.Key)).ToDictionary(i => i.Key, i => i.Value, StringComparer.Ordinal),
+                StringComparer.Ordinal);
+        }
         // A kind added since the baseline was made starts from what the environment holds now:
         // otherwise everything of it would show as unpublished in every environment at once.
         var added = current.Keys.Where(k => !held.ContainsKey(k)).ToList();
