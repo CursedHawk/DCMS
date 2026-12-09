@@ -45,6 +45,8 @@ public static class AuditActions
     public const string EnvironmentsConverted = "environments.converted";
     public const string CodeReposUnified = "code.repos_unified";
     public const string ConfigMirrorAdded = "config.mirror.added";
+    public const string PreviewBranchesChanged = "workspace.preview_branches.changed";
+    public const string ContentInGitChanged = "workspace.content_in_git.changed";
     public const string ConfigMirrorRemoved = "config.mirror.removed";
     public const string EnvironmentVariableSet = "environment.variable.set";
     public const string EnvironmentVariableDeleted = "environment.variable.deleted";

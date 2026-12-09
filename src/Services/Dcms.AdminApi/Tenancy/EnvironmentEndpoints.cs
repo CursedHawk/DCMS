@@ -310,7 +310,7 @@ public static class EnvironmentEndpoints
             row.PreviewBranches = patterns;
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { previewBranches = patterns });
-        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentUpdated, "workspace")
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.PreviewBranchesChanged, "workspace")
           .Cli("environments.preview-branches", "Sets which configuration branches (comma-separated globs, e.g. feature/*) get a preview environment; empty turns previews off.", CliRisk.Safe, crossEnvironment: true);
 
         // ADR 0044 GC5.1/5.2: which published content goes into git with the configuration.
@@ -341,7 +341,7 @@ public static class EnvironmentEndpoints
                 contentInGit = patterns, types = counts,
                 warnings = counts.Where(c => c.count > guard).Select(c => $"{c.type} has {c.count} published items; git holds one file each.").ToList(),
             });
-        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentUpdated, "workspace")
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.ContentInGitChanged, "workspace")
           .Cli("environments.content-in-git", "Sets which published content goes into git with the configuration (comma-separated app/type globs, e.g. blog/post); empty keeps content out.", CliRisk.Safe, crossEnvironment: true);
 
         // ADR 0044 GC1.3: the workspace's configuration moving into its configuration repository.
