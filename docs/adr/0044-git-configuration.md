@@ -118,3 +118,29 @@ Git and the database can't share a transaction. Every write job:
 - **Kinds without rename support** refuse renames.
 - **Plugin config may not hold environment-specific ids.** It uses site keys and variables, starting with Google Analytics.
 - **Supersedes:** the "migration rows and baselines" parts of ADR 0026 and the history parts of ADR 0028. Ownership policies, links and data copiers stay.
+
+## As built (2026-12-09)
+
+Decisions taken while implementing phases 4 and 5, beyond the plan above:
+
+- **Outside commits enter only through `BranchSourceAsync`.** It accepts a branch only if it is a plain
+  branch name that matches the target's `BranchSources` and is not an environment's branch, and it
+  re-checks every first-parent commit's tree itself. The `dcms/validate` commit status is for
+  people only: anyone who may push can set it.
+- **Approvals are given in DCMS, not read from Forgejo reviews.** A reviewer's email in Forgejo is
+  theirs to change. `environments.approve-deploy` is human-only and records a bot review naming
+  the approver's DCMS user id, on the request's exact head. The deployer's own approval never counts.
+- **Auto-deploy** runs as the commit's author only for environment branches, which only the
+  platform writes. Every other branch opens a deploy request.
+- **Preview environments** are feature environments on `preview/<branch>`. They fork from the
+  first stage's committed state, with no data copied, and deploy each checked push as the
+  platform. Deleting the branch deletes the environment.
+- **Mirrors** are Forgejo push mirrors: Forgejo keeps the token and DCMS stores nothing. Addresses
+  are checked when a mirror is added, not on each push. An egress firewall on Forgejo is required
+  before production.
+- **Content in git** is `Tenant.ContentInGit` (app/type globs), applied to export, baseline, tree
+  encode and tree decode alike. Narrowing it therefore never reads as unpublishing. Copies into a
+  new environment stay whole.
+- **The migration rows are still the git engine's index** (GC2.6 open). Withdraw, rollback and
+  pending read them. They are retired after real workspaces have run on git.
+
