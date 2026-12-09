@@ -224,7 +224,7 @@ public static class PlatformUserEndpoints
 
         group.MapPost("/users/{id:guid}/roles", async (
             Guid id, RoleRequest body, ClaimsPrincipal principal,
-            UserManager<DcmsUser> users, IAuditRecorder audit) =>
+            UserManager<DcmsUser> users, IAuditRecorder audit, Dcms.Identity.Forgejo.ForgejoUserSync forgejo, CancellationToken ct) =>
         {
             if (!GlobalRoles.All.Contains(body.Role, StringComparer.Ordinal))
             {
@@ -238,6 +238,8 @@ public static class PlatformUserEndpoints
 
             var result = await users.AddToRoleAsync(user, body.Role);
             if (!result.Succeeded) return IdentityProblem(result);
+            // The git server follows: a SuperAdmin administers it.
+            await forgejo.DeferAsync(user, null, ct);
 
             audit.Declared?.Platform().About(id)
                 .With("email", user.Email)
@@ -249,7 +251,7 @@ public static class PlatformUserEndpoints
         group.MapDelete("/users/{id:guid}/roles/{role}", async (
             Guid id, string role, ClaimsPrincipal principal,
             UserManager<DcmsUser> users, IdentityDbContext db,
-            IAuditRecorder audit, CancellationToken ct) =>
+            IAuditRecorder audit, Dcms.Identity.Forgejo.ForgejoUserSync forgejo, CancellationToken ct) =>
         {
             var user = await users.FindByIdAsync(id.ToString());
             if (user is null) return Results.NotFound();
@@ -275,6 +277,7 @@ public static class PlatformUserEndpoints
             if (!await users.IsInRoleAsync(user, role)) return Results.NoContent();
 
             var result = await users.RemoveFromRoleAsync(user, role);
+            if (result.Succeeded) await forgejo.DeferAsync(user, null, ct);
             if (!result.Succeeded) return IdentityProblem(result);
 
             audit.Declared?.Platform().About(id)

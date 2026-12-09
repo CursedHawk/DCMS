@@ -58,6 +58,29 @@ public sealed class ForgejoAdminClient(HttpClient http, ILogger<ForgejoAdminClie
         if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
     }
 
+    /// <summary>Make the account a git-server administrator, who sees every repository, or not.</summary>
+    public async Task SetAdminAsync(string username, bool admin, CancellationToken ct)
+    {
+        using var res = await http.PatchAsJsonAsync(
+            $"/api/v1/admin/users/{Uri.EscapeDataString(username)}",
+            new EditUserOption(SourceId: 0, LoginName: username, Email: null, Password: null, Admin: admin), Json, ct);
+        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
+    }
+
+    /// <summary>Every account on the git server, page by page.</summary>
+    public async Task<List<ForgejoAccount>> ListAccountsAsync(CancellationToken ct)
+    {
+        const int limit = 50;
+        var all = new List<ForgejoAccount>();
+        for (var page = 1; page <= 200; page++)
+        {
+            var batch = await http.GetFromJsonAsync<List<ForgejoAccount>>($"/api/v1/admin/users?limit={limit}&page={page}", Json, ct) ?? [];
+            all.AddRange(batch);
+            if (batch.Count < limit) break;
+        }
+        return all;
+    }
+
     /// <summary>Find a user by exact email (used to reconcile when a create raced or the
     /// local mapping was lost). Returns null if none matches.</summary>
     public async Task<ForgejoUser?> FindByEmailAsync(string email, CancellationToken ct)
@@ -127,7 +150,10 @@ public sealed class ForgejoAdminClient(HttpClient http, ILogger<ForgejoAdminClie
     private sealed record EditUserOption(
         [property: JsonPropertyName("source_id")] long SourceId,
         [property: JsonPropertyName("login_name")] string LoginName,
-        string? Email, string? Password);
+        string? Email, string? Password, bool? Admin = null);
+
+    /// <summary>A Forgejo account as the admin listing gives it.</summary>
+    public sealed record ForgejoAccount(long Id, string Login, string? Email, bool IsAdmin);
 
     private sealed record CreateKeyOption(string Title, string Key, bool ReadOnly);
 

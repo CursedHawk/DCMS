@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Propagation;
 using System.Text.RegularExpressions;
@@ -215,8 +216,40 @@ public sealed partial class ForgejoUserSync
             await _admin.SetCredentialsAsync(user.ForgejoUsername, email, password, ct);
         }
 
+        // A platform super-administrator administers the git server too, and sees every repository;
+        // nobody else does (repository access is granted per workspace and site).
+        await _admin.SetAdminAsync(user.ForgejoUsername!, await IsSuperAdminAsync(user.Id, ct), ct);
+
         user.ForgejoSyncedAt = DateTimeOffset.UtcNow;
         if (!string.IsNullOrEmpty(password)) user.HasGitPassword = true;
+    }
+
+    private Task<bool> IsSuperAdminAsync(Guid userId, CancellationToken ct) =>
+        _db.UserRoles.Where(ur => ur.UserId == userId)
+            .Join(_db.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name)
+            .AnyAsync(name => name == GlobalRoles.SuperAdmin, ct);
+
+    /// <summary>
+    /// Every mirrored account's administrator flag set from the platform's SuperAdmin role: on
+    /// start, for accounts made or edited before the sync set it. Accounts that mirror no DCMS
+    /// user (the platform's own bot above all) are never touched.
+    /// </summary>
+    public async Task ReconcileAdminsAsync(CancellationToken ct)
+    {
+        if (!Enabled) return;
+        var mirrored = await _db.Users.AsNoTracking().Where(u => u.ForgejoUsername != null)
+            .Select(u => new { u.Id, u.ForgejoUsername }).ToListAsync(ct);
+        var supers = (await _db.UserRoles.Join(_db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+            .Where(x => x.Name == GlobalRoles.SuperAdmin).Select(x => x.UserId).ToListAsync(ct)).ToHashSet();
+        var accounts = (await _admin.ListAccountsAsync(ct)).ToDictionary(a => a.Login, StringComparer.OrdinalIgnoreCase);
+        foreach (var user in mirrored)
+        {
+            if (!accounts.TryGetValue(user.ForgejoUsername!, out var account)) continue;
+            var wanted = supers.Contains(user.Id);
+            if (account.IsAdmin == wanted) continue;
+            await _admin.SetAdminAsync(account.Login, wanted, ct);
+            _logger.LogInformation("Git server account {Login} is {State} an administrator, as its platform role says.", account.Login, wanted ? "now" : "no longer");
+        }
     }
 
     /// <summary>

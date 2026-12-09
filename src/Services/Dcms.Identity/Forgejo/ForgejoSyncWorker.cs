@@ -42,6 +42,16 @@ public sealed class ForgejoSyncWorker(
     {
         if (!options.Value.Enabled) return; // provisioning not configured; nothing to do
 
+        try
+        {
+            using var scope = services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ForgejoUserSync>().ReconcileAdminsAsync(stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Setting git server administrators from platform roles failed; the next start tries again.");
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
