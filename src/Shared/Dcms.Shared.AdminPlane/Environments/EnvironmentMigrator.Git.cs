@@ -343,7 +343,7 @@ public sealed partial class EnvironmentMigrator
         var tree = new ConfigTree(_kinds);
         foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct))
         {
-            if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct), references: solutionId is null) is [var first, ..])
+            if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct)) is [var first, ..])
             {
                 throw new EnvironmentMigrationException("environments.errors.notChecked", $"{c.Sha[..12]} {c.Subject}: {first}");
             }
@@ -386,6 +386,7 @@ public sealed partial class EnvironmentMigrator
             .ToDictionary(x => x.Item1, x => x.Item2);
         var files = (await TreeAsync(environment.TenantId, ct)).Encode(Items(items, labels), read.Layout);
         await CarryMetaAsync(git, head, files, ct);
+        if (environment.Solution is { IsMain: false }) files[ManifestPath] = (await ManifestAsync(environment, items, ct)).Encode();
         var sha = await git.CommitAsync(files, [head, .. extraParents], message, author ?? repository.Bot, repository.Bot, ct);
         if (!await git.PushAsync(environment.BranchName, sha, head, ct))
         {
@@ -637,6 +638,7 @@ public sealed partial class EnvironmentMigrator
             .ToDictionary(x => x.Item1, x => x.Item2);
         var files = (await TreeAsync(target.TenantId, ct)).Encode(Items(items, labels), read.Layout);
         await CarryMetaAsync(git, source.HeadCommit!, files, ct);
+        if (target.Solution is { IsMain: false }) files[ManifestPath] = (await ManifestAsync(target, items, ct)).Encode();
         var sha = await git.CommitAsync(files, [source.HeadCommit!], $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct);
         // Locked before it exists (a rule needs no branch): who may push the repository's other
         // branches never gets a moment on this one.

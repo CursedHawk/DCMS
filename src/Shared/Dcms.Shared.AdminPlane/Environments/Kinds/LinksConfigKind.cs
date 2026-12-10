@@ -11,8 +11,10 @@ namespace Dcms.AdminApi.Environments.Kinds;
 
 /// <summary>
 /// Environment links as configuration (ADR 0028): what development uses of a service environment
-/// is set up there, and deploys with the rest. Keyed <c>{kind}/{target environment name}/{target key}</c>:
-/// the target is named, not identified, so the same link means the same thing in every environment.
+/// is set up there, and deploys with the rest. Keyed <c>{kind}/{reference}/{target key}</c>: the
+/// target is a link reference (ADR 0045), which each environment binds to an environment of its
+/// own (<see cref="TenantEnvironment.LinkReferences"/>), else the environment of that name -- so
+/// the same link points at development's service from development and production's from production.
 /// A link that would point an environment at itself is no link there, and is left out.
 /// </summary>
 // rls: EnvironmentMigrator calls every kind inside RlsScope.Environment, the environment it works
@@ -34,7 +36,14 @@ public sealed class LinksConfigKind(
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
     {
         var here = RlsScope.EnvironmentFor(tenantId) ?? tenantId;
-        var names = (await environments.ListAsync(tenantId, ct)).ToDictionary(e => e.Id, e => e.Name);
+        var all = await environments.ListAsync(tenantId, ct);
+        var names = all.ToDictionary(e => e.Id, e => e.Name);
+        // A target bound to a reference here is named by it (the first, when several are).
+        foreach (var (reference, target) in (all.FirstOrDefault(e => e.Id == here)?.LinkReferences() ?? [])
+                     .OrderByDescending(r => r.Key, StringComparer.Ordinal))
+        {
+            if (names.ContainsKey(target)) names[target] = reference;
+        }
         var links = await db.EnvironmentLinks.IgnoreTenantFilter().AsNoTracking()
             .Where(l => l.TenantId == tenantId && l.EnvironmentId == here).ToListAsync(ct);
         return links.Where(l => names.ContainsKey(l.TargetEnvironmentId))
@@ -53,8 +62,11 @@ public sealed class LinksConfigKind(
         var parts = key.Split('/', 3);
         if (parts.Length != 3) throw new EnvironmentConfigException($"'{key}' is not a link");
         var (kind, environment, targetKey) = (parts[0], parts[1], parts[2].Length == 0 ? null : parts[2]);
-        var target = await environments.FindAsync(tenantId, environment, ct)
-                     ?? throw new EnvironmentConfigException($"there is no environment '{environment}' here to link to");
+        var consumer = await environments.GetAsync(tenantId, here, ct)
+                       ?? throw new EnvironmentConfigException("this environment is gone");
+        var target = (consumer.LinkReferences().TryGetValue(environment, out var bound) ? await environments.GetAsync(tenantId, bound, ct) : null)
+                     ?? await environments.FindAsync(tenantId, environment, ct)
+                     ?? throw new EnvironmentConfigException($"the link reference '{environment}' is bound to no environment here");
         if (target.Id == here) return;
 
         // Who may link anything is decided in production, whichever environment the link lands in,
@@ -77,8 +89,6 @@ public sealed class LinksConfigKind(
         else
         {
             var wanted = value.Value.Deserialize<Value>()!;
-            var consumer = await environments.GetAsync(tenantId, here, ct)
-                           ?? throw new EnvironmentConfigException("this environment is gone");
             var (rules, refused) = await Tenancy.EnvironmentLinkRules.CheckAsync(db, cms, registry, linkTables, consumer, target,
                 kind, targetKey, wanted.Access, wanted.Grants, link?.Id, ct);
             if (refused is not null) throw new EnvironmentConfigException($"link '{key}': {refused.Error}");

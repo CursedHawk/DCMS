@@ -259,7 +259,7 @@ public sealed class ConfigValidatePushJob(
         if (configRepo != payload.Repo)
         {
             if (payload.Sha.Trim('0').Length == 0) return new { deleted = payload.Branch };
-            var checkedOnly = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation, references: false);
+            var checkedOnly = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation);
             var deployed = checkedOnly.Count == 0 && solution is not null ? await AutoDeployAsync(payload, context, solution) : [];
             return new { valid = checkedOnly.Count == 0, problems = checkedOnly, deployed };
         }

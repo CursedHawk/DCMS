@@ -239,6 +239,62 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_solutions_manifest_says_what_it_needs_from_outside()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, ws.Dev,
+            new { pluginId = "blog", slug = "news", name = "News for ${{ vars.COMPANY }}", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "News", null, ws.Owner, null, ct));
+
+        using var scope = _host.Services.CreateScope();
+        await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(hr.RepoFullName!);
+        var manifest = SolutionManifest.Read(await git.ReadTreeAsync((await git.ResolveAsync("development", ct))!, ct))!;
+        (manifest.Id, manifest.UniqueName).Should().Be((hr.Id, "hr"));
+        manifest.Requires.Plugins.Should().Equal("blog");
+        manifest.Variables.Should().Equal(new SolutionManifest.Variable("COMPANY", false));
+    }
+
+    [DockerFact]
+    public async Task A_link_reference_points_each_stage_at_its_own_service()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        async Task<Guid> ServiceAsync(string name)
+        {
+            var id = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod,
+                new { name, service = true, empty = true }), ct), ct)).GetProperty("id").GetGuid();
+            (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, $"{ws.Prod}/{name}",
+                new { pluginId = "blog", slug = "invoices", name = "Invoices", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+            return id;
+        }
+        var (billingDev, billingProd) = (await ServiceAsync("billing-dev"), await ServiceAsync("billing-prod"));
+        foreach (var (env, target) in new[] { (ws.DevId, billingDev), (ws.ProdId, billingProd) })
+        {
+            (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/environments/{env}/link-references", ws.Owner, ws.Prod,
+                new Dictionary<string, Guid> { ["billing"] = target }), ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/{ws.DevId}/links", ws.Owner, ws.Prod,
+            new { kind = "contracts", targetEnvironmentId = billingDev, targetKey = "invoices", grants = new[] { "blog.posts/Get" } }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var devEnv = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.DevId);
+        (await ChangesAsync(devEnv, ct)).Should().Contain("links/contracts/billing/invoices", "named by its reference, not its environment");
+        var cut = await Engine(m => m.CutAsync(devEnv, "Use billing", null, ws.Owner, null, ct));
+        var prodEnv = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.ProdId);
+        await Engine(m => m.ApplyAsync(prodEnv, devEnv, cut!.MigrationId, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+
+        var prodLinks = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/{ws.ProdId}/links", ws.Owner, ws.Prod), ct), ct);
+        prodLinks.EnumerateArray().Single().GetProperty("targetEnvironmentId").GetGuid().Should().Be(billingProd, "production's own billing");
+        (await ChangesAsync(prodEnv, ct)).Should().BeEmpty();
+    }
+
+    [DockerFact]
     public async Task A_solution_name_is_checked_against_the_workspace_and_its_repositories()
     {
         var ct = TestContext.Current.CancellationToken;

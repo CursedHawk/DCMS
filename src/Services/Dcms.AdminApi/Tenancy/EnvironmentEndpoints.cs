@@ -522,6 +522,36 @@ public static class EnvironmentEndpoints
         }).RequireAuthorization()
           .Cli("environments.links", "An environment's links to another's tables.", CliRisk.Read, humanOnly: true);
 
+        // ADR 0045: the link references bound here, each a name a link's configuration uses for the
+        // environment it points at, so one link means each stage's own service.
+        app.MapGet("/api/admin/environments/{id:guid}/link-references", async (
+            Guid id, ITenantContext tenant, EnvironmentStore environments, CancellationToken ct) =>
+            await TargetAsync(environments, tenant, id, ct) is { } target ? Results.Ok(target.LinkReferences()) : Results.NotFound())
+          .RequireAuthorization()
+          .Cli("environments.link-references", "The link references bound in an environment: each name and the environment it points at.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPut("/api/admin/environments/{id:guid}/link-references", async (
+            Guid id, Dictionary<string, Guid> body, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db,
+            CurrentUser me, IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (await TargetAsync(environments, tenant, id, ct) is not { } target) return Results.NotFound();
+            // Who links what is decided in production, as for links themselves.
+            if (!await CanManageAsync(target.TenantId, me, permissions, ct)) return Results.Forbid();
+            var ids = (await environments.ListAsync(target.TenantId, ct)).Select(e => e.Id).ToHashSet();
+            if (body.Count > 100 || body.Any(r => !IsEnvironmentName(r.Key) || !ids.Contains(r.Value) || r.Value == target.Id))
+            {
+                return Results.BadRequest(new { error = "Each reference is a name (lowercase letters, digits, dashes) bound to another environment of this workspace." });
+            }
+            using var rls = RlsScope.Tenant(target.TenantId);
+            var row = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.TenantId == target.TenantId && e.Id == target.Id, ct);
+            row.LinkReferencesJson = body.Count == 0 ? null : JsonSerializer.Serialize(new SortedDictionary<string, Guid>(body, StringComparer.Ordinal));
+            await db.SaveChangesAsync(ct);
+            environments.Evict(target.TenantId);
+            audit.Declared?.For("environment", target.Id, target.Name).With("references", body);
+            return Results.Ok(body);
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLinkReferencesChanged, "environment")
+          .Cli("environments.bind-link-references", "Binds an environment's link references, each name to the environment it points at.", CliRisk.Safe, crossEnvironment: true);
+
         // What another environment can use from this one through a link: every enabled app -- its
         // address (app links), operations (contracts links) and tables (tables links), as the grants
         // that name them -- so a link is picked from what is really there.

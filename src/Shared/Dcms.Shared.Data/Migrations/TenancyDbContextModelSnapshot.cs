@@ -910,6 +910,9 @@ namespace Dcms.Shared.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("LinkReferencesJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<bool>("MergesOwnChangesOnly")
                         .HasColumnType("boolean");
 

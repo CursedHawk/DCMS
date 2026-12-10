@@ -14,15 +14,14 @@ namespace Dcms.AdminApi.Environments.Config;
 public sealed partial class ConfigPushValidator(ConfigRepository repository, IEnumerable<IEnvironmentConfigKind> kinds)
 {
     /// <summary>Checks <paramref name="sha"/> and posts the outcome on it; returns the problems found.</summary>
-    /// <param name="references">Whether every required reference must be in the tree: not in a solution's (ADR 0045), which may point at others'.</param>
-    public async Task<List<string>> ValidateAsync(string repoFullName, string sha, CancellationToken ct, bool references = true)
+    public async Task<List<string>> ValidateAsync(string repoFullName, string sha, CancellationToken ct)
     {
         await repository.SetCheckAsync(repoFullName, sha, "pending", "Checking the configuration…", ct);
         List<string> problems;
         try
         {
             await using var git = repository.Open(repoFullName);
-            problems = Problems(new ConfigTree(kinds), await git.ReadTreeAsync(sha, ct), references);
+            problems = Problems(new ConfigTree(kinds), await git.ReadTreeAsync(sha, ct));
         }
         catch (InvalidOperationException e)
         {
@@ -38,12 +37,12 @@ public sealed partial class ConfigPushValidator(ConfigRepository repository, IEn
     /// What is wrong with a tree: each file's decoding problems or, when it decodes, every item that
     /// points at one the tree does not hold (ADR 0045); then any secret written into a file.
     /// </summary>
-    /// <remarks>shortcut: a solution's tree skips the reference check until its manifest says which solutions it needs (S3).</remarks>
-    public static List<string> Problems(ConfigTree tree, IReadOnlyDictionary<string, byte[]> files, bool references = true)
+    /// <remarks>A solution's tree (ADR 0045) may point at what its manifest declares it takes from elsewhere.</remarks>
+    public static List<string> Problems(ConfigTree tree, IReadOnlyDictionary<string, byte[]> files)
     {
         var read = tree.Decode(files);
         var problems = read.Errors.ToList();
-        if (problems.Count == 0 && references) problems.AddRange(tree.MissingReferences(read.Items));
+        if (problems.Count == 0) problems.AddRange(tree.MissingReferences(read.Items, SolutionManifest.Read(files)?.Declared));
         foreach (var (path, bytes) in files)
         {
             if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;

@@ -92,6 +92,30 @@ pointed commit into the target's live branch, so history moves with the code.
   `configuration` becomes solution `main`, which owns every item it holds.
 - Existing bare slugs stay as they are; only new items in a prefixed solution are prefixed.
 
+## Deviations from the plan
+
+Recorded as the phases were built; each is explained under *As built*.
+- **No conversion job and no feature flag (S1).** `main` has no row: it is the configuration
+  repository and the environments' own columns.
+- **An install starts from its own root commit (S1)**, holding the manifest alone, not from the
+  solution's first commit.
+- **Items are claimed when changes are read (S1)**, not stamped by every create endpoint. Changing
+  the preferred solution pins earlier items to main.
+- **No separate source-control screen (S2).** The Deployments page takes `?solution=`. The CLI is
+  `dcms config … --solution`, not a `dcms solution` group.
+- **Versions (tags) arrive with packages (S4)**, not S2. **Previews stay main's.**
+- **A solution's deployment needs at least the environment's own approvals (S2)**, and its pipeline
+  is managed from production. Both were added after a security review.
+- **Variable values stay per environment (S3)**, one namespace shared by its solutions. The
+  manifest declares which variables a solution uses; values are not per (environment, solution).
+  Publisher prefixes (S5) keep the names apart.
+- **A link reference does not name the solution it needs (S3)**, and binding one does not check
+  that the target holds it. The reference binds to any environment of the workspace.
+- **Link references live on the environment row** (`LinkReferencesJson`), not in a table of their
+  own. Links keep their target's id, so the runtime (`ContractLinks`, `EnvironmentLinkRouting`)
+  is unchanged. Existing links needed no conversion: an unbound name means the environment of
+  that name.
+
 ## As built
 
 **S1 (model).** The workspace's `main` solution has no row: its id is the tenant's, its repository
@@ -124,5 +148,17 @@ repository auto-deploy along that solution's pipeline. `dcms config … --soluti
 `dcms config solutions` do the same from the desktop. Versions (tags) come with packages (S4).
 Previews stay main's. `Purpose = Service` already only labels an environment: nothing in the
 engine treats it differently.
+
+**S3 (dependencies, variables, link references).** Every commit of a solution rewrites its
+manifest from what it commits:
+- `requires.plugins`: the plugins of the apps it holds;
+- `requires.items`: every required reference it does not hold, with the solution holding each
+  (none: the workspace's main), and `requires.solutions` for those solutions;
+- `variables`: each `${{ vars.X }}` / `${{ secrets.X }}` its items use;
+- `links`: the link references its links name.
+
+A push to any configuration repository is checked for missing references, except those its
+manifest declares. Links are keyed `{kind}/{reference}/{key}`. Each environment binds references
+on its Links tab (`/environments/{id}/link-references`, managed from production).
 
 The implementation plan, phases S0–S6, is tracked on the kanban epic.

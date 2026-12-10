@@ -401,6 +401,19 @@ export interface EnvironmentLink {
   grants: string[];
 }
 
+/** ADR 0045: the link references bound in an environment, `{name: environment id}`. */
+export function useLinkReferences(environmentId: string) {
+  const qc = useQueryClient();
+  const key = ['environments', 'link-references', environmentId];
+  return {
+    query: useQuery({ queryKey: key, queryFn: () => api.get<Record<string, string>>(`/admin/environments/${environmentId}/link-references`) }),
+    save: useMutation({
+      mutationFn: (references: Record<string, string>) => api.put<Record<string, string>>(`/admin/environments/${environmentId}/link-references`, references),
+      onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+    }),
+  };
+}
+
 export const useLinks = (environmentId: string) =>
   useQuery({
     queryKey: ['environments', 'links', environmentId],

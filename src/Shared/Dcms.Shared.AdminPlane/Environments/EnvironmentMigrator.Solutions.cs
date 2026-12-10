@@ -264,8 +264,7 @@ public sealed partial class EnvironmentMigrator
         await RequireGitAsync(environment, ct);
         var branch = environment.BranchName;
         await using var git = repository.Open(solution.RepoFullName!);
-        var manifest = JsonSerializer.SerializeToUtf8Bytes(new { id = solution.Id, uniqueName = solution.UniqueName, displayName = solution.DisplayName },
-            new JsonSerializerOptions { WriteIndented = true });
+        var manifest = new SolutionManifest(solution.Id, solution.UniqueName, solution.DisplayName, null, new([], [], []), [], []).Encode();
         var sha = await git.CommitAsync(new Dictionary<string, byte[]> { [ManifestPath] = manifest }, [],
             $"{solution.DisplayName} in {environment.Name}", repository.Bot, repository.Bot, ct);
         await repository.ProtectAsync(solution.RepoFullName!, branch, ct);
@@ -389,6 +388,50 @@ public sealed partial class EnvironmentMigrator
         {
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    /// <summary>
+    /// What <paramref name="view"/>'s solution needs from outside itself, for <paramref name="items"/>
+    /// about to be committed (ADR 0045 S3): written as its manifest with every commit.
+    /// </summary>
+    private async Task<SolutionManifest> ManifestAsync(TenantEnvironment view, Dictionary<string, Dictionary<string, JsonElement>> items, CancellationToken ct)
+    {
+        var solution = view.Solution!;
+        var owners = await OwnersAsync(view, ct);
+        var required = new List<SolutionManifest.RequiredItem>();
+        var variables = new HashSet<SolutionManifest.Variable>();
+        foreach (var (kindName, entries) in items)
+        {
+            if (_kinds.FirstOrDefault(k => k.Kind == kindName) is not { } kind) continue;
+            foreach (var (key, value) in entries)
+            {
+                foreach (var (secret, name) in ConfigVariables.Names(value.GetRawText())) variables.Add(new(name, secret));
+                foreach (var need in ConfigTree.ReferencesOf(kind, key, value).Where(r => !r.Optional))
+                {
+                    if (items.GetValueOrDefault(need.Kind)?.ContainsKey(need.Key) == true) continue;
+                    required.Add(new(need.Kind, need.Key, owners.Of(need.Kind, need.Key, null)));
+                }
+            }
+        }
+        var ids = required.Select(r => r.Solution).OfType<Guid>().Distinct().ToList();
+        List<SolutionManifest.RequiredSolution> solutions;
+        string? version;
+        using (view.Scope())
+        {
+            solutions = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == view.TenantId && ids.Contains(s.Id))
+                .OrderBy(s => s.UniqueName).Select(s => new SolutionManifest.RequiredSolution(s.Id, s.UniqueName)).ToListAsync(ct);
+            version = await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+                .Where(s => s.EnvironmentId == view.Id && s.SolutionId == solution.Id).Select(s => s.Version).FirstOrDefaultAsync(ct);
+        }
+        var plugins = (items.GetValueOrDefault("plugins") ?? []).Values
+            .Select(v => v.TryGetProperty("PluginId", out var p) ? p.GetString() : null).OfType<string>();
+        var links = (items.GetValueOrDefault("links") ?? []).Keys.Select(k => k.Split('/', 3)).Where(p => p.Length == 3)
+            .Select(p => new SolutionManifest.LinkReference(p[1], p[0]));
+        return new SolutionManifest(solution.Id, solution.UniqueName, solution.DisplayName, version,
+            new([.. plugins.Distinct().Order(StringComparer.Ordinal)], solutions,
+                [.. required.Distinct().OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)]),
+            [.. variables.OrderBy(v => v.Name, StringComparer.Ordinal)],
+            [.. links.Distinct().OrderBy(l => l.Name, StringComparer.Ordinal).ThenBy(l => l.Kind, StringComparer.Ordinal)]);
     }
 
     /// <summary>The files of a commit that are not items (<c>.dcms/</c>): kept by every commit made on top of it.</summary>

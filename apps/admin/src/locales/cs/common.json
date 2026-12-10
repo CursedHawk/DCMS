@@ -3028,6 +3028,14 @@
       "mirrorToken": "Token",
       "addMirror": "Zrcadlit",
       "removeMirror": "Přestat zrcadlit do {{address}}"
+    },
+    "linkReferences": {
+      "title": "Odkazy na prostředí",
+      "hint": "Nasazený odkaz jmenuje odkaz, ne prostředí. Zde každý název navažte na prostředí, které má toto prostředí používat; nenavázaný název znamená prostředí toho jména.",
+      "name": "Název odkazu",
+      "target": "Prostředí",
+      "bind": "Navázat",
+      "remove": "Odebrat {{name}}"
     }
   },
   "deployments": {

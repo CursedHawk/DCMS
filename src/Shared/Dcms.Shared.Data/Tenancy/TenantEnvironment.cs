@@ -77,6 +77,19 @@ public sealed class TenantEnvironment : TenantEntity, IConfigBranchState
     /// <summary>ADR 0045: the solution new items made here belong to; null for main.</summary>
     public Guid? PreferredSolutionId { get; set; }
 
+    /// <summary>
+    /// ADR 0045: link references, <c>{name: environment id}</c> as JSON. A link's configuration
+    /// names a reference, not an environment, so the same link points at each stage's own: a
+    /// name bound here is that environment; one not bound is the environment of that name.
+    /// </summary>
+    public string? LinkReferencesJson { get; set; }
+
+    /// <summary>The bound link references (<see cref="LinkReferencesJson"/>).</summary>
+    public Dictionary<string, Guid> LinkReferences() =>
+        LinkReferencesJson is { Length: > 0 } json
+            ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Guid>>(json) ?? []
+            : [];
+
     public string BranchName => Branch ?? Name;
 
     public bool IsProduction => Id == TenantId;

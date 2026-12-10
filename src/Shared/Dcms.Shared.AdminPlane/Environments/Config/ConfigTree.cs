@@ -132,7 +132,9 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds, Func<s
         .Concat(kind.References(key, value)).Distinct();
 
     /// <summary>Each item's required reference that <paramref name="items"/> does not hold, as a problem.</summary>
-    public IEnumerable<string> MissingReferences(IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items)
+    /// <param name="declared">What a solution's manifest says it takes from elsewhere (<c>kind/key</c>): not missing.</param>
+    public IEnumerable<string> MissingReferences(IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items,
+        IReadOnlySet<string>? declared = null)
     {
         foreach (var (kindName, entries) in items.OrderBy(k => k.Key, StringComparer.Ordinal))
         {
@@ -141,7 +143,7 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds, Func<s
             {
                 foreach (var need in ReferencesOf(kind, key, item.Value).Where(r => !r.Optional))
                 {
-                    if (!(items.TryGetValue(need.Kind, out var held) && held.ContainsKey(need.Key)))
+                    if (!(items.TryGetValue(need.Kind, out var held) && held.ContainsKey(need.Key)) && declared?.Contains($"{need.Kind}/{need.Key}") != true)
                     {
                         yield return $"{kindName} '{key}' needs {need.Kind} '{need.Key}', which is not here";
                     }

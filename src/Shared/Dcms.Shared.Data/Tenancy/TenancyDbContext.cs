@@ -269,6 +269,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Ignore(x => x.BranchName);
             e.Ignore(x => x.Solution);
             e.Property(x => x.SetupJson).HasColumnType("jsonb");
+            e.Property(x => x.LinkReferencesJson).HasColumnType("jsonb");
             e.Property(x => x.Branch).HasMaxLength(200);
             e.Property(x => x.CodeBranch).HasMaxLength(200);
             e.Property(x => x.HeadCommit).HasMaxLength(64);

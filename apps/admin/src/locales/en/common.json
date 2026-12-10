@@ -2970,6 +2970,14 @@
       "mirrorToken": "Token",
       "addMirror": "Mirror",
       "removeMirror": "Stop mirroring to {{address}}"
+    },
+    "linkReferences": {
+      "title": "Link references",
+      "hint": "A deployed link names a reference, not an environment. Bind each name here to the environment this one should use; an unbound name means the environment of that name.",
+      "name": "Reference name",
+      "target": "Environment",
+      "bind": "Bind",
+      "remove": "Remove {{name}}"
     }
   },
   "deployments": {

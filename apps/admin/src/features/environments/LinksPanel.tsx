@@ -10,6 +10,12 @@ import {
   CenteredSpinner,
   Checkbox,
   Dialog,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   DialogBody,
   DialogContent,
   DialogDescription,
@@ -21,7 +27,7 @@ import {
   toastApiError,
 } from '@dcms/ui';
 import { ChoiceList } from './ChoiceList';
-import { useLinkMutations, useLinks, useOffers, type Environment, type EnvironmentLink, type OfferedApp } from './api';
+import { useLinkMutations, useLinkReferences, useLinks, useOffers, type Environment, type EnvironmentLink, type OfferedApp } from './api';
 
 type Kind = EnvironmentLink['kind'];
 const KINDS: readonly Kind[] = ['users', 'app', 'contracts', 'tables'];
@@ -141,7 +147,64 @@ export function LinksPanel({ env, all }: { env: Environment; all: Environment[] 
       {connecting ? (
         <ConnectDialog env={env} others={others} kind={connecting} existing={list} onClose={() => setConnecting(null)} />
       ) : null}
+      <LinkReferences env={env} others={others} />
     </div>
+  );
+}
+
+/**
+ * Link references (ADR 0045): a link's configuration names one of these, not an environment, so the
+ * same deployed link points at each stage's own service. A name not bound here means the environment
+ * of that name.
+ */
+function LinkReferences({ env, others }: { env: Environment; others: Environment[] }) {
+  const { t } = useTranslation();
+  const { query, save } = useLinkReferences(env.id);
+  const [name, setName] = useState('');
+  const [target, setTarget] = useState('');
+  if (query.isError) return <LoadFailed onRetry={() => void query.refetch()} />;
+  const bound = query.data ?? {};
+  const write = (next: Record<string, string>) => save.mutate(next, { onError: (err) => toastApiError(err, t) });
+  return (
+    <section className="flex flex-col gap-2">
+      <SectionHeader title={t('environments.linkReferences.title')} description={t('environments.linkReferences.hint')} />
+      {Object.entries(bound).map(([reference, id]) => (
+        <div key={reference} className="flex items-center gap-2 text-sm">
+          <code className="min-w-0 flex-1 [overflow-wrap:anywhere]">{reference}</code>
+          <span className="text-muted-foreground">{others.find((e) => e.id === id)?.name ?? id}</span>
+          <Button size="icon" variant="ghost" aria-label={t('environments.linkReferences.remove', { name: reference })}
+            onClick={() => write(Object.fromEntries(Object.entries(bound).filter(([k]) => k !== reference)))}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      ))}
+      <form
+        className="flex flex-col gap-2 sm:flex-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          write({ ...bound, [name.trim()]: target });
+          setName('');
+        }}
+      >
+        <Input aria-label={t('environments.linkReferences.name')} placeholder="billing" value={name} maxLength={32}
+          onChange={(e) => setName(e.target.value.toLowerCase())} />
+        <Select value={target} onValueChange={setTarget}>
+          <SelectTrigger className="sm:w-56" aria-label={t('environments.linkReferences.target')}>
+            <SelectValue placeholder={t('environments.linkReferences.target')} />
+          </SelectTrigger>
+          <SelectContent>
+            {others.map((e) => (
+              <SelectItem key={e.id} value={e.id}>
+                {e.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button type="submit" disabled={!name.trim() || !target || save.isPending}>
+          {t('environments.linkReferences.bind')}
+        </Button>
+      </form>
+    </section>
   );
 }
 
