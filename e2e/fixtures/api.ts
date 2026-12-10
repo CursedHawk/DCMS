@@ -241,6 +241,7 @@ export function adminApi(
     .on('GET', '/api/admin/solutions/:id/items', [])
     .on('GET', '/api/admin/solutions/:id/versions', [])
     .on('GET', '/api/admin/solutions/:id/compare', [])
+    .on('GET', '/api/admin/solutions/:id/variables', [])
     .on('GET', '/api/admin/solutions/:id/commits/:sha', [])
     .on('PATCH', '/api/admin/solutions/:id', { id: 'main' })
     .on('DELETE', '/api/admin/solutions/:id', { jobId: 'j-delete' })

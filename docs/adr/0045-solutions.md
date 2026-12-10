@@ -263,3 +263,29 @@ source like a branch: its tag, every commit re-checked.
 - **The environment picker switches the whole console** to that environment (the top bar's switch);
   the page shows that environment's view.
 - **Solution variables (`.dcms/variables.json`) wait for the import wizard (V4).**
+
+**V4, the import wizard.** A side sheet in five steps: the package (a file, or a catalogue version;
+the catalogue's Install and Upgrade open it pre-filled), where it goes (an environment, or a new
+empty one made on the spot), a review (what it adds, updates, takes over and removes, each change
+opened field by field; clashes; blockers with their way out), the values it needs (with its makers'
+descriptions and defaults), and a last look (managed, removals agreed). Then the import job, its
+progress, and a link to the solution.
+
+- **Renaming a clash.** An item another solution owns here can go in under a new key (the
+  publisher's prefix is suggested), when its kind keeps identity across a rename (roles, today)
+  and nothing in the package points at it. The plan is read again with the renames; the import
+  rewrites the package's files before it commits them.
+- **A required solution from the catalogue** is installed from the review step in one click when
+  it asks for nothing; otherwise the wizard says to import it first.
+- **Variable descriptions and defaults** are kept on the solution (`solutions.VariablesJson`,
+  edited in its Settings) and stamped into the manifest on every commit and every package. A
+  secret never has a default.
+
+Deviations in V4:
+- The descriptions live on the solution row, not in a `.dcms/variables.json` file in its
+  repository: no git write for an edit, and a package always carries the latest.
+- Renames cover kinds that support them (roles); a clash of any other kind still points to a new
+  environment.
+- The wizard's state is the sheet's, not the URL's.
+- No storage estimate among the checks; the environment count is enforced where the new
+  environment is made.

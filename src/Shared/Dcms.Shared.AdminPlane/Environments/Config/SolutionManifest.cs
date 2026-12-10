@@ -24,7 +24,35 @@ public sealed record SolutionManifest(
     public sealed record RequiredItem(string Kind, string Key, Guid? Solution);
 
     /// <summary>A <c>${{ vars.NAME }}</c> or <c>${{ secrets.NAME }}</c> its items use: a value every environment holding it must have.</summary>
-    public sealed record Variable(string Name, bool Secret);
+    /// <param name="Description">What it is for, as the solution's makers wrote it (part 2).</param>
+    /// <param name="Default">The value an import offers first; never for a secret.</param>
+    public sealed record Variable(string Name, bool Secret, string? Description = null, string? Default = null);
+
+    /// <summary>What a variable means and starts as, as the solution's makers wrote it.</summary>
+    public sealed record VariableInfo(string? Description, string? Default);
+
+    /// <summary>The solution's own explanations (<see cref="Dcms.Shared.Data.Tenancy.Solution.VariablesJson"/>) on <paramref name="variables"/>.</summary>
+    public static List<Variable> Describe(IEnumerable<Variable> variables, string? json)
+    {
+        var info = Explanations(json);
+        return [.. variables.Select(v => info.TryGetValue(v.Name, out var i)
+            ? v with { Description = i.Description, Default = v.Secret ? null : i.Default }
+            : v with { Description = null, Default = null })];
+    }
+
+    public static Dictionary<string, VariableInfo> Explanations(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return new(StringComparer.Ordinal);
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, VariableInfo>>(json, JsonOptions) is { } d
+                ? new(d, StringComparer.Ordinal) : new(StringComparer.Ordinal);
+        }
+        catch (JsonException)
+        {
+            return new(StringComparer.Ordinal);
+        }
+    }
 
     /// <summary>A package's (S4): the code commit a site or Functions app runs, carried as <c>code/{n}.bundle</c>, n its index.</summary>
     public sealed record CodeCommit(string Kind, string Key, string Commit);

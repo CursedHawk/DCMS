@@ -1,3 +1,4 @@
+using Dcms.AdminApi.Environments.Config;
 using Dcms.AdminApi.Tenancy;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
@@ -129,6 +130,38 @@ public static class SolutionEndpoints
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .Cli("solutions.commit", "What one commit of a solution's repository changed, item by item.", CliRisk.Read, crossEnvironment: true);
 
+        // The variables a solution's items use here, with what its makers say they mean: what an import of it asks for.
+        app.MapGet("/api/admin/solutions/{id:guid}/variables", async (
+            Guid id, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, TenancyDbContext db, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            var view = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, id, ct);
+            var used = new SortedDictionary<string, bool>(StringComparer.Ordinal);
+            foreach (var (_, entries) in await migrator.OwnedItemsAsync(view, ct))
+            {
+                foreach (var item in entries.Values)
+                {
+                    foreach (var (secret, name) in ConfigVariables.Names(item.Value.GetRawText())) used[name] = used.GetValueOrDefault(name) || secret;
+                }
+            }
+            string? json;
+            using (RlsScope.Tenant(tenantId))
+            {
+                json = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == tenantId && s.Id == id).Select(s => s.VariablesJson).FirstOrDefaultAsync(ct);
+            }
+            var explained = SolutionManifest.Explanations(json);
+            // Explained but no longer used: kept, shown as such, so a description is not lost to an item's edit.
+            return Results.Ok(used.Keys.Union(explained.Keys).Order(StringComparer.Ordinal).Select(name => new
+            {
+                name,
+                secret = used.GetValueOrDefault(name),
+                used = used.ContainsKey(name),
+                description = explained.GetValueOrDefault(name)?.Description,
+                @default = used.GetValueOrDefault(name) ? null : explained.GetValueOrDefault(name)?.Default,
+            }));
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
+          .Cli("solutions.variables", "The variables a solution's items use in this environment, with their descriptions and defaults.", CliRisk.Read, crossEnvironment: true);
+
         app.MapPatch("/api/admin/solutions/{id:guid}", async (
             Guid id, SolutionUpdateRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
             IAuditRecorder audit, CancellationToken ct) =>
@@ -144,6 +177,18 @@ public static class SolutionEndpoints
                 solution.DisplayName = name;
             }
             if (body.Description is { } description) solution.Description = description.Trim() is { Length: > 0 } d ? d[..Math.Min(d.Length, 2000)] : null;
+            if (body.Variables is { } variables)
+            {
+                if (variables.Count > 200 || variables.Any(v => !ConfigVariables.IsName(v.Key)
+                        || v.Value.Description?.Length > 1000 || v.Value.Default?.Length > 4000))
+                {
+                    return Results.BadRequest(new { error = "Up to 200 variables, each a variable name with a description of at most 1000 characters." });
+                }
+                var kept = variables.Where(v => !string.IsNullOrWhiteSpace(v.Value.Description) || !string.IsNullOrEmpty(v.Value.Default))
+                    .ToDictionary(v => v.Key, v => new SolutionManifest.VariableInfo(v.Value.Description?.Trim() is { Length: > 0 } x ? x : null,
+                        string.IsNullOrEmpty(v.Value.Default) ? null : v.Value.Default), StringComparer.Ordinal);
+                solution.VariablesJson = kept.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(kept, SolutionManifest.JsonOptions);
+            }
             await db.SaveChangesAsync(ct);
             audit.Declared?.For("solution", id, solution.UniqueName).With("display_name", solution.DisplayName).With("description", solution.Description);
             return Results.Ok(new { id, displayName = solution.DisplayName, description = solution.Description });
@@ -406,7 +451,25 @@ public static class SolutionEndpoints
             await using var file = await OpenAsync(files, catalog, tenant.TenantId!.Value, body.Source, ct);
             if (file is null) return Results.NotFound(new { error = "environments.errors.packageGone" });
             await using var package = await packages.OpenAsync(file, ct);
-            return Results.Ok(await packages.PlanAsync(target, package, ct));
+            SolutionPackages.ImportPlan plan;
+            try
+            {
+                plan = await packages.PlanAsync(target, package, body.Choices?.Renames, ct);
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                return Results.Conflict(new { error = ex.Key, detail = ex.Detail });
+            }
+            // A required solution the catalogue has is one step away: the wizard installs it first.
+            var missing = plan.Blockers.Where(b => b.Key == "environments.errors.solutionRequired").Select(b => b.Detail).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            if (missing.Count > 0)
+            {
+                var offers = (await catalog.ListAsync(ct)).Where(e => missing.Contains(e.UniqueName))
+                    .GroupBy(e => e.UniqueName).Select(g => g.MaxBy(e => SolutionPackages.ParseVersion(e.Version))!)
+                    .Select(e => new SolutionPackages.RequiredOffer(e.UniqueName, e.Version)).ToList();
+                plan = plan with { Offers = offers };
+            }
+            return Results.Ok(plan);
         }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
           .AuditExempt("Changes nothing: reads the package against the environment.")
           .Cli("solutions.import-plan", "What importing a solution package (an upload, or the catalogue's name and version) into an environment would do, and what stops it.", CliRisk.Read,
@@ -503,7 +566,7 @@ public static class SolutionEndpoints
     }
 
     private sealed record InstallRequest(Guid? Environment);
-    private sealed record SolutionUpdateRequest(string? DisplayName, string? Description);
+    private sealed record SolutionUpdateRequest(string? DisplayName, string? Description, Dictionary<string, SolutionManifest.VariableInfo>? Variables = null);
     private sealed record VersionRequest(string? Version, string? Notes, Guid? Environment);
     private sealed record ImportRequest(PackageSource? Source, Guid? Environment, SolutionPackages.ImportChoices? Choices);
     private sealed record PublisherRequest(string? UniqueName, string? DisplayName, string? Prefix);

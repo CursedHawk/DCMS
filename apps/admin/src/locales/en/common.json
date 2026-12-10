@@ -2783,7 +2783,9 @@
       "prefixRequired": "A solution's new items start with its publisher's prefix: rename it {{detail}}.",
       "nothingToCommit": "Nothing has changed since the last commit.",
       "packageGone": "The package is no longer there: upload it again.",
-      "solutionStillInstalled": "The solution is still installed in {{detail}}: uninstall it there first."
+      "solutionStillInstalled": "The solution is still installed in {{detail}}: uninstall it there first.",
+      "cannotRename": "{{detail}} cannot go in under another key: its kind keeps no identity across a rename, or something in the package points at it.",
+      "badRename": "Not a usable new key: {{detail}}"
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3439,7 +3441,85 @@
       "deleteInstalled": "Uninstall it from every environment first.",
       "delete": "Delete solution",
       "deleteConfirm": "Delete {{name}}?",
-      "deleted": "Solution deleted."
+      "deleted": "Solution deleted.",
+      "variablesTitle": "Variables",
+      "variablesHint": "The variables its items use. Say what each is for, and give plain ones a value to start from: whoever imports this solution sees them.",
+      "secret": "Secret",
+      "secretNoDefault": "A secret has no default.",
+      "unused": "not used",
+      "variableDescription": "What {{name}} is for",
+      "variableDescriptionPlaceholder": "What it is for",
+      "variableDefault": "Default for {{name}}",
+      "variableDefaultPlaceholder": "Default value"
+    },
+    "catalogue": {
+      "title": "Catalogue",
+      "hint": "Solutions the platform offers. Installing one opens the import, so you see what it does first.",
+      "have": "you have {{version}}",
+      "install": "Install",
+      "upgrade": "Upgrade to {{version}}",
+      "upToDate": "Up to date"
+    },
+    "wizard": {
+      "steps": "Import steps",
+      "back": "Back",
+      "next": "Next",
+      "import": "Import",
+      "doneTitle": "{{name}} {{version}} is imported.",
+      "openSolution": "Open the solution",
+      "source": {
+        "title": "Package",
+        "file": "A package file",
+        "uploading": "Uploading…",
+        "catalogue": "From the catalogue",
+        "solution": "Solution",
+        "installed": "you have {{version}}",
+        "use": "Use this",
+        "picked": "Package: {{name}}"
+      },
+      "target": {
+        "title": "Where",
+        "pick": "Import into",
+        "gated": "deploys need approvals",
+        "new": "A new, empty environment",
+        "newHint": "Try a package without touching what you have, or import one that clashes with what an environment holds.",
+        "create": "Create"
+      },
+      "review": {
+        "title": "Review",
+        "upgrade": "Upgrades {{name}} from {{from}} to {{to}} in {{environment}}.",
+        "install": "Installs {{name}} {{version}} in {{environment}}.",
+        "gatedTitle": "Deployments into {{name}} need approvals",
+        "gatedHint": "Import it into an environment before the gate, then deploy it through the gate with a deploy request.",
+        "otherEnvironment": "Choose another environment",
+        "requires": "It needs the solution {{name}}",
+        "installFirst": "Install {{name}} {{version}} from the catalogue first",
+        "installing": "Installing…",
+        "requiresMore": "{{name}} needs choices of its own: import it from the catalogue first, then come back.",
+        "requiresElsewhere": "The catalogue does not have {{name}}: import it from its own package first.",
+        "clashes": "Clashes",
+        "clashesHint": "Another solution already owns these here. Give one a new key, or import into a new environment.",
+        "renameTo": "Put it in as",
+        "rename": "Rename",
+        "cannotRename": "This one cannot be renamed.",
+        "renamedFrom": "renamed from {{from}}",
+        "items_one": "What it brings: {{count}} item",
+        "items_other": "What it brings: {{count}} items"
+      },
+      "values": {
+        "title": "Values",
+        "variables": "Variables",
+        "links": "Links to other environments",
+        "pickEnvironment": "Choose an environment"
+      },
+      "confirm": {
+        "title": "Import",
+        "summary": "Imports {{name}} {{version}} into {{environment}} and deploys it there.",
+        "renamed_one": "{{count}} item goes in under a new key.",
+        "renamed_other": "{{count}} items go in under new keys.",
+        "managed": "Managed",
+        "managedHint": "Its items can only change through upgrades of this solution, never by hand in this environment."
+      }
     }
   }
 }

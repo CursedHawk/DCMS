@@ -38,7 +38,23 @@ public sealed class SolutionPackages(
     private const string ConfigEntry = "config.bundle";
 
     /// <summary>What a deployment does to one item.</summary>
-    public sealed record PlanItem(string Kind, string Key, string? Label, string Action);
+    public sealed record PlanItem(string Kind, string Key, string? Label, string Action)
+    {
+        /// <summary>What the environment holds under this key now (an update, a take-over, a clash): reviewed against <see cref="Value"/>.</summary>
+        public JsonElement? Current { get; init; }
+
+        /// <summary>What the package brings, beside <see cref="Current"/>.</summary>
+        public JsonElement? Value { get; init; }
+
+        /// <summary>It can go in under another key (<see cref="ImportChoices.Renames"/>): its kind keeps identity across a rename, and nothing in the package points at it.</summary>
+        public bool Renamable { get; init; }
+
+        /// <summary>The key it was renamed from, by the import's choices.</summary>
+        public string? RenamedFrom { get; init; }
+    }
+
+    /// <summary>A solution the package needs that the platform catalogue has: installed first, it lifts the blocker.</summary>
+    public sealed record RequiredOffer(string UniqueName, string Version);
 
     /// <summary>Something that stops the import here, as an <c>environments.errors.*</c> key; none: it can go ahead.</summary>
     public sealed record Blocker(string Key, string? Detail);
@@ -50,15 +66,20 @@ public sealed class SolutionPackages(
     /// <param name="LinkReferences">The link references it names that the environment binds to nothing.</param>
     public sealed record ImportPlan(
         SolutionManifest Manifest, Guid? SolutionId, string? Installed, List<PlanItem> Items, List<PlanItem> Removed,
-        List<Blocker> Blockers, List<SolutionManifest.Variable> Variables, List<string> LinkReferences);
+        List<Blocker> Blockers, List<SolutionManifest.Variable> Variables, List<string> LinkReferences)
+    {
+        /// <summary>The catalogue's version of each required solution the workspace lacks.</summary>
+        public List<RequiredOffer> Offers { get; init; } = [];
+    }
 
     /// <param name="Managed">Its items are locked where it lands: changed only by upgrades.</param>
     /// <param name="Variables">Values for its variables (and secrets) the environment lacks.</param>
     /// <param name="LinkReferences">Environments for the link references the environment does not bind.</param>
     /// <param name="ConfirmRemovals">The person saw <see cref="ImportPlan.Removed"/> and agrees.</param>
+    /// <param name="Renames">Items (<c>kind/key</c>) that go in under another key, to clear a clash (part 2).</param>
     public sealed record ImportChoices(
         bool Managed = true, Dictionary<string, string>? Variables = null, Dictionary<string, Guid>? LinkReferences = null,
-        bool ConfirmRemovals = false);
+        bool ConfirmRemovals = false, Dictionary<string, string>? Renames = null);
 
     /// <summary>The deployment an import or an uninstall leaves to the apply job; <see cref="UpTo"/> null: nothing to apply.</summary>
     public sealed record Deployment(TenantEnvironment Target, string Branch, Guid? UpTo, string? Version, bool Managed);
@@ -150,6 +171,14 @@ public sealed class SolutionPackages(
         if (read.Errors is [var error, ..]) throw new EnvironmentMigrationException("environments.errors.notChecked", error);
         var manifest = (SolutionManifest.Read(files) ?? throw new EnvironmentMigrationException("environments.errors.notChecked", EnvironmentMigrator.ManifestPath))
             with { Version = version };
+        // What its variables mean, as the solution says now: written since its last commit, it still goes.
+        string? explained;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(view.TenantId))
+        {
+            explained = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == view.TenantId && s.Id == solution.Id)
+                .Select(s => s.VariablesJson).FirstOrDefaultAsync(ct);
+        }
+        manifest = manifest with { Variables = SolutionManifest.Describe(manifest.Variables, explained) };
 
         var path = Path.Combine(Path.GetTempPath(), $"dcms-package-{Guid.NewGuid():N}.zip");
         var work = Git.GitCli.TempDir("dcms-package");
@@ -229,7 +258,7 @@ public sealed class SolutionPackages(
         public required ConfigRepoGit Config { get; init; }
         public required string Tip { get; init; }
         public required SortedDictionary<string, byte[]> Files { get; init; }
-        public required ConfigTreeRead Read { get; init; }
+        public required ConfigTreeRead Read { get; set; }
 
         public async ValueTask DisposeAsync()
         {
@@ -323,6 +352,88 @@ public sealed class SolutionPackages(
     }
 
     /// <summary>What importing <paramref name="package"/> into <paramref name="target"/> would do, and what stops it. Changes nothing.</summary>
+    /// <summary>
+    /// Puts items of the package under other keys (<c>kind/key</c> to the new key), in its files: a
+    /// clash with an item another solution owns is cleared this way. Only for a kind whose items
+    /// keep their identity across a key change, and only an item nothing in the package points at.
+    /// </summary>
+    public void Rename(Package package, IReadOnlyDictionary<string, string>? renames)
+    {
+        if (renames is not { Count: > 0 }) return;
+        var referenced = ReferencedIn(package.Read.Items);
+        foreach (var (item, wanted) in renames)
+        {
+            var slash = item.IndexOf('/');
+            var kind = slash > 0 ? item[..slash] : "";
+            var key = item[(slash + 1)..];
+            var to = wanted.Trim();
+            if (!CanRename(package.Read.Items, referenced, kind, key)
+                || !package.Read.Layout.Ids.TryGetValue((kind, key), out var id))
+            {
+                throw new EnvironmentMigrationException("environments.errors.cannotRename", item);
+            }
+            if (to.Length is 0 or > 200 || to.Contains('/') || to == key || package.Read.Items[kind].ContainsKey(to))
+            {
+                throw new EnvironmentMigrationException("environments.errors.badRename", $"{item} → {to}");
+            }
+            var path = package.Files.Keys.First(f => f.EndsWith(".json", StringComparison.Ordinal) && IsFileOf(package.Files[f], kind, id));
+            var node = System.Text.Json.Nodes.JsonNode.Parse(package.Files[path])!.AsObject();
+            node["key"] = to;
+            if (node["label"]?.GetValue<string>() == key) node["label"] = to;
+            package.Files[path] = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        }
+        package.Read = new ConfigTree(kinds).Decode(package.Files);
+    }
+
+    private static bool IsFileOf(byte[] bytes, string kind, Guid id)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            var root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("of", out _)
+                && root.TryGetProperty("kind", out var k) && k.GetString() == kind
+                && root.TryGetProperty("id", out var i) && Guid.TryParse(i.GetString(), out var g) && g == id;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Every <c>kind\nkey</c> an item of <paramref name="items"/> points at, required or not.</summary>
+    private HashSet<string> ReferencedIn(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items)
+    {
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (kindName, entries) in items)
+        {
+            if (kinds.FirstOrDefault(k => k.Kind == kindName) is not { } kind) continue;
+            foreach (var (key, item) in entries)
+            {
+                foreach (var r in ConfigTree.ReferencesOf(kind, key, item.Value)) referenced.Add(r.Kind + "\n" + r.Key);
+            }
+        }
+        return referenced;
+    }
+
+    private bool CanRename(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items, HashSet<string> referenced, string kind, string key) =>
+        kinds.FirstOrDefault(k => k.Kind == kind) is { SupportsRename: true }
+        && items.GetValueOrDefault(kind)?.ContainsKey(key) == true
+        && !referenced.Contains(kind + "\n" + key);
+
+    /// <summary>The plan with <paramref name="renames"/> applied first: what the wizard shows once a clash has a new key.</summary>
+    public async Task<ImportPlan> PlanAsync(TenantEnvironment target, Package package, IReadOnlyDictionary<string, string>? renames, CancellationToken ct)
+    {
+        var originals = renames?.ToDictionary(r => r.Key[..(r.Key.IndexOf('/') + 1)] + r.Value.Trim(), r => r.Key[(r.Key.IndexOf('/') + 1)..], StringComparer.Ordinal);
+        Rename(package, renames);
+        var plan = await PlanAsync(target, package, ct);
+        if (originals is not { Count: > 0 }) return plan;
+        return plan with
+        {
+            Items = [.. plan.Items.Select(i => originals.TryGetValue($"{i.Kind}/{i.Key}", out var from) ? i with { RenamedFrom = from } : i)],
+        };
+    }
+
     public async Task<ImportPlan> PlanAsync(TenantEnvironment target, Package package, CancellationToken ct)
     {
         var m = package.Manifest;
@@ -374,16 +485,24 @@ public sealed class SolutionPackages(
         }
 
         var items = new List<PlanItem>();
+        var referenced = ReferencedIn(package.Read.Items);
         foreach (var (kind, entries) in package.Read.Items)
         {
             foreach (var (key, item) in entries)
             {
-                var action = !(held.GetValueOrDefault(kind)?.ContainsKey(key) ?? false) ? "add"
+                var current = held.GetValueOrDefault(kind)?.GetValueOrDefault(key);
+                var action = current is null ? "add"
                     : owners.Of(kind, key, null) is not { } owner ? "takeOver"
                     : owner == solution?.Id ? "update"
                     : "blocked";
                 if (action == "blocked") blockers.Add(new("environments.errors.ownedByAnother", $"{kind}/{key}"));
-                items.Add(new(kind, key, item.Label, action));
+                items.Add(new(kind, key, item.Label, action)
+                {
+                    // Only where there is something to weigh it against: an add is all new.
+                    Current = current?.Value,
+                    Value = current is null ? null : item.Value,
+                    Renamable = action == "blocked" && CanRename(package.Read.Items, referenced, kind, key),
+                });
             }
         }
         var removed = new List<PlanItem>();
@@ -411,6 +530,7 @@ public sealed class SolutionPackages(
     /// </summary>
     public async Task<Deployment> ImportAsync(TenantEnvironment target, Package package, ImportChoices choices, EnvironmentApplier applier, CancellationToken ct)
     {
+        Rename(package, choices.Renames);
         var plan = await PlanAsync(target, package, ct);
         if (plan.Blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
         var values = choices.Variables ?? [];

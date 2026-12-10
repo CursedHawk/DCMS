@@ -1,11 +1,18 @@
 import { useNavigate } from '@tanstack/react-router';
-import { Download, Star, Trash2 } from 'lucide-react';
+import { Download, Lock, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Badge, Button, Card, CardContent, Input, Label, SectionHeader, Textarea, toastApiError, useConfirm } from '@dcms/ui';
 import { followJob } from '../jobs/wait';
-import { type Environment, type Solution, uninstallPlan, usePackageMutations, useSolutionMutations } from '../environments/api';
+import {
+  type Environment,
+  type Solution,
+  uninstallPlan,
+  usePackageMutations,
+  useSolutionMutations,
+  useSolutionVariables,
+} from '../environments/api';
 import { CreatePublisher, PublisherPicker } from '../environments/PackagesPanel';
 
 const SOLUTIONS: string = '/solutions';
@@ -53,6 +60,8 @@ export function SettingsTab({ solution, environments, here, preferred, canManage
           )}
         </section>
       ) : null}
+
+      {!solution.isMain && solution.installedHere ? <Variables solution={solution} canManage={canManage} /> : null}
 
       {!solution.isMain ? <Installs solution={solution} environments={environments} canManage={canManage} /> : null}
 
@@ -219,6 +228,79 @@ function Danger({ solution }: { solution: Solution }) {
           <Trash2 className="h-4 w-4" /> {t('solutions.settings.delete')}
         </Button>
       </div>
+    </section>
+  );
+}
+
+/**
+ * What the solution's variables mean (part 2): which ones there are comes from its items; this is
+ * what an import of it shows beside each, and the value it offers first. Saved on the solution and
+ * carried in its manifest from the next commit or version.
+ */
+function Variables({ solution, canManage }: { solution: Solution; canManage: boolean }) {
+  const { t } = useTranslation();
+  const variables = useSolutionVariables(solution.id);
+  const { update } = useSolutionMutations();
+  const [edits, setEdits] = useState<Record<string, { description: string | null; default: string | null }>>({});
+  const list = variables.data ?? [];
+  if (list.length === 0) return null;
+  const value = (name: string) => edits[name] ?? { description: list.find((v) => v.name === name)?.description ?? null, default: list.find((v) => v.name === name)?.default ?? null };
+  const set = (name: string, patch: Partial<{ description: string | null; default: string | null }>) =>
+    setEdits((was) => ({ ...was, [name]: { ...value(name), ...patch } }));
+  return (
+    <section className="flex flex-col gap-3">
+      <SectionHeader title={t('solutions.settings.variablesTitle')} description={t('solutions.settings.variablesHint')} />
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          update.mutate(
+            { id: solution.id, variables: Object.fromEntries(list.map((v) => [v.name, value(v.name)])) },
+            { onSuccess: () => (setEdits({}), toast.success(t('solutions.settings.saved'))), onError: (err) => toastApiError(err, t) },
+          );
+        }}
+      >
+        <Card>
+          <CardContent className="divide-y p-0">
+            {list.map((v) => (
+              <div key={v.name} className="grid grid-cols-1 gap-2 p-3 text-sm md:grid-cols-[12rem_1fr_14rem] md:items-start">
+                <span className="flex items-center gap-1.5 font-mono text-xs [overflow-wrap:anywhere]">
+                  {v.secret ? <Lock className="h-3.5 w-3.5 shrink-0" aria-label={t('solutions.settings.secret')} /> : null}
+                  {v.name}
+                  {!v.used ? <Badge tone="outline">{t('solutions.settings.unused')}</Badge> : null}
+                </span>
+                <Input
+                  aria-label={t('solutions.settings.variableDescription', { name: v.name })}
+                  placeholder={t('solutions.settings.variableDescriptionPlaceholder')}
+                  value={value(v.name).description ?? ''}
+                  maxLength={1000}
+                  disabled={!canManage}
+                  onChange={(e) => set(v.name, { description: e.target.value || null })}
+                />
+                {v.secret ? (
+                  <span className="text-xs text-muted-foreground">{t('solutions.settings.secretNoDefault')}</span>
+                ) : (
+                  <Input
+                    aria-label={t('solutions.settings.variableDefault', { name: v.name })}
+                    placeholder={t('solutions.settings.variableDefaultPlaceholder')}
+                    value={value(v.name).default ?? ''}
+                    maxLength={4000}
+                    disabled={!canManage}
+                    onChange={(e) => set(v.name, { default: e.target.value || null })}
+                  />
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+        {canManage ? (
+          <div>
+            <Button type="submit" variant="outline" disabled={Object.keys(edits).length === 0 || update.isPending}>
+              {t('actions.save')}
+            </Button>
+          </div>
+        ) : null}
+      </form>
     </section>
   );
 }

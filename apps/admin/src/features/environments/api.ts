@@ -76,6 +76,7 @@ function useEnvironmentMutation<TInput, TResult = unknown>(fn: (input: TInput) =
     mutationFn: fn,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['environments'] });
+      void qc.invalidateQueries({ queryKey: ['solutions'] });
       void qc.invalidateQueries({ queryKey: ['me-tenants'] });
     },
   });
@@ -367,9 +368,31 @@ export const useSolutionItems = (solution: string | null) =>
     queryFn: () => api.get<SolutionItem[]>(`/admin/solutions/${solution}/items`),
   });
 
+/** A variable a solution's items use, with what its makers say about it. */
+export interface SolutionVariable {
+  name: string;
+  secret: boolean;
+  /** False: explained, but no item uses it any more. */
+  used: boolean;
+  description: string | null;
+  default: string | null;
+}
+
+export const useSolutionVariables = (solution: string | null) =>
+  useQuery({
+    queryKey: ['solutions', solution, 'variables'],
+    enabled: !!solution,
+    queryFn: () => api.get<SolutionVariable[]>(`/admin/solutions/${solution}/variables`),
+  });
+
 export function useSolutionMutations() {
   return {
-    update: useEnvironmentMutation(({ id, ...body }: { id: string; displayName?: string; description?: string }) =>
+    update: useEnvironmentMutation(({ id, ...body }: {
+      id: string;
+      displayName?: string;
+      description?: string;
+      variables?: Record<string, { description: string | null; default: string | null }>;
+    }) =>
       api.patch<{ id: string }>(`/admin/solutions/${id}`, body),
     ),
     remove: useEnvironmentMutation((id: string) => api.del<{ jobId: string }>(`/admin/solutions/${id}`)),
@@ -401,14 +424,23 @@ export function useSolutionMutations() {
 
 /** ADR 0045 S4: what importing a package would do. */
 export interface ImportPlan {
-  manifest: { id: string; uniqueName: string; displayName: string; version: string; requires: { plugins: string[] } };
+  manifest: {
+    id: string;
+    uniqueName: string;
+    displayName: string;
+    version: string;
+    requires: { plugins: string[] };
+    publisher?: { uniqueName: string; displayName: string; prefix: string } | null;
+  };
   solutionId: string | null;
   installed: string | null;
   items: PackageItem[];
   removed: PackageItem[];
   blockers: { key: string; detail: string | null }[];
-  variables: { name: string; secret: boolean }[];
+  variables: { name: string; secret: boolean; description?: string | null; default?: string | null }[];
   linkReferences: string[];
+  /** The catalogue's version of each required solution the workspace lacks. */
+  offers: { uniqueName: string; version: string }[];
 }
 
 export interface PackageItem {
@@ -416,6 +448,12 @@ export interface PackageItem {
   key: string;
   label: string | null;
   action: 'add' | 'update' | 'takeOver' | 'blocked' | 'remove';
+  /** What the environment holds under this key now, and what the package brings, where there is something to weigh. */
+  current?: unknown;
+  value?: unknown;
+  /** It may go in under another key, clearing a clash. */
+  renamable?: boolean;
+  renamedFrom?: string | null;
 }
 
 export interface ImportChoices {
@@ -423,6 +461,8 @@ export interface ImportChoices {
   variables: Record<string, string>;
   linkReferences: Record<string, string>;
   confirmRemovals: boolean;
+  /** `kind/key` to the key it goes in under. */
+  renames?: Record<string, string>;
 }
 
 /** Where a package comes from: an upload of this workspace's, or a version in the platform's catalogue. */
@@ -497,7 +537,8 @@ export function usePackageMutations() {
       },
     }),
     plan: useMutation({
-      mutationFn: (body: { source: PackageSource; environment: string }) => api.post<ImportPlan>('/admin/solutions/import/plan', body),
+      mutationFn: (body: { source: PackageSource; environment: string; choices?: Pick<ImportChoices, 'renames'> }) =>
+        api.post<ImportPlan>('/admin/solutions/import/plan', body),
     }),
     importPackage: useEnvironmentMutation((body: { source: PackageSource; environment: string; choices: ImportChoices }) =>
       api.post<{ jobId: string }>('/admin/solutions/import', body),

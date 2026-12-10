@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import { ArrowRight, Boxes, Lock, Package, PackagePlus, Plus, Upload } from 'lucide-react';
+import { ArrowRight, Boxes, Library, Lock, Package, PackagePlus, Plus, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -21,6 +21,7 @@ import {
   LoadFailed,
   Page,
   PageHeader,
+  SectionHeader,
   Select,
   SelectContent,
   SelectItem,
@@ -34,8 +35,17 @@ import {
 import { JobProgress } from '../../components/JobProgress';
 import { can, Perm } from '../../lib/permissions';
 import { getCurrentEnvironment } from '../../tenants';
-import { type Environment, type Solution, usePublishers, useSolutionMutations, useSolutions, useEnvironments } from '../environments/api';
-import { ImportSheet } from './ImportSheet';
+import {
+  type Environment,
+  type PackageSource,
+  type Solution,
+  useCatalog,
+  usePublishers,
+  useSolutionMutations,
+  useSolutions,
+  useEnvironments,
+} from '../environments/api';
+import { ImportWizard } from './ImportWizard';
 import { inOrder, solutionPath } from './model';
 
 /**
@@ -50,7 +60,7 @@ export function SolutionsPage() {
   const canManage = can(me, Perm.EnvironmentsManage);
   const solutions = useSolutions(!!environments.data?.enabled);
   const [creating, setCreating] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<PackageSource | true | null>(null);
   const all = environments.data?.environments ?? [];
   const here = all.find((e) => e.name === (getCurrentEnvironment() ?? 'production'));
 
@@ -100,7 +110,10 @@ export function SolutionsPage() {
         </div>
       )}
       {creating ? <NewSolutionDialog onClose={() => setCreating(false)} /> : null}
-      {importing && here ? <ImportSheet here={here} all={all} onClose={() => setImporting(false)} /> : null}
+      {environments.data?.enabled && canManage ? <Catalogue onInstall={(source) => setImporting(source)} /> : null}
+      {importing && here ? (
+        <ImportWizard here={here} all={all} initial={importing === true ? undefined : importing} onClose={() => setImporting(null)} />
+      ) : null}
     </Page>
   );
 }
@@ -278,3 +291,40 @@ const slug = (text: string) =>
     .replace(/^-+|-+$/g, '')
     .replace(/^[^a-z]+/, '')
     .slice(0, 63);
+
+/** The platform's catalogue (ADR 0045 S6): each solution's newest version, and whether this workspace has it. */
+function Catalogue({ onInstall }: { onInstall: (source: PackageSource) => void }) {
+  const { t } = useTranslation();
+  const catalog = useCatalog();
+  if (!catalog.data || catalog.data.length === 0) return null;
+  return (
+    <section className="mt-10 flex flex-col gap-3">
+      <SectionHeader title={t('solutions.catalogue.title')} description={t('solutions.catalogue.hint')} />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        {catalog.data.map((c) => {
+          const upgrade = !!c.installed && c.installed !== c.latest.version;
+          return (
+            <Card key={c.latest.uniqueName}>
+              <CardContent className="flex items-start gap-3 pt-6">
+                <Library className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate font-medium">{c.latest.displayName}</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {[c.latest.publisher, `v${c.latest.version}`, c.installed ? t('solutions.catalogue.have', { version: c.installed }) : null].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+                {!c.installed || upgrade ? (
+                  <Button size="sm" variant="outline" onClick={() => onInstall({ catalogName: c.latest.uniqueName, catalogVersion: c.latest.version })}>
+                    {upgrade ? t('solutions.catalogue.upgrade', { version: c.latest.version }) : t('solutions.catalogue.install')}
+                  </Button>
+                ) : (
+                  <Badge tone="secondary">{t('solutions.catalogue.upToDate')}</Badge>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

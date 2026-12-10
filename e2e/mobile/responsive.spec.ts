@@ -351,8 +351,7 @@ test.describe('at 360px, a solution', () => {
     branchSources: 'feature/*', autoDeployFrom: null, version: '1.2.0', managed: false,
   });
 
-  for (const tab of ['overview', 'changes', 'history', 'versions', 'branches', 'deploy', 'pipeline', 'items', 'settings']) {
-    test(`the ${tab} tab fits`, async ({ page, api }) => {
+  const mockSolution = (api: Parameters<typeof useLongStrings>[0]) => {
       useLongStrings(api);
       api.on('GET', '/api/admin/environments', {
         enabled: true, workspaceId: 'w',
@@ -377,6 +376,25 @@ test.describe('at 360px, a solution', () => {
       api.on('GET', '/api/admin/solutions/:id/items', [{ id: 'roles/payroll-administrators-for-all-subsidiaries', kind: 'roles', key: 'payroll-administrators-for-all-subsidiaries', label: 'Payroll administrators for all subsidiaries' }]);
       api.on('GET', '/api/admin/environments/branches', [{ name: 'feature/a-rather-long-branch-name-for-the-payroll-rework', head: 'b'.repeat(40), environment: null, check: 'success', deploysHere: true, autoDeploys: false }]);
       api.on('GET', '/api/admin/environments/deploy-requests', [{ number: 12, title: 'Deploy feature/a-rather-long-branch-name into production', url: 'https://git/x/pulls/12', from: 'feature/x', head: 'b'.repeat(40), approvals: 0, required: 1 }]);
+      api.on('GET', '/api/admin/solutions/:id/variables', [
+        { name: 'PAYROLL_PROVIDER_ACCOUNT_IDENTIFIER_FOR_SUBSIDIARIES', secret: false, used: true, description: 'The account number the payroll provider gave each subsidiary', default: 'ACME-0000-0000-0000' },
+        { name: 'PAYROLL_API_TOKEN', secret: true, used: true, description: null, default: null },
+      ]);
+  };
+
+  test('the import wizard fits', async ({ page, api }) => {
+    mockSolution(api);
+    await page.goto('/solutions');
+    await page.getByRole('button', { name: 'Import package' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toBeVisible();
+    expect(await unreachableControls(page, sheet)).toEqual([]);
+    expect(await spillingContent(page)).toEqual([]);
+  });
+
+  for (const tab of ['overview', 'changes', 'history', 'versions', 'branches', 'deploy', 'pipeline', 'items', 'settings']) {
+    test(`the ${tab} tab fits`, async ({ page, api }) => {
+      mockSolution(api);
       await page.goto(`/solutions/${HR}?tab=${tab}`);
       await expect(page.locator('main h1').first()).toBeVisible();
       await page.waitForLoadState('networkidle');

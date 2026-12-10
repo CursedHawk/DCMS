@@ -2836,7 +2836,9 @@
       "prefixRequired": "Nové položky řešení začínají předponou jeho vydavatele: přejmenujte ji na {{detail}}.",
       "nothingToCommit": "Od posledního commitu se nic nezměnilo.",
       "packageGone": "Balíček už není k dispozici: nahrajte ho znovu.",
-      "solutionStillInstalled": "Řešení je stále nainstalované v {{detail}}: nejdřív ho tam odinstalujte."
+      "solutionStillInstalled": "Řešení je stále nainstalované v {{detail}}: nejdřív ho tam odinstalujte.",
+      "cannotRename": "{{detail}} nelze vložit pod jiným klíčem: jeho druh si při přejmenování neuchová identitu, nebo na něj v balíčku něco odkazuje.",
+      "badRename": "Nepoužitelný nový klíč: {{detail}}"
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3519,7 +3521,87 @@
       "deleteInstalled": "Nejdřív ho odinstalujte ze všech prostředí.",
       "delete": "Smazat řešení",
       "deleteConfirm": "Smazat {{name}}?",
-      "deleted": "Řešení smazáno."
+      "deleted": "Řešení smazáno.",
+      "variablesTitle": "Proměnné",
+      "variablesHint": "Proměnné, které jeho položky používají. Napište, k čemu každá slouží, a běžným dejte výchozí hodnotu: uvidí je každý, kdo řešení importuje.",
+      "secret": "Tajný údaj",
+      "secretNoDefault": "Tajný údaj nemá výchozí hodnotu.",
+      "unused": "nepoužito",
+      "variableDescription": "K čemu slouží {{name}}",
+      "variableDescriptionPlaceholder": "K čemu slouží",
+      "variableDefault": "Výchozí hodnota {{name}}",
+      "variableDefaultPlaceholder": "Výchozí hodnota"
+    },
+    "catalogue": {
+      "title": "Katalog",
+      "hint": "Řešení, která nabízí platforma. Instalace otevře import, takže nejdřív uvidíte, co udělá.",
+      "have": "máte {{version}}",
+      "install": "Nainstalovat",
+      "upgrade": "Aktualizovat na {{version}}",
+      "upToDate": "Aktuální"
+    },
+    "wizard": {
+      "steps": "Kroky importu",
+      "back": "Zpět",
+      "next": "Další",
+      "import": "Importovat",
+      "doneTitle": "{{name}} {{version}} je importováno.",
+      "openSolution": "Otevřít řešení",
+      "source": {
+        "title": "Balíček",
+        "file": "Soubor balíčku",
+        "uploading": "Nahrávám…",
+        "catalogue": "Z katalogu",
+        "solution": "Řešení",
+        "installed": "máte {{version}}",
+        "use": "Použít",
+        "picked": "Balíček: {{name}}"
+      },
+      "target": {
+        "title": "Kam",
+        "pick": "Importovat do",
+        "gated": "nasazení vyžaduje schválení",
+        "new": "Nové prázdné prostředí",
+        "newHint": "Vyzkoušejte balíček, aniž byste se dotkli toho, co máte, nebo importujte balíček, který koliduje s obsahem prostředí.",
+        "create": "Vytvořit"
+      },
+      "review": {
+        "title": "Kontrola",
+        "upgrade": "Aktualizuje {{name}} z {{from}} na {{to}} v {{environment}}.",
+        "install": "Nainstaluje {{name}} {{version}} do {{environment}}.",
+        "gatedTitle": "Nasazení do {{name}} vyžaduje schválení",
+        "gatedHint": "Importujte ho do prostředí před touto branou a pak ho přes ni nasaďte žádostí o nasazení.",
+        "otherEnvironment": "Vybrat jiné prostředí",
+        "requires": "Potřebuje řešení {{name}}",
+        "installFirst": "Nejdřív nainstalovat {{name}} {{version}} z katalogu",
+        "installing": "Instaluji…",
+        "requiresMore": "{{name}} potřebuje vlastní volby: nejdřív ho importujte z katalogu a pak se vraťte.",
+        "requiresElsewhere": "Katalog {{name}} nemá: nejdřív ho importujte z jeho vlastního balíčku.",
+        "clashes": "Kolize",
+        "clashesHint": "Tyto položky zde už vlastní jiné řešení. Dejte jim nový klíč, nebo importujte do nového prostředí.",
+        "renameTo": "Vložit jako",
+        "rename": "Přejmenovat",
+        "cannotRename": "Tuto položku nelze přejmenovat.",
+        "renamedFrom": "přejmenováno z {{from}}",
+        "items_one": "Co přináší: {{count}} položka",
+        "items_few": "Co přináší: {{count}} položky",
+        "items_other": "Co přináší: {{count}} položek"
+      },
+      "values": {
+        "title": "Hodnoty",
+        "variables": "Proměnné",
+        "links": "Odkazy na jiná prostředí",
+        "pickEnvironment": "Vyberte prostředí"
+      },
+      "confirm": {
+        "title": "Import",
+        "summary": "Importuje {{name}} {{version}} do {{environment}} a nasadí ho tam.",
+        "renamed_one": "{{count}} položka se vloží pod novým klíčem.",
+        "renamed_few": "{{count}} položky se vloží pod novými klíči.",
+        "renamed_other": "{{count}} položek se vloží pod novými klíči.",
+        "managed": "Spravované",
+        "managedHint": "Jeho položky se mohou měnit jen aktualizacemi tohoto řešení, nikdy ručně v tomto prostředí."
+      }
     }
   }
 }

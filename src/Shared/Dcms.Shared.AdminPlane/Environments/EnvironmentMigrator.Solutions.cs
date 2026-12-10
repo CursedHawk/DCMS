@@ -465,7 +465,7 @@ public sealed partial class EnvironmentMigrator
         return new SolutionManifest(solution.PackageId, solution.UniqueName, solution.DisplayName, version,
             new([.. plugins.Distinct().Order(StringComparer.Ordinal)], solutions,
                 [.. required.Distinct().OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)]),
-            [.. variables.OrderBy(v => v.Name, StringComparer.Ordinal)],
+            SolutionManifest.Describe(variables.OrderBy(v => v.Name, StringComparer.Ordinal), solution.VariablesJson),
             [.. links.Distinct().OrderBy(l => l.Name, StringComparer.Ordinal).ThenBy(l => l.Kind, StringComparer.Ordinal)]) { Publisher = publisher };
     }
 

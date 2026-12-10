@@ -40,6 +40,12 @@ public sealed class Solution : TenantEntity
 
     /// <summary>The id its packages carry, the same in every workspace.</summary>
     public Guid PackageId => OriginId ?? Id;
+
+    /// <summary>
+    /// ADR 0045 part 2: what its variables mean, for whoever imports it -- <c>{"NAME": {"description", "default"}}</c>.
+    /// Which variables it has comes from its items; this only explains them. Carried in its manifest.
+    /// </summary>
+    public string? VariablesJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public bool IsMain => Id == TenantId;

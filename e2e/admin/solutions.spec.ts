@@ -215,35 +215,76 @@ test('a solution opens from the list, with its own changes and commit', async ({
     .toEqual([{ name: 'Payroll', solution: HR }]);
 });
 
-test('a package is reviewed before it is imported: what it brings, drops and needs', async ({ page, api }) => {
-  api.on('GET', '/api/admin/solutions', {
-    preferred: null,
-    solutions: [
-      { id: TENANT.tenantId, uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
-    ],
-  });
+test('a package is imported step by step: what it brings, drops and needs', async ({ page, api }) => {
   api.on('POST', '/api/admin/solutions/import/plan', {
     manifest: { id: 'p1', uniqueName: 'hr', displayName: 'HR', version: '1.1', requires: { plugins: [] } },
     solutionId: 's1', installed: '1.0',
-    items: [{ kind: 'roles', key: 'hr-clerk', label: null, action: 'update' }],
+    items: [{ kind: 'roles', key: 'hr-clerk', label: null, action: 'update', current: { Permissions: ['content:read'] }, value: { Permissions: ['media:read'] } }],
     removed: [{ kind: 'roles', key: 'hr-lead', label: null, action: 'remove' }],
-    blockers: [], variables: [{ name: 'COMPANY', secret: false }], linkReferences: [],
+    blockers: [], variables: [{ name: 'COMPANY', secret: false, description: 'Shown on payslips', default: 'Acme' }], linkReferences: [], offers: [],
   });
   api.on('POST', '/api/admin/solutions/import', { jobId: 'j1' });
   await page.goto('/solutions');
 
   await page.getByRole('button', { name: 'Import package' }).click();
-  await page.getByLabel('Import a solution package').setInputFiles({ name: 'hr-1.1.dcms.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
-  await page.getByRole('button', { name: 'Review' }).click();
-  const dialog = page.getByRole('dialog').last();
-  await expect(dialog.getByText('Upgrades version 1.0')).toBeVisible();
-  await expect(dialog.getByText('roles: hr-lead')).toBeVisible();
-  const go = dialog.getByRole('button', { name: 'Import', exact: true });
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Import a solution package').setInputFiles({ name: 'hr-1.1.dcms.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
+  await expect(sheet.getByText('Package: hr-1.1.dcms.zip')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+
+  await expect(sheet.getByText('Upgrades HR from 1.0 to 1.1 in production.')).toBeVisible();
+  // An update opens to what changes in it.
+  await sheet.getByText('hr-clerk').click();
+  await expect(sheet.getByText('Permissions')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+
+  // The makers' description and default.
+  await expect(sheet.getByText('Shown on payslips')).toBeVisible();
+  await expect(sheet.getByLabel('Value for COMPANY')).toHaveValue('Acme');
+  await sheet.getByRole('button', { name: 'Next' }).click();
+
+  const go = sheet.getByRole('button', { name: 'Import', exact: true });
   await expect(go).toBeDisabled();
-  await dialog.getByLabel('Value for COMPANY').fill('Acme');
-  await dialog.getByText('Remove them, with any data they hold').click();
+  await sheet.getByText('Remove them, with any data they hold').click();
   await go.click();
-  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { source: unknown }).source)).toEqual([{ uploadId: 'u1' }]);
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => r.body)).toEqual([{
+    source: { uploadId: 'u1' }, environment: TENANT.tenantId,
+    choices: { managed: true, variables: { COMPANY: 'Acme' }, linkReferences: {}, confirmRemovals: true, renames: {} },
+  }]);
+});
+
+test('a clash with another solution is renamed in the wizard, and the plan is read again', async ({ page, api }) => {
+  const plan = (renamed: boolean) => ({
+    manifest: { id: 'p1', uniqueName: 'hr', displayName: 'HR', version: '1.0', requires: { plugins: [] }, publisher: { uniqueName: 'acme', displayName: 'Acme', prefix: 'acme' } },
+    solutionId: null, installed: null,
+    items: [renamed
+      ? { kind: 'roles', key: 'acme-Editors', label: null, action: 'add', renamedFrom: 'Editors' }
+      : { kind: 'roles', key: 'Editors', label: null, action: 'blocked', renamable: true, current: { Permissions: [] }, value: { Permissions: [] } }],
+    removed: [], blockers: renamed ? [] : [{ key: 'environments.errors.ownedByAnother', detail: 'roles/Editors' }],
+    variables: [], linkReferences: [], offers: [],
+  });
+  api.on('POST', '/api/admin/solutions/import/plan', ({ body }) => plan(!!(body as { choices?: { renames?: unknown } }).choices?.renames));
+  api.on('POST', '/api/admin/solutions/import', { jobId: 'j1' });
+  await page.goto('/solutions');
+
+  await page.getByRole('button', { name: 'Import package' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Import a solution package').setInputFiles({ name: 'hr.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+  // The publisher's prefix is offered first.
+  await expect(sheet.getByLabel('Put it in as')).toHaveValue('acme-Editors');
+  await sheet.getByRole('button', { name: 'Rename' }).click();
+  await expect(sheet.getByText('renamed from Editors')).toBeVisible();
+  // Nothing to fill in: straight to the last look.
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await expect(sheet.getByText('1 item goes in under a new key.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { choices: { renames: unknown } }).choices.renames))
+    .toEqual([{ 'roles/Editors': 'acme-Editors' }]);
 });
 
 test('the old Deployments address opens Main', async ({ page }) => {

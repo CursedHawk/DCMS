@@ -381,6 +381,56 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_clash_with_another_solutions_item_is_cleared_by_renaming_it_on_import()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        await RoleAsync(client, from, from.Dev, "hr-clerk", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Roles", null, from.Owner, null, ct));
+        var v1 = await VersionAsync(client, from, hr.Id, "1.0", ct);
+
+        // The target's own solution already owns a role of that name.
+        var people = await Engine(m => m.CreateSolutionAsync(to.DevEnv, "people", "People", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(to.DevEnv, people.Id, ct));
+        await RoleAsync(client, to, to.Dev, "hr-clerk", ["media:read"], ct);
+        await Engine(m => m.SetPreferredSolutionAsync(to.DevEnv, null, ct));
+
+        var (plan, refused) = await ImportAsync(client, to, v1, new { }, ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var clash = plan.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("key").GetString() == "hr-clerk");
+        clash.GetProperty("action").GetString().Should().Be("blocked");
+        clash.GetProperty("renamable").GetBoolean().Should().BeTrue("a role keeps its identity across a rename and nothing points at it");
+        clash.GetProperty("current").ValueKind.Should().Be(JsonValueKind.Object, "what is there now is shown beside what comes");
+
+        // Re-planned with the new key, it is an addition; imported so, both roles stand.
+        var form = new MultipartFormDataContent { { new ByteArrayContent(v1), "file", "package.zip" } };
+        var upload = Req(HttpMethod.Post, "/api/admin/solutions/uploads", to.Owner, to.Prod);
+        upload.Content = form;
+        var source = new { uploadId = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("uploadId").GetGuid() };
+        var choices = new { renames = new Dictionary<string, string> { ["roles/hr-clerk"] = "hr-clerk-imported" } };
+        var renamed = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import/plan", to.Owner, to.Prod,
+            new { source, environment = to.DevId, choices }), ct), ct);
+        renamed.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
+        var item = renamed.GetProperty("items").EnumerateArray().Single();
+        (item.GetProperty("key").GetString(), item.GetProperty("action").GetString(), item.GetProperty("renamedFrom").GetString())
+            .Should().Be(("hr-clerk-imported", "add", "hr-clerk"));
+        var imported = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import", to.Owner, to.Prod,
+            new { source, environment = to.DevId, choices }), ct);
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync(ct));
+        (await RolesAsync(client, to, to.Dev, ct)).Should().Contain(["hr-clerk", "hr-clerk-imported"]);
+        (await OwnersAsync(to.ProdId, to.DevId, ct))["roles/hr-clerk"].Should().Be(people.Id);
+
+        // Only what may be renamed is.
+        var bad = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import/plan", to.Owner, to.Prod,
+            new { source = new { catalogName = "x", catalogVersion = "1.0" }, environment = to.DevId }), ct);
+        bad.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [DockerFact]
     public async Task A_package_imports_upgrades_and_uninstalls_in_another_workspace()
     {
         var ct = TestContext.Current.CancellationToken;
