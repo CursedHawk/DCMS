@@ -351,9 +351,25 @@ public sealed partial class EnvironmentMigrator
     {
         if (!InGit(target)) throw new EnvironmentMigrationException("environments.errors.notInGit");
         if (target.Solution is not { IsMain: false }) throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
+        return await RefSourceAsync(target, "v" + version, await VersionRefAsync(target, version, ct), ct);
+    }
+
+    /// <summary>
+    /// The commit a version of the view's solution names: its <c>solution_versions</c> row, made by
+    /// the version job, not the tag (anyone who may push can move a tag). A version made before
+    /// that table (ADR 0045 S4) has only its tag.
+    /// </summary>
+    public async Task<string> VersionRefAsync(TenantEnvironment view, string version, CancellationToken ct)
+    {
         var parsed = SolutionPackages.ParseVersion(version) ?? throw new EnvironmentMigrationException("environments.errors.badVersion", version);
-        var tag = "v" + parsed;
-        return await RefSourceAsync(target, tag, "refs/tags/" + tag, ct);
+        var solutionId = view.Solution is { IsMain: false } s ? s.Id : throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(view.TenantId))
+        {
+            var rows = await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking()
+                .Where(v => v.TenantId == view.TenantId && v.SolutionId == solutionId).Select(v => new { v.Version, v.CommitSha }).ToListAsync(ct);
+            if (rows.FirstOrDefault(r => SolutionPackages.ParseVersion(r.Version) == parsed) is { } row) return row.CommitSha;
+        }
+        return "refs/tags/v" + parsed;
     }
 
     /// <summary>A ref of the target's repository as a deployment source, every commit it could apply checked.</summary>

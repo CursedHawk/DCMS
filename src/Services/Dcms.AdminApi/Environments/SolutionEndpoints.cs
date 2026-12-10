@@ -110,12 +110,13 @@ public static class SolutionEndpoints
         app.MapGet("/api/admin/solutions/{id:guid}/compare", async (
             Guid id, string from, string to, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            if (SolutionPackages.ParseVersion(from) is not { } a || SolutionPackages.ParseVersion(to) is not { } b)
+            if (SolutionPackages.ParseVersion(from) is null || SolutionPackages.ParseVersion(to) is null)
             {
                 return Results.BadRequest(new { error = "Name two versions, such as 1.0 and 1.1." });
             }
             var view = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, id, ct);
-            return await ChangesAsync(() => migrator.CompareAsync(view, "refs/tags/v" + a, "refs/tags/v" + b, ct));
+            return await ChangesAsync(async () =>
+                await migrator.CompareAsync(view, await migrator.VersionRefAsync(view, from, ct), await migrator.VersionRefAsync(view, to, ct), ct));
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .Cli("solutions.compare", "What changed between two versions of a solution, item by item.", CliRisk.Read, crossEnvironment: true);
 
