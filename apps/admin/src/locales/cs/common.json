@@ -112,7 +112,9 @@
     "sortBy": "Seřadit podle: {{column}}",
     "selectRow": "Vybrat řádek",
     "selectAll": "Vybrat vše",
-    "clearSelection": "Zrušit výběr"
+    "clearSelection": "Zrušit výběr",
+    "slugPrefix": "Nové položky tohoto řešení začínají {{prefix}}-.",
+    "slugAddPrefix": "Přidat {{prefix}}-"
   },
   "theme": {
     "light": "Světlý",
@@ -2795,7 +2797,8 @@
       "variableMissing": "Zadejte hodnotu pro {{detail}}.",
       "linkReferenceMissing": "Vyberte prostředí pro odkaz {{detail}}.",
       "removalsUnconfirmed": "Odebere {{detail}} položek: nejdřív to potvrďte.",
-      "solutionNeeded": "Potřebuje ho jiné řešení: {{detail}}."
+      "solutionNeeded": "Potřebuje ho jiné řešení: {{detail}}.",
+      "prefixRequired": "Nové položky řešení začínají předponou jeho vydavatele: přejmenujte ji na {{detail}}."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3221,6 +3224,13 @@
       "linkReference": "Prostředí pro odkaz {{name}}",
       "managed": "Spravované: položky se mění jen povýšením",
       "import": "Importovat"
+    },
+    "publishers": {
+      "publisher": "Vydavatel",
+      "none": "Žádný",
+      "name": "Název vydavatele",
+      "prefix": "Předpona",
+      "create": "Přidat vydavatele"
     }
   },
   "knowledge": {

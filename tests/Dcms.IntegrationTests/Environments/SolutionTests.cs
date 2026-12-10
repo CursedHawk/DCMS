@@ -386,6 +386,29 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task What_a_publishers_solution_adds_starts_with_its_prefix()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        var publisher = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/publishers", ws.Owner, ws.Prod,
+            new { uniqueName = "acme", prefix = "acme" }), ct), ct)).GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/solutions/{hr.Id}/publisher", ws.Owner, ws.Prod, new { publisherId = publisher }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        await RoleAsync(client, ws, ws.Dev, "clerk", ["content:read"], ct);
+
+        var devEnv = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.DevId);
+        var hrDev = await Engine(m => m.SolutionViewAsync(devEnv, hr.Id, ct));
+        var bare = () => Engine(m => m.CutAsync(hrDev, "Clerk", null, ws.Owner, null, ct));
+        (await bare.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Detail.Should().Be("acme-clerk");
+
+        await RoleAsync(client, ws, ws.Dev, "acme-clerk", ["content:read"], ct);
+        (await Engine(m => m.CutAsync(hrDev, "Clerk", null, ws.Owner, null, ct, only: ["roles/acme-clerk"]))).Should().NotBeNull();
+    }
+
+    [DockerFact]
     public async Task A_solution_name_is_checked_against_the_workspace_and_its_repositories()
     {
         var ct = TestContext.Current.CancellationToken;

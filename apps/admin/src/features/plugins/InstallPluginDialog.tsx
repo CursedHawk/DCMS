@@ -99,7 +99,7 @@ export function InstallPluginDialog({
               <Label>{t('common.name')}</Label>
               <Input value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <SlugField id="instance-slug" value={slug} onChange={setSlug} taken={takenSlug} placeholder="blog" />
+            <SlugField id="instance-slug" value={slug} onChange={setSlug} taken={takenSlug} placeholder="blog" prefixed />
           </div>
           <div className="space-y-1.5">
             <Label>

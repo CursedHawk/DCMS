@@ -292,8 +292,39 @@ export interface Solution {
   description: string | null;
   repository: string | null;
   isMain: boolean;
+  publisherId: string | null;
   installedHere: boolean;
   installs: SolutionInstall[];
+}
+
+/** ADR 0045 S5: who makes solutions; its prefix starts the keys its solutions add. */
+export interface Publisher {
+  id: string;
+  uniqueName: string;
+  displayName: string;
+  prefix: string;
+}
+
+export const usePublishers = (enabled = true) =>
+  useQuery({ queryKey: ['environments', 'publishers'], enabled, queryFn: () => api.get<Publisher[]>('/admin/publishers') });
+
+/** The prefix new keys here start with: the preferred solution's publisher's; null when none. */
+export function usePreferredPrefix(enabled = true): string | null {
+  const solutions = useSolutions(enabled);
+  const preferred = solutions.data?.solutions.find((s) => s.id === solutions.data?.preferred);
+  const publishers = usePublishers(enabled && !!preferred?.publisherId);
+  return publishers.data?.find((p) => p.id === preferred?.publisherId)?.prefix ?? null;
+}
+
+export function usePublisherMutations() {
+  return {
+    create: useEnvironmentMutation((body: { uniqueName: string; prefix: string; displayName?: string }) =>
+      api.post<{ id: string }>('/admin/publishers', body),
+    ),
+    assign: useEnvironmentMutation(({ solution, publisherId }: { solution: string; publisherId: string | null }) =>
+      api.put<void>(`/admin/solutions/${solution}/publisher`, { publisherId }),
+    ),
+  };
 }
 
 export interface SolutionItem {

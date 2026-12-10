@@ -167,6 +167,7 @@ public sealed partial class EnvironmentMigrator(
             .ToList();
         if (changes.Count == 0) return null;
         await RequireGitAsync(environment, ct);
+        await RequirePrefixAsync(environment, changes, ct);
 
         using var rls = environment.Scope();
         var migration = new EnvironmentMigration

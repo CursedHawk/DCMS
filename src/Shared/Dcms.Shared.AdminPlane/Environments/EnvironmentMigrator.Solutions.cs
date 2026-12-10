@@ -391,6 +391,25 @@ public sealed partial class EnvironmentMigrator
     }
 
     /// <summary>
+    /// ADR 0045 S5: what a solution with a publisher adds starts with its prefix. Only additions:
+    /// items it took over or was given keep the names they had.
+    /// </summary>
+    private async Task RequirePrefixAsync(TenantEnvironment environment, IEnumerable<ConfigChange> changes, CancellationToken ct)
+    {
+        if (environment.Solution is not { IsMain: false, PublisherId: { } publisherId }) return;
+        string prefix;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
+        {
+            prefix = await db.Publishers.IgnoreTenantFilter().AsNoTracking().Where(p => p.TenantId == environment.TenantId && p.Id == publisherId)
+                .Select(p => p.Prefix).FirstOrDefaultAsync(ct) ?? "";
+        }
+        if (changes.FirstOrDefault(c => c.Op == "add" && !SolutionPrefix.Carries(prefix, c.Kind, c.Key)) is { } bare)
+        {
+            throw new EnvironmentMigrationException("environments.errors.prefixRequired", $"{prefix}-{SolutionPrefix.Named(bare.Kind, bare.Key)}");
+        }
+    }
+
+    /// <summary>
     /// What <paramref name="view"/>'s solution needs from outside itself, for <paramref name="items"/>
     /// about to be committed (ADR 0045 S3): written as its manifest with every commit.
     /// </summary>
@@ -416,8 +435,14 @@ public sealed partial class EnvironmentMigrator
         var ids = required.Select(r => r.Solution).OfType<Guid>().Distinct().ToList();
         List<SolutionManifest.RequiredSolution> solutions;
         string? version;
+        SolutionManifest.PublisherInfo? publisher = null;
         using (view.Scope())
         {
+            if (solution.PublisherId is { } publisherId)
+            {
+                publisher = await db.Publishers.IgnoreTenantFilter().AsNoTracking().Where(p => p.TenantId == view.TenantId && p.Id == publisherId)
+                    .Select(p => new SolutionManifest.PublisherInfo(p.UniqueName, p.DisplayName, p.Prefix)).FirstOrDefaultAsync(ct);
+            }
             solutions = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == view.TenantId && ids.Contains(s.Id))
                 .OrderBy(s => s.UniqueName).Select(s => new SolutionManifest.RequiredSolution(s.Id, s.UniqueName)).ToListAsync(ct);
             version = await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
@@ -431,7 +456,7 @@ public sealed partial class EnvironmentMigrator
             new([.. plugins.Distinct().Order(StringComparer.Ordinal)], solutions,
                 [.. required.Distinct().OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)]),
             [.. variables.OrderBy(v => v.Name, StringComparer.Ordinal)],
-            [.. links.Distinct().OrderBy(l => l.Name, StringComparer.Ordinal).ThenBy(l => l.Kind, StringComparer.Ordinal)]);
+            [.. links.Distinct().OrderBy(l => l.Name, StringComparer.Ordinal).ThenBy(l => l.Kind, StringComparer.Ordinal)]) { Publisher = publisher };
     }
 
     /// <summary>The files of a commit that are not items (<c>.dcms/</c>): kept by every commit made on top of it.</summary>

@@ -112,7 +112,9 @@
     "sortBy": "Sort by {{column}}",
     "selectRow": "Select row",
     "selectAll": "Select all",
-    "clearSelection": "Clear selection"
+    "clearSelection": "Clear selection",
+    "slugPrefix": "This solution's new items start with {{prefix}}-.",
+    "slugAddPrefix": "Add {{prefix}}-"
   },
   "theme": {
     "light": "Light",
@@ -2742,7 +2744,8 @@
       "variableMissing": "Give a value for {{detail}}.",
       "linkReferenceMissing": "Pick the environment for link reference {{detail}}.",
       "removalsUnconfirmed": "It removes {{detail}} items: agree to that first.",
-      "solutionNeeded": "Another solution needs it: {{detail}}."
+      "solutionNeeded": "Another solution needs it: {{detail}}.",
+      "prefixRequired": "A solution's new items start with its publisher's prefix: rename it {{detail}}."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3147,6 +3150,13 @@
       "linkReference": "Environment for link reference {{name}}",
       "managed": "Managed: its items change only by upgrades",
       "import": "Import"
+    },
+    "publishers": {
+      "publisher": "Publisher",
+      "none": "None",
+      "name": "Publisher name",
+      "prefix": "Prefix",
+      "create": "Add publisher"
     }
   },
   "knowledge": {

@@ -168,6 +168,67 @@ public static class SolutionEndpoints
           .WithAudit(AuditActions.SolutionPipelineChanged, "solution")
           .Cli("solutions.pipeline", "Changes which environments a solution deploys into this one from.", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0045 S5: publishers, whose prefix starts what their solutions add.
+        app.MapGet("/api/admin/publishers", async (ITenantContext tenant, TenancyDbContext db, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            using var rls = RlsScope.Tenant(tenantId);
+            return Results.Ok(await db.Publishers.IgnoreTenantFilter().AsNoTracking().Where(p => p.TenantId == tenantId).OrderBy(p => p.UniqueName)
+                .Select(p => new { id = p.Id, uniqueName = p.UniqueName, displayName = p.DisplayName, prefix = p.Prefix }).ToListAsync(ct));
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+          .Cli("solutions.publishers", "The workspace's publishers and the prefix each starts its solutions' new items with.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPost("/api/admin/publishers", async (
+            PublisherRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            if (!await EnvironmentEndpoints.CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var (name, prefix) = (body.UniqueName?.Trim().ToLowerInvariant() ?? "", body.Prefix?.Trim().ToLowerInvariant() ?? "");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z][a-z0-9-]{1,62}$") || !SolutionPrefix.IsPrefix(prefix))
+            {
+                return Results.BadRequest(new { error = "A publisher's name is lowercase letters, digits and dashes; its prefix 2–8 lowercase letters and digits, starting with a letter." });
+            }
+            using var rls = RlsScope.Tenant(tenantId);
+            if (await db.Publishers.IgnoreTenantFilter().AnyAsync(p => p.TenantId == tenantId && p.UniqueName == name, ct))
+            {
+                return Results.Conflict(new { error = $"The workspace already has a publisher named {name}." });
+            }
+            var publisher = new Publisher
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenantId, UniqueName = name, Prefix = prefix,
+                DisplayName = body.DisplayName?.Trim() is { Length: > 0 } d ? d[..Math.Min(d.Length, 200)] : name,
+            };
+            db.Publishers.Add(publisher);
+            await db.SaveChangesAsync(ct);
+            audit.Declared?.For("publisher", publisher.Id, name).With("prefix", prefix);
+            return Results.Created($"/api/admin/publishers/{publisher.Id}", new { id = publisher.Id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
+          .WithAudit(AuditActions.PublisherCreated, "publisher")
+          .Cli("solutions.create-publisher", "Makes a publisher, whose prefix starts the keys its solutions add.", CliRisk.Safe, crossEnvironment: true);
+
+        app.MapPut("/api/admin/solutions/{id:guid}/publisher", async (
+            Guid id, SolutionPublisherRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
+            EnvironmentStore environments, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            if (!await EnvironmentEndpoints.CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            using var rls = RlsScope.Tenant(tenantId);
+            var solution = await db.Solutions.IgnoreTenantFilter().FirstOrDefaultAsync(s => s.TenantId == tenantId && s.Id == id, ct);
+            if (solution is null) return Results.NotFound();
+            if (body.PublisherId is { } pid && !await db.Publishers.IgnoreTenantFilter().AnyAsync(p => p.TenantId == tenantId && p.Id == pid, ct))
+            {
+                return Results.BadRequest(new { error = "No such publisher here." });
+            }
+            solution.PublisherId = body.PublisherId;
+            await db.SaveChangesAsync(ct);
+            environments.Evict(tenantId);
+            audit.Declared?.For("solution", id, solution.UniqueName).With("publisher", body.PublisherId);
+            return Results.Ok();
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
+          .WithAudit(AuditActions.SolutionPublisherChanged, "solution")
+          .Cli("solutions.set-publisher", "Names the publisher of a solution (null for none): what it adds from then on starts with its prefix.", CliRisk.Safe, crossEnvironment: true);
+
         // ADR 0045 S4: packages. A solution as an environment holds it, at a version, as a file.
         app.MapPost("/api/admin/solutions/{id:guid}/package", async (
             Guid id, PackageRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
@@ -204,6 +265,7 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, environment, ct) is not { } target) return Results.NotFound();
+            if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
             if (await UploadAsync(request, ct) is not { } upload) return Results.BadRequest(new { error = "Upload the package as the multipart file 'file'." });
             SolutionPackages.ImportChoices choices;
             try
@@ -244,6 +306,7 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
             var deployment = await packages.UninstallAsync(await migrator.SolutionViewAsync(target, id, ct), body.ConfirmRemovals, ct);
             var job = await EnqueueAsync(jobs, ledger, me, deployment, $"solutions.uninstall:{id:N}:{target.Id:N}", ct);
             audit.Declared?.For("solution", id, deployment.Target.Solution!.UniqueName).With("environment", target.Name);
@@ -266,6 +329,7 @@ public static class SolutionEndpoints
             description = s.Description,
             repository = s.RepoFullName,
             isMain = s.IsMain,
+            publisherId = s.PublisherId,
             installedHere = list.Any(i => i.EnvironmentId == here),
             installs = list,
         };
@@ -279,6 +343,8 @@ public static class SolutionEndpoints
 
     private sealed record CreateRequest(string? UniqueName, string? DisplayName, string? Description);
     private sealed record PackageRequest(string? Version);
+    private sealed record PublisherRequest(string? UniqueName, string? DisplayName, string? Prefix);
+    private sealed record SolutionPublisherRequest(Guid? PublisherId);
     private sealed record UninstallRequest(Guid? Environment, bool ConfirmRemovals);
 
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (EnvironmentEndpoints.CanManageAsync).";
@@ -288,6 +354,18 @@ public static class SolutionEndpoints
     {
         var current = (await environments.CurrentAsync(tenant, ct))!;
         return id is null || id == current.Id ? current : await environments.GetAsync(current.TenantId, id.Value, ct);
+    }
+
+    /// <summary>
+    /// environments:promote in the environment a package step deploys into, which may not be the
+    /// request's (whose permission the endpoint table checks): a deployment is the target's to allow.
+    /// </summary>
+    private static async Task<bool> CanPromoteInAsync(TenantEnvironment target, CurrentUser me, IPermissionResolver permissions, CancellationToken ct)
+    {
+        if (me.IsSuperAdmin) return true;
+        if (me.UserId is not { } userId) return false;
+        using var scope = RlsScope.Environment(target.TenantId, target.Id);
+        return (await permissions.GetPermissionsAsync(target.TenantId, userId, ct)).Contains(PlatformPermissions.EnvironmentsPromote);
     }
 
     /// <summary>The uploaded package, read up to <see cref="SolutionPackages.MaxBytes"/>.</summary>

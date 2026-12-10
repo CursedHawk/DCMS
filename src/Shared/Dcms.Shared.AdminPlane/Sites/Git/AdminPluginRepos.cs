@@ -201,8 +201,8 @@ public sealed class AdminPluginRepos(
                 .Where(b => b.TenantId == caller.TenantId && b.PluginId == caller.PluginId && instances.Contains(b.InstanceId))
                 .Select(b => b.RepoFullName).ToListAsync(ct);
             // ADR 0045 S4: an imported package's code is on its solution repository's code/ branches.
-            sources.AddRange(await Dcms.AdminApi.Environments.SolutionRepoQuery.ForTenantAsync(
-                services.GetRequiredService<TenancyDbContext>(), caller.TenantId, ct));
+            sources.AddRange(await Dcms.AdminApi.Environments.SolutionRepoQuery.CodeSourcesAsync(
+                services.GetRequiredService<TenancyDbContext>(), git, caller.TenantId, caller.PluginId, slug, input.Sha.Trim(), ct));
         }
         if ((await git.BranchesAsync(binding.RepoFullName, ct)).All(b => b.Name != branch))
         {

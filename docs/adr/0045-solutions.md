@@ -123,6 +123,12 @@ Recorded as the phases were built; each is explained under *As built*.
   must be agreed to.
 - **The CLI has no `dcms solution` group.** It uses the ops: `dcms op call solutions.package
   --out …` and `solutions.import-plan` / `solutions.import` with `-f file=…`.
+- **The prefix is enforced when a solution's changes are committed (S5)**, not by each create
+  endpoint. Only additions must carry it. A push straight to a solution's repository is not checked.
+  `SlugField` (plugin and connection slugs) shows the prefix and offers to add it.
+- **Code is taken only from the item's own `code/{kind}/{key}` branch (S4, security review).** Its
+  tip must be exactly the commit named. An import or uninstall also needs `environments:promote`
+  in the environment it deploys into.
 - **Link references live on the environment row** (`LinkReferencesJson`), not in a table of their
   own. Links keep their target's id, so the runtime (`ContractLinks`, `EnvironmentLinkRouting`)
   is unchanged. Existing links needed no conversion: an unbound name means the environment of
@@ -194,5 +200,11 @@ ordinary apply job deploys that branch; only the server may set `EnvironmentAppl
 After the apply, `FinishAsync` records the version and, for a managed import, locks the items.
 Uninstall deploys a commit holding only `.dcms/` and then removes the solution's rows from the
 environment. It is refused while another solution there points at its items.
+
+**S5 (publishers).** A workspace has publishers (`/publishers`), each with a 2–8 character
+prefix. Setting a solution's publisher (`/solutions/{id}/publisher`) makes every item its commits
+add start with `{prefix}-`. That applies to plugin slugs, role names, API connection slugs and
+user-auth role keys (`SolutionPrefix`); otherwise the commit is refused with the name to use. The
+manifest carries the publisher, and an import makes it in the target workspace by name.
 
 The implementation plan, phases S0–S6, is tracked on the kanban epic.

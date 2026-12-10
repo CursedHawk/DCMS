@@ -382,6 +382,21 @@ public sealed class SolutionPackages(
             };
             using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
             {
+                // Its publisher, recognised by name; made here the first time one of its solutions arrives.
+                if (m.Publisher is { } p && SolutionPrefix.IsPrefix(p.Prefix) && p.UniqueName.Length is > 0 and <= 64)
+                {
+                    var publisher = await db.Publishers.IgnoreTenantFilter().FirstOrDefaultAsync(x => x.TenantId == target.TenantId && x.UniqueName == p.UniqueName, ct);
+                    if (publisher is null)
+                    {
+                        publisher = new Publisher
+                        {
+                            Id = Guid.CreateVersion7(), TenantId = target.TenantId, UniqueName = p.UniqueName,
+                            DisplayName = p.DisplayName[..Math.Min(p.DisplayName.Length, 200)], Prefix = p.Prefix,
+                        };
+                        db.Publishers.Add(publisher);
+                    }
+                    solution.PublisherId = publisher.Id;
+                }
                 db.Solutions.Add(solution);
                 await db.SaveChangesAsync(ct);
             }

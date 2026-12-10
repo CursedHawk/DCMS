@@ -53,6 +53,8 @@ public static class AuditActions
     public const string SolutionPackaged = "solution.packaged";
     public const string SolutionImported = "solution.imported";
     public const string SolutionUninstalled = "solution.uninstalled";
+    public const string SolutionPublisherChanged = "solution.publisher.changed";
+    public const string PublisherCreated = "publisher.created";
     public const string CodeReposUnified = "code.repos_unified";
     public const string ConfigMirrorAdded = "config.mirror.added";
     public const string PreviewBranchesChanged = "workspace.preview_branches.changed";

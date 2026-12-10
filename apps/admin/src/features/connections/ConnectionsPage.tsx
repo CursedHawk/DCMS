@@ -225,6 +225,7 @@ function ConnectionDialog({
               <Input id="conn-name" value={name} onChange={(e) => setName(e.target.value)} required disabled={keyOnly} />
             </div>
             <SlugField
+              prefixed
               id="conn-slug"
               label={t('connections.slug')}
               value={slug}

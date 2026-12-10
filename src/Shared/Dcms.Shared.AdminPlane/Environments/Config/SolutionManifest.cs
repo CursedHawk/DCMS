@@ -29,6 +29,11 @@ public sealed record SolutionManifest(
     /// <summary>A package's (S4): the code commit a site or Functions app runs, carried as <c>code/{n}.bundle</c>, n its index.</summary>
     public sealed record CodeCommit(string Kind, string Key, string Commit);
 
+    /// <summary>Who makes it (S5), recognised by its unique name where it is imported; null when no one is named.</summary>
+    public PublisherInfo? Publisher { get; init; }
+
+    public sealed record PublisherInfo(string UniqueName, string DisplayName, string Prefix);
+
     /// <summary>In a package only: the code its items run, in the order of the bundles.</summary>
     public List<CodeCommit> Code { get; init; } = [];
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input, Label } from '@dcms/ui';
+import { usePreferredPrefix } from '../features/environments/api';
 
 /**
  * A slug input that can say "this one is taken" in place: the form stays filled, the field is
@@ -15,6 +16,7 @@ export function SlugField({
   taken,
   disabled,
   placeholder,
+  prefixed,
 }: {
   id: string;
   label?: string;
@@ -23,8 +25,15 @@ export function SlugField({
   taken?: string | null;
   disabled?: boolean;
   placeholder?: string;
+  /**
+   * ADR 0045 S5: a key a solution's publisher prefixes. While a solution with a publisher is
+   * preferred here, say so, and offer to put the prefix in front.
+   */
+  prefixed?: boolean;
 }) {
   const { t } = useTranslation();
+  const prefix = usePreferredPrefix(!!prefixed);
+  const bare = !!prefix && !disabled && !value.trim().toLowerCase().startsWith(`${prefix}-`);
   const input = useRef<HTMLInputElement>(null);
   const refused = !!taken && taken === value.trim();
 
@@ -45,6 +54,14 @@ export function SlugField({
         aria-invalid={refused || undefined}
         aria-describedby={refused ? `${id}-taken` : undefined}
       />
+      {bare ? (
+        <p className="text-xs text-muted-foreground">
+          {t('common.slugPrefix', { prefix })}{' '}
+          <button type="button" className="underline" onClick={() => onChange(`${prefix}-${value.trim()}`)}>
+            {t('common.slugAddPrefix', { prefix })}
+          </button>
+        </p>
+      ) : null}
       {refused ? (
         <p id={`${id}-taken`} role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">
           {t('common.slugTaken', { slug: value.trim() })}
