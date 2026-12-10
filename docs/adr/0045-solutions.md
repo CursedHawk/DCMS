@@ -115,4 +115,14 @@ baseline and log (`SolutionId` on baselines and log rows), and exports only the 
 - Pushes to a solution's repository are checked, without the reference check, until S3 declares
   cross-solution requirements. Pushes are never auto-deployed until S2's per-solution pipelines.
 
+**S2 (source control and pipelines).** There is no separate source-control screen. The Deployments
+page takes `?solution=` and works on that solution: its uncommitted changes, commits, history,
+incoming deployments, rollbacks and deploy requests. A *Solutions* tab lists the solutions, installs
+one here, sets the preferred one, moves items between solutions, and edits a solution's pipeline
+here. Every deployment route and job takes an optional `solution`, and pushes to a solution's
+repository auto-deploy along that solution's pipeline. `dcms config … --solution <name>` and
+`dcms config solutions` do the same from the desktop. Versions (tags) come with packages (S4).
+Previews stay main's. `Purpose = Service` already only labels an environment: nothing in the
+engine treats it differently.
+
 The implementation plan, phases S0–S6, is tracked on the kanban epic.

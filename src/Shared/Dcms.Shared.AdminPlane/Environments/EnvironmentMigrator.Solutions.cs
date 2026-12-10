@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dcms.AdminApi.Environments.Config;
+using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Data;
 using Dcms.Shared.Data.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -167,7 +168,8 @@ public sealed partial class EnvironmentMigrator
             : await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.Id == environment.Id, ct);
     }
 
-    private async Task<string> RepoNameAsync(TenantEnvironment environment, CancellationToken ct) =>
+    /// <summary>The repository <paramref name="environment"/>'s configuration is in: its solution's, or the configuration repository for main.</summary>
+    public async Task<string> RepoNameAsync(TenantEnvironment environment, CancellationToken ct) =>
         environment.Solution is { IsMain: false } s
             ? s.RepoFullName ?? throw new EnvironmentMigrationException("environments.errors.notInGit", s.UniqueName)
             : await ConfigRepoNameAsync(environment.TenantId, ct);
@@ -188,7 +190,7 @@ public sealed partial class EnvironmentMigrator
     }
 
     /// <summary>Every solution's view of <paramref name="environment"/> other than main's, in the order they were installed.</summary>
-    private async Task<List<TenantEnvironment>> SolutionViewsAsync(TenantEnvironment environment, CancellationToken ct)
+    public async Task<List<TenantEnvironment>> SolutionViewsAsync(TenantEnvironment environment, CancellationToken ct)
     {
         using var rls = environment.Scope();
         var states = await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
@@ -197,6 +199,13 @@ public sealed partial class EnvironmentMigrator
         var solutions = await db.Solutions.IgnoreTenantFilter().AsNoTracking()
             .Where(s => s.TenantId == environment.TenantId && ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
         return [.. states.Where(s => solutions.ContainsKey(s.SolutionId)).Select(s => environment.ForSolution(solutions[s.SolutionId], s))];
+    }
+
+    /// <summary>What <paramref name="view"/>'s solution owns in its environment now, its ownership brought up to date first.</summary>
+    public async Task<Dictionary<string, Dictionary<string, EnvironmentConfigItem>>> OwnedItemsAsync(TenantEnvironment view, CancellationToken ct)
+    {
+        await SyncOwnersAsync(view, ct);
+        return await ExportAsync(view, ct);
     }
 
     private static readonly Regex SolutionName = new("^[a-z][a-z0-9-]{1,62}$", RegexOptions.CultureInvariant);

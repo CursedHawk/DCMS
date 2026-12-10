@@ -3113,7 +3113,8 @@
       "incoming": "Příchozí",
       "changes": "Změny zde",
       "history": "Historie",
-      "uncommitted": "Necommitnuté změny"
+      "uncommitted": "Necommitnuté změny",
+      "solutions": "Řešení"
     },
     "cannotDeploy": "Nasazování sem vyžaduje oprávnění povyšovat mezi prostředími.",
     "noSources": "Do {{name}} se nic nenasazuje: nepřebírá žádná nasazení.",
@@ -3146,6 +3147,25 @@
       "drafts": "necommitnuté úpravy na {{branches}}",
       "unbuilt": "poslední commit ještě není sestavený",
       "goOn": "Pokračovat s posledním commitnutým kódem"
+    },
+    "solutions": {
+      "title": "Řešení",
+      "hint": "Každé řešení je sada konfigurace s vlastním repozitářem, historií a pipeline. Main drží vše, co nevlastní žádné jiné řešení.",
+      "pick": "Řešení",
+      "preferred": "Nové položky patří sem",
+      "notHere": "Zde není nainstalováno",
+      "open": "Otevřít",
+      "makePreferred": "Nové položky sem",
+      "install": "Nainstalovat do {{name}}",
+      "uniqueName": "Název (malými písmeny, pro repozitář)",
+      "displayName": "Zobrazovaný název",
+      "create": "Nové řešení",
+      "takesFrom": "Nasazuje se do {{name}} z",
+      "items_one": "{{count}} položka zde",
+      "items_few": "{{count}} položky zde",
+      "items_other": "{{count}} položek zde",
+      "moveTo": "Přesunout {{name}} do jiného řešení",
+      "moveToShort": "Přesunout do…"
     }
   },
   "knowledge": {

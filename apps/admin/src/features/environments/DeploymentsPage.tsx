@@ -1,5 +1,6 @@
 import { ArrowDownToLine, ArrowRight, GitCommitHorizontal, RotateCcw, Undo2 } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -22,6 +23,11 @@ import {
   Page,
   PageHeader,
   SectionHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Tabs,
   TabsContent,
   TabsList,
@@ -51,9 +57,13 @@ import {
   type Environment,
   type Migration,
   type Resolutions,
+  type Solution,
   isResolved,
   useWithdraw,
+  SolutionScope,
+  useSolutions,
 } from './api';
+import { SolutionsPanel } from './SolutionsPanel';
 
 /**
  * Deployments (ADR 0026): this environment's configuration changes since its last migration and
@@ -61,9 +71,40 @@ import {
  * change shown against what this environment holds now, conflicts decided before anything runs;
  * and the history, whose latest migration rolls back — reviewed the same way.
  */
-const TABS = ['incoming', 'changes', 'history'] as const;
+const TABS = ['incoming', 'changes', 'history', 'solutions'] as const;
 
+/**
+ * The page for one solution (ADR 0045), `?solution=` in the address: its changes, history and
+ * pipeline. Main, the environment's own configuration, when absent.
+ */
 export function DeploymentsPage() {
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  const navigate = useNavigate();
+  const me = usePermissions();
+  const environments = useEnvironments();
+  const canPromote = can(me, Perm.EnvironmentsPromote);
+  const canCut = can(me, Perm.EnvironmentsManage);
+  const solutions = useSolutions(!!environments.data?.enabled && (canPromote || canCut));
+  const chosen = (solutions.data?.solutions ?? []).find((s) => !s.isMain && s.installedHere && s.id === search.solution) ?? null;
+  // One navigation for both: two in a row would each start from the same address.
+  const open = (id: string | null, tab?: string) =>
+    void navigate({
+      to: '.',
+      search: ((prev: Record<string, unknown>) => ({ ...prev, solution: id ?? undefined, ...(tab ? { tab } : {}) })) as never,
+      replace: true,
+    });
+  return (
+    <SolutionScope.Provider value={chosen?.id ?? null}>
+      <Deployments solution={chosen} solutions={solutions.data?.solutions.filter((s) => s.installedHere) ?? []} onOpen={open} />
+    </SolutionScope.Provider>
+  );
+}
+
+function Deployments({ solution, solutions, onOpen }: {
+  solution: Solution | null;
+  solutions: Solution[];
+  onOpen: (id: string | null, tab?: string) => void;
+}) {
   const { t } = useTranslation();
   const me = usePermissions();
   const environments = useEnvironments();
@@ -71,13 +112,17 @@ export function DeploymentsPage() {
   const current = getCurrentEnvironment() ?? 'production';
   const all = environments.data?.environments ?? [];
   const here = all.find((e) => e.name === current);
-  const sources = all.filter((e) => here?.promotesFrom.includes(e.id));
-  const targets = all.filter((e) => here && e.promotesFrom.includes(here.id));
+  // A solution's pipeline is its own (ADR 0045): where it is installed, and what each install takes from.
+  const install = (id?: string) => solution?.installs.find((i) => i.environmentId === id);
+  const promotesFrom = (e: Environment) => (solution ? (install(e.id)?.promotesFrom ?? []) : e.promotesFrom);
+  const sources = all.filter((e) => here && promotesFrom(here).includes(e.id));
+  const targets = all.filter((e) => here && promotesFrom(e).includes(here.id));
+  const headCommit = solution ? install(here?.id)?.headCommit : here?.headCommit;
   const canPromote = can(me, Perm.EnvironmentsPromote);
   const canCut = can(me, Perm.EnvironmentsManage);
   const unpublished = useUnpublished(canCut && !!environments.data?.enabled);
   const [tab, setTab] = useTabParam('tab', TABS, 'incoming');
-  const pendings = useQueries({ queries: (canPromote ? sources : []).map((s) => pendingQuery(s.id)) });
+  const pendings = useQueries({ queries: (canPromote ? sources : []).map((s) => pendingQuery(s.id, solution?.id ?? null)) });
   const waiting = pendings.reduce((n, q) => n + (q.data?.length ?? 0), 0);
 
   if (environments.isLoading) return <CenteredSpinner />;
@@ -93,6 +138,20 @@ export function DeploymentsPage() {
         <EmptyState icon={GitCommitHorizontal} title={t('deployments.off')} description={t('environments.offHint')} />
       ) : (
         <div className="flex flex-col gap-4">
+          {solutions.length > 1 ? (
+            <Select value={solution?.id ?? 'main'} onValueChange={(v) => onOpen(solutions.find((s) => s.id === v && !s.isMain)?.id ?? null)}>
+              <SelectTrigger className="w-full sm:w-64" aria-label={t('deployments.solutions.pick')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {solutions.map((s) => (
+                  <SelectItem key={s.id} value={s.isMain ? 'main' : s.id}>
+                    {s.displayName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
           {/* Where this environment sits: what deploys in, and where its migrations go next. */}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {sources.length > 0 ? (
@@ -121,7 +180,7 @@ export function DeploymentsPage() {
               </TabsTrigger>
               {canCut ? (
                 <TabsTrigger value="changes">
-                  {t(here?.headCommit ? 'deployments.tabs.uncommitted' : 'deployments.tabs.changes')}
+                  {t(headCommit ? 'deployments.tabs.uncommitted' : 'deployments.tabs.changes')}
                   {unpublished.data && unpublished.data.length > 0 ? (
                     <Badge tone="secondary" className="ml-1.5">
                       {unpublished.data.length}
@@ -130,6 +189,7 @@ export function DeploymentsPage() {
                 </TabsTrigger>
               ) : null}
               <TabsTrigger value="history">{t('deployments.tabs.history')}</TabsTrigger>
+              {canPromote || canCut ? <TabsTrigger value="solutions">{t('deployments.tabs.solutions')}</TabsTrigger> : null}
             </TabsList>
             <TabsContent value="incoming" className="flex flex-col gap-8">
               {!canPromote ? <p className="text-sm text-muted-foreground">{t('deployments.cannotDeploy')}</p> : null}
@@ -140,7 +200,7 @@ export function DeploymentsPage() {
             </TabsContent>
             {canCut ? (
               <TabsContent value="changes">
-                <Unpublished targets={targets} inGit={!!here?.headCommit} />
+                <Unpublished targets={targets} inGit={!!headCommit} />
               </TabsContent>
             ) : null}
             <TabsContent value="history" className="flex flex-col gap-3">
@@ -156,6 +216,17 @@ export function DeploymentsPage() {
                 />
               ))}
             </TabsContent>
+            {here && (canPromote || canCut) ? (
+              <TabsContent value="solutions">
+                <SolutionsPanel
+                  here={here}
+                  all={all}
+                  canManage={canCut}
+                  canCommit={can(me, Perm.EnvironmentsCommit)}
+                  onOpen={(s) => onOpen(s.isMain ? null : s.id, 'changes')}
+                />
+              </TabsContent>
+            ) : null}
           </Tabs>
         </div>
       )}

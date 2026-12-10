@@ -22,12 +22,15 @@ namespace Dcms.AdminApi.Environments;
 /// </summary>
 public static class EnvironmentMigrationEndpoints
 {
-    public static IEndpointRouteBuilder MapEnvironmentMigrationEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapEnvironmentMigrationEndpoints(this IEndpointRouteBuilder routes)
     {
+        // ADR 0045: every route works on one solution's view of the environment (main when absent),
+        // and what the engine refuses is a conflict to show, not a server error.
+        var app = routes.MapGroup("").AddEndpointFilter<MigrationRefusals>();
         app.MapGet("/api/admin/environments/changes", async (
-            ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+            Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            var changes = await migrator.UnpublishedAsync((await environments.CurrentAsync(tenant, ct))!, ct);
+            var changes = await migrator.UnpublishedAsync(await CurrentAsync(environments, migrator, tenant, solution, ct), ct);
             return Results.Ok(changes.Select(c => View(c)));
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
           .Cli("environments.changes", "What changed in this environment since its last migration was cut.", CliRisk.Read, crossEnvironment: true);
@@ -39,7 +42,7 @@ public static class EnvironmentMigrationEndpoints
             var name = body.Name?.Trim() ?? "";
             if (name.Length is 0 or > 200) return Results.BadRequest(new { error = "Name the migration (at most 200 characters)." });
             if (body.Changes is { Count: > 500 }) return Results.BadRequest(new { error = "Choose at most 500 changes." });
-            var migration = await migrator.CutAsync((await environments.CurrentAsync(tenant, ct))!, name, body.Description?.Trim(), me.UserId, me.Email, ct,
+            var migration = await migrator.CutAsync(await CurrentAsync(environments, migrator, tenant, body.Solution, ct), name, body.Description?.Trim(), me.UserId, me.Email, ct,
                 body.Changes?.ToHashSet(StringComparer.Ordinal));
             if (migration is null)
             {
@@ -54,12 +57,12 @@ public static class EnvironmentMigrationEndpoints
           .Cli("environments.cut-migration", "Cuts a migration from this environment's changes, ready to deploy elsewhere.", CliRisk.Safe, crossEnvironment: true);
 
         app.MapPost("/api/admin/environments/migrations/{migrationId:guid}/withdraw", async (
-            Guid migrationId, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            Guid migrationId, Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
             IAuditRecorder audit, CancellationToken ct) =>
         {
             try
             {
-                await migrator.WithdrawAsync((await environments.CurrentAsync(tenant, ct))!, migrationId, ct);
+                await migrator.WithdrawAsync(await CurrentAsync(environments, migrator, tenant, solution, ct), migrationId, ct);
             }
             catch (EnvironmentMigrationException ex)
             {
@@ -73,7 +76,7 @@ public static class EnvironmentMigrationEndpoints
           .Cli("environments.withdraw-migration", "Takes back the last migration cut here, before anyone deploys it: its changes are uncut again, nothing else changes.", CliRisk.Safe, crossEnvironment: true);
 
         app.MapGet("/api/admin/environments/migrations", async (
-            ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
+            Guid? solution, ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
             EnvironmentStore environments, CancellationToken ct) =>
         {
             // Whoever cuts migrations here or deploys into here, like the screens around it.
@@ -82,7 +85,7 @@ public static class EnvironmentMigrationEndpoints
             {
                 return Results.Forbid();
             }
-            var current = (await environments.CurrentAsync(tenant, ct))!;
+            var current = await CurrentAsync(environments, migrator, tenant, solution, ct);
             var history = await migrator.HistoryAsync(current, ct);
             var names = (await environments.ListAsync(current.TenantId, ct)).ToDictionary(e => e.Id, e => e.Name);
             return Results.Ok(history.Select(m => Row(m, names)));
@@ -92,9 +95,9 @@ public static class EnvironmentMigrationEndpoints
         // What the source has that this environment has not, change by change, against what
         // this environment holds now. Nothing is applied by reading it.
         app.MapGet("/api/admin/environments/pending", async (
-            Guid? from, string? branch, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+            Guid? from, string? branch, Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            var (target, source, refused) = await SourceAsync(environments, migrator, tenant, from, branch, ct);
+            var (target, source, refused) = await SourceAsync(environments, migrator, tenant, from, branch, solution, ct);
             if (source is null) return refused!;
             var pending = await migrator.PendingAsync(target, source, ct);
             return Results.Ok(pending.Select(p => new
@@ -109,12 +112,13 @@ public static class EnvironmentMigrationEndpoints
             ApplyRequest body, ITenantContext tenant, EnvironmentStore environments, CurrentUser me, IJobQueue jobs,
             JobLedger ledger, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            var (target, source, refused) = await SourceAsync(environments, migrator, tenant, body.From, body.Branch, ct);
+            var (target, source, refused) = await SourceAsync(environments, migrator, tenant, body.From, body.Branch, body.Solution, ct);
             if (source is null) return refused!;
             var dedupe = await DedupeKeyAsync(EnvironmentJobKinds.Apply, migrator, target, body.UpTo, body.Resolutions, ct);
             var job = await EnqueueAsync(jobs, ledger, new JobSpec(
                 EnvironmentJobKinds.Apply, target.TenantId,
-                new EnvironmentApplyPayload(body.From ?? Guid.Empty, body.UpTo, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin, body.Branch),
+                new EnvironmentApplyPayload(body.From ?? Guid.Empty, body.UpTo, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin, body.Branch,
+                    SolutionOf(target)),
                 "jobs.kinds.environmentApply.title",
                 RequiredPermission: PlatformPermissions.EnvironmentsPromote,
                 DedupeKey: dedupe,
@@ -126,11 +130,11 @@ public static class EnvironmentMigrationEndpoints
           .Cli("environments.deploy", "Deploys pending migrations from another environment into this one.", CliRisk.Dangerous, crossEnvironment: true);
 
         app.MapGet("/api/admin/environments/migrations/{migrationId:guid}/rollback", async (
-            Guid migrationId, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+            Guid migrationId, Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
             try
             {
-                var (row, changes) = await migrator.RollbackPlanAsync((await environments.CurrentAsync(tenant, ct))!, migrationId, ct);
+                var (row, changes) = await migrator.RollbackPlanAsync(await CurrentAsync(environments, migrator, tenant, solution, ct), migrationId, ct);
                 return Results.Ok(new { migration = Row(row, null), changes = changes.Select(r => View(r.Change, r)) });
             }
             catch (EnvironmentMigrationException ex)
@@ -144,11 +148,11 @@ public static class EnvironmentMigrationEndpoints
             Guid migrationId, RollbackRequest body, ITenantContext tenant, CurrentUser me, IJobQueue jobs,
             JobLedger ledger, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            var dedupe = await DedupeKeyAsync(EnvironmentJobKinds.Rollback, migrator, (await environments.CurrentAsync(tenant, ct))!,
-                migrationId, body.Resolutions, ct);
+            var target = await CurrentAsync(environments, migrator, tenant, body.Solution, ct);
+            var dedupe = await DedupeKeyAsync(EnvironmentJobKinds.Rollback, migrator, target, migrationId, body.Resolutions, ct);
             var job = await EnqueueAsync(jobs, ledger, new JobSpec(
                 EnvironmentJobKinds.Rollback, tenant.TenantId!.Value,
-                new EnvironmentRollbackPayload(migrationId, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin),
+                new EnvironmentRollbackPayload(migrationId, body.Resolutions ?? [], me.UserId, me.IsSuperAdmin, SolutionOf(target)),
                 "jobs.kinds.environmentRollback.title",
                 RequiredPermission: PlatformPermissions.EnvironmentsPromote,
                 DedupeKey: dedupe,
@@ -194,7 +198,30 @@ public static class EnvironmentMigrationEndpoints
         var state = string.Join(",", history.Select(m => $"{m.MigrationId:N}:{m.RolledBackAt?.UtcTicks}")) + "|"
                     + string.Join(",", (resolutions ?? []).OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"{r.Key}={r.Value}"));
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(state)))[..32];
-        return $"{kind}:{target.Id:N}:{migrationId:N}:{hash}";
+        return $"{kind}:{target.Id:N}:{SolutionOf(target):N}:{migrationId:N}:{hash}";
+    }
+
+    /// <summary>The request's environment as <paramref name="solution"/> holds it (ADR 0045); the environment itself for main.</summary>
+    internal static async Task<TenantEnvironment> CurrentAsync(
+        EnvironmentStore environments, EnvironmentMigrator migrator, ITenantContext tenant, Guid? solution, CancellationToken ct) =>
+        await migrator.SolutionViewAsync((await environments.CurrentAsync(tenant, ct))!, solution, ct);
+
+    private static Guid? SolutionOf(TenantEnvironment view) => view.Solution is { IsMain: false } s ? s.Id : null;
+
+    /// <summary>What the engine refuses (<see cref="EnvironmentMigrationException"/>) as a 409 naming it, as the console shows it.</summary>
+    internal sealed class MigrationRefusals : IEndpointFilter
+    {
+        public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+        {
+            try
+            {
+                return await next(context);
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                return Results.Conflict(new { error = ex.Key, detail = ex.Detail });
+            }
+        }
     }
 
     /// <summary>
@@ -202,13 +229,14 @@ public static class EnvironmentMigrationEndpoints
     /// source: the pipeline the tenant configured, not any environment a caller can name.
     /// </summary>
     private static async Task<(TenantEnvironment Target, TenantEnvironment? Source)> PairAsync(
-        EnvironmentStore environments, ITenantContext tenant, Guid sourceId, CancellationToken ct)
+        EnvironmentStore environments, EnvironmentMigrator migrator, ITenantContext tenant, Guid sourceId, Guid? solution, CancellationToken ct)
     {
-        var target = (await environments.CurrentAsync(tenant, ct))!;
+        // A solution's own pipeline (ADR 0045): its sources here, and its view of the source.
+        var target = await CurrentAsync(environments, migrator, tenant, solution, ct);
         var source = target.PromotesFrom.Contains(sourceId)
             ? await environments.GetAsync(target.TenantId, sourceId, ct)
             : null;
-        return (target, source);
+        return (target, source is null ? null : await migrator.SolutionViewAsync(source, solution, ct));
     }
 
     /// <summary>
@@ -216,11 +244,11 @@ public static class EnvironmentMigrationEndpoints
     /// promotes from, or (ADR 0044 GC4.3) a configuration branch it takes from, every commit checked.
     /// </summary>
     private static async Task<(TenantEnvironment Target, TenantEnvironment? Source, IResult? Refused)> SourceAsync(
-        EnvironmentStore environments, EnvironmentMigrator migrator, ITenantContext tenant, Guid? from, string? branch, CancellationToken ct)
+        EnvironmentStore environments, EnvironmentMigrator migrator, ITenantContext tenant, Guid? from, string? branch, Guid? solution, CancellationToken ct)
     {
         if (branch is { Length: > 0 })
         {
-            var target = (await environments.CurrentAsync(tenant, ct))!;
+            var target = await CurrentAsync(environments, migrator, tenant, solution, ct);
             try
             {
                 return (target, await migrator.BranchSourceAsync(target, branch, ct), null);
@@ -230,7 +258,7 @@ public static class EnvironmentMigrationEndpoints
                 return (target, null, Results.Conflict(new { error = ex.Key, detail = ex.Detail }));
             }
         }
-        var (t, source) = await PairAsync(environments, tenant, from ?? Guid.Empty, ct);
+        var (t, source) = await PairAsync(environments, migrator, tenant, from ?? Guid.Empty, solution, ct);
         return (t, source, source is null ? RefusedSource : null);
     }
 
@@ -277,8 +305,8 @@ public static class EnvironmentMigrationEndpoints
                                    + "(environment.migration.applied / rolled_back) with the resolutions once it runs.";
 
     /// <param name="Changes">The unpublished changes to cut, by id; all of them when absent.</param>
-    private sealed record CutRequest(string? Name, string? Description, List<string>? Changes);
+    private sealed record CutRequest(string? Name, string? Description, List<string>? Changes, Guid? Solution = null);
     /// <param name="From">The environment it comes from; or <paramref name="Branch"/>, a configuration branch (GC4.3).</param>
-    private sealed record ApplyRequest(Guid? From, Guid UpTo, Dictionary<string, string>? Resolutions, string? Branch = null);
-    private sealed record RollbackRequest(Dictionary<string, string>? Resolutions);
+    private sealed record ApplyRequest(Guid? From, Guid UpTo, Dictionary<string, string>? Resolutions, string? Branch = null, Guid? Solution = null);
+    private sealed record RollbackRequest(Dictionary<string, string>? Resolutions, Guid? Solution = null);
 }

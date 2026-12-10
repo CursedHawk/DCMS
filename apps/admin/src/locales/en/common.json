@@ -3049,7 +3049,8 @@
       "incoming": "Incoming",
       "changes": "Changes here",
       "history": "History",
-      "uncommitted": "Uncommitted changes"
+      "uncommitted": "Uncommitted changes",
+      "solutions": "Solutions"
     },
     "cannotDeploy": "Deploying here needs the permission to promote between environments.",
     "noSources": "Nothing deploys into {{name}}: it takes no deployments.",
@@ -3075,6 +3076,24 @@
       "drafts": "edits not committed on {{branches}}",
       "unbuilt": "its latest commit is not built yet",
       "goOn": "Go on with the last committed code"
+    },
+    "solutions": {
+      "title": "Solutions",
+      "hint": "Each solution is a set of configuration with its own repository, history and pipeline. Main holds everything no other solution owns.",
+      "pick": "Solution",
+      "preferred": "New items join this",
+      "notHere": "Not installed here",
+      "open": "Open",
+      "makePreferred": "New items join this",
+      "install": "Install in {{name}}",
+      "uniqueName": "Name (lowercase, for the repository)",
+      "displayName": "Display name",
+      "create": "New solution",
+      "takesFrom": "Deploys into {{name}} from",
+      "items_one": "{{count}} item here",
+      "items_other": "{{count}} items here",
+      "moveTo": "Move {{name}} to another solution",
+      "moveToShort": "Move to…"
     }
   },
   "knowledge": {

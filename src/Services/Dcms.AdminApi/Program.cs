@@ -256,6 +256,7 @@ app.MapTenantAdminEndpoints();
 app.MapTenantConsoleLifecycleEndpoints();
 app.MapEnvironmentEndpoints();
 app.MapEnvironmentMigrationEndpoints();
+app.MapSolutionEndpoints();
 app.MapEnvironmentVariableEndpoints();
 app.MapCodeStatusEndpoints();
 app.MapConfigMirrorEndpoints();

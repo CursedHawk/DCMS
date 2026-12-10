@@ -226,6 +226,11 @@ export function adminApi(
       { scope: 'form-submissions', personalData: true },
     ])
     .on('GET', '/api/admin/environments/migrations', [])
+    .on('GET', '/api/admin/solutions', {
+      preferred: null,
+      solutions: [{ id: 'main', uniqueName: 'main', displayName: 'Main', description: null, repository: null, isMain: true, installedHere: true, installs: [] }],
+    })
+    .on('GET', '/api/admin/solutions/:id/items', [])
     .on('GET', '/api/admin/environments/:id/policies', [])
     .on('PUT', '/api/admin/environments/:id/policies', {})
     .on('GET', '/api/admin/environments/:id/links', [])

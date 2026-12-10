@@ -185,3 +185,31 @@ test('a migration cut here is withdrawn, never rolled back over this environment
   await dialog.getByRole('button', { name: 'Withdraw' }).click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/migrations/m1/withdraw').length).toBe(1);
 });
+
+test('a solution has its own changes and commits, picked above the tabs', async ({ page, api }) => {
+  const HR = 'bbbbbbbb-0000-0000-0000-0000000000a1';
+  const install = (environmentId: string) => ({
+    environmentId, branch: 'production', headCommit: 'abc', promotesFrom: [DEV], requiredApprovals: 0,
+    branchSources: null, autoDeployFrom: null, version: null, managed: false,
+  });
+  api.on('GET', '/api/admin/solutions', {
+    preferred: HR,
+    solutions: [
+      { id: TENANT.tenantId, uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
+      { id: HR, uniqueName: 'hr', displayName: 'HR', description: null, repository: 'acme/hr', isMain: false, installedHere: true, installs: [install(TENANT.tenantId)] },
+    ],
+  });
+  api.on('GET', '/api/admin/environments/changes', ({ query }) =>
+    query.get('solution') === HR ? [change('roles/Payroll', null, null, { System: false, Permissions: [] })] : []);
+  api.on('POST', '/api/admin/environments/migrations', migration('m9', 'Payroll', []));
+  await page.goto('/deployments?tab=solutions');
+
+  await expect(page.getByText('acme/hr')).toBeVisible();
+  await page.getByRole('button', { name: 'Open', exact: true }).nth(1).click();
+  await expect(page.getByRole('combobox', { name: 'Solution' })).toHaveText('HR');
+  await expect(page.getByText('Payroll')).toBeVisible();
+  await page.getByLabel('Commit message').fill('Payroll');
+  await page.getByRole('button', { name: /Commit/ }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/migrations').map((r) => r.body))
+    .toEqual([{ name: 'Payroll', solution: HR }]);
+});

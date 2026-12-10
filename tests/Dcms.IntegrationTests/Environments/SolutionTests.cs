@@ -190,6 +190,55 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task The_console_works_on_one_solution_along_its_own_pipeline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var ws = await WorkspaceAsync(client, ct);
+        async Task<JsonElement> Send(HttpMethod method, string url, string tenant, object? body = null) =>
+            await JsonAsync(await client.SendAsync(Req(method, url, ws.Owner, tenant, body), ct), ct);
+
+        var created = await Send(HttpMethod.Post, "/api/admin/solutions", ws.Dev, new { uniqueName = "hr", displayName = "HR" });
+        var hr = created.GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/solutions/preferred", ws.Owner, ws.Dev, new { solution = hr }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await RoleAsync(client, ws, ws.Dev, "Payroll", ["content:read"], ct);
+
+        (await Send(HttpMethod.Get, "/api/admin/environments/changes", ws.Dev)).EnumerateArray().Should().BeEmpty();
+        (await Send(HttpMethod.Get, $"/api/admin/environments/changes?solution={hr}", ws.Dev)).EnumerateArray()
+            .Select(c => c.GetProperty("id").GetString()).Should().Equal("roles/Payroll");
+        (await Send(HttpMethod.Get, $"/api/admin/solutions/{hr}/items", ws.Dev)).EnumerateArray()
+            .Select(c => c.GetProperty("id").GetString()).Should().Equal("roles/Payroll");
+        var cut = await Send(HttpMethod.Post, "/api/admin/environments/migrations", ws.Dev, new { name = "Payroll", solution = hr });
+
+        // Not installed in production yet: a conflict naming why, not a server error.
+        var refused = await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?from={ws.DevId}&solution={hr}", ws.Owner, ws.Prod), ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("solutionNotInstalled");
+
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr}/install", ws.Owner, ws.Prod, new { }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var listed = await Send(HttpMethod.Get, "/api/admin/solutions", ws.Prod);
+        var hrRow = listed.GetProperty("solutions").EnumerateArray().Single(s => s.GetProperty("uniqueName").GetString() == "hr");
+        hrRow.GetProperty("installs").EnumerateArray().Select(i => i.GetProperty("environmentId").GetGuid()).Should().BeEquivalentTo([ws.DevId, ws.ProdId]);
+        hrRow.GetProperty("installedHere").GetBoolean().Should().BeTrue();
+        listed.GetProperty("solutions")[0].GetProperty("isMain").GetBoolean().Should().BeTrue();
+
+        // Production's HR pipeline starts as production's own (from development).
+        var pending = await Send(HttpMethod.Get, $"/api/admin/environments/pending?from={ws.DevId}&solution={hr}", ws.Prod);
+        pending.EnumerateArray().Select(p => p.GetProperty("migration").GetProperty("name").GetString()).Should().Equal("Payroll");
+        (await Send(HttpMethod.Get, $"/api/admin/environments/pending?from={ws.DevId}", ws.Prod)).EnumerateArray().Should().BeEmpty("main has nothing new");
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/pending/apply", ws.Owner, ws.Prod,
+            new { from = ws.DevId, upTo = cut.GetProperty("migrationId").GetGuid(), solution = hr }), ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        // Its pipeline is its own to change; main's is the environment's.
+        var pipeline = await Send(HttpMethod.Patch, $"/api/admin/solutions/{hr}/pipeline", ws.Prod, new { promotesFrom = Array.Empty<Guid>() });
+        pipeline.GetProperty("promotesFrom").EnumerateArray().Should().BeEmpty();
+        (await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?from={ws.DevId}&solution={hr}", ws.Owner, ws.Prod), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "production no longer takes HR from development");
+    }
+
+    [DockerFact]
     public async Task A_solution_name_is_checked_against_the_workspace_and_its_repositories()
     {
         var ct = TestContext.Current.CancellationToken;

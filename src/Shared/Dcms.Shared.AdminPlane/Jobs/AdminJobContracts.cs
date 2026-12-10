@@ -36,10 +36,12 @@ namespace Dcms.AdminApi.Environments
     public sealed record CodeUnifyPayload(Guid? By);
 
     /// <param name="Branch">ADR 0044 GC4.3: a configuration branch it comes from instead of <paramref name="Source"/>.</param>
+    /// <param name="Solution">ADR 0045: the solution deployed, along its own pipeline; null for main.</param>
     public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false,
-        string? Branch = null);
+        string? Branch = null, Guid? Solution = null);
 
-    public sealed record EnvironmentRollbackPayload(Guid MigrationId, Dictionary<string, string> Resolutions, Guid? By = null, bool IsSuperAdmin = false);
+    public sealed record EnvironmentRollbackPayload(Guid MigrationId, Dictionary<string, string> Resolutions, Guid? By = null, bool IsSuperAdmin = false,
+        Guid? Solution = null);
 
     /// <param name="Data">The data scopes to copy as well (<see cref="Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier.Scope"/>); configuration always comes.</param>
     public sealed record EnvironmentCopyPayload(Guid Source, List<string>? Data = null);

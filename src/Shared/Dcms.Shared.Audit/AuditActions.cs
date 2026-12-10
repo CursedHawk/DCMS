@@ -43,6 +43,12 @@ public static class AuditActions
     public const string EnvironmentMigrationApplied = "environment.migration.applied";
     public const string EnvironmentMigrationRolledBack = "environment.migration.rolled_back";
     public const string EnvironmentsConverted = "environments.converted";
+    // ---- solutions (ADR 0045) ----
+    public const string SolutionCreated = "solution.created";
+    public const string SolutionInstalled = "solution.installed";
+    public const string SolutionPreferred = "solution.preferred";
+    public const string SolutionItemMoved = "solution.item_moved";
+    public const string SolutionPipelineChanged = "solution.pipeline.changed";
     public const string CodeReposUnified = "code.repos_unified";
     public const string ConfigMirrorAdded = "config.mirror.added";
     public const string PreviewBranchesChanged = "workspace.preview_branches.changed";

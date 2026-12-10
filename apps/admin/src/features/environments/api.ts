@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useContext } from 'react';
 import { api } from '../../lib/api';
 import { runtimeConfig } from '../../runtime-config';
 import { adminHeaders, getCurrentEnvironment } from '../../tenants';
@@ -196,52 +197,142 @@ export function isResolved(migrationId: string, change: ConfigChange, resolution
   );
 }
 
-export const useUnpublished = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['environments', 'changes'],
-    enabled,
-    queryFn: () => api.get<ConfigChange[]>('/admin/environments/changes'),
-  });
+/**
+ * The solution (ADR 0045) the deployment hooks below work on: its changes, history and pipeline.
+ * Null is main, the environment's own configuration repository.
+ */
+export const SolutionScope = createContext<string | null>(null);
 
-export const useHistory = () =>
-  useQuery({
-    queryKey: ['environments', 'migrations'],
-    queryFn: () => api.get<Migration[]>('/admin/environments/migrations'),
+/** `path` for `solution`, or as it is for main. */
+const scoped = (path: string, solution: string | null) =>
+  solution ? `${path}${path.includes('?') ? '&' : '?'}solution=${solution}` : path;
+
+export const useUnpublished = (enabled: boolean) => {
+  const solution = useContext(SolutionScope);
+  return useQuery({
+    queryKey: ['environments', 'changes', solution],
+    enabled,
+    queryFn: () => api.get<ConfigChange[]>(scoped('/admin/environments/changes', solution)),
   });
+};
+
+export const useHistory = () => {
+  const solution = useContext(SolutionScope);
+  return useQuery({
+    queryKey: ['environments', 'migrations', solution],
+    queryFn: () => api.get<Migration[]>(scoped('/admin/environments/migrations', solution)),
+  });
+};
 
 /** What `from` has waiting to deploy here; shared by the list and the Incoming tab's count. */
-export const pendingQuery = (from: string) => ({
-  queryKey: ['environments', 'pending', from],
-  queryFn: () => api.get<Reviewed[]>(`/admin/environments/pending?from=${from}`),
+export const pendingQuery = (from: string, solution: string | null = null) => ({
+  queryKey: ['environments', 'pending', from, solution],
+  queryFn: () => api.get<Reviewed[]>(scoped(`/admin/environments/pending?from=${from}`, solution)),
 });
 
-export const usePending = (from: string, enabled: boolean) => useQuery({ ...pendingQuery(from), enabled });
+export const usePending = (from: string, enabled: boolean) =>
+  useQuery({ ...pendingQuery(from, useContext(SolutionScope)), enabled });
 
-export const useRollbackPlan = (migrationId: string | null) =>
-  useQuery({
-    queryKey: ['environments', 'rollback', migrationId],
+export const useRollbackPlan = (migrationId: string | null) => {
+  const solution = useContext(SolutionScope);
+  return useQuery({
+    queryKey: ['environments', 'rollback', migrationId, solution],
     enabled: !!migrationId,
-    queryFn: () => api.get<Reviewed>(`/admin/environments/migrations/${migrationId}/rollback`),
+    queryFn: () => api.get<Reviewed>(scoped(`/admin/environments/migrations/${migrationId}/rollback`, solution)),
   });
+};
 
-export const useCutMigration = () =>
-  useEnvironmentMutation((body: { name: string; description?: string; changes?: string[] }) =>
-    api.post<Migration>('/admin/environments/migrations', body),
+export const useCutMigration = () => {
+  const solution = useContext(SolutionScope);
+  return useEnvironmentMutation((body: { name: string; description?: string; changes?: string[] }) =>
+    api.post<Migration>('/admin/environments/migrations', { ...body, solution: solution ?? undefined }),
   );
+};
 
-export const useApplyPending = () =>
-  useEnvironmentMutation((body: { from: string; upTo: string; resolutions: Resolutions }) =>
-    api.post<{ jobId: string }>('/admin/environments/pending/apply', body),
+export const useApplyPending = () => {
+  const solution = useContext(SolutionScope);
+  return useEnvironmentMutation((body: { from: string; upTo: string; resolutions: Resolutions }) =>
+    api.post<{ jobId: string }>('/admin/environments/pending/apply', { ...body, solution: solution ?? undefined }),
   );
+};
 
 /** Takes back the last migration cut here, before anyone deploys it: its changes are uncut again. */
-export const useWithdraw = () =>
-  useEnvironmentMutation((migrationId: string) => api.post<void>(`/admin/environments/migrations/${migrationId}/withdraw`, {}));
-
-export const useRollback = () =>
-  useEnvironmentMutation(({ migrationId, resolutions }: { migrationId: string; resolutions: Resolutions }) =>
-    api.post<{ jobId: string }>(`/admin/environments/migrations/${migrationId}/rollback`, { resolutions }),
+export const useWithdraw = () => {
+  const solution = useContext(SolutionScope);
+  return useEnvironmentMutation((migrationId: string) =>
+    api.post<void>(scoped(`/admin/environments/migrations/${migrationId}/withdraw`, solution), {}),
   );
+};
+
+export const useRollback = () => {
+  const solution = useContext(SolutionScope);
+  return useEnvironmentMutation(({ migrationId, resolutions }: { migrationId: string; resolutions: Resolutions }) =>
+    api.post<{ jobId: string }>(`/admin/environments/migrations/${migrationId}/rollback`, { resolutions, solution: solution ?? undefined }),
+  );
+};
+
+/** A solution installed in an environment (ADR 0045): its branch there and its pipeline into it. */
+export interface SolutionInstall {
+  environmentId: string;
+  branch: string | null;
+  headCommit: string | null;
+  promotesFrom: string[];
+  requiredApprovals: number;
+  branchSources: string | null;
+  autoDeployFrom: string | null;
+  version: string | null;
+  managed: boolean;
+}
+
+/** A named set of configuration with its own repository; main (the workspace's id) holds what no other does. */
+export interface Solution {
+  id: string;
+  uniqueName: string;
+  displayName: string;
+  description: string | null;
+  repository: string | null;
+  isMain: boolean;
+  installedHere: boolean;
+  installs: SolutionInstall[];
+}
+
+export interface SolutionItem {
+  id: string;
+  kind: string;
+  key: string;
+  label: string;
+}
+
+export const useSolutions = (enabled = true) =>
+  useQuery({
+    queryKey: ['environments', 'solutions'],
+    enabled,
+    queryFn: () => api.get<{ preferred: string | null; solutions: Solution[] }>('/admin/solutions'),
+  });
+
+export const useSolutionItems = (solution: string | null) =>
+  useQuery({
+    queryKey: ['environments', 'solutions', solution, 'items'],
+    enabled: !!solution,
+    queryFn: () => api.get<SolutionItem[]>(`/admin/solutions/${solution}/items`),
+  });
+
+export function useSolutionMutations() {
+  return {
+    create: useEnvironmentMutation((body: { uniqueName: string; displayName?: string; description?: string }) =>
+      api.post<{ id: string }>('/admin/solutions', body),
+    ),
+    install: useEnvironmentMutation((id: string) => api.post<void>(`/admin/solutions/${id}/install`, {})),
+    prefer: useEnvironmentMutation((solution: string | null) => api.put<void>('/admin/solutions/preferred', { solution })),
+    move: useEnvironmentMutation(({ solution, kind, key }: { solution: string; kind: string; key: string }) =>
+      api.post<void>(`/admin/solutions/${solution}/items`, { kind, key }),
+    ),
+    pipeline: useEnvironmentMutation(
+      ({ solution, ...body }: { solution: string; promotesFrom?: string[]; requiredApprovals?: number; autoDeployFrom?: string }) =>
+        api.patch<SolutionInstall>(`/admin/solutions/${solution}/pipeline`, body),
+    ),
+  };
+}
 
 export type Ownership = 'Mixed' | 'Local' | 'Managed';
 

@@ -73,8 +73,8 @@ public sealed class EnvironmentApplyJob(
     public async Task<object?> RunAsync(EnvironmentApplyPayload payload, IJobContext context)
     {
         var (target, source) = payload.Branch is { Length: > 0 } branch
-            ? await BranchPairAsync(context, branch)
-            : await environments.JobPairAsync(context, payload.Source);
+            ? await BranchPairAsync(context, branch, payload.Solution)
+            : await SolutionPairAsync(await environments.JobPairAsync(context, payload.Source), payload.Solution, context.Cancellation);
         var applied = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, () =>
             migrator.ApplyAsync(target, source, payload.UpTo, payload.Resolutions,
                 new EnvironmentApplier(payload.AppliedBy, payload.IsSuperAdmin), context.Cancellation));
@@ -86,16 +86,31 @@ public sealed class EnvironmentApplyJob(
             .With("migrations", applied)
             .With("resolutions", payload.Resolutions);
         await audit.FlushAsync(context.Cancellation);
-        var deleted = await DeleteMergedFeatureAsync(target, source, context.Cancellation);
+        // A feature environment goes when its main merged; a solution's deployment decides nothing about it.
+        var deleted = payload.Solution is null && await DeleteMergedFeatureAsync(target, source, context.Cancellation);
         return new { applied, deleted };
     }
 
-    /// <summary>A configuration branch as the source, checked again now: it may have moved since it was asked for.</summary>
-    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string branch)
+    /// <summary>ADR 0045: both environments as <paramref name="solution"/> holds them; refused when either does not hold it.</summary>
+    private async Task<(TenantEnvironment, TenantEnvironment)> SolutionPairAsync(
+        (TenantEnvironment Target, TenantEnvironment Source) pair, Guid? solution, CancellationToken ct)
     {
-        var target = await environments.JobTargetAsync(context);
         try
         {
+            return (await migrator.SolutionViewAsync(pair.Target, solution, ct), await migrator.SolutionViewAsync(pair.Source, solution, ct));
+        }
+        catch (EnvironmentMigrationException ex)
+        {
+            throw new JobFailedException(ex.Key, ex.Detail);
+        }
+    }
+
+    /// <summary>A configuration branch as the source, checked again now: it may have moved since it was asked for.</summary>
+    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string branch, Guid? solution)
+    {
+        try
+        {
+            var target = await migrator.SolutionViewAsync(await environments.JobTargetAsync(context), solution, context.Cancellation);
             return (target, await migrator.BranchSourceAsync(target, branch, context.Cancellation));
         }
         catch (EnvironmentMigrationException ex)
@@ -138,7 +153,7 @@ public sealed class EnvironmentRollbackJob(EnvironmentMigrator migrator, Tenancy
 
     public async Task<object?> RunAsync(EnvironmentRollbackPayload payload, IJobContext context)
     {
-        var target = await environments.JobTargetAsync(context);
+        var target = await migrator.SolutionViewAsync(await environments.JobTargetAsync(context), payload.Solution, context.Cancellation);
         var row = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, () =>
             migrator.RollbackAsync(target, payload.MigrationId, payload.Resolutions,
                 new EnvironmentApplier(payload.By, payload.IsSuperAdmin), context.Cancellation));
@@ -230,19 +245,23 @@ public sealed class ConfigValidatePushJob(
 
     public async Task<object?> RunAsync(ConfigValidatePushPayload payload, IJobContext context)
     {
-        // shortcut: a solution's repository (ADR 0045) is only checked: previews and auto-deploy are
-        // the configuration repository's until pipelines are per solution (S2).
+        // A solution's repository (ADR 0045): checked, and deployed along that solution's own
+        // pipeline. Previews are the configuration repository's.
         string? configRepo;
+        Solution? solution;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(context.TenantId!.Value))
         {
             configRepo = await db.Tenants.AsNoTracking().Where(t => t.Id == context.TenantId!.Value.ToString())
                 .Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(context.Cancellation);
+            solution = configRepo == payload.Repo ? null : await db.Solutions.IgnoreTenantFilter().AsNoTracking()
+                .FirstOrDefaultAsync(s => s.TenantId == context.TenantId!.Value && s.RepoFullName == payload.Repo, context.Cancellation);
         }
         if (configRepo != payload.Repo)
         {
             if (payload.Sha.Trim('0').Length == 0) return new { deleted = payload.Branch };
             var checkedOnly = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation, references: false);
-            return new { valid = checkedOnly.Count == 0, problems = checkedOnly };
+            var deployed = checkedOnly.Count == 0 && solution is not null ? await AutoDeployAsync(payload, context, solution) : [];
+            return new { valid = checkedOnly.Count == 0, problems = checkedOnly, deployed };
         }
         // A deleted branch: its preview environment goes with it.
         if (payload.Sha.Trim('0').Length == 0)
@@ -263,13 +282,20 @@ public sealed class ConfigValidatePushJob(
     /// too when the author may not deploy there, the environment wants approvals, or a conflict
     /// needs deciding.
     /// </summary>
-    private async Task<List<string>> AutoDeployAsync(ConfigValidatePushPayload payload, IJobContext context)
+    /// <param name="solution">ADR 0045: a solution's push, deployed among the environments it is installed in, along its pipeline there.</param>
+    private async Task<List<string>> AutoDeployAsync(ConfigValidatePushPayload payload, IJobContext context, Solution? solution = null)
     {
         var ct = context.Cancellation;
         var tenantId = context.TenantId!.Value;
-        await previews.EnsureAsync(tenantId, payload.Branch, ct);
+        if (solution is null) await previews.EnsureAsync(tenantId, payload.Branch, ct);
         environments.Evict(tenantId);
         var all = (await environments.ListAsync(tenantId, ct)).Where(e => e.HeadCommit is not null).ToList();
+        if (solution is not null)
+        {
+            var views = new List<TenantEnvironment>();
+            foreach (var e in all) views.AddRange((await migrator.SolutionViewsAsync(e, ct)).Where(v => v.Solution!.Id == solution.Id && v.HeadCommit is not null));
+            all = views;
+        }
         var owner = all.FirstOrDefault(e => e.BranchName == payload.Branch);
         var moved = owner?.Name ?? payload.Branch;
         var outcomes = new List<string>();
@@ -301,6 +327,10 @@ public sealed class ConfigValidatePushJob(
                 Id = owner.Id, TenantId = owner.TenantId, Name = owner.Name, Branch = owner.Branch, HeadCommit = payload.Sha,
                 Purpose = owner.Purpose, MergesOwnChangesOnly = owner.MergesOwnChangesOnly, PromotesFrom = owner.PromotesFrom,
             };
+            if (owner.Solution is { } held)
+            {
+                source = source.ForSolution(held, new SolutionEnvironment { Branch = owner.Branch, HeadCommit = payload.Sha, PromotesFrom = owner.PromotesFrom });
+            }
             await using var git = repository.Open(payload.Repo);
             email = (await git.LogAsync(payload.Sha, ct, max: 1)).SingleOrDefault()?.AuthorEmail;
         }
@@ -333,7 +363,7 @@ public sealed class ConfigValidatePushJob(
         }
         // A preview takes its branch whole, as the platform: it holds no data, and only who may push
         // configuration (environments:commit) can move the branch, every commit of it checked.
-        if (owner is null && target.BranchName == PreviewEnvironments.BranchOf(payload.Branch))
+        if (owner is null && target.Solution is null && target.BranchName == PreviewEnvironments.BranchOf(payload.Branch))
         {
             var previewed = await EnvironmentLock.RunAsync(db, target.Id, ct, () =>
                 migrator.ApplyAsync(target, source, pending[^1].Migration.MigrationId, new Dictionary<string, string>(), new EnvironmentApplier(null, true), ct));

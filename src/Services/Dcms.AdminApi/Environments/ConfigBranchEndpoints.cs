@@ -18,18 +18,16 @@ namespace Dcms.AdminApi.Environments;
 /// </summary>
 public static class ConfigBranchEndpoints
 {
-    public static IEndpointRouteBuilder MapConfigBranchEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapConfigBranchEndpoints(this IEndpointRouteBuilder routes)
     {
+        // ADR 0045: each route on one solution's repository and pipeline (main when absent).
+        var app = routes.MapGroup("").AddEndpointFilter<EnvironmentMigrationEndpoints.MigrationRefusals>();
         app.MapGet("/api/admin/environments/branches", async (
-            ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository, CancellationToken ct) =>
+            Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, ConfigRepository repository, CancellationToken ct) =>
         {
-            if (await environments.CurrentAsync(tenant, ct) is not { } current) return Results.NotFound();
-            string? fullName;
-            using (RlsScope.Tenant(current.TenantId))
-            {
-                fullName = await db.Tenants.AsNoTracking().Where(t => t.Id == current.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(ct);
-            }
-            if (fullName is null || !repository.Enabled) return Results.Ok(Array.Empty<object>());
+            var current = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, solution, ct);
+            if (current.HeadCommit is null || !repository.Enabled) return Results.Ok(Array.Empty<object>());
+            var fullName = await migrator.RepoNameAsync(current, ct);
             var all = await environments.ListAsync(current.TenantId, ct);
             await using var git = repository.Open(fullName);
             var items = new List<object>();
@@ -52,15 +50,16 @@ public static class ConfigBranchEndpoints
         // GC4.3: a deploy request -- a pull request from the source's branch into this environment's.
         app.MapPost("/api/admin/environments/deploy-requests", async (
             DeployRequestBody body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
-            TenancyDbContext db, ConfigRepository repository, CurrentUser me, CancellationToken ct) =>
+            ConfigRepository repository, CurrentUser me, CancellationToken ct) =>
         {
-            if (await environments.CurrentAsync(tenant, ct) is not { HeadCommit: not null } target)
+            if (await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, body.Solution, ct) is not { HeadCommit: not null } target)
                 return Results.Conflict(new { error = "environments.errors.notInGit" });
             TenantEnvironment? source;
             try
             {
                 source = body.Branch is { Length: > 0 } branch ? await migrator.BranchSourceAsync(target, branch, ct)
-                    : target.PromotesFrom.Contains(body.From ?? Guid.Empty) ? await environments.GetAsync(target.TenantId, body.From!.Value, ct) : null;
+                    : target.PromotesFrom.Contains(body.From ?? Guid.Empty) && await environments.GetAsync(target.TenantId, body.From!.Value, ct) is { } from
+                        ? await migrator.SolutionViewAsync(from, body.Solution, ct) : null;
             }
             catch (EnvironmentMigrationException ex)
             {
@@ -69,11 +68,7 @@ public static class ConfigBranchEndpoints
             if (source?.HeadCommit is null) return Results.BadRequest(new { error = "This environment does not receive deployments from that one." });
             var pending = await migrator.PendingAsync(target, source, ct);
             if (pending.Count == 0) return Results.Conflict(new { error = "environments.errors.migrationNotPending" });
-            string fullName;
-            using (RlsScope.Tenant(target.TenantId))
-            {
-                fullName = (await db.Tenants.AsNoTracking().Where(t => t.Id == target.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstAsync(ct))!;
-            }
+            var fullName = await migrator.RepoNameAsync(target, ct);
             var lines = string.Join("\n", pending.Select(p => $"- {p.Migration.Name} ({p.Migration.CommitSha?[..12]})"));
             var request = await repository.OpenDeployRequestAsync(fullName, source.BranchName, target.BranchName,
                 body.Title is { Length: > 0 } title ? title : $"Deploy {source.Name} into {target.Name}",
@@ -87,16 +82,12 @@ public static class ConfigBranchEndpoints
         // GC4.3: approving is done here, as a member who may deploy into this environment; the
         // platform records it on the request's current head (a later push needs approving again).
         app.MapPost("/api/admin/environments/deploy-requests/{number:long}/approve", async (
-            long number, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository,
+            long number, Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, ConfigRepository repository,
             CurrentUser me, CancellationToken ct) =>
         {
             if (me.UserId is not { } userId) return Results.Unauthorized();
-            if (await environments.CurrentAsync(tenant, ct) is not { HeadCommit: not null } target) return Results.NotFound();
-            string fullName;
-            using (RlsScope.Tenant(target.TenantId))
-            {
-                fullName = (await db.Tenants.AsNoTracking().Where(t => t.Id == target.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstAsync(ct))!;
-            }
+            if (await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, solution, ct) is not { HeadCommit: not null } target) return Results.NotFound();
+            var fullName = await migrator.RepoNameAsync(target, ct);
             var request = (await repository.DeployRequestsAsync(fullName, target.BranchName, ct)).FirstOrDefault(p => p.Number == number);
             if (request?.Head?.Ref is not { } from || request.Head.Sha is not { } head) return Results.NotFound();
             await repository.ApproveAsync(fullName, from, target.BranchName, head, userId, me.Email ?? userId.ToString(), ct);
@@ -106,14 +97,10 @@ public static class ConfigBranchEndpoints
           .Cli("environments.approve-deploy", "Approves a deploy request into this environment, at its current head.", CliRisk.Dangerous, humanOnly: true, crossEnvironment: true);
 
         app.MapGet("/api/admin/environments/deploy-requests", async (
-            ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, ConfigRepository repository, CancellationToken ct) =>
+            Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, ConfigRepository repository, CancellationToken ct) =>
         {
-            if (await environments.CurrentAsync(tenant, ct) is not { HeadCommit: not null } target) return Results.Ok(Array.Empty<object>());
-            string fullName;
-            using (RlsScope.Tenant(target.TenantId))
-            {
-                fullName = (await db.Tenants.AsNoTracking().Where(t => t.Id == target.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstAsync(ct))!;
-            }
+            if (await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, solution, ct) is not { HeadCommit: not null } target) return Results.Ok(Array.Empty<object>());
+            var fullName = await migrator.RepoNameAsync(target, ct);
             var items = new List<object>();
             foreach (var request in await repository.DeployRequestsAsync(fullName, target.BranchName, ct))
             {
@@ -129,8 +116,8 @@ public static class ConfigBranchEndpoints
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .Cli("environments.deploy-requests", "The open deploy requests into this environment, with their approvals so far.", CliRisk.Read, crossEnvironment: true);
 
-        return app;
+        return routes;
     }
 
-    private sealed record DeployRequestBody(Guid? From, string? Branch, string? Title);
+    private sealed record DeployRequestBody(Guid? From, string? Branch, string? Title, Guid? Solution = null);
 }
