@@ -204,6 +204,8 @@ export function isResolved(migrationId: string, change: ConfigChange, resolution
 export const SolutionScope = createContext<string | null>(null);
 
 /** `path` for `solution`, or as it is for main. */
+const on = (environment: string) => ({ headers: { 'X-Dcms-Environment': environment } });
+
 const scoped = (path: string, solution: string | null) =>
   solution ? `${path}${path.includes('?') ? '&' : '?'}solution=${solution}` : path;
 
@@ -225,13 +227,29 @@ export const useHistory = () => {
 };
 
 /** What `from` has waiting to deploy here; shared by the list and the Incoming tab's count. */
-export const pendingQuery = (from: string, solution: string | null = null) => ({
-  queryKey: ['environments', 'pending', from, solution],
-  queryFn: () => api.get<Reviewed[]>(scoped(`/admin/environments/pending?from=${from}`, solution)),
-});
+/**
+ * Where a deployment comes from: an environment of the pipeline, a configuration branch (ADR 0044
+ * GC4.3), or a version of the solution (ADR 0045 part 2).
+ */
+export type DeploySource = { from: string } | { branch: string } | { version: string };
 
-export const usePending = (from: string, enabled: boolean) =>
-  useQuery({ ...pendingQuery(from, useContext(SolutionScope)), enabled });
+const sourceQuery = (source: DeploySource) =>
+  'from' in source
+    ? `from=${source.from}`
+    : 'branch' in source
+      ? `branch=${encodeURIComponent(source.branch)}`
+      : `version=${encodeURIComponent(source.version)}`;
+
+export const pendingQuery = (source: DeploySource | string, solution: string | null = null) => {
+  const s = typeof source === 'string' ? { from: source } : source;
+  return {
+    queryKey: ['environments', 'pending', sourceQuery(s), solution],
+    queryFn: () => api.get<Reviewed[]>(scoped(`/admin/environments/pending?${sourceQuery(s)}`, solution)),
+  };
+};
+
+export const usePending = (source: DeploySource | string, enabled: boolean) =>
+  useQuery({ ...pendingQuery(source, useContext(SolutionScope)), enabled });
 
 export const useRollbackPlan = (migrationId: string | null) => {
   const solution = useContext(SolutionScope);
@@ -252,7 +270,7 @@ export const useCutMigration = () => {
 
 export const useApplyPending = () => {
   const solution = useContext(SolutionScope);
-  return useEnvironmentMutation((body: { from: string; upTo: string; resolutions: Resolutions }) =>
+  return useEnvironmentMutation((body: DeploySource & { upTo: string; resolutions: Resolutions }) =>
     api.post<{ jobId: string }>('/admin/environments/pending/apply', { ...body, solution: solution ?? undefined }),
   );
 };
@@ -351,6 +369,10 @@ export const useSolutionItems = (solution: string | null) =>
 
 export function useSolutionMutations() {
   return {
+    update: useEnvironmentMutation(({ id, ...body }: { id: string; displayName?: string; description?: string }) =>
+      api.patch<{ id: string }>(`/admin/solutions/${id}`, body),
+    ),
+    remove: useEnvironmentMutation((id: string) => api.del<{ jobId: string }>(`/admin/solutions/${id}`)),
     /** A job (ADR 0045 part 2): the solution's id is known at once, its repository once the job ends. */
     create: useEnvironmentMutation((body: { uniqueName: string; displayName?: string; description?: string; publisherId?: string | null }) =>
       api.post<{ jobId: string; id: string }>('/admin/solutions', body),
@@ -363,9 +385,16 @@ export function useSolutionMutations() {
     move: useEnvironmentMutation(({ solution, items }: { solution: string; items: string[] }) =>
       api.post<{ jobId: string }>(`/admin/solutions/${solution}/items`, { items }),
     ),
+    /** One stage of a solution's pipeline: `environment` (by name) when not the current one. */
     pipeline: useEnvironmentMutation(
-      ({ solution, ...body }: { solution: string; promotesFrom?: string[]; requiredApprovals?: number; autoDeployFrom?: string }) =>
-        api.patch<SolutionInstall>(`/admin/solutions/${solution}/pipeline`, body),
+      ({ solution, environment, ...body }: {
+        solution: string;
+        environment?: string;
+        promotesFrom?: string[];
+        requiredApprovals?: number;
+        autoDeployFrom?: string;
+        branchSources?: string;
+      }) => api.patch<SolutionInstall>(`/admin/solutions/${solution}/pipeline`, body, environment ? on(environment) : undefined),
     ),
   };
 }
@@ -423,6 +452,23 @@ export const useSolutionVersions = (solution: string | null) =>
     queryKey: ['solutions', solution, 'versions'],
     enabled: !!solution,
     queryFn: () => api.get<SolutionVersion[]>(`/admin/solutions/${solution}/versions`),
+  });
+
+/** What changed from version `from` to `to`, item by item. */
+export const useVersionDiff = (solution: string, from: string, to: string) =>
+  useQuery({
+    queryKey: ['solutions', solution, 'compare', from, to],
+    queryFn: () => api.get<ConfigChange[]>(`/admin/solutions/${solution}/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    staleTime: Infinity,
+  });
+
+/** What one commit of a solution's repository (main's: the workspace's id) changed. */
+export const useCommitChanges = (solution: string, sha: string | null) =>
+  useQuery({
+    queryKey: ['solutions', solution, 'commit', sha],
+    enabled: !!sha,
+    queryFn: () => api.get<ConfigChange[]>(`/admin/solutions/${solution}/commits/${sha}`),
+    staleTime: Infinity,
   });
 
 /** Saves a version's package to the user's disk. */
@@ -737,33 +783,39 @@ export interface Mirror {
 }
 
 /** These routes act on the environment the header names: the one on the page, not the switcher's. */
-const on = (environment: string) => ({ headers: { 'X-Dcms-Environment': environment } });
 
+/** The configuration branches of the scoped solution's repository (main's when none), as `environment` sees them. */
 export function useConfigBranches(environment: string) {
+  const solution = useContext(SolutionScope);
   return useQuery({
-    queryKey: ['environments', 'git', 'branches', environment],
-    queryFn: () => api.get<ConfigBranch[]>('/admin/environments/branches', on(environment)),
+    queryKey: ['environments', 'git', 'branches', environment, solution],
+    queryFn: () => api.get<ConfigBranch[]>(scoped('/admin/environments/branches', solution), on(environment)),
   });
 }
 
 export function useDeployRequests(environment: string) {
+  const solution = useContext(SolutionScope);
   return useQuery({
-    queryKey: ['environments', 'git', 'requests', environment],
-    queryFn: () => api.get<DeployRequest[]>('/admin/environments/deploy-requests', on(environment)),
+    queryKey: ['environments', 'git', 'requests', environment, solution],
+    queryFn: () => api.get<DeployRequest[]>(scoped('/admin/environments/deploy-requests', solution), on(environment)),
   });
 }
 
 export function useDeployRequestMutations(environment: string) {
   const qc = useQueryClient();
+  const solution = useContext(SolutionScope);
   const onSuccess = () => void qc.invalidateQueries({ queryKey: ['environments', 'git'] });
   return {
     request: useMutation({
       mutationFn: (branch: string) =>
-        api.post<{ number: number; url: string | null }>('/admin/environments/deploy-requests', { branch }, on(environment)),
+        api.post<{ number: number; url: string | null }>(
+          '/admin/environments/deploy-requests', { branch, solution: solution ?? undefined }, on(environment),
+        ),
       onSuccess,
     }),
     approve: useMutation({
-      mutationFn: (number: number) => api.post(`/admin/environments/deploy-requests/${number}/approve`, undefined, on(environment)),
+      mutationFn: (number: number) =>
+        api.post(scoped(`/admin/environments/deploy-requests/${number}/approve`, solution), undefined, on(environment)),
       onSuccess,
     }),
   };

@@ -805,7 +805,7 @@ public static class SiteEndpoints
                         Dcms.AdminApi.Environments.EnvironmentJobKinds.ValidatePush, Guid.Parse(configTenant),
                         new Dcms.AdminApi.Environments.ConfigValidatePushPayload(repoFull, pushedSha, pushed),
                         "jobs.kinds.configValidate.title", new { branch = pushed },
-                        DedupeKey: pushedSha.Trim('0').Length == 0 ? null : $"config.validate:{pushedSha}", LinkPath: "/deployments"), ct);
+                        DedupeKey: pushedSha.Trim('0').Length == 0 ? null : $"config.validate:{pushedSha}", LinkPath: "/solutions"), ct);
                     return Results.Ok(new { configuration = pushedSha, jobId = job.Id });
                 }
             }

@@ -85,13 +85,13 @@ export function EnvironmentSwitcher() {
             type="button"
             onClick={() => {
               setOpen(false);
-              const to: string = '/deployments';
+              const to: string = '/solutions';
               void navigate({ to });
             }}
             className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
           >
             <GitCommitHorizontal className="h-4 w-4" aria-hidden />
-            {t('deployments.title')}
+            {t('solutions.title')}
           </button>
         </div>
       </PopoverContent>

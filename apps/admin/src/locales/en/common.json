@@ -42,7 +42,8 @@
     "notifications": "Notifications",
     "installed": "Installed",
     "knowledge": "AI knowledge",
-    "aiUsage": "AI usage"
+    "aiUsage": "AI usage",
+    "solutions": "Solutions"
   },
   "palette": {
     "pages": "Pages",
@@ -1744,6 +1745,9 @@
       },
       "solutionSweep": {
         "title": "Clearing old solution uploads"
+      },
+      "solutionsDelete": {
+        "title": "Delete solution"
       }
     },
     "stages": {
@@ -2778,7 +2782,8 @@
       "solutionNeeded": "Another solution needs it: {{detail}}.",
       "prefixRequired": "A solution's new items start with its publisher's prefix: rename it {{detail}}.",
       "nothingToCommit": "Nothing has changed since the last commit.",
-      "packageGone": "The package is no longer there: upload it again."
+      "packageGone": "The package is no longer there: upload it again.",
+      "solutionStillInstalled": "The solution is still installed in {{detail}}: uninstall it there first."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3193,7 +3198,9 @@
       "name": "Publisher name",
       "prefix": "Prefix",
       "create": "Add publisher"
-    }
+    },
+    "deployed": "Deployed.",
+    "rolledBackDone": "Rolled back."
   },
   "knowledge": {
     "title": "AI knowledge",
@@ -3290,5 +3297,149 @@
     "allPassed": "Every audit passed.",
     "moreItems_one": "and {{count}} more",
     "moreItems_other": "and {{count}} more"
+  },
+  "solutions": {
+    "title": "Solutions",
+    "description": "Every set of configuration this workspace keeps, each with its own repository, history, versions and pipeline. Main holds everything no other solution owns.",
+    "new": "New solution",
+    "newHint": "A solution gets its own repository. It starts empty; move items into it or let new items join it.",
+    "create": "Create",
+    "import": "Import package",
+    "importHint": "Review what a package would do in an environment, give it the values it needs, and deploy it.",
+    "firstHint": "Group related configuration into a solution to version, package and deploy it on its own.",
+    "back": "All solutions",
+    "notFound": "No such solution",
+    "mainHint": "workspace configuration",
+    "mainDescription": "Everything in this workspace that no other solution owns.",
+    "descriptionLabel": "Description (optional)",
+    "nameRule": "Lowercase letters, digits and dashes, starting with a letter; not “main”.",
+    "preferred": "New items join this",
+    "managed": "Managed",
+    "whereInstalled": "Where it is installed",
+    "notInstalled": "Not installed in any environment yet.",
+    "notInstalledIn": "Not installed in {{name}}",
+    "notInstalledShort": "not installed",
+    "notInstalledHint": "Install it to commit, deploy and move items here.",
+    "viewIn": "Show it as this environment has it",
+    "tabs": {
+      "overview": "Overview",
+      "changes": "Changes",
+      "history": "History",
+      "versions": "Versions",
+      "branches": "Branches & requests",
+      "deploy": "Deploy",
+      "pipeline": "Pipeline",
+      "items": "Items",
+      "settings": "Settings"
+    },
+    "overview": {
+      "pipeline": "Pipeline",
+      "production": "production",
+      "noCommit": "no commit yet",
+      "approvals_one": "{{count}} approval to deploy",
+      "approvals_other": "{{count}} approvals to deploy",
+      "attention": "Needs attention",
+      "allClear": "Nothing waiting: everything here is committed and deployed.",
+      "uncommitted_one": "{{count}} change not committed",
+      "uncommitted_other": "{{count}} changes not committed",
+      "waiting_one": "{{count}} deployment waiting to come in",
+      "waiting_other": "{{count}} deployments waiting to come in",
+      "requests_one": "{{count}} deploy request open",
+      "requests_other": "{{count}} deploy requests open",
+      "latestVersion": "Latest version",
+      "branches": "Branches",
+      "deployments": "Deployments here",
+      "recent": "Recent history",
+      "allHistory": "All history"
+    },
+    "history": {
+      "openCommit": "Show what commit {{sha}} changed",
+      "empty": "This commit changed no configuration."
+    },
+    "versions": {
+      "title": "Versions",
+      "hint": "A version is a tag in the solution's repository and the package made from it, kept here. Deploy it, download it, or import it into another workspace.",
+      "create": "Create version",
+      "createTitle": "New version of {{name}}",
+      "createHint": "Tags what one environment holds and builds its package. It runs in the background.",
+      "none": "No versions yet",
+      "noneHint": "Create one to tag what an environment holds and keep its package.",
+      "latest": "Latest",
+      "sources": {
+        "made": "Made here",
+        "imported": "Imported",
+        "catalogue": "From the catalogue"
+      },
+      "madeIn": "made from {{name}}",
+      "download": "Download",
+      "deployHere": "Deploy into {{name}}",
+      "compare": "Changes since {{from}}",
+      "compareTitle": "From {{from}} to {{to}}",
+      "same": "Nothing changed between these versions.",
+      "number": "Version number",
+      "bump": {
+        "major": "Major",
+        "minor": "Minor",
+        "patch": "Patch"
+      },
+      "mustBeHigher": "Must be higher than {{latest}}.",
+      "badNumber": "Two to four numbers, such as 1.0 or 1.2.3.",
+      "from": "From environment",
+      "notes": "Release notes"
+    },
+    "deploy": {
+      "otherTitle": "From a branch or a version",
+      "otherHint": "Review what a branch of the repository or a version would change in {{name}}, then deploy it.",
+      "pick": "Choose a branch or a version",
+      "branch": "Branch {{name}}",
+      "version": "Version {{version}}"
+    },
+    "pipeline": {
+      "title": "Pipeline",
+      "hint": "For each environment it is installed in: where its deployments come from, what deploys by itself, and the approvals a deploy request needs.",
+      "mainHint": "Main's pipeline is the environments' own: what each takes deployments from, what deploys by itself, and the approvals a deploy request needs.",
+      "from": "Takes deployments from",
+      "noSource": "nothing deploys in",
+      "onlyStage": "It is installed in no other environment.",
+      "saved": "Pipeline of {{name}} saved."
+    },
+    "items": {
+      "title": "Items",
+      "hint": "What this solution owns in this environment. Each item has exactly one owner; moving it is a commit in both solutions.",
+      "name": "Name",
+      "kind": "Kind",
+      "key": "Key",
+      "search": "Search items",
+      "allKinds": "All kinds",
+      "selection": "Selected items",
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "moveTo": "Move to…",
+      "move": "Move",
+      "moved": "Items moved.",
+      "none": "This solution owns nothing here yet.",
+      "noMatch": "No items match."
+    },
+    "settings": {
+      "about": "About",
+      "saved": "Saved.",
+      "uniqueNameFixed": "The name its repository and packages use; it cannot change.",
+      "publisherHint": "Its publisher's prefix starts the names of everything this solution adds.",
+      "preferredTitle": "New items",
+      "preferredHint": "Which solution owns what people make in {{name}} from now on.",
+      "isPreferred": "New items in {{name}} join this solution.",
+      "installsTitle": "Environments",
+      "installsHint": "Where this solution is installed. Installing starts it empty there; uninstalling removes its items after a review.",
+      "notInstalled": "not installed",
+      "install": "Install",
+      "installed": "Installed in {{name}}.",
+      "uninstalled": "Uninstalled from {{name}}.",
+      "deleteTitle": "Delete solution",
+      "deleteHint": "Its versions and their packages are deleted; its repository is archived, not deleted.",
+      "deleteInstalled": "Uninstall it from every environment first.",
+      "delete": "Delete solution",
+      "deleteConfirm": "Delete {{name}}?",
+      "deleted": "Solution deleted."
+    }
   }
 }

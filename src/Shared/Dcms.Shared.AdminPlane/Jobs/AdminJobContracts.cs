@@ -41,8 +41,9 @@ namespace Dcms.AdminApi.Environments
     /// <param name="Branch">ADR 0044 GC4.3: a configuration branch it comes from instead of <paramref name="Source"/>.</param>
     /// <param name="Solution">ADR 0045: the solution deployed, along its own pipeline; null for main.</param>
     /// <param name="Package">ADR 0045 S4: a package's import or uninstall, whose branch the platform made; set by the server only.</param>
+    /// <param name="Version">ADR 0045 part 2: a version of the solution (its tag) it comes from instead.</param>
     public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false,
-        string? Branch = null, Guid? Solution = null, PackageStep? Package = null);
+        string? Branch = null, Guid? Solution = null, PackageStep? Package = null, string? Version = null);
 
     /// <param name="Version">The version imported; null: an uninstall.</param>
     /// <param name="Managed">Its items locked to deployments where it lands.</param>
@@ -68,6 +69,7 @@ namespace Dcms.AdminApi.Environments
         public const string Version = "solutions.version";
         public const string Import = "solutions.import";
         public const string Uninstall = "solutions.uninstall";
+        public const string Delete = "solutions.delete";
         public const string Sweep = "solutions.sweep";
     }
 
@@ -94,6 +96,9 @@ namespace Dcms.AdminApi.Environments
     public sealed record SolutionImportPayload(PackageSource Source, SolutionPackages.ImportChoices Choices, Guid? By, bool IsSuperAdmin);
 
     public sealed record SolutionUninstallPayload(Guid Solution, bool ConfirmRemovals, Guid? By, bool IsSuperAdmin);
+
+    /// <summary>A solution installed nowhere: its row and versions go, its repository is archived (kept, read-only).</summary>
+    public sealed record SolutionDeletePayload(Guid Solution);
 }
 
 namespace Dcms.AdminApi.Sites.Audits

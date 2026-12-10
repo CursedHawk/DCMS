@@ -1,9 +1,6 @@
-import { ArrowDownToLine, ArrowRight, GitCommitHorizontal, RotateCcw, Undo2 } from 'lucide-react';
-import { useQueries } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { ArrowDownToLine, GitCommitHorizontal, RotateCcw, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import {
   Badge,
   Button,
@@ -16,224 +13,41 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  EmptyState,
   Input,
   Label,
   LoadFailed,
-  Page,
-  PageHeader,
   SectionHeader,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   Textarea,
   toastApiError,
   useConfirm,
-  usePermissions,
 } from '@dcms/ui';
-import { can, Perm } from '../../lib/permissions';
-import { useTabParam } from '../../lib/useTabParam';
 import { followJob } from '../jobs/wait';
-import { getCurrentEnvironment } from '../../tenants';
 import {
   useApplyPending,
+  useCommitChanges,
   useCutMigration,
   codeLeftBehind,
   fetchCodeStatus,
   type CodeStatus,
-  useEnvironments,
-  useHistory,
   usePending,
-  pendingQuery,
   useRollback,
   useRollbackPlan,
   useUnpublished,
   type ConfigChange,
+  type DeploySource,
   type Environment,
   type Migration,
   type Resolutions,
-  type Solution,
   isResolved,
   useWithdraw,
-  SolutionScope,
-  useSolutions,
-} from './api';
-import { SolutionsPanel } from './SolutionsPanel';
+} from '../environments/api';
 
-/**
- * Deployments (ADR 0026): this environment's configuration changes since its last migration and
- * the migration to cut from them; what each environment that deploys here has pending, every
- * change shown against what this environment holds now, conflicts decided before anything runs;
- * and the history, whose latest migration rolls back — reviewed the same way.
+/*
+ * The review parts of version management (ADR 0026, 0044, 0045): uncommitted changes and their
+ * commit, what a source has pending here with conflicts decided before anything runs, history
+ * with withdraw and rollback, and one change shown field by field. Every call works on the
+ * solution `SolutionScope` names (main when none).
  */
-const TABS = ['incoming', 'changes', 'history', 'solutions'] as const;
-
-/**
- * The page for one solution (ADR 0045), `?solution=` in the address: its changes, history and
- * pipeline. Main, the environment's own configuration, when absent.
- */
-export function DeploymentsPage() {
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const navigate = useNavigate();
-  const me = usePermissions();
-  const environments = useEnvironments();
-  const canPromote = can(me, Perm.EnvironmentsPromote);
-  const canCut = can(me, Perm.EnvironmentsManage);
-  const solutions = useSolutions(!!environments.data?.enabled && (canPromote || canCut));
-  const chosen = (solutions.data?.solutions ?? []).find((s) => !s.isMain && s.installedHere && s.id === search.solution) ?? null;
-  // One navigation for both: two in a row would each start from the same address.
-  const open = (id: string | null, tab?: string) =>
-    void navigate({
-      to: '.',
-      search: ((prev: Record<string, unknown>) => ({ ...prev, solution: id ?? undefined, ...(tab ? { tab } : {}) })) as never,
-      replace: true,
-    });
-  return (
-    <SolutionScope.Provider value={chosen?.id ?? null}>
-      <Deployments solution={chosen} solutions={solutions.data?.solutions.filter((s) => s.installedHere) ?? []} onOpen={open} />
-    </SolutionScope.Provider>
-  );
-}
-
-function Deployments({ solution, solutions, onOpen }: {
-  solution: Solution | null;
-  solutions: Solution[];
-  onOpen: (id: string | null, tab?: string) => void;
-}) {
-  const { t } = useTranslation();
-  const me = usePermissions();
-  const environments = useEnvironments();
-  const history = useHistory();
-  const current = getCurrentEnvironment() ?? 'production';
-  const all = environments.data?.environments ?? [];
-  const here = all.find((e) => e.name === current);
-  // A solution's pipeline is its own (ADR 0045): where it is installed, and what each install takes from.
-  const install = (id?: string) => solution?.installs.find((i) => i.environmentId === id);
-  const promotesFrom = (e: Environment) => (solution ? (install(e.id)?.promotesFrom ?? []) : e.promotesFrom);
-  const sources = all.filter((e) => here && promotesFrom(here).includes(e.id));
-  const targets = all.filter((e) => here && promotesFrom(e).includes(here.id));
-  const headCommit = solution ? install(here?.id)?.headCommit : here?.headCommit;
-  const canPromote = can(me, Perm.EnvironmentsPromote);
-  const canCut = can(me, Perm.EnvironmentsManage);
-  const unpublished = useUnpublished(canCut && !!environments.data?.enabled);
-  const [tab, setTab] = useTabParam('tab', TABS, 'incoming');
-  const pendings = useQueries({ queries: (canPromote ? sources : []).map((s) => pendingQuery(s.id, solution?.id ?? null)) });
-  const waiting = pendings.reduce((n, q) => n + (q.data?.length ?? 0), 0);
-
-  if (environments.isLoading) return <CenteredSpinner />;
-  if (environments.isError) return <LoadFailed onRetry={() => void environments.refetch()} />;
-
-  return (
-    <Page>
-      <PageHeader
-        title={t('deployments.title')}
-        description={here ? t('deployments.description', { name: here.name }) : undefined}
-      />
-      {!environments.data?.enabled ? (
-        <EmptyState icon={GitCommitHorizontal} title={t('deployments.off')} description={t('environments.offHint')} />
-      ) : (
-        <div className="flex flex-col gap-4">
-          {solutions.length > 1 ? (
-            <Select value={solution?.id ?? 'main'} onValueChange={(v) => onOpen(solutions.find((s) => s.id === v && !s.isMain)?.id ?? null)}>
-              <SelectTrigger className="w-full sm:w-64" aria-label={t('deployments.solutions.pick')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {solutions.map((s) => (
-                  <SelectItem key={s.id} value={s.isMain ? 'main' : s.id}>
-                    {s.displayName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-          {/* Where this environment sits: what deploys in, and where its migrations go next. */}
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            {sources.length > 0 ? (
-              <>
-                <span className="text-muted-foreground">{sources.map((s) => s.name).join(', ')}</span>
-                <ArrowRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-              </>
-            ) : null}
-            <Badge tone={here?.isProduction ? 'destructive' : 'secondary'}>{here?.name}</Badge>
-            {targets.length > 0 ? (
-              <>
-                <ArrowRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-                <span className="text-muted-foreground">{targets.map((s) => s.name).join(', ')}</span>
-              </>
-            ) : null}
-          </div>
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabsList>
-              <TabsTrigger value="incoming">
-                {t('deployments.tabs.incoming')}
-                {waiting > 0 ? (
-                  <Badge tone="secondary" className="ml-1.5">
-                    {waiting}
-                  </Badge>
-                ) : null}
-              </TabsTrigger>
-              {canCut ? (
-                <TabsTrigger value="changes">
-                  {t(headCommit ? 'deployments.tabs.uncommitted' : 'deployments.tabs.changes')}
-                  {unpublished.data && unpublished.data.length > 0 ? (
-                    <Badge tone="secondary" className="ml-1.5">
-                      {unpublished.data.length}
-                    </Badge>
-                  ) : null}
-                </TabsTrigger>
-              ) : null}
-              <TabsTrigger value="history">{t('deployments.tabs.history')}</TabsTrigger>
-              {canPromote || canCut ? <TabsTrigger value="solutions">{t('deployments.tabs.solutions')}</TabsTrigger> : null}
-            </TabsList>
-            <TabsContent value="incoming" className="flex flex-col gap-8">
-              {!canPromote ? <p className="text-sm text-muted-foreground">{t('deployments.cannotDeploy')}</p> : null}
-              {canPromote && sources.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t('deployments.noSources', { name: here?.name ?? '' })}</p>
-              ) : null}
-              {canPromote ? sources.map((source) => <PendingFrom key={source.id} source={source} />) : null}
-            </TabsContent>
-            {canCut ? (
-              <TabsContent value="changes">
-                <Unpublished targets={targets} inGit={!!headCommit} />
-              </TabsContent>
-            ) : null}
-            <TabsContent value="history" className="flex flex-col gap-3">
-              {history.isError ? <LoadFailed onRetry={() => void history.refetch()} /> : null}
-              {history.data?.length === 0 ? <p className="text-sm text-muted-foreground">{t('deployments.noHistory')}</p> : null}
-              {(history.data ?? []).map((m, i) => (
-                <HistoryRow
-                  key={m.migrationId + m.appliedAt}
-                  migration={m}
-                  latest={i === (history.data ?? []).findIndex((x) => !x.rolledBackAt) && !m.rolledBackAt}
-                  canRollBack={canPromote}
-                  canWithdraw={canCut}
-                />
-              ))}
-            </TabsContent>
-            {here && (canPromote || canCut) ? (
-              <TabsContent value="solutions">
-                <SolutionsPanel
-                  here={here}
-                  all={all}
-                  canManage={canCut}
-                  canCommit={can(me, Perm.EnvironmentsCommit)}
-                  onOpen={(s) => onOpen(s.isMain ? null : s.id, 'changes')}
-                />
-              </TabsContent>
-            ) : null}
-          </Tabs>
-        </div>
-      )}
-    </Page>
-  );
-}
 
 /**
  * ADR 0044 GC3.7: configuration points at committed code only. Before committing or deploying,
@@ -273,7 +87,7 @@ function useCodeCheck() {
   };
 }
 
-function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolean }) {
+export function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolean }) {
   const { t } = useTranslation();
   const changes = useUnpublished(true);
   const cut = useCutMigration();
@@ -362,26 +176,34 @@ function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolea
   );
 }
 
-function PendingFrom({ source }: { source: Environment }) {
+/**
+ * What one source has that this environment has not, change by change against what is here now:
+ * an environment of the pipeline, a configuration branch, or a version of the solution.
+ */
+export function PendingFrom({ source, name, checkCodeOf }: { source: DeploySource; name: string; checkCodeOf?: string }) {
   const { t } = useTranslation();
-  const pending = usePending(source.id, true);
+  const pending = usePending(source, true);
   const apply = useApplyPending();
   const checkCode = useCodeCheck();
   const [resolutions, setResolutions] = useState<Resolutions>({});
   const list = pending.data ?? [];
 
   const deploy = async (upTo: string) => {
-    if (!(await checkCode(source.id))) return;
+    if (!(await checkCode(checkCodeOf))) return;
     apply.mutate(
-      { from: source.id, upTo, resolutions },
-      { onSuccess: () => toast.success(t('deployments.queued')), onError: (err) => toastApiError(err, t) },
+      { ...source, upTo, resolutions },
+      {
+        onSuccess: ({ jobId }) =>
+          void followJob(t, jobId, { loading: t('jobs.kinds.environmentApply.title'), success: t('deployments.deployed') }).catch(() => undefined),
+        onError: (err) => toastApiError(err, t),
+      },
     );
   };
 
   return (
     <section className="flex flex-col gap-3">
       <SectionHeader
-        title={t('deployments.pendingFrom', { name: source.name })}
+        title={t('deployments.pendingFrom', { name })}
         description={list.length > 0 ? t('deployments.waiting', { count: list.length }) : undefined}
         actions={
           list.length > 1 ? (
@@ -431,14 +253,17 @@ function PendingFrom({ source }: { source: Environment }) {
   );
 }
 
-function HistoryRow({ migration, latest, canRollBack, canWithdraw }: {
+export function HistoryRow({ migration, latest, canRollBack, canWithdraw, solutionId }: {
   migration: Migration;
   latest: boolean;
   canRollBack: boolean;
   canWithdraw: boolean;
+  /** The solution whose repository the commit is in (main's: the workspace's id): opens what it changed. */
+  solutionId?: string;
 }) {
   const { t, i18n } = useTranslation();
   const [planFor, setPlanFor] = useState<string | null>(null);
+  const [commitOpen, setCommitOpen] = useState(false);
   const confirm = useConfirm();
   const withdraw = useWithdraw();
   // Cut here, it is this environment's own work: taken back, never rolled back over it.
@@ -460,7 +285,17 @@ function HistoryRow({ migration, latest, canRollBack, canWithdraw }: {
       <CardContent className="flex flex-col gap-2 pt-6">
         <div className="flex flex-wrap items-start gap-2">
           <MigrationHeading migration={migration} />
-          {migration.commit ? (
+          {migration.commit && solutionId ? (
+            <button
+              type="button"
+              className="rounded-md border px-2 py-0.5 font-mono text-xs hover:bg-accent"
+              title={migration.commit}
+              aria-label={t('solutions.history.openCommit', { sha: migration.commit.slice(0, 8) })}
+              onClick={() => setCommitOpen(true)}
+            >
+              {migration.commit.slice(0, 8)}
+            </button>
+          ) : migration.commit ? (
             <Badge tone="outline" className="font-mono" title={migration.commit}>
               {migration.commit.slice(0, 8)}
             </Badge>
@@ -490,11 +325,38 @@ function HistoryRow({ migration, latest, canRollBack, canWithdraw }: {
         </details>
       </CardContent>
       {planFor ? <RollbackDialog migrationId={planFor} onClose={() => setPlanFor(null)} /> : null}
+      {commitOpen && solutionId && migration.commit ? (
+        <CommitDialog solutionId={solutionId} sha={migration.commit} title={migration.name} onClose={() => setCommitOpen(false)} />
+      ) : null}
     </Card>
   );
 }
 
-function RollbackDialog({ migrationId, onClose }: { migrationId: string; onClose: () => void }) {
+/** What one commit changed against its parent, read from the repository: the whole commit, not one environment's part. */
+function CommitDialog({ solutionId, sha, title, onClose }: { solutionId: string; sha: string; title: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const changes = useCommitChanges(solutionId, sha);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <p className="font-mono text-xs text-muted-foreground">{sha}</p>
+        </DialogHeader>
+        {changes.isLoading ? <CenteredSpinner /> : null}
+        {changes.isError ? <LoadFailed onRetry={() => void changes.refetch()} /> : null}
+        {changes.data?.length === 0 ? <p className="text-sm text-muted-foreground">{t('solutions.history.empty')}</p> : null}
+        <div className="flex flex-col gap-2">
+          {(changes.data ?? []).map((c) => (
+            <ChangeRow key={c.id} change={c} />
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RollbackDialog({ migrationId, onClose }: { migrationId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const plan = useRollbackPlan(migrationId);
   const rollback = useRollback();
@@ -531,9 +393,11 @@ function RollbackDialog({ migrationId, onClose }: { migrationId: string; onClose
               rollback.mutate(
                 { migrationId, resolutions },
                 {
-                  onSuccess: () => {
-                    toast.success(t('deployments.rollbackQueued'));
+                  onSuccess: ({ jobId }) => {
                     onClose();
+                    void followJob(t, jobId, { loading: t('jobs.kinds.environmentRollback.title'), success: t('deployments.rolledBackDone') }).catch(
+                      () => undefined,
+                    );
                   },
                   onError: (err) => toastApiError(err, t),
                 },
@@ -548,7 +412,7 @@ function RollbackDialog({ migrationId, onClose }: { migrationId: string; onClose
   );
 }
 
-function MigrationHeading({ migration }: { migration: Migration }) {
+export function MigrationHeading({ migration }: { migration: Migration }) {
   const { t } = useTranslation();
   return (
     <div className="min-w-0">
@@ -576,7 +440,7 @@ const OUTCOME_TONE = {
  * merges into what this environment changed itself shows the result; a conflict is decided for
  * the whole change, or path by path where both sides changed the same field.
  */
-function ChangeRow({
+export function ChangeRow({
   change,
   migrationId,
   resolutions,
@@ -695,7 +559,7 @@ function brief(value: unknown, t: (key: string, options?: Record<string, unknown
  * What a change does, field by field: for an update the fields that differ, before and after;
  * for an addition or a removal the fields it brings or takes. The JSON stays a click away.
  */
-function FieldDiff({ before, after }: { before: unknown; after: unknown }) {
+export function FieldDiff({ before, after }: { before: unknown; after: unknown }) {
   const { t } = useTranslation();
   const asObject = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
   const b = asObject(before);
@@ -732,7 +596,7 @@ function FieldDiff({ before, after }: { before: unknown; after: unknown }) {
   );
 }
 
-function Choices<T extends Resolutions[string]>({
+export function Choices<T extends Resolutions[string]>({
   name,
   legend,
   options,
@@ -759,7 +623,7 @@ function Choices<T extends Resolutions[string]>({
   );
 }
 
-function Json({ label, value }: { label: string; value: unknown }) {
+export function Json({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="min-w-0">
       <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>

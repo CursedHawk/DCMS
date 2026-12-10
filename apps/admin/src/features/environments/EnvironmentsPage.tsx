@@ -40,7 +40,7 @@ import { ENVIRONMENT_NAME, NewEnvironmentDialog } from './NewEnvironmentDialog';
 import { lockState, useDeleteEnvironment, useEnvironments, useLinks, usePolicies, useUpdateEnvironment, type Environment, type SetupStep } from './api';
 
 // Typed as plain strings: the router's route union is built from routes.tsx, which imports this page.
-const DEPLOYMENTS: string = '/deployments';
+const SOLUTIONS: string = '/solutions';
 const SELF: string = '/settings/environments';
 const TABS = ['overview', 'locks', 'variables', 'links', 'git'] as const;
 
@@ -125,8 +125,8 @@ export function EnvironmentsPage() {
         actions={
           <>
             {environments.data?.enabled ? (
-              <Button variant="outline" onClick={() => void navigate({ to: DEPLOYMENTS })}>
-                {t('deployments.title')}
+              <Button variant="outline" onClick={() => void navigate({ to: SOLUTIONS })}>
+                {t('solutions.title')}
               </Button>
             ) : null}
             <Button onClick={() => setCreating(true)} disabled={!environments.data}>

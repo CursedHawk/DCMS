@@ -1,5 +1,6 @@
 import {
   Boxes,
+  GitBranch,
   FileText,
   Image,
   LayoutDashboard,
@@ -49,6 +50,8 @@ export const NAV: NavItem[] = [
   { to: '/media', labelKey: 'nav.media', icon: Image, perm: Perm.MediaRead, group: 'manage' },
 
   { to: '/plugins', labelKey: 'nav.installed', icon: Plug, perm: Perm.PluginsManage, group: 'extend' },
+  // ADR 0045 part 2: versions, commits and deployments of every solution, Main included.
+  { to: '/solutions', labelKey: 'nav.solutions', icon: GitBranch, perm: Perm.EnvironmentsPromote, group: 'extend' },
   { to: '/marketplace', labelKey: 'nav.marketplace', icon: Store, perm: Perm.PluginsManage, group: 'extend' },
 
   /*

@@ -84,7 +84,7 @@ export interface ApiClient {
   get<T>(path: string, opts?: RequestOptions): Promise<T>;
   post<T>(path: string, body?: unknown, opts?: RequestOptions): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
-  patch<T>(path: string, body?: unknown): Promise<T>;
+  patch<T>(path: string, body?: unknown, opts?: RequestOptions): Promise<T>;
   del<T>(path: string): Promise<T>;
   upload<T>(path: string, form: FormData): Promise<T>;
   uploadWithProgress<T>(
@@ -232,10 +232,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
-    patch: <T,>(path: string, body?: unknown) =>
+    patch: <T,>(path: string, body?: unknown, opts?: RequestOptions) =>
       request<T>(path, {
         method: 'PATCH',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...overrides(opts) },
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     del: <T,>(path: string) => request<T>(path, { method: 'DELETE' }),

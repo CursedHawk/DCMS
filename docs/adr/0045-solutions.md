@@ -224,3 +224,42 @@ Create workspace takes catalogue solutions (`CreateRequest.Solutions`), which ri
 `EnvironmentGitConvertPayload.Solutions`.
 
 The implementation plan, phases S0–S6, is tracked on the kanban epic.
+
+## Part 2: the Solutions hub (as built)
+
+Phases S0–S6 were built, but nobody could find them: they lived on a tab of a Deployments page
+with no menu entry. Part 2 (kanban epic "Solutions hub + version management") makes versions a
+place of their own and moves every git write into a job.
+
+**V0, foundations.**
+- Commit, withdraw, solution create/install/move/delete, versions, imports and uninstalls are jobs
+  in jobs-worker under the environment lock. Routes check what they can first (nothing to commit,
+  a taken name, uninstall blockers) and answer `202 {jobId}`; the console follows the job.
+- Repositories are mirrored per process (`Forgejo:MirrorDir`) and fetched instead of cloned.
+- Bucket `dcms-solutions`: version packages, a day's import uploads, the platform catalogue.
+- `tenancy.solution_versions`: a version's package is stored before its tag is pushed.
+
+**V1–V2, the hub.** `/solutions` (sidebar, command palette) lists every solution, Main included,
+with its version or head in each environment. `/solutions/{id|main}` has tabs: overview, changes,
+history (a commit opens what it changed), versions (create with a suggested number and notes,
+download, compare, deploy one into the environment on the page), branches and deploy requests,
+deploy (from pipeline environments, a branch, or a version), pipeline (every stage editable),
+items (search, filter, bulk move), settings (rename, publisher, preferred, install or uninstall
+per environment, delete). `/deployments` redirects to Main's page. A version is a deployment
+source like a branch: its tag, every commit re-checked.
+
+### Deviations in part 2
+
+- **Import is one job with stages, not a Group with child jobs.** Its apply step calls the apply
+  job's code inline, so it is one ledger row with stage progress.
+- **No compose volume for the mirror directory.** A restarted container clones once again.
+- **Versions list `solution_versions` rows only.** Tags pushed by S4 before the table existed are not
+  listed; they still deploy by number.
+- **No `GET /solutions/overview`.** The list reads `GET /solutions`, which already carries each
+  install's head and version; it does not show pending counts per environment.
+- **History is the deployment log with a commit view**, not a separate branch log, and diffs are the
+  console's field-by-field view rather than Monaco's.
+- **No separate "Claim" action.** Moving an item out of Main is the items tab of Main.
+- **The environment picker switches the whole console** to that environment (the top bar's switch);
+  the page shows that environment's view.
+- **Solution variables (`.dcms/variables.json`) wait for the import wizard (V4).**

@@ -147,6 +147,9 @@ export const ROUTE_GUARDS: Readonly<Record<string, RouteGuard>> = {
   '/media': { perm: Perm.MediaRead },
   '/sites': { perm: Perm.SiteEdit },
   '/sites/$siteId': { perm: Perm.SiteEdit },
+  // Reading what a solution has and deploying it; committing and settings are checked on the page and by the server.
+  '/solutions': { perm: Perm.EnvironmentsPromote },
+  '/solutions/$solutionId': { perm: Perm.EnvironmentsPromote },
   /*
    * The same permission the model proxy already requires. A member who cannot reach
    * `/api/admin/ai/messages` cannot hold a conversation, so a page listing their history would

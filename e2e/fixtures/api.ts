@@ -228,6 +228,10 @@ export function adminApi(
       { scope: 'form-submissions', personalData: true },
     ])
     .on('GET', '/api/admin/environments/migrations', [])
+    .on('GET', '/api/admin/environments/branches', [])
+    .on('GET', '/api/admin/environments/pending', [])
+    .on('GET', '/api/admin/environments/code-status', [])
+    .on('GET', '/api/admin/environments/deploy-requests', [])
     .on('GET', '/api/admin/publishers', [])
     .on('GET', '/api/admin/solutions/catalog', [])
     .on('GET', '/api/admin/solutions', {
@@ -236,6 +240,10 @@ export function adminApi(
     })
     .on('GET', '/api/admin/solutions/:id/items', [])
     .on('GET', '/api/admin/solutions/:id/versions', [])
+    .on('GET', '/api/admin/solutions/:id/compare', [])
+    .on('GET', '/api/admin/solutions/:id/commits/:sha', [])
+    .on('PATCH', '/api/admin/solutions/:id', { id: 'main' })
+    .on('DELETE', '/api/admin/solutions/:id', { jobId: 'j-delete' })
     .on('POST', '/api/admin/solutions/uploads', { uploadId: 'u1', size: 2, expiresAt: '2026-12-11T00:00:00Z' })
     .on('GET', '/api/admin/environments/:id/policies', [])
     .on('PUT', '/api/admin/environments/:id/policies', {})

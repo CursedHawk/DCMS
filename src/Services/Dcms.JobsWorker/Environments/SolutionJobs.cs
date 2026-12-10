@@ -261,6 +261,46 @@ public sealed class SolutionUninstallJob(
     }
 }
 
+/// <summary>
+/// Deletes a solution installed nowhere (checked again here): its versions' rows and files go, its
+/// repository is archived rather than deleted, so its history can still be read and restored.
+/// </summary>
+public sealed class SolutionDeleteJob(
+    TenancyDbContext db, EnvironmentStore environments, Sites.Git.ForgejoClient forgejo, SolutionFiles files, Dcms.Shared.Storage.IObjectStorage storage,
+    IAuditRecorder audit) : IJobHandler<SolutionDeletePayload>
+{
+    public const string Kind = SolutionJobKinds.Delete;
+
+    public async Task<object?> RunAsync(SolutionDeletePayload payload, IJobContext context)
+    {
+        var ct = context.Cancellation;
+        var target = await environments.JobTargetAsync(context);
+        var solution = await db.SolutionAsync(target.TenantId, payload.Solution, ct);
+        foreach (var environment in await environments.ListAsync(target.TenantId, ct))
+        {
+            using var rls = environment.Scope();
+            if (await db.SolutionEnvironments.IgnoreTenantFilter().AnyAsync(s => s.EnvironmentId == environment.Id && s.SolutionId == solution.Id, ct))
+            {
+                throw new JobFailedException("environments.errors.solutionStillInstalled", environment.Name);
+            }
+        }
+        if (solution.RepoFullName?.Split('/') is [var org, var name] && await forgejo.GetRepoAsync(org, name, ct) is not null)
+        {
+            await forgejo.ArchiveRepoAsync(org, name, ct);
+        }
+        await storage.DeletePrefixAsync(files.Bucket, $"{SolutionFiles.TenantPrefix(target.TenantId)}versions/{solution.Id}/", ct);
+        using (RlsScope.Tenant(target.TenantId))
+        {
+            db.SolutionVersions.RemoveRange(await db.SolutionVersions.IgnoreTenantFilter().Where(v => v.TenantId == target.TenantId && v.SolutionId == solution.Id).ToListAsync(ct));
+            db.Solutions.Remove(await db.Solutions.IgnoreTenantFilter().FirstAsync(s => s.TenantId == target.TenantId && s.Id == solution.Id, ct));
+            await db.SaveChangesAsync(ct);
+        }
+        environments.Evict(target.TenantId);
+        await audit.AuditAsync(AuditActions.SolutionDeleted, target, "solution", solution.Id, solution.UniqueName, ct, ("repository", solution.RepoFullName));
+        return new { solutionId = solution.Id };
+    }
+}
+
 /// <summary>Hourly: import uploads nobody imported go after a day; the catalogue S6 kept in the sites bucket moves over once.</summary>
 public sealed class SolutionSweepJob(SolutionFiles files, SolutionCatalog catalog, ILogger<SolutionSweepJob> logger) : IJobHandler<RecurringTick>
 {

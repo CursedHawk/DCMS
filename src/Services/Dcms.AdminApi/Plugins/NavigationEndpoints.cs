@@ -49,6 +49,7 @@ public static class NavigationEndpoints
         // have" and "what could I add" — and the first one was missing from this list, so it was
         // drawn on first paint from the SPA's fallback and then vanished when this answered.
         new("/plugins", "nav.installed", "Plug", PlatformPermissions.PluginsManage, "extend"),
+        new("/solutions", "nav.solutions", "GitBranch", PlatformPermissions.EnvironmentsPromote, "extend"),
         new("/marketplace", "nav.marketplace", "Store", PlatformPermissions.PluginsManage, "extend"),
 
         /*

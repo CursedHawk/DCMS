@@ -298,6 +298,59 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     /// Makes version <paramref name="version"/> of a solution from development, as the console does
     /// (a job, asked from production), and downloads its package.
     /// </summary>
+    [DockerFact]
+    public async Task Versions_compare_deploy_by_tag_and_a_solution_is_renamed_and_deleted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        await RoleAsync(client, ws, ws.Dev, "Payroll", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        var first = await Engine(m => m.CutAsync(hrDev, "Payroll role", null, ws.Owner, null, ct));
+        await VersionAsync(client, ws, hr.Id, "1.0", ct);
+        await RoleAsync(client, ws, ws.Dev, "Payroll leads", ["content:read"], ct);
+        hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Payroll leads", null, ws.Owner, null, ct));
+        await VersionAsync(client, ws, hr.Id, "1.1", ct);
+
+        // What 1.1 added to 1.0, and what one commit changed: read from the repository.
+        var compare = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{hr.Id}/compare?from=1.0&to=1.1", ws.Owner, ws.Dev), ct), ct);
+        compare.EnumerateArray().Select(c => c.GetProperty("id").GetString()).Should().Equal(["roles/Payroll leads"]);
+        var commit = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{hr.Id}/commits/{first!.CommitSha}", ws.Owner, ws.Dev), ct), ct);
+        commit.EnumerateArray().Select(c => c.GetProperty("id").GetString()).Should().Contain("roles/Payroll");
+        (await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{hr.Id}/compare?from=1.0&to=..%2Fx", ws.Owner, ws.Dev), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Production takes version 1.0, by its tag, without taking 1.1.
+        await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
+        var pending = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?version=1.0&solution={hr.Id}", ws.Owner, ws.Prod), ct), ct);
+        var upTo = pending.EnumerateArray().Last().GetProperty("migration").GetProperty("migrationId").GetGuid();
+        var applied = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/pending/apply", ws.Owner, ws.Prod,
+            new { version = "1.0", upTo, resolutions = new Dictionary<string, string>(), solution = hr.Id }), ct);
+        await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, applied, ct);
+        (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain("Payroll").And.NotContain("Payroll leads");
+
+        // Renamed for people; its unique name stays.
+        var renamed = await JsonAsync(await client.SendAsync(Req(new HttpMethod("PATCH"), $"/api/admin/solutions/{hr.Id}", ws.Owner, ws.Prod,
+            new { displayName = "People", description = "HR and payroll" }), ct), ct);
+        renamed.GetProperty("displayName").GetString().Should().Be("People");
+
+        // Deleted only once installed nowhere; its repository is archived, its versions go.
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/solutions/{hr.Id}", ws.Owner, ws.Prod), ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        foreach (var env in new[] { ws.ProdId, ws.DevId })
+        {
+            var gone = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/uninstall", ws.Owner, ws.Prod,
+                new { environment = env, confirmRemovals = true }), ct);
+            gone.IsSuccessStatusCode.Should().BeTrue(await gone.Content.ReadAsStringAsync(ct));
+        }
+        var deleted = await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/solutions/{hr.Id}", ws.Owner, ws.Prod), ct);
+        deleted.IsSuccessStatusCode.Should().BeTrue(await deleted.Content.ReadAsStringAsync(ct));
+        var list = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions", ws.Owner, ws.Prod), ct), ct);
+        list.GetProperty("solutions").EnumerateArray().Should().NotContain(s => s.GetProperty("id").GetGuid() == hr.Id);
+    }
+
     private static async Task<byte[]> VersionAsync(HttpClient client, Workspace ws, Guid solution, string version, CancellationToken ct)
     {
         var made = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{solution}/versions", ws.Owner, ws.Prod,

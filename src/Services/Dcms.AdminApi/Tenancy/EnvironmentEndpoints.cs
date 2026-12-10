@@ -213,7 +213,7 @@ public static class EnvironmentEndpoints
                     EnvironmentJobKinds.Copy, tenantId, new EnvironmentCopyPayload(source.Id, scopes),
                     "jobs.kinds.environmentCopy.title", new { environment = name },
                     RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 1,
-                    LinkPath: "/deployments") { EnvironmentId = created.Id }, ct);
+                    LinkPath: "/settings/environments") { EnvironmentId = created.Id }, ct);
             }
 
             return Results.Created($"/api/admin/environments/{created.Id}", View(created, true));

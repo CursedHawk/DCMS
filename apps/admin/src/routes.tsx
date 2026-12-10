@@ -45,7 +45,8 @@ const NotificationsPage = page(
   'NotificationsPage',
 );
 const JobsPage = page(() => import('./features/jobs/JobsPage'), 'JobsPage');
-const DeploymentsPage = page(() => import('./features/environments/DeploymentsPage'), 'DeploymentsPage');
+const SolutionsPage = page(() => import('./features/solutions/SolutionsPage'), 'SolutionsPage');
+const SolutionPage = page(() => import('./features/solutions/SolutionPage'), 'SolutionPage');
 const OpenApiPage = page(() => import('./features/openapi/OpenApiPage'), 'OpenApiPage');
 const ConnectionsPage = page(() => import('./features/connections/ConnectionsPage'), 'ConnectionsPage');
 const PluginsPage = page(() => import('./features/plugins/PluginsPage'), 'PluginsPage');
@@ -208,7 +209,18 @@ const assistantChatRoute = createRoute({
 });
 const notificationsRoute = child('/notifications', NotificationsPage);
 const jobsRoute = child('/jobs', JobsPage);
-const deploymentsRoute = child('/deployments', DeploymentsPage);
+const solutionsRoute = child('/solutions', SolutionsPage);
+const solutionRoute = child('/solutions/$solutionId', SolutionPage);
+/** The page solutions replaced (ADR 0045 part 2): its address, and `?solution=`, still lead there. */
+const deploymentsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/deployments',
+  beforeLoad: ({ search }) => {
+    const { solution, tab } = search as { solution?: string; tab?: string };
+    const to = { incoming: 'deploy', changes: 'changes', history: 'history' }[tab ?? ''] ?? (solution ? 'overview' : 'deploy');
+    throw redirect({ to: `/solutions/${solution ?? 'main'}` as string, search: { tab: to } as never, replace: true });
+  },
+});
 const inviteRoute = child('/invite/accept', InviteAcceptPage);
 
 /*
@@ -342,6 +354,8 @@ export const routeTree = rootRoute.addChildren([
     notificationsRoute,
     jobsRoute,
     deploymentsRoute,
+    solutionsRoute,
+    solutionRoute,
     inviteRoute,
     settingsRoute.addChildren([
       settingsIndexRoute,

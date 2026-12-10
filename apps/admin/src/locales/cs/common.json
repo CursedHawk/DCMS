@@ -42,7 +42,8 @@
     "notifications": "Oznámení",
     "installed": "Nainstalované",
     "knowledge": "Znalosti AI",
-    "aiUsage": "Využití AI"
+    "aiUsage": "Využití AI",
+    "solutions": "Řešení"
   },
   "palette": {
     "pages": "Stránky",
@@ -1777,6 +1778,9 @@
       },
       "solutionSweep": {
         "title": "Úklid starých nahraných řešení"
+      },
+      "solutionsDelete": {
+        "title": "Smazání řešení"
       }
     },
     "stages": {
@@ -2831,7 +2835,8 @@
       "solutionNeeded": "Potřebuje ho jiné řešení: {{detail}}.",
       "prefixRequired": "Nové položky řešení začínají předponou jeho vydavatele: přejmenujte ji na {{detail}}.",
       "nothingToCommit": "Od posledního commitu se nic nezměnilo.",
-      "packageGone": "Balíček už není k dispozici: nahrajte ho znovu."
+      "packageGone": "Balíček už není k dispozici: nahrajte ho znovu.",
+      "solutionStillInstalled": "Řešení je stále nainstalované v {{detail}}: nejdřív ho tam odinstalujte."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3267,7 +3272,9 @@
       "name": "Název vydavatele",
       "prefix": "Předpona",
       "create": "Přidat vydavatele"
-    }
+    },
+    "deployed": "Nasazeno.",
+    "rolledBackDone": "Vráceno zpět."
   },
   "knowledge": {
     "title": "Znalosti AI",
@@ -3365,5 +3372,154 @@
     "moreItems_one": "a {{count}} další",
     "moreItems_few": "a {{count}} další",
     "moreItems_other": "a {{count}} dalších"
+  },
+  "solutions": {
+    "title": "Řešení",
+    "description": "Všechny sady konfigurace, které tento pracovní prostor má, každá s vlastním repozitářem, historií, verzemi a pipeline. Main obsahuje vše, co nevlastní žádné jiné řešení.",
+    "new": "Nové řešení",
+    "newHint": "Řešení dostane vlastní repozitář. Začíná prázdné; přesuňte do něj položky nebo do něj nechte přidávat nové.",
+    "create": "Vytvořit",
+    "import": "Importovat balíček",
+    "importHint": "Prohlédněte si, co by balíček v prostředí udělal, doplňte potřebné hodnoty a nasaďte ho.",
+    "firstHint": "Seskupte související konfiguraci do řešení, abyste ji mohli samostatně verzovat, balit a nasazovat.",
+    "back": "Všechna řešení",
+    "notFound": "Takové řešení neexistuje",
+    "mainHint": "konfigurace pracovního prostoru",
+    "mainDescription": "Vše v tomto pracovním prostoru, co nevlastní žádné jiné řešení.",
+    "descriptionLabel": "Popis (nepovinný)",
+    "nameRule": "Malá písmena, číslice a pomlčky, na začátku písmeno; ne „main“.",
+    "preferred": "Nové položky sem",
+    "managed": "Spravované",
+    "whereInstalled": "Kde je nainstalované",
+    "notInstalled": "Zatím není nainstalované v žádném prostředí.",
+    "notInstalledIn": "Není nainstalované v {{name}}",
+    "notInstalledShort": "nenainstalováno",
+    "notInstalledHint": "Nainstalujte ho, abyste sem mohli commitovat, nasazovat a přesouvat položky.",
+    "viewIn": "Zobrazit tak, jak ho má toto prostředí",
+    "tabs": {
+      "overview": "Přehled",
+      "changes": "Změny",
+      "history": "Historie",
+      "versions": "Verze",
+      "branches": "Větve a žádosti",
+      "deploy": "Nasazení",
+      "pipeline": "Pipeline",
+      "items": "Položky",
+      "settings": "Nastavení"
+    },
+    "overview": {
+      "pipeline": "Pipeline",
+      "production": "produkce",
+      "noCommit": "zatím bez commitu",
+      "approvals_one": "{{count}} schválení k nasazení",
+      "approvals_few": "{{count}} schválení k nasazení",
+      "approvals_other": "{{count}} schválení k nasazení",
+      "attention": "Vyžaduje pozornost",
+      "allClear": "Nic nečeká: vše je zde commitnuté a nasazené.",
+      "uncommitted_one": "{{count}} necommitnutá změna",
+      "uncommitted_few": "{{count}} necommitnuté změny",
+      "uncommitted_other": "{{count}} necommitnutých změn",
+      "waiting_one": "{{count}} nasazení čeká",
+      "waiting_few": "{{count}} nasazení čekají",
+      "waiting_other": "{{count}} nasazení čeká",
+      "requests_one": "{{count}} otevřená žádost o nasazení",
+      "requests_few": "{{count}} otevřené žádosti o nasazení",
+      "requests_other": "{{count}} otevřených žádostí o nasazení",
+      "latestVersion": "Poslední verze",
+      "branches": "Větve",
+      "deployments": "Nasazení sem",
+      "recent": "Nedávná historie",
+      "allHistory": "Celá historie"
+    },
+    "history": {
+      "openCommit": "Ukázat, co změnil commit {{sha}}",
+      "empty": "Tento commit nezměnil žádnou konfiguraci."
+    },
+    "versions": {
+      "title": "Verze",
+      "hint": "Verze je tag v repozitáři řešení a balíček z něj vytvořený a uložený. Nasaďte ji, stáhněte nebo importujte do jiného pracovního prostoru.",
+      "create": "Vytvořit verzi",
+      "createTitle": "Nová verze {{name}}",
+      "createHint": "Označí, co má jedno prostředí, a sestaví z toho balíček. Běží na pozadí.",
+      "none": "Zatím žádné verze",
+      "noneHint": "Vytvořte verzi, abyste označili stav prostředí a uchovali jeho balíček.",
+      "latest": "Nejnovější",
+      "sources": {
+        "made": "Vytvořeno zde",
+        "imported": "Importováno",
+        "catalogue": "Z katalogu"
+      },
+      "madeIn": "z prostředí {{name}}",
+      "download": "Stáhnout",
+      "deployHere": "Nasadit do {{name}}",
+      "compare": "Změny od {{from}}",
+      "compareTitle": "Z {{from}} na {{to}}",
+      "same": "Mezi těmito verzemi se nic nezměnilo.",
+      "number": "Číslo verze",
+      "bump": {
+        "major": "Hlavní",
+        "minor": "Vedlejší",
+        "patch": "Oprava"
+      },
+      "mustBeHigher": "Musí být vyšší než {{latest}}.",
+      "badNumber": "Dvě až čtyři čísla, např. 1.0 nebo 1.2.3.",
+      "from": "Z prostředí",
+      "notes": "Poznámky k vydání"
+    },
+    "deploy": {
+      "otherTitle": "Z větve nebo verze",
+      "otherHint": "Prohlédněte si, co by větev repozitáře nebo verze změnila v {{name}}, a pak ji nasaďte.",
+      "pick": "Vyberte větev nebo verzi",
+      "branch": "Větev {{name}}",
+      "version": "Verze {{version}}"
+    },
+    "pipeline": {
+      "title": "Pipeline",
+      "hint": "Pro každé prostředí, kde je nainstalované: odkud přicházejí nasazení, co se nasazuje samo a kolik schválení žádost o nasazení potřebuje.",
+      "mainHint": "Pipeline Mainu je nastavení samotných prostředí: odkud každé bere nasazení, co se nasazuje samo a kolik schválení žádost potřebuje.",
+      "from": "Bere nasazení z",
+      "noSource": "nic se sem nenasazuje",
+      "onlyStage": "Není nainstalované v žádném jiném prostředí.",
+      "saved": "Pipeline prostředí {{name}} uložena."
+    },
+    "items": {
+      "title": "Položky",
+      "hint": "Co toto řešení v tomto prostředí vlastní. Každá položka má právě jednoho vlastníka; přesun je commit v obou řešeních.",
+      "name": "Název",
+      "kind": "Druh",
+      "key": "Klíč",
+      "search": "Hledat položky",
+      "allKinds": "Všechny druhy",
+      "selection": "Vybrané položky",
+      "selected_one": "{{count}} vybrána",
+      "selected_few": "{{count}} vybrány",
+      "selected_other": "{{count}} vybráno",
+      "moveTo": "Přesunout do…",
+      "move": "Přesunout",
+      "moved": "Položky přesunuty.",
+      "none": "Toto řešení zde zatím nic nevlastní.",
+      "noMatch": "Žádné položky neodpovídají."
+    },
+    "settings": {
+      "about": "O řešení",
+      "saved": "Uloženo.",
+      "uniqueNameFixed": "Název, který používá jeho repozitář a balíčky; nelze ho změnit.",
+      "publisherHint": "Prefix vydavatele začíná názvy všeho, co toto řešení přidá.",
+      "preferredTitle": "Nové položky",
+      "preferredHint": "Které řešení vlastní to, co lidé v {{name}} od teď vytvoří.",
+      "isPreferred": "Nové položky v {{name}} patří tomuto řešení.",
+      "installsTitle": "Prostředí",
+      "installsHint": "Kde je toto řešení nainstalované. Instalace ho tam založí prázdné; odinstalace po kontrole odstraní jeho položky.",
+      "notInstalled": "nenainstalováno",
+      "install": "Nainstalovat",
+      "installed": "Nainstalováno v {{name}}.",
+      "uninstalled": "Odinstalováno z {{name}}.",
+      "deleteTitle": "Smazat řešení",
+      "deleteHint": "Jeho verze a balíčky se smažou; repozitář se archivuje, nesmaže.",
+      "deleteInstalled": "Nejdřív ho odinstalujte ze všech prostředí.",
+      "delete": "Smazat řešení",
+      "deleteConfirm": "Smazat {{name}}?",
+      "deleted": "Řešení smazáno."
+    }
   }
 }

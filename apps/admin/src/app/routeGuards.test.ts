@@ -46,6 +46,10 @@ describe('nav and route guards agree', () => {
     // for somebody who may not open it.
     expect(ROUTE_GUARDS['/sites/$siteId']).toEqual(ROUTE_GUARDS['/sites']);
   });
+
+  it('covers each solution page as the list is', () => {
+    expect(ROUTE_GUARDS['/solutions/$solutionId']).toEqual(ROUTE_GUARDS['/solutions']);
+  });
 });
 
 /**

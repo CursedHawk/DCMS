@@ -2,14 +2,14 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Command } from 'cmdk';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, Layers, Loader, PanelsTopLeft, Plug, Settings, UserCog, type LucideIcon } from 'lucide-react';
+import { Bell, GitBranch, Layers, Loader, PanelsTopLeft, Plug, Settings, UserCog, type LucideIcon } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, usePermissions } from '@dcms/ui';
 import { api } from '../lib/api';
 import { Perm, can, type MyPermissions } from '../lib/permissions';
 import { usePluginInstances } from '../features/plugins/api';
 import { getCurrentEnvironment, getCurrentTenantSlug, switchEnvironment } from '../tenants';
-import { useEnvironments } from '../features/environments/api';
+import { useEnvironments, useSolutions } from '../features/environments/api';
 import { NAV, navGroup } from './nav';
 import { iconByName, navLabel, useNavigation, type NavResponseItem } from './navApi';
 import { SETTINGS_SECTIONS } from './routeGuards';
@@ -18,13 +18,14 @@ export interface PaletteItem {
   to: string;
   label: string;
   icon: LucideIcon;
-  group: 'pages' | 'apps' | 'sites' | 'plugins' | 'settings';
+  group: 'pages' | 'apps' | 'sites' | 'solutions' | 'plugins' | 'settings';
 }
 
 /** Things with names, as well as pages: a site, a plugin instance. From the lists' own caches. */
 export interface PaletteRecords {
   sites?: readonly { id: string; name: string }[];
   instances?: readonly { slug: string; name: string }[];
+  solutions?: readonly { id: string; displayName: string; isMain: boolean }[];
 }
 
 /**
@@ -76,6 +77,9 @@ export function paletteItems(
      */
     ...(records.sites ?? []).map(
       (s): PaletteItem => ({ to: `/sites/${s.id}`, label: s.name, icon: PanelsTopLeft, group: 'sites' }),
+    ),
+    ...(records.solutions ?? []).map(
+      (s): PaletteItem => ({ to: `/solutions/${s.isMain ? 'main' : s.id}`, label: s.displayName, icon: GitBranch, group: 'solutions' }),
     ),
     ...(records.instances ?? []).map(
       (i): PaletteItem => ({ to: `/apps/${i.slug}`, label: i.name, icon: Plug, group: 'plugins' }),
@@ -148,6 +152,7 @@ export function CommandPalette({
   const instances = usePluginInstances(open && can(me, Perm.PluginsManage));
   // The workspace's other environments the member can open: switching is a full load (ADR 0028).
   const environments = useEnvironments();
+  const solutions = useSolutions(open && !!environments.data?.enabled && can(me, Perm.EnvironmentsPromote));
   const currentEnvironment = getCurrentEnvironment() ?? 'production';
   const switchable = open && environments.data?.enabled
     ? environments.data.environments.filter((e) => e.name !== currentEnvironment && e.ready !== false && (e.isMember || me?.isSuperAdmin))
@@ -156,6 +161,7 @@ export function CommandPalette({
   const items = paletteItems(me, nav.data?.items, t, i18n.language, {
     sites: sites.data,
     instances: instances.data,
+    solutions: solutions.data?.solutions,
   });
   const byPath = new Map(items.map((i) => [i.to, i]));
 
@@ -203,6 +209,7 @@ export function CommandPalette({
     { id: 'pages', label: t('palette.pages') },
     { id: 'apps', label: t('nav.groups.apps') },
     { id: 'sites', label: t('nav.sites') },
+    { id: 'solutions', label: t('nav.solutions') },
     { id: 'plugins', label: t('nav.plugins') },
     { id: 'settings', label: t('nav.settings') },
   ];

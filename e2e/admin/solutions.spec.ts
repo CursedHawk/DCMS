@@ -2,9 +2,9 @@ import { test, expect } from '../fixtures/test';
 import { TENANT } from '../fixtures/data';
 
 /**
- * Deployments (ADR 0026, 0028): this environment's unpublished changes cut into a migration; a pending
- * deployment reviewed change by change, a conflict decided before Deploy is possible; and the
- * latest migration rolled back from the history.
+ * Solutions (ADR 0026, 0028, 0045): the list, and one solution's page -- its changes committed, a
+ * pending deployment reviewed change by change with conflicts decided before Deploy is possible,
+ * its history rolled back or withdrawn, its versions, and a package reviewed before it is imported.
  */
 
 const DEV = 'aaaaaaaa-0000-0000-0000-0000000000d1';
@@ -42,7 +42,7 @@ test('deploying asks first when code is not committed or built, naming each', as
     { kind: 'sites', key: 'blog', name: 'Blog', id: 's2', live: 'c', built: 'c', unbuilt: false, drafts: [] },
   ]);
   api.on('POST', '/api/admin/environments/pending/apply', { jobId: 'j5' });
-  await page.goto('/deployments');
+  await page.goto('/solutions/main?tab=deploy');
 
   await page.getByRole('button', { name: 'Deploy', exact: true }).click();
   const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
@@ -59,9 +59,9 @@ test('deploying asks first when code is not committed or built, naming each', as
 test('unpublished changes become a named migration', async ({ page, api }) => {
   api.on('GET', '/api/admin/environments/changes', [change('roles/Editors', null, null, { System: false, Permissions: ['content:read'] })]);
   api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
-  await page.goto('/deployments?tab=changes');
+  await page.goto('/solutions/main?tab=changes');
 
-  await expect(page.getByRole('heading', { name: 'Deployments', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Main', level: 1 })).toBeVisible();
   await expect(page.getByText('Editors')).toBeVisible();
   await page.getByLabel('Migration name').fill('Add editors');
   await page.getByRole('button', { name: 'Create migration of 1 change' }).click();
@@ -75,7 +75,7 @@ test('a change left unticked stays out of the migration', async ({ page, api }) 
     change('roles/Reviewers', null, null, { System: false, Permissions: ['content:read'] }),
   ]);
   api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
-  await page.goto('/deployments?tab=changes');
+  await page.goto('/solutions/main?tab=changes');
 
   await page.getByRole('checkbox', { name: 'Include Reviewers in the migration' }).click();
   await page.getByLabel('Migration name').fill('Editors');
@@ -90,7 +90,7 @@ test('published content goes into a migration only when ticked', async ({ page, 
     change('content/news/post/hello', null, null, { title: 'Hello' }),
   ]);
   api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
-  await page.goto('/deployments?tab=changes');
+  await page.goto('/solutions/main?tab=changes');
 
   await expect(page.getByRole('checkbox', { name: 'Include news/post/hello in the migration' })).not.toBeChecked();
   await page.getByLabel('Migration name').fill('Editors');
@@ -105,7 +105,7 @@ test('a conflict must be decided before the deployment can run', async ({ page, 
     changes: [change('roles/Editors', 'conflict', { Permissions: ['content:read'] }, { Permissions: ['content:publish'] }, { Permissions: ['media:read'] })],
   }]);
   api.on('POST', '/api/admin/environments/pending/apply', { jobId: 'j1' });
-  await page.goto('/deployments');
+  await page.goto('/solutions/main?tab=deploy');
 
   await expect(page.getByRole('heading', { name: 'Waiting to deploy from development' })).toBeVisible();
   const deploy = page.getByRole('button', { name: 'Deploy', exact: true });
@@ -130,7 +130,7 @@ test('a conflict can be decided path by path, keeping what merged cleanly', asyn
     }],
   }]);
   api.on('POST', '/api/admin/environments/pending/apply', { jobId: 'j3' });
-  await page.goto('/deployments');
+  await page.goto('/solutions/main?tab=deploy');
 
   const deploy = page.getByRole('button', { name: 'Deploy', exact: true });
   await expect(deploy).toBeDisabled();
@@ -147,7 +147,7 @@ test('a merging change can be left out here', async ({ page, api }) => {
     changes: [{ ...change('sites/shop', 'merge', { Release: 'a' }, { Release: 'b' }, { Release: 'c' }), merged: { Release: 'b' } }],
   }]);
   api.on('POST', '/api/admin/environments/pending/apply', { jobId: 'j4' });
-  await page.goto('/deployments');
+  await page.goto('/solutions/main?tab=deploy');
 
   // A site's code can still clash where git lays it on; nothing forces it in.
   await page.locator('summary', { hasText: 'Merges' }).click();
@@ -164,7 +164,7 @@ test('the latest migration rolls back after its plan is shown', async ({ page, a
     changes: [change('roles/Editors', 'apply', { Permissions: [] }, null, { Permissions: [] })],
   });
   api.on('POST', '/api/admin/environments/migrations/:id/rollback', { jobId: 'j2' });
-  await page.goto('/deployments?tab=history');
+  await page.goto('/solutions/main?tab=history');
 
   await page.getByRole('button', { name: 'Roll back' }).click();
   const dialog = page.getByRole('dialog');
@@ -176,7 +176,7 @@ test('the latest migration rolls back after its plan is shown', async ({ page, a
 test('a migration cut here is withdrawn, never rolled back over this environment’s own work', async ({ page, api }) => {
   api.on('GET', '/api/admin/environments/migrations', [{ ...migration('m1', 'Add editors', [change('roles/Editors', null, null, { Permissions: [] })]), cutHere: true }]);
   api.on('POST', '/api/admin/environments/migrations/:id/withdraw', { jobId: 'j-withdraw' });
-  await page.goto('/deployments?tab=history');
+  await page.goto('/solutions/main?tab=history');
 
   await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Withdraw' }).click();
@@ -186,7 +186,7 @@ test('a migration cut here is withdrawn, never rolled back over this environment
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/migrations/m1/withdraw').length).toBe(1);
 });
 
-test('a solution has its own changes and commits, picked above the tabs', async ({ page, api }) => {
+test('a solution opens from the list, with its own changes and commit', async ({ page, api }) => {
   const HR = 'bbbbbbbb-0000-0000-0000-0000000000a1';
   const install = (environmentId: string) => ({
     environmentId, branch: 'production', headCommit: 'abc', promotesFrom: [DEV], requiredApprovals: 0,
@@ -201,12 +201,13 @@ test('a solution has its own changes and commits, picked above the tabs', async 
   });
   api.on('GET', '/api/admin/environments/changes', ({ query }) =>
     query.get('solution') === HR ? [change('roles/Payroll', null, null, { System: false, Permissions: [] })] : []);
-  api.on('POST', '/api/admin/environments/migrations', migration('m9', 'Payroll', []));
-  await page.goto('/deployments?tab=solutions');
+  api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
+  await page.goto('/solutions');
 
+  await page.getByRole('link', { name: 'HR' }).click();
+  await expect(page).toHaveURL(new RegExp(`/solutions/${HR}`));
   await expect(page.getByText('acme/hr')).toBeVisible();
-  await page.getByRole('button', { name: 'Open', exact: true }).nth(1).click();
-  await expect(page.getByRole('combobox', { name: 'Solution' })).toHaveText('HR');
+  await page.getByRole('tab', { name: /Changes/ }).click();
   await expect(page.getByText('Payroll')).toBeVisible();
   await page.getByLabel('Commit message').fill('Payroll');
   await page.getByRole('button', { name: /Commit/ }).click();
@@ -229,11 +230,12 @@ test('a package is reviewed before it is imported: what it brings, drops and nee
     blockers: [], variables: [{ name: 'COMPANY', secret: false }], linkReferences: [],
   });
   api.on('POST', '/api/admin/solutions/import', { jobId: 'j1' });
-  await page.goto('/deployments?tab=solutions');
+  await page.goto('/solutions');
 
+  await page.getByRole('button', { name: 'Import package' }).click();
   await page.getByLabel('Import a solution package').setInputFiles({ name: 'hr-1.1.dcms.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
   await page.getByRole('button', { name: 'Review' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog').last();
   await expect(dialog.getByText('Upgrades version 1.0')).toBeVisible();
   await expect(dialog.getByText('roles: hr-lead')).toBeVisible();
   const go = dialog.getByRole('button', { name: 'Import', exact: true });
@@ -242,4 +244,52 @@ test('a package is reviewed before it is imported: what it brings, drops and nee
   await dialog.getByText('Remove them, with any data they hold').click();
   await go.click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { source: unknown }).source)).toEqual([{ uploadId: 'u1' }]);
+});
+
+test('the old Deployments address opens Main', async ({ page }) => {
+  await page.goto('/deployments?tab=history');
+  await expect(page).toHaveURL(/\/solutions\/main\?tab=history$/);
+  await expect(page.getByRole('heading', { name: 'Main', level: 1 })).toBeVisible();
+});
+
+test('a version is made from an environment, numbered after the latest, and deploys from its own tab', async ({ page, api }) => {
+  const HR = 'bbbbbbbb-0000-0000-0000-0000000000a1';
+  const install = (environmentId: string, version: string | null) => ({
+    environmentId, branch: environmentId === DEV ? 'development' : 'production', headCommit: 'abc', promotesFrom: [], requiredApprovals: 0,
+    branchSources: null, autoDeployFrom: null, version, managed: false,
+  });
+  api.on('GET', '/api/admin/solutions', {
+    preferred: null,
+    solutions: [
+      { id: TENANT.tenantId, uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
+      { id: HR, uniqueName: 'hr', displayName: 'HR', description: null, repository: 'acme/hr', isMain: false, installedHere: true,
+        installs: [install(DEV, '1.2.0'), install(TENANT.tenantId, '1.1.0')] },
+    ],
+  });
+  const version = (v: string, installedIn: string[]) => ({
+    version: v, commit: 'c'.repeat(40), notes: `Notes ${v}`, source: 'made', madeIn: DEV, package: true, size: 2048, sha256: null,
+    createdBy: 'dev@acme.test', createdAt: `2026-12-0${v.split('.')[1]}T10:00:00Z`, installedIn,
+  });
+  api.on('GET', '/api/admin/solutions/:id/versions', [version('1.1.0', [TENANT.tenantId]), version('1.2.0', [DEV])]);
+  api.on('POST', '/api/admin/solutions/:id/versions', { jobId: 'j-version' });
+  api.on('GET', '/api/admin/environments/pending', [{ migration: migration('m7', 'Payroll v2', []), changes: [change('roles/Payroll', 'apply', null, { Permissions: [] })] }]);
+  api.on('POST', '/api/admin/environments/pending/apply', { jobId: 'j-apply' });
+  await page.goto(`/solutions/${HR}?tab=versions`);
+
+  // Newest first; the one production lacks deploys from here.
+  await expect(page.getByRole('heading', { name: 'v1.2.0' })).toBeVisible();
+  await page.getByRole('button', { name: 'Deploy into production' }).click();
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/environments/pending').map((r) => r.query.get('version'))).toContain('1.2.0');
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/pending/apply').map((r) => r.body))
+    .toEqual([{ version: '1.2.0', upTo: 'm7', resolutions: {}, solution: HR }]);
+
+  await page.getByRole('button', { name: 'Create version' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Version number')).toHaveValue('1.3.0');
+  await dialog.getByRole('button', { name: /Major/ }).click();
+  await dialog.getByLabel('Release notes').fill('Payroll rework');
+  await dialog.getByRole('button', { name: 'Create version' }).click();
+  await expect.poll(() => api.requestsTo('POST', `/api/admin/solutions/${HR}/versions`).map((r) => r.body))
+    .toEqual([{ version: '2.0.0', notes: 'Payroll rework', environment: TENANT.tenantId }]);
 });

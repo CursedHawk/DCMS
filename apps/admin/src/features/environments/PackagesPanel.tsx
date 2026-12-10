@@ -1,7 +1,6 @@
-import { Download, PackageOpen, Trash2, Upload } from 'lucide-react';
+import { PackageOpen, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import {
   Badge,
   Button,
@@ -22,84 +21,18 @@ import {
   SelectTrigger,
   SelectValue,
   toastApiError,
-  useConfirm,
 } from '@dcms/ui';
 import { followJob } from '../jobs/wait';
 import {
-  downloadVersion,
   type Environment,
   type ImportPlan,
   type PackageSource,
   type Solution,
-  uninstallPlan,
   useCatalog,
   usePackageMutations,
   usePublisherMutations,
   usePublishers,
 } from './api';
-
-/** ADR 0045 S4: a solution's package, at a version, as this environment holds it; and taking it out of here. */
-export function PackageActions({ solution, here }: { solution: Solution; here: Environment }) {
-  const { t } = useTranslation();
-  const m = usePackageMutations();
-  const confirm = useConfirm();
-  const [version, setVersion] = useState('');
-  const fail = (err: unknown) => toastApiError(err, t);
-
-  const uninstall = async () => {
-    const plan = await uninstallPlan(solution.id, here.id).catch((err: unknown) => (fail(err), null));
-    if (!plan) return;
-    if (plan.blockers.length > 0) {
-      toast.error(t('deployments.packages.uninstallBlocked', { what: plan.blockers.map((b) => b.detail).join(', ') }));
-      return;
-    }
-    const ok = await confirm({
-      title: t('deployments.packages.uninstallTitle', { name: solution.displayName, environment: here.name }),
-      description: t('deployments.packages.uninstallBody', { count: plan.removed.length, items: plan.removed.map((r) => r.label ?? r.key).join(', ') }),
-      confirmLabel: t('deployments.packages.uninstall'),
-      destructive: true,
-    });
-    if (ok) {
-      m.uninstall.mutate(
-        { solution: solution.id, environment: here.id },
-        { onSuccess: ({ jobId }) => void followJob(t, jobId, { loading: t('jobs.kinds.solutionsUninstall.title'), success: t('jobs.status.Succeeded') }).catch(() => undefined), onError: fail },
-      );
-    }
-  };
-
-  return (
-    <form
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const wanted = version.trim();
-        m.makeVersion.mutate(
-          { solution: solution.id, version: wanted },
-          {
-            onSuccess: ({ jobId }) =>
-              void followJob(t, jobId, { loading: t('jobs.kinds.solutionsVersion.title'), success: t('jobs.status.Succeeded') })
-                .then((job) => downloadVersion(solution, (job.result as { version: string }).version))
-                .catch(() => undefined),
-            onError: fail,
-          },
-        );
-      }}
-    >
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`version-${solution.id}`}>{t('deployments.packages.version')}</Label>
-        <Input id={`version-${solution.id}`} className="w-32" placeholder="1.0" value={version} maxLength={40}
-          onChange={(e) => setVersion(e.target.value)} />
-      </div>
-      <Button type="submit" size="sm" variant="outline" disabled={!/^\d+(\.\d+){1,3}$/.test(version.trim()) || m.makeVersion.isPending}>
-        <Download className="h-4 w-4" /> {t('deployments.packages.export')}
-      </Button>
-      <span className="flex-1" />
-      <Button type="button" size="sm" variant="ghost" disabled={m.uninstall.isPending} onClick={() => void uninstall()}>
-        <Trash2 className="h-4 w-4" /> {t('deployments.packages.uninstall')}
-      </Button>
-    </form>
-  );
-}
 
 /**
  * Importing a package: pick the file and the environment, review what it would do there, give it

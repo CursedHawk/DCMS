@@ -673,7 +673,7 @@ public static class TenancyEndpoints
             or PlatformPermissions.ContentPublish => "/content",
         PlatformPermissions.ChatRead or PlatformPermissions.ChatManage => "/chat",
         PlatformPermissions.EnvironmentsManage or PlatformPermissions.EnvironmentsSecrets => "/settings/environments",
-        PlatformPermissions.EnvironmentsPromote or PlatformPermissions.EnvironmentsCommit => "/deployments",
+        PlatformPermissions.EnvironmentsPromote or PlatformPermissions.EnvironmentsCommit => "/solutions",
         _ => null,
     };
 

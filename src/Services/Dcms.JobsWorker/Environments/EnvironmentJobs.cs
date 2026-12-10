@@ -72,8 +72,8 @@ public sealed class EnvironmentApplyJob(
 
     public async Task<object?> RunAsync(EnvironmentApplyPayload payload, IJobContext context)
     {
-        var (target, source) = payload.Branch is { Length: > 0 } branch
-            ? await BranchPairAsync(context, branch, payload.Solution, payload.Package is not null)
+        var (target, source) = payload.Branch is { Length: > 0 } || payload.Version is { Length: > 0 }
+            ? await BranchPairAsync(context, payload.Branch, payload.Version, payload.Solution, payload.Package is not null)
             : await SolutionPairAsync(await environments.JobPairAsync(context, payload.Source), payload.Solution, context.Cancellation);
         var applied = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, async () =>
         {
@@ -113,12 +113,14 @@ public sealed class EnvironmentApplyJob(
     }
 
     /// <summary>A configuration branch as the source, checked again now: it may have moved since it was asked for.</summary>
-    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string branch, Guid? solution, bool package)
+    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string? branch, string? version, Guid? solution, bool package)
     {
         try
         {
             var target = await migrator.SolutionViewAsync(await environments.JobTargetAsync(context), solution, context.Cancellation);
-            return (target, await migrator.BranchSourceAsync(target, branch, context.Cancellation, package));
+            return (target, version is { Length: > 0 }
+                ? await migrator.VersionSourceAsync(target, version, context.Cancellation)
+                : await migrator.BranchSourceAsync(target, branch!, context.Cancellation, package));
         }
         catch (EnvironmentMigrationException ex)
         {

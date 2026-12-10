@@ -1,0 +1,280 @@
+import { Link, useNavigate } from '@tanstack/react-router';
+import { ArrowRight, Boxes, Lock, Package, PackagePlus, Plus, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CenteredSpinner,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Input,
+  Label,
+  LoadFailed,
+  Page,
+  PageHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+  cn,
+  toastApiError,
+  usePermissions,
+} from '@dcms/ui';
+import { JobProgress } from '../../components/JobProgress';
+import { can, Perm } from '../../lib/permissions';
+import { getCurrentEnvironment } from '../../tenants';
+import { type Environment, type Solution, usePublishers, useSolutionMutations, useSolutions, useEnvironments } from '../environments/api';
+import { ImportSheet } from './ImportSheet';
+import { inOrder, solutionPath } from './model';
+
+/**
+ * Solutions (ADR 0045): every set of configuration the workspace keeps, Main first, each with where
+ * it is installed and at which version. The place to make one, import one, and open one to
+ * commit, version and deploy it.
+ */
+export function SolutionsPage() {
+  const { t } = useTranslation();
+  const me = usePermissions();
+  const environments = useEnvironments();
+  const canManage = can(me, Perm.EnvironmentsManage);
+  const solutions = useSolutions(!!environments.data?.enabled);
+  const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const all = environments.data?.environments ?? [];
+  const here = all.find((e) => e.name === (getCurrentEnvironment() ?? 'production'));
+
+  if (environments.isLoading) return <CenteredSpinner />;
+  if (environments.isError) return <LoadFailed onRetry={() => void environments.refetch()} />;
+
+  return (
+    <Page>
+      <PageHeader
+        title={t('solutions.title')}
+        description={t('solutions.description')}
+        actions={
+          environments.data?.enabled && canManage ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                <Upload className="h-4 w-4" /> {t('solutions.import')}
+              </Button>
+              <Button onClick={() => setCreating(true)}>
+                <Plus className="h-4 w-4" /> {t('solutions.new')}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+      {!environments.data?.enabled ? (
+        <EmptyState icon={Boxes} title={t('deployments.off')} description={t('environments.offHint')} />
+      ) : solutions.isError ? (
+        <LoadFailed onRetry={() => void solutions.refetch()} />
+      ) : !solutions.data ? (
+        <CenteredSpinner />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+          {solutions.data.solutions.map((s) => (
+            <SolutionCard key={s.id} solution={s} environments={inOrder(all)} here={here} preferred={solutions.data.preferred === s.id} />
+          ))}
+          {solutions.data.solutions.length === 1 && canManage ? (
+            <Card className="border-dashed">
+              <CardContent className="flex h-full flex-col items-start justify-center gap-3 pt-6">
+                <PackagePlus className="h-6 w-6 text-muted-foreground" aria-hidden />
+                <p className="text-sm text-muted-foreground">{t('solutions.firstHint')}</p>
+                <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+                  {t('solutions.new')}
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      )}
+      {creating ? <NewSolutionDialog onClose={() => setCreating(false)} /> : null}
+      {importing && here ? <ImportSheet here={here} all={all} onClose={() => setImporting(false)} /> : null}
+    </Page>
+  );
+}
+
+function SolutionCard({ solution, environments, here, preferred }: {
+  solution: Solution;
+  environments: Environment[];
+  here: Environment | undefined;
+  preferred: boolean;
+}) {
+  const { t } = useTranslation();
+  const publishers = usePublishers(!!solution.publisherId);
+  const publisher = publishers.data?.find((p) => p.id === solution.publisherId);
+  return (
+    <Card className="group relative transition-colors hover:border-primary/40">
+      <CardContent className="flex h-full flex-col gap-3 pt-6">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted" aria-hidden>
+            {solution.isMain ? <Boxes className="h-4 w-4" /> : <Package className="h-4 w-4" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-medium">
+              <Link to={solutionPath(solution)} className="after:absolute after:inset-0 focus-visible:outline-none">
+                {solution.displayName}
+              </Link>
+            </h2>
+            <p className="truncate font-mono text-xs text-muted-foreground">{solution.isMain ? t('solutions.mainHint') : solution.uniqueName}</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            {publisher ? <Badge tone="outline">{publisher.prefix}-</Badge> : null}
+            {preferred || (solution.isMain && !preferred && false) ? <Badge tone="secondary">{t('solutions.preferred')}</Badge> : null}
+          </div>
+        </div>
+        {solution.description ? <p className="line-clamp-2 text-sm text-muted-foreground">{solution.description}</p> : null}
+        <ol className="mt-auto flex flex-wrap items-center gap-1.5" aria-label={t('solutions.whereInstalled')}>
+          {environments.map((e, i) => {
+            const install = solution.isMain ? (e.headCommit ? { version: null, headCommit: e.headCommit, managed: false } : null) : solution.installs.find((x) => x.environmentId === e.id);
+            return (
+              <li key={e.id} className="flex items-center gap-1.5">
+                {i > 0 ? <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden /> : null}
+                <span
+                  className={cn(
+                    'inline-flex max-w-[11rem] items-center gap-1 rounded-md border px-2 py-0.5 text-xs',
+                    install ? 'bg-background' : 'border-dashed text-muted-foreground',
+                    e.id === here?.id && 'ring-1 ring-primary',
+                  )}
+                  title={install ? undefined : t('solutions.notInstalledIn', { name: e.name })}
+                >
+                  <span className="truncate">{e.name}</span>
+                  {install ? (
+                    <span className="font-mono text-muted-foreground">{install.version ?? install.headCommit?.slice(0, 7) ?? '—'}</span>
+                  ) : null}
+                  {install?.managed ? <Lock className="h-3 w-3" aria-label={t('solutions.managed')} /> : null}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
+const NONE = '-';
+
+/** A new solution: its names and publisher; made by a job, then opened. */
+function NewSolutionDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const m = useSolutionMutations();
+  const publishers = usePublishers();
+  const [name, setName] = useState('');
+  const [display, setDisplay] = useState('');
+  const [description, setDescription] = useState('');
+  const [publisher, setPublisher] = useState(NONE);
+  const [job, setJob] = useState<{ jobId: string; id: string } | null>(null);
+  const valid = /^[a-z][a-z0-9-]{1,62}$/.test(name.trim()) && !['main', 'configuration'].includes(name.trim());
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('solutions.new')}</DialogTitle>
+          <DialogDescription>{t('solutions.newHint')}</DialogDescription>
+        </DialogHeader>
+        {job ? (
+          <DialogBody>
+            <JobProgress
+              jobId={job.jobId}
+              onDone={(done) => {
+                if (done.status === 'Succeeded') void navigate({ to: `/solutions/${job.id}` as string });
+              }}
+            />
+          </DialogBody>
+        ) : (
+          <form
+            id="new-solution"
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              m.create.mutate(
+                {
+                  uniqueName: name.trim(),
+                  displayName: display.trim() || undefined,
+                  description: description.trim() || undefined,
+                  publisherId: publisher === NONE ? null : publisher,
+                },
+                { onSuccess: setJob, onError: (err) => toastApiError(err, t) },
+              );
+            }}
+          >
+            <DialogBody className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="solution-display">{t('deployments.solutions.displayName')}</Label>
+                <Input
+                  id="solution-display"
+                  value={display}
+                  maxLength={200}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    // The repository name follows the display name until someone edits it.
+                    if (name === slug(display)) setName(slug(next));
+                    setDisplay(next);
+                  }}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="solution-name">{t('deployments.solutions.uniqueName')}</Label>
+                <Input id="solution-name" className="font-mono" value={name} maxLength={63} placeholder="hr" onChange={(e) => setName(e.target.value.toLowerCase())} />
+                {name && !valid ? <p className="text-xs text-destructive">{t('solutions.nameRule')}</p> : null}
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="solution-description">{t('solutions.descriptionLabel')}</Label>
+                <Textarea id="solution-description" rows={2} value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="solution-publisher">{t('deployments.publishers.publisher')}</Label>
+                <Select value={publisher} onValueChange={setPublisher}>
+                  <SelectTrigger id="solution-publisher">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>{t('deployments.publishers.none')}</SelectItem>
+                    {(publishers.data ?? []).map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.displayName} ({p.prefix}-)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </DialogBody>
+          </form>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t(job ? 'actions.close' : 'actions.cancel')}
+          </Button>
+          {job ? null : (
+            <Button type="submit" form="new-solution" disabled={!valid || m.create.isPending}>
+              {t('solutions.create')}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const slug = (text: string) =>
+  text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 63);

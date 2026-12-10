@@ -338,9 +338,30 @@ public sealed partial class EnvironmentMigrator
                     .Where(e => e.TenantId == target.TenantId && e.SolutionId == solutionId && e.Branch != null).Select(e => e.Branch!).ToListAsync(ct);
         }
         if (environmentBranches.Contains(branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
+        return await RefSourceAsync(target, branch, "refs/heads/" + branch, ct);
+    }
+
+    /// <summary>
+    /// ADR 0045 part 2: a version of the target's solution (its <c>v{version}</c> tag) as the source
+    /// of a deployment. A version is made from what one of the solution's environments held, by
+    /// production's managers, so any environment holding the solution may take it; its commits are
+    /// checked again all the same.
+    /// </summary>
+    public async Task<TenantEnvironment> VersionSourceAsync(TenantEnvironment target, string version, CancellationToken ct)
+    {
+        if (!InGit(target)) throw new EnvironmentMigrationException("environments.errors.notInGit");
+        if (target.Solution is not { IsMain: false }) throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
+        var parsed = SolutionPackages.ParseVersion(version) ?? throw new EnvironmentMigrationException("environments.errors.badVersion", version);
+        var tag = "v" + parsed;
+        return await RefSourceAsync(target, tag, "refs/tags/" + tag, ct);
+    }
+
+    /// <summary>A ref of the target's repository as a deployment source, every commit it could apply checked.</summary>
+    private async Task<TenantEnvironment> RefSourceAsync(TenantEnvironment target, string branch, string refName, CancellationToken ct)
+    {
         var fullName = await RepoNameAsync(target, ct);
         await using var git = repository.Open(fullName);
-        var tip = await git.ResolveAsync("refs/heads/" + branch, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
+        var tip = await git.ResolveAsync(refName, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", branch);
         var @base = await git.MergeBaseAsync(tip, target.HeadCommit!, ct);
         // Every commit the deployment could apply is checked here, again: all of base..tip, not one
         // parent line, since pending follows whichever parent of a merge leads back to the base
@@ -362,6 +383,37 @@ public sealed partial class EnvironmentMigrator
         return target.Solution is { IsMain: false } solution
             ? source.ForSolution(solution, new SolutionEnvironment { Branch = branch, HeadCommit = tip })
             : source;
+    }
+
+    /// <summary>
+    /// A commit's items by kind, every kind in registration order (a kind with no file left is there,
+    /// empty, so a diff shows its removals), each carrying its file's id: the same id under a new key
+    /// is a rename.
+    /// </summary>
+    private Dictionary<string, Dictionary<string, EnvironmentConfigItem>> ItemsOf(ConfigTreeRead read) =>
+        _kinds.ToDictionary(k => k.Kind, k => (read.Items.GetValueOrDefault(k.Kind) ?? []).ToDictionary(i => i.Key,
+            i => i.Value with { LocalId = read.Layout.Ids.GetValueOrDefault((k.Kind, i.Key)) }, StringComparer.Ordinal), StringComparer.Ordinal);
+
+    /// <summary>
+    /// ADR 0045 part 2: what changed between two refs of the view's repository, item by item: two
+    /// versions (tags), or a commit and its first parent when <paramref name="fromRef"/> is null.
+    /// </summary>
+    public async Task<List<ConfigChange>> CompareAsync(TenantEnvironment view, string? fromRef, string toRef, CancellationToken ct)
+    {
+        if (!InGit(view)) throw new EnvironmentMigrationException("environments.errors.notInGit");
+        await using var git = repository.Open(await RepoNameAsync(view, ct));
+        var to = await git.ResolveAsync(toRef, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", toRef);
+        var from = fromRef is null
+            ? await git.ResolveAsync(to + "^", ct)
+            : await git.ResolveAsync(fromRef, ct) ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", fromRef);
+        var after = ItemsOf(await ReadCommitAsync(git, to, view.TenantId, ct));
+        if (from is null) return Diff([], after);
+        var parent = ItemsOf(await ReadCommitAsync(git, from, view.TenantId, ct));
+        return Diff(
+            parent.ToDictionary(k => k.Key, k => k.Value.ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal), StringComparer.Ordinal),
+            after,
+            parent.ToDictionary(k => k.Key, k => k.Value.Where(i => i.Value.LocalId is not null)
+                .ToDictionary(i => i.Key, i => i.Value.LocalId!.Value, StringComparer.Ordinal), StringComparer.Ordinal));
     }
 
     /// <summary>A commit's configuration, decoded; a broken file is an error here, not a silent gap.</summary>
@@ -513,8 +565,7 @@ public sealed partial class EnvironmentMigrator
             // in registration order, as an export has them: the diff walks these kinds, so one whose last
             // file went must still be here to show the removal, and a deployment writes in this order --
             // an app's instance before its model, its model before its rows.
-            return trees[sha] = _kinds.ToDictionary(k => k.Kind, k => (read.Items.GetValueOrDefault(k.Kind) ?? []).ToDictionary(i => i.Key,
-                i => i.Value with { LocalId = read.Layout.Ids.GetValueOrDefault((k.Kind, i.Key)) }, StringComparer.Ordinal), StringComparer.Ordinal);
+            return trees[sha] = ItemsOf(read);
         }
         var pending = new List<EnvironmentMigration>();
         // A cut withdrawn before anyone took it is not offered, nor is its withdrawal -- only a pair

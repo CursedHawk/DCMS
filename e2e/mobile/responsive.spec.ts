@@ -105,7 +105,7 @@ test('past the refusal, the editor keeps its width whether or not the preview is
 const PAGES = [
   '/', '/content', '/media', '/sites', '/plugins', '/apps/press-room/content/post', '/marketplace',
   '/marketplace/forms', '/notifications', '/settings/members', '/settings/roles',
-  '/settings/domains', '/settings/usage', '/settings/environments', '/deployments', '/apps/contact/inbox',
+  '/settings/domains', '/settings/usage', '/settings/environments', '/solutions', '/solutions/main', '/apps/contact/inbox',
   '/account', '/assistant', '/jobs', '/settings/general', '/settings/ai', '/settings/audit',
   '/settings/api', '/settings/connections', '/apps/press-room/data',
   '/apps/press-room/settings', '/apps/press-room/integration',
@@ -336,4 +336,54 @@ test.describe('at 360px, the rest', () => {
       });
     }
   });
+});
+
+/*
+ * The Solutions hub with environments on: the sweep above sees only its "off" state. Every tab of
+ * a solution installed in two environments, with a version, a branch and an item, long names on.
+ */
+test.describe('at 360px, a solution', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+  const DEV = 'aaaaaaaa-0000-0000-0000-0000000000d1';
+  const HR = 'bbbbbbbb-0000-0000-0000-0000000000a1';
+  const install = (environmentId: string) => ({
+    environmentId, branch: 'b', headCommit: 'a'.repeat(40), promotesFrom: environmentId === DEV ? [] : [DEV], requiredApprovals: 1,
+    branchSources: 'feature/*', autoDeployFrom: null, version: '1.2.0', managed: false,
+  });
+
+  for (const tab of ['overview', 'changes', 'history', 'versions', 'branches', 'deploy', 'pipeline', 'items', 'settings']) {
+    test(`the ${tab} tab fits`, async ({ page, api }) => {
+      useLongStrings(api);
+      api.on('GET', '/api/admin/environments', {
+        enabled: true, workspaceId: 'w',
+        environments: [
+          { id: DEV, name: 'development', order: -1, purpose: 'stage', isProduction: false, promotesFrom: [], isMember: true, ready: true, headCommit: 'a'.repeat(40) },
+          { id: 'p', name: 'production', order: 0, purpose: 'stage', isProduction: true, promotesFrom: [DEV], isMember: true, ready: true, headCommit: 'a'.repeat(40) },
+        ],
+      });
+      api.on('GET', '/api/admin/solutions', {
+        preferred: HR,
+        solutions: [
+          { id: 'main', uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
+          { id: HR, uniqueName: 'human-resources-and-payroll-administration', displayName: 'Human resources and payroll administration for every subsidiary',
+            description: 'Roles, apps and connections the people team uses across all of the group companies', repository: 'tenant-acme/human-resources-and-payroll-administration',
+            isMain: false, installedHere: true, installs: [install(DEV), install('p')] },
+        ],
+      });
+      api.on('GET', '/api/admin/solutions/:id/versions', [{
+        version: '1.2.0', commit: 'c'.repeat(40), notes: 'A long release note that goes on about everything that changed in this version', source: 'made',
+        madeIn: DEV, package: true, size: 2048, sha256: null, createdBy: 'someone.with.a.long.address@acme-holdings.example', createdAt: '2026-12-01T10:00:00Z', installedIn: [DEV, 'p'],
+      }]);
+      api.on('GET', '/api/admin/solutions/:id/items', [{ id: 'roles/payroll-administrators-for-all-subsidiaries', kind: 'roles', key: 'payroll-administrators-for-all-subsidiaries', label: 'Payroll administrators for all subsidiaries' }]);
+      api.on('GET', '/api/admin/environments/branches', [{ name: 'feature/a-rather-long-branch-name-for-the-payroll-rework', head: 'b'.repeat(40), environment: null, check: 'success', deploysHere: true, autoDeploys: false }]);
+      api.on('GET', '/api/admin/environments/deploy-requests', [{ number: 12, title: 'Deploy feature/a-rather-long-branch-name into production', url: 'https://git/x/pulls/12', from: 'feature/x', head: 'b'.repeat(40), approvals: 0, required: 1 }]);
+      await page.goto(`/solutions/${HR}?tab=${tab}`);
+      await expect(page.locator('main h1').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      expect(await unreachableControls(page)).toEqual([]);
+      expect(await spillingContent(page)).toEqual([]);
+      expect(await mainOverflow(page)).toBeLessThanOrEqual(1);
+    });
+  }
 });

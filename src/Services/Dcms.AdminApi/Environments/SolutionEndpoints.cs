@@ -106,6 +106,76 @@ public static class SolutionEndpoints
           .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
           .Cli("solutions.install", "Installs a solution in an environment (this one when none is named), empty, ready to take deployments along its pipeline (a job).", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0045 part 2: what a version changed against another, and what one commit changed.
+        app.MapGet("/api/admin/solutions/{id:guid}/compare", async (
+            Guid id, string from, string to, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+        {
+            if (SolutionPackages.ParseVersion(from) is not { } a || SolutionPackages.ParseVersion(to) is not { } b)
+            {
+                return Results.BadRequest(new { error = "Name two versions, such as 1.0 and 1.1." });
+            }
+            var view = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, id, ct);
+            return await ChangesAsync(() => migrator.CompareAsync(view, "refs/tags/v" + a, "refs/tags/v" + b, ct));
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
+          .Cli("solutions.compare", "What changed between two versions of a solution, item by item.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapGet("/api/admin/solutions/{id:guid}/commits/{sha}", async (
+            Guid id, string sha, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{7,64}$")) return Results.BadRequest(new { error = "Name a commit by its hash." });
+            var view = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, id, ct);
+            return await ChangesAsync(() => migrator.CompareAsync(view, null, sha, ct));
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
+          .Cli("solutions.commit", "What one commit of a solution's repository changed, item by item.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPatch("/api/admin/solutions/{id:guid}", async (
+            Guid id, SolutionUpdateRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            if (!await EnvironmentEndpoints.CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            using var rls = RlsScope.Tenant(tenantId);
+            var solution = await db.Solutions.IgnoreTenantFilter().FirstOrDefaultAsync(s => s.TenantId == tenantId && s.Id == id, ct);
+            if (solution is null) return Results.NotFound();
+            if (body.DisplayName?.Trim() is { } name)
+            {
+                if (name.Length is 0 or > 200) return Results.BadRequest(new { error = "A display name is 1–200 characters." });
+                solution.DisplayName = name;
+            }
+            if (body.Description is { } description) solution.Description = description.Trim() is { Length: > 0 } d ? d[..Math.Min(d.Length, 2000)] : null;
+            await db.SaveChangesAsync(ct);
+            audit.Declared?.For("solution", id, solution.UniqueName).With("display_name", solution.DisplayName).With("description", solution.Description);
+            return Results.Ok(new { id, displayName = solution.DisplayName, description = solution.Description });
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
+          .WithAudit(AuditActions.SolutionUpdated, "solution")
+          .Cli("solutions.update", "Renames a solution for people (its display name) or changes its description; its unique name stays.", CliRisk.Safe, crossEnvironment: true);
+
+        app.MapDelete("/api/admin/solutions/{id:guid}", async (
+            Guid id, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
+            IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            if (!await EnvironmentEndpoints.CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            using (RlsScope.Tenant(tenantId))
+            {
+                if (!await db.Solutions.IgnoreTenantFilter().AnyAsync(s => s.TenantId == tenantId && s.Id == id, ct)) return Results.NotFound();
+            }
+            foreach (var environment in await environments.ListAsync(tenantId, ct))
+            {
+                using var rls = environment.Scope();
+                if (await db.SolutionEnvironments.IgnoreTenantFilter().AnyAsync(s => s.EnvironmentId == environment.Id && s.SolutionId == id, ct))
+                {
+                    return Results.Conflict(new { error = "environments.errors.solutionStillInstalled", detail = environment.Name });
+                }
+            }
+            var current = (await environments.CurrentAsync(tenant, ct))!;
+            var job = await QueueAsync(jobs, ledger, current, SolutionJobKinds.Delete, new SolutionDeletePayload(id),
+                PlatformPermissions.EnvironmentsManage, $"solutions.delete:{id:N}", "/solutions", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.delete", "Deletes a solution installed in no environment: its versions go, its repository is archived (a job).", CliRisk.Dangerous, crossEnvironment: true);
+
         app.MapPut("/api/admin/solutions/preferred", async (
             PreferredRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
             IAuditRecorder audit, CancellationToken ct) =>
@@ -292,9 +362,12 @@ public static class SolutionEndpoints
           .Cli("solutions.version", "Makes a version of a solution from what an environment holds: higher than every one before, tagged v{version}, its package kept (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapGet("/api/admin/solutions/{id:guid}/versions/{version}/package", async (
-            Guid id, string version, HttpContext http, ITenantContext tenant, TenancyDbContext db, IObjectStorage storage, SolutionFiles files, CancellationToken ct) =>
+            Guid id, string version, HttpContext http, ITenantContext tenant, TenancyDbContext db, IObjectStorage storage, SolutionFiles files,
+            CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId!.Value;
+            // A package is the whole solution's configuration, as production's managers make it: theirs to take out.
+            if (!await EnvironmentEndpoints.CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
             SolutionVersion? row;
             string? name;
             using (RlsScope.Tenant(tenantId))
@@ -305,7 +378,7 @@ public static class SolutionEndpoints
             if (row?.PackageKey is not { } key) return Results.NotFound();
             http.Response.Headers.ContentDisposition = $"attachment; filename=\"{name}-{version}.dcms.zip\"";
             return await ObjectStreaming.WriteObjectAsync(http, storage, files.Bucket, key, "application/zip", ct);
-        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
           .Cli("solutions.download", "A version's package file; save it with --out.", CliRisk.Read, crossEnvironment: true);
 
         // ADR 0045 part 2: a package is uploaded once; planning and importing read it from the bucket.
@@ -416,7 +489,20 @@ public static class SolutionEndpoints
         new(environmentId, state.Branch, state.HeadCommit, state.PromotesFrom, state.RequiredApprovals, state.BranchSources, state.AutoDeployFrom, version, managed);
 
     private sealed record CreateRequest(string? UniqueName, string? DisplayName, string? Description, Guid? PublisherId);
+    private static async Task<IResult> ChangesAsync(Func<Task<List<ConfigChange>>> read)
+    {
+        try
+        {
+            return Results.Ok((await read()).Select(c => EnvironmentMigrationEndpoints.View(c)));
+        }
+        catch (EnvironmentMigrationException ex)
+        {
+            return Results.Conflict(new { error = ex.Key, detail = ex.Detail });
+        }
+    }
+
     private sealed record InstallRequest(Guid? Environment);
+    private sealed record SolutionUpdateRequest(string? DisplayName, string? Description);
     private sealed record VersionRequest(string? Version, string? Notes, Guid? Environment);
     private sealed record ImportRequest(PackageSource? Source, Guid? Environment, SolutionPackages.ImportChoices? Choices);
     private sealed record PublisherRequest(string? UniqueName, string? DisplayName, string? Prefix);
