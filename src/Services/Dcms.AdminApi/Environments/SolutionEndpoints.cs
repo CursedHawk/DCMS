@@ -60,8 +60,11 @@ public static class SolutionEndpoints
           .Cli("solutions.list", "The workspace's solutions (main first) and the environments each is installed in.", CliRisk.Read, crossEnvironment: true);
 
         app.MapPost("/api/admin/solutions", async (
-            CreateRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, IAuditRecorder audit, CancellationToken ct) =>
+            CreateRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CurrentUser me,
+            IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
         {
+            // A workspace's solutions and pipelines are the workspace's: managed from production, as environments are.
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             var name = body.UniqueName?.Trim().ToLowerInvariant() ?? "";
             var solution = await migrator.CreateSolutionAsync((await environments.CurrentAsync(tenant, ct))!, name,
                 body.DisplayName?.Trim() ?? "", body.Description?.Trim() is { Length: > 0 } d ? d : null, ct);
@@ -73,8 +76,9 @@ public static class SolutionEndpoints
 
         app.MapPost("/api/admin/solutions/{id:guid}/install", async (
             Guid id, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, TenancyDbContext db,
-            IAuditRecorder audit, CancellationToken ct) =>
+            CurrentUser me, IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
         {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             var current = (await environments.CurrentAsync(tenant, ct))!;
             Solution? solution;
             using (RlsScope.Tenant(current.TenantId))
@@ -120,14 +124,15 @@ public static class SolutionEndpoints
             await migrator.MoveAsync(current, body.Kind, body.Key, id, me.Email, ct);
             audit.Declared?.For("solution", id, null).With("item", $"{body.Kind}/{body.Key}").With("environment", current.Name);
             return Results.NoContent();
-        }).RequirePermission(PlatformPermissions.EnvironmentsCommit)
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
           .WithAudit(AuditActions.SolutionItemMoved, "solution")
           .Cli("solutions.move-item", "Moves an item into a solution here: a commit in the repository it leaves and the one it joins.", CliRisk.Safe, crossEnvironment: true);
 
         app.MapPatch("/api/admin/solutions/{id:guid}/pipeline", async (
             Guid id, PipelineRequest body, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db,
-            IAuditRecorder audit, CancellationToken ct) =>
+            CurrentUser me, IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
         {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             var current = (await environments.CurrentAsync(tenant, ct))!;
             if (id == current.TenantId) return Results.BadRequest(new { error = "Main's pipeline is the environment's own: change it on the environment." });
             using var rls = current.Scope();

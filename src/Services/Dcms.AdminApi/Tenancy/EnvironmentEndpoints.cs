@@ -648,7 +648,7 @@ public static class EnvironmentEndpoints
     }
 
     /// <summary>environments:manage, held in production.</summary>
-    private static async Task<bool> CanManageAsync(
+    internal static async Task<bool> CanManageAsync(
         Guid tenantId, CurrentUser me, IPermissionResolver permissions, CancellationToken ct)
     {
         if (me.IsSuperAdmin) return true;

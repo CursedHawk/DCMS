@@ -97,8 +97,10 @@ public sealed class TenantEnvironment : TenantEntity, IConfigBranchState
         var view = (TenantEnvironment)MemberwiseClone();
         view.Solution = solution;
         (view.Branch, view.HeadCommit, view.ForkCommit) = (state.Branch, state.HeadCommit, state.ForkCommit);
+        // Never fewer approvals than the environment's own pipeline wants: a solution's deployment can
+        // take over what main holds here, and must not be the easier way in.
         (view.PromotesFrom, view.RequiredApprovals, view.BranchSources, view.AutoDeployFrom) =
-            ([.. state.PromotesFrom], state.RequiredApprovals, state.BranchSources, state.AutoDeployFrom);
+            ([.. state.PromotesFrom], Math.Max(state.RequiredApprovals, RequiredApprovals), state.BranchSources, state.AutoDeployFrom);
         return view;
     }
 }

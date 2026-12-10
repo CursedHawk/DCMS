@@ -145,8 +145,12 @@ public sealed partial class EnvironmentMigrator
         using var rls = target.Scope();
         foreach (var (kind, key) in keys.Distinct())
         {
-            await db.SolutionComponents.IgnoreTenantFilter().Where(c => c.EnvironmentId == target.Id && c.Kind == kind && c.Key == key)
-                .ExecuteDeleteAsync(CancellationToken.None);
+            // Bookkeeping of a deployment's undo, which the deployment's own record covers (AuditScope: no per-statement record).
+            using (audit.SuppressBulkCapture())
+            {
+                await db.SolutionComponents.IgnoreTenantFilter().Where(c => c.EnvironmentId == target.Id && c.Kind == kind && c.Key == key)
+                    .ExecuteDeleteAsync(CancellationToken.None);
+            }
             if (before.Rows.FirstOrDefault(r => r.Kind == kind && r.Key == key) is { } was)
             {
                 db.SolutionComponents.Add(new SolutionComponent
@@ -323,6 +327,8 @@ public sealed partial class EnvironmentMigrator
     public async Task MoveAsync(TenantEnvironment environment, string kind, string key, Guid? toSolutionId, string? email, CancellationToken ct)
     {
         if (toSolutionId == environment.TenantId) toSolutionId = null;
+        // Only what git holds belongs to a solution (content outside Tenant.ContentInGit does not).
+        if (!(await GitScopeAsync(environment.TenantId, ct))(kind, key)) throw new EnvironmentMigrationException("environments.errors.noSuchItem", $"{kind}/{key}");
         await SyncOwnersAsync(environment, ct);
         var owners = await OwnersAsync(environment, ct);
         var all = await ExportAsync(environment, Owned.All, ct);
@@ -343,6 +349,8 @@ public sealed partial class EnvironmentMigrator
         }
 
         using (environment.Scope())
+        // One ownership row: the route records the move (solution.item_moved).
+        using (audit.SuppressBulkCapture())
         {
             await db.SolutionComponents.IgnoreTenantFilter().Where(c => c.EnvironmentId == environment.Id && c.Kind == kind && c.Key == key)
                 .ExecuteDeleteAsync(ct);
