@@ -1,10 +1,25 @@
-import { useState } from 'react';
-import { Trash2, Upload } from 'lucide-react';
-import { Button, Card, CardContent, Input, Label, LoadFailed, toastApiError } from '@dcms/ui';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Send, Trash2, Upload } from 'lucide-react';
+import {
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  LoadFailed,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  toastApiError,
+} from '@dcms/ui';
+import { useJob } from '../jobs/api';
 import { useTranslation } from 'react-i18next';
 import { date } from '../../lib/format';
 import { can, useMe, Perm } from '../../lib/permissions';
-import { useCatalog, useCatalogMutations } from './api';
+import { useCatalog, useCatalogMutations, useTenants, useWorkspaceVersions } from './api';
 
 /**
  * The platform's solution catalogue (ADR 0045 S6): packages a workspace exported, published here
@@ -40,6 +55,7 @@ export function SolutionCatalog() {
               <span>{e.version}</span>
               {e.publisher ? <span className="text-muted-foreground">by {e.publisher}</span> : null}
               <span className="flex-1" />
+              {e.notes ? <p className="basis-full whitespace-pre-wrap text-xs text-muted-foreground">{e.notes}</p> : null}
               <span className="text-xs text-muted-foreground">{date(e.publishedAt)}</span>
               {write ? (
                 <Button size="icon" variant="ghost" aria-label={`Withdraw ${e.uniqueName} ${e.version}`} disabled={m.withdraw.isPending}
@@ -51,6 +67,7 @@ export function SolutionCatalog() {
           ))}
         </CardContent>
       </Card>
+      {write ? <FromWorkspace /> : null}
       {write ? (
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
@@ -70,5 +87,78 @@ export function SolutionCatalog() {
         </form>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Publishes a version a workspace already keeps (part 2): pick the workspace, then one of its
+ * versions; the platform copies that very package into the catalogue, as a job.
+ */
+function FromWorkspace() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const m = useCatalogMutations();
+  const tenants = useTenants('');
+  const [tenantId, setTenantId] = useState<string | null>(null);
+  const versions = useWorkspaceVersions(tenantId);
+  const [picked, setPicked] = useState('');
+  const [jobId, setJobId] = useState<string | undefined>();
+  const job = useJob(jobId);
+  const status = job.data?.job.status;
+  useEffect(() => {
+    if (status === 'Succeeded') void qc.invalidateQueries({ queryKey: ['platform-solutions'] });
+  }, [status, qc]);
+  const chosen = versions.data?.find((v) => `${v.solutionId}@${v.version}` === picked);
+  return (
+    <form
+      aria-labelledby="catalog-from-workspace"
+      className="flex flex-col gap-2 rounded-md border p-3"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        if (!tenantId || !chosen) return;
+        m.fromWorkspace.mutate(
+          { tenantId, solution: chosen.solutionId, version: chosen.version },
+          { onSuccess: (r) => setJobId(r.jobId), onError: (err) => toastApiError(err, t) },
+        );
+      }}
+    >
+      <Label id="catalog-from-workspace">Publish a workspace’s version</Label>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Select value={tenantId ?? ''} onValueChange={(v) => (setTenantId(v), setPicked(''))}>
+          <SelectTrigger className="sm:w-56" aria-label="Workspace">
+            <SelectValue placeholder="Workspace" />
+          </SelectTrigger>
+          <SelectContent>
+            {(tenants.data ?? []).map((w) => (
+              <SelectItem key={w.tenantId} value={w.tenantId}>
+                {w.name ?? w.slug}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={picked} onValueChange={setPicked} disabled={!tenantId}>
+          <SelectTrigger className="sm:flex-1" aria-label="Version">
+            <SelectValue placeholder={tenantId && versions.data?.length === 0 ? 'No versions kept' : 'Version'} />
+          </SelectTrigger>
+          <SelectContent>
+            {(versions.data ?? []).map((v) => (
+              <SelectItem key={`${v.solutionId}@${v.version}`} value={`${v.solutionId}@${v.version}`}>
+                {v.displayName} {v.version}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button type="submit" disabled={!chosen || m.fromWorkspace.isPending || status === 'Running' || status === 'Queued'}>
+          <Send aria-hidden />
+          Publish
+        </Button>
+      </div>
+      {chosen?.notes ? <p className="whitespace-pre-wrap text-xs text-muted-foreground">{chosen.notes}</p> : null}
+      {status ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {status === 'Succeeded' ? 'Published.' : status === 'Failed' ? `Not published: ${job.data?.job.errorDetail ?? 'see Jobs'}` : 'Publishing…'}
+        </p>
+      ) : null}
+    </form>
   );
 }

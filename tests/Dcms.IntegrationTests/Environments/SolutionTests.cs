@@ -526,6 +526,33 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         offers.EnumerateArray().Single(o => o.GetProperty("latest").GetProperty("uniqueName").GetString() == name)
             .GetProperty("installed").GetString().Should().Be("2.0");
         (await catalog.DeleteAsync(name, "2.0", ct)).Should().BeTrue();
+
+        // Part 2: a kept version is published as it is, by a platform job, notes and all.
+        await RoleAsync(client, from, from.Dev, "auditor-lead", ["content:read"], ct);
+        await Engine(m => m.CutAsync(hrDev, "Lead", null, from.Owner, null, ct));
+        var v21 = await VersionAsync(client, from, hr.Id, "2.1", ct);
+        var jobs = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Jobs.IJobQueue>();
+        var job = await jobs.EnqueueAsync(new Dcms.Shared.Jobs.JobSpec(SolutionJobKinds.CatalogPublish, null,
+            new SolutionCatalogPublishPayload(from.ProdId, hr.Id, "2.1"), "jobs.kinds.solutionsCatalogPublish.title"), ct);
+        await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, job.Id, ct);
+        (await catalog.ListAsync(ct)).Single(e => e.UniqueName == name).Notes.Should().Be("Release 2.1");
+
+        // A package changed after it was made is refused: its manifest vouches for each bundle.
+        using var tampered = new MemoryStream();
+        tampered.Write(v21);
+        using (var zip = new System.IO.Compression.ZipArchive(tampered, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("config.bundle")!;
+            byte[] bytes;
+            using (var read = new MemoryStream()) { await using (var e = entry.Open()) await e.CopyToAsync(read, ct); bytes = read.ToArray(); }
+            bytes[^1] ^= 0xff;
+            entry.Delete();
+            await using (var w = zip.CreateEntry("config.bundle").Open()) await w.WriteAsync(bytes, ct);
+        }
+        tampered.Position = 0;
+        var refused = async () => await (await scope.ServiceProvider.GetRequiredService<SolutionPackages>().OpenAsync(tampered, ct)).DisposeAsync();
+        (await refused.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.packageChanged");
+        (await catalog.DeleteAsync(name, "2.1", ct)).Should().BeTrue();
     }
 
     [DockerFact]

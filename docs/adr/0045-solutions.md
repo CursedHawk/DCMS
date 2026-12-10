@@ -289,3 +289,18 @@ Deviations in V4:
 - The wizard's state is the sheet's, not the URL's.
 - No storage estimate among the checks; the environment count is enforced where the new
   environment is made.
+
+**V5, packages and the catalogue.** A version's file is built once, by the version job, and every
+download, import and catalogue publish uses that file. The manifest now carries the version's
+release notes and each bundle's SHA-256; opening a package checks every bundle it vouches for and
+refuses one changed on the way (`packageChanged`). A package made before checksums is read as it is.
+The console publishes a version a workspace keeps straight from where it is kept
+(`solutions.catalog-publish`, a platform job): pick the workspace, then the version, with its notes
+shown. The catalogue shows each version's notes, in the console and in the workspace's Solutions
+list, where "Upgrade" now means a higher version, not a different one. Imported and catalogue
+installs keep the package's notes on their version row.
+
+Deviations in V5:
+- Uploading a file to the catalogue from the console stays a request, not a job: it is one checked
+  copy, and the ~30 MB proxy limit still applies (noted at the delegation).
+- The workspace's catalogue view is a section of the Solutions list, not a separate tab.

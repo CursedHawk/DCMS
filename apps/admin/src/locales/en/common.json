@@ -1748,6 +1748,9 @@
       },
       "solutionsDelete": {
         "title": "Delete solution"
+      },
+      "solutionsCatalogPublish": {
+        "title": "Publish to the catalogue"
       }
     },
     "stages": {
@@ -2785,7 +2788,8 @@
       "packageGone": "The package is no longer there: upload it again.",
       "solutionStillInstalled": "The solution is still installed in {{detail}}: uninstall it there first.",
       "cannotRename": "{{detail}} cannot go in under another key: its kind keeps no identity across a rename, or something in the package points at it.",
-      "badRename": "Not a usable new key: {{detail}}"
+      "badRename": "Not a usable new key: {{detail}}",
+      "packageChanged": "The package was changed after it was made: {{detail}} does not match what its manifest vouches for."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

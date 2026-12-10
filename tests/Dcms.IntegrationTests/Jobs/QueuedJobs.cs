@@ -95,7 +95,8 @@ public static class QueuedJobs
         }
         object? result;
         using (var scope = services.CreateScope())
-        using (RlsScope.Environment(job.TenantId!.Value, job.EnvironmentId ?? job.TenantId.Value))
+        // A platform job (no tenant) runs as the worker runs it: platform-wide.
+        using (job.TenantId is { } tenant ? RlsScope.Environment(tenant, job.EnvironmentId ?? tenant) : RlsScope.Platform())
         {
             var handler = Create(scope.ServiceProvider, handlerType);
             var payload = job.PayloadJson is null ? null : JsonSerializer.Deserialize(job.PayloadJson, payloadType, JsonSerializerOptions.Web);

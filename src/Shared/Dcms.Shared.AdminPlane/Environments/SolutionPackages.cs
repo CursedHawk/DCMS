@@ -97,7 +97,7 @@ public sealed class SolutionPackages(
     /// </summary>
     public async Task<SolutionVersion> MakeVersionAsync(TenantEnvironment view, string version, string? notes, Guid? by, CancellationToken ct)
     {
-        var export = await ExportAsync(view, version, ct);
+        var export = await ExportAsync(view, version, ct, notes);
         var solution = view.Solution!;
         var key = SolutionFiles.VersionKey(view.TenantId, solution.Id, export.Version);
         try
@@ -153,7 +153,7 @@ public sealed class SolutionPackages(
     /// <paramref name="version"/>, which must be higher than every version it was packaged at.
     /// Nothing is tagged or recorded: <see cref="MakeVersionAsync"/> does that once the file is kept.
     /// </summary>
-    public async Task<Export> ExportAsync(TenantEnvironment view, string version, CancellationToken ct)
+    public async Task<Export> ExportAsync(TenantEnvironment view, string version, CancellationToken ct, string? notes = null)
     {
         if (view.Solution is not { IsMain: false } solution) throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
         var wanted = ParseVersion(version) ?? throw new EnvironmentMigrationException("environments.errors.badVersion", version);
@@ -187,6 +187,7 @@ public sealed class SolutionPackages(
             using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
             {
                 var code = new List<SolutionManifest.CodeCommit>();
+                var checksums = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var kind in kinds.Where(k => k.SelfMergedProperties.Count > 0))
                 {
                     foreach (var (key, item) in read.Items.GetValueOrDefault(kind.Kind) ?? [])
@@ -199,14 +200,16 @@ public sealed class SolutionPackages(
                             var bundle = Path.Combine(work, $"code-{code.Count}.bundle");
                             await using (var codeGit = repository.Open(repo)) await codeGit.BundleAsync(sha, bundle, ct);
                             zip.CreateEntryFromFile(bundle, $"code/{code.Count}.bundle");
+                            checksums[$"code/{code.Count}.bundle"] = await Sha256Async(bundle, ct);
                             code.Add(new(kind.Kind, key, sha));
                         }
                     }
                 }
-                manifest = manifest with { Code = code };
                 var config = Path.Combine(work, ConfigEntry);
                 await git.BundleAsync(tip, config, ct);
                 zip.CreateEntryFromFile(config, ConfigEntry);
+                checksums[ConfigEntry] = await Sha256Async(config, ct);
+                manifest = manifest with { Code = code, Notes = notes, Checksums = checksums };
                 await using (var entry = zip.CreateEntry(ManifestEntry).Open()) await entry.WriteAsync(manifest.Encode(), ct);
             }
             return new Export(path, tip, version);
@@ -220,6 +223,14 @@ public sealed class SolutionPackages(
         {
             Git.GitCli.TryDeleteDir(work);
         }
+    }
+
+    private static string? Clamp(string? text, int max) => text is { Length: > 0 } t ? t[..Math.Min(t.Length, max)] : null;
+
+    private static async Task<string> Sha256Async(string path, CancellationToken ct)
+    {
+        await using var file = File.OpenRead(path);
+        return Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(file, ct));
     }
 
     /// <summary><c>major.minor[.build[.revision]]</c>; null for anything else.</summary>
@@ -323,6 +334,23 @@ public sealed class SolutionPackages(
             if (manifest is null || ParseVersion(manifest.Version) is null || !File.Exists(Path.Combine(dir, ConfigEntry)))
             {
                 throw new EnvironmentMigrationException("environments.errors.notAPackage");
+            }
+            // Every bundle the manifest vouches for, as it vouches: a package changed on the way is refused.
+            foreach (var (entryName, sum) in manifest.Checksums ?? [])
+            {
+                var local = entryName == ConfigEntry ? ConfigEntry
+                    : entryName.StartsWith("code/", StringComparison.Ordinal) && entryName.EndsWith(".bundle", StringComparison.Ordinal)
+                      && int.TryParse(entryName[5..^7], out var i) && i >= 0 ? $"code-{i}.bundle" : null;
+                var file = local is null ? null : Path.Combine(dir, local);
+                if (file is null || !File.Exists(file) || !string.Equals(await Sha256Async(file, ct), sum, StringComparison.Ordinal))
+                {
+                    throw new EnvironmentMigrationException("environments.errors.packageChanged", entryName);
+                }
+            }
+            if (manifest.Checksums is { } listed && (!listed.ContainsKey(ConfigEntry)
+                || Directory.EnumerateFiles(dir, "code-*.bundle").Any(f => !listed.ContainsKey($"code/{Path.GetFileName(f)[5..^7]}.bundle"))))
+            {
+                throw new EnvironmentMigrationException("environments.errors.packageChanged", ConfigEntry);
             }
             var config = repository.OpenBundle(Path.Combine(dir, ConfigEntry));
             var tip = await config.ResolveAsync("refs/heads/" + ConfigRepoGit.BundleBranch, ct);
@@ -519,7 +547,12 @@ public sealed class SolutionPackages(
         var names = (await environments.ListAsync(target.TenantId, ct)).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var bound = target.LinkReferences();
         return new ImportPlan(m, solution?.Id, installed, items, removed, blockers,
-            [.. m.Variables.Where(v => !values.Contains(v.Name))],
+            // What a package says about its variables is its makers' word, from outside: a secret never comes with a value, and nothing runs long.
+            [.. m.Variables.Where(v => !values.Contains(v.Name)).Select(v => v with
+            {
+                Description = Clamp(v.Description, 1000),
+                Default = v.Secret ? null : Clamp(v.Default, 4000),
+            })],
             [.. m.Links.Select(l => l.Name).Distinct().Where(n => !bound.ContainsKey(n) && !names.Contains(n))]);
     }
 

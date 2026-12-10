@@ -84,7 +84,7 @@ export function ImportWizard({ here, all, onClose, initial }: {
         onSuccess: (p) => {
           setPlan(p);
           // Defaults the solution's makers gave, where nothing is typed yet.
-          setValues((was) => ({ ...Object.fromEntries(p.variables.filter((v) => v.default).map((v) => [v.name, v.default!])), ...was }));
+          setValues((was) => ({ ...Object.fromEntries(p.variables.filter((v) => !v.secret && v.default).map((v) => [v.name, v.default!])), ...was }));
         },
         onError: (err) => toastApiError(err, t),
         onSettled: () => setPlanning(false),

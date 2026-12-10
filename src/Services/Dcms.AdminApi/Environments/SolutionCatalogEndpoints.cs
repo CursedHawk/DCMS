@@ -57,6 +57,50 @@ public static class SolutionCatalogEndpoints
           .WithAudit(AuditActions.PlatformSolutionWithdrawn, "solution")
           .AllowConsoleService(Why).NotForCli(NotCli);
 
+        // Part 2: a workspace's kept versions, and publishing one of them (a job) -- no download and upload in between.
+        app.MapGet("/api/admin/platform/tenants/{tenantId:guid}/solution-versions", async (
+            Guid tenantId, ConsoleCaller console, TenancyDbContext db, CancellationToken ct) =>
+        {
+            if (!console.Allowed) return Results.Forbid();
+            using var rls = RlsScope.Tenant(tenantId);
+            var solutions = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == tenantId)
+                .ToDictionaryAsync(s => s.Id, s => new { s.UniqueName, s.DisplayName }, ct);
+            var versions = await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking()
+                .Where(v => v.TenantId == tenantId && v.PackageKey != null).OrderByDescending(v => v.CreatedAt).Take(500).ToListAsync(ct);
+            return Results.Ok(versions.Where(v => solutions.ContainsKey(v.SolutionId)).Select(v => new
+            {
+                solutionId = v.SolutionId,
+                uniqueName = solutions[v.SolutionId].UniqueName,
+                displayName = solutions[v.SolutionId].DisplayName,
+                version = v.Version,
+                notes = v.Notes,
+                source = v.Source,
+                createdAt = v.CreatedAt,
+            }));
+        }).RequireAuthorization().AllowConsoleService(Why).NotForCli(NotCli);
+
+        app.MapPost("/api/admin/platform/solutions/from-workspace", async (
+            FromWorkspaceRequest body, ConsoleCaller console, TenancyDbContext db, IJobQueue jobs, CancellationToken ct) =>
+        {
+            if (!console.Allowed) return Results.Forbid();
+            if (SolutionPackages.ParseVersion(body.Version)?.ToString() is not { } version) return Results.BadRequest(new { error = "Name a version, such as 1.0." });
+            string? name;
+            using (RlsScope.Tenant(body.TenantId))
+            {
+                name = await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking()
+                    .Where(v => v.TenantId == body.TenantId && v.SolutionId == body.Solution && v.Version == version && v.PackageKey != null)
+                    .Join(db.Solutions.IgnoreTenantFilter(), v => v.SolutionId, s => s.Id, (v, s) => s.UniqueName).FirstOrDefaultAsync(ct);
+            }
+            if (name is null) return Results.NotFound(new { error = "environments.errors.packageGone" });
+            var job = await jobs.EnqueueAsync(new JobSpec(
+                SolutionJobKinds.CatalogPublish, null, new SolutionCatalogPublishPayload(body.TenantId, body.Solution, version),
+                "jobs.kinds.solutionsCatalogPublish.title", new { name, version }, MaxAttempts: 1,
+                DedupeKey: $"solutions.catalog-publish:{body.TenantId:N}:{body.Solution:N}:{version}"), ct);
+            return Results.Accepted($"/api/admin/platform/jobs/{job.Id}", new { jobId = job.Id });
+        }).RequireAuthorization()
+          .AuditExempt("The job records platform.solution.published when it has published.")
+          .AllowConsoleService(Why).NotForCli(NotCli);
+
         // ---- A workspace's side ----
 
         // What the catalogue offers, each with the version installed in this environment.
@@ -85,6 +129,8 @@ public static class SolutionCatalogEndpoints
 
         return routes;
     }
+
+    private sealed record FromWorkspaceRequest(Guid TenantId, Guid Solution, string Version);
 
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (EnvironmentEndpoints.CanManageAsync).";
 }

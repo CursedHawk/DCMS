@@ -551,7 +551,7 @@ export function usePackageMutations() {
 
 /** ADR 0045 S6: the platform's catalogue, each solution's newest version and the one installed here. */
 export interface CatalogOffer {
-  latest: { id: string; uniqueName: string; displayName: string; version: string; publisher: string | null };
+  latest: { id: string; uniqueName: string; displayName: string; version: string; publisher: string | null; notes?: string | null };
   versions: string[];
   installed: string | null;
 }

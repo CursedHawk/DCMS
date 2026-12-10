@@ -70,6 +70,7 @@ namespace Dcms.AdminApi.Environments
         public const string Import = "solutions.import";
         public const string Uninstall = "solutions.uninstall";
         public const string Delete = "solutions.delete";
+        public const string CatalogPublish = "solutions.catalog-publish";
         public const string Sweep = "solutions.sweep";
     }
 
@@ -99,6 +100,9 @@ namespace Dcms.AdminApi.Environments
 
     /// <summary>A solution installed nowhere: its row and versions go, its repository is archived (kept, read-only).</summary>
     public sealed record SolutionDeletePayload(Guid Solution);
+
+    /// <summary>A workspace's kept version of a solution, published to the platform catalogue (a platform job, part 2).</summary>
+    public sealed record SolutionCatalogPublishPayload(Guid TenantId, Guid Solution, string Version);
 }
 
 namespace Dcms.AdminApi.Sites.Audits

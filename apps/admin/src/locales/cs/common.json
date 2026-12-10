@@ -1781,6 +1781,9 @@
       },
       "solutionsDelete": {
         "title": "Smazání řešení"
+      },
+      "solutionsCatalogPublish": {
+        "title": "Zveřejnění v katalogu"
       }
     },
     "stages": {
@@ -2838,7 +2841,8 @@
       "packageGone": "Balíček už není k dispozici: nahrajte ho znovu.",
       "solutionStillInstalled": "Řešení je stále nainstalované v {{detail}}: nejdřív ho tam odinstalujte.",
       "cannotRename": "{{detail}} nelze vložit pod jiným klíčem: jeho druh si při přejmenování neuchová identitu, nebo na něj v balíčku něco odkazuje.",
-      "badRename": "Nepoužitelný nový klíč: {{detail}}"
+      "badRename": "Nepoužitelný nový klíč: {{detail}}",
+      "packageChanged": "Balíček byl po vytvoření změněn: {{detail}} neodpovídá tomu, co zaručuje jeho manifest."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

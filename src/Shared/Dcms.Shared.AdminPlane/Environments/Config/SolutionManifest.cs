@@ -65,6 +65,16 @@ public sealed record SolutionManifest(
     /// <summary>In a package only: the code its items run, in the order of the bundles.</summary>
     public List<CodeCommit> Code { get; init; } = [];
 
+    /// <summary>In a package only (part 2): the version's release notes, as its makers wrote them.</summary>
+    public string? Notes { get; init; }
+
+    /// <summary>
+    /// In a package only (part 2): each bundle's SHA-256, lowercase hex, by its name in the zip
+    /// (<c>config.bundle</c>, <c>code/0.bundle</c>). An import refuses a package whose bundles do not
+    /// match; one made before checksums has none and is read as it is.
+    /// </summary>
+    public Dictionary<string, string>? Checksums { get; init; }
+
     /// <summary>A link's reference (<c>{kind}/{name}/…</c>): each environment binds the name to the environment it links to.</summary>
     public sealed record LinkReference(string Name, string Kind);
 

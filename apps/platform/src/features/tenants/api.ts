@@ -166,7 +166,27 @@ export interface CatalogEntry {
   version: string;
   publisher: string | null;
   publishedAt: string;
+  /** The version's release notes, from its package (part 2). */
+  notes?: string | null;
 }
+
+/** A version a workspace keeps of one of its solutions, which the catalogue can publish as it is. */
+export interface WorkspaceVersion {
+  solutionId: string;
+  uniqueName: string;
+  displayName: string;
+  version: string;
+  notes: string | null;
+  source: 'made' | 'imported' | 'catalogue';
+  createdAt: string;
+}
+
+export const useWorkspaceVersions = (tenantId: string | null) =>
+  useQuery({
+    queryKey: ['platform-solutions', 'workspace', tenantId],
+    enabled: !!tenantId,
+    queryFn: () => platformApi.get<WorkspaceVersion[]>(`/solutions/workspaces/${tenantId}`),
+  });
 
 export interface CatalogPick {
   name: string;
@@ -187,6 +207,11 @@ export function useCatalogMutations() {
         return platformApi.upload<CatalogEntry>('/solutions', form);
       },
       onSuccess: done,
+    }),
+    /** A workspace's kept version, published as it is: a job. */
+    fromWorkspace: useMutation({
+      mutationFn: (body: { tenantId: string; solution: string; version: string }) =>
+        platformApi.post<{ jobId: string }>('/solutions/from-workspace', body),
     }),
     withdraw: useMutation({
       mutationFn: (e: CatalogEntry) =>

@@ -46,7 +46,7 @@ import {
   useEnvironments,
 } from '../environments/api';
 import { ImportWizard } from './ImportWizard';
-import { inOrder, solutionPath } from './model';
+import { compareVersions, inOrder, solutionPath } from './model';
 
 /**
  * Solutions (ADR 0045): every set of configuration the workspace keeps, Main first, each with where
@@ -302,7 +302,7 @@ function Catalogue({ onInstall }: { onInstall: (source: PackageSource) => void }
       <SectionHeader title={t('solutions.catalogue.title')} description={t('solutions.catalogue.hint')} />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {catalog.data.map((c) => {
-          const upgrade = !!c.installed && c.installed !== c.latest.version;
+          const upgrade = !!c.installed && compareVersions(c.latest.version, c.installed) > 0;
           return (
             <Card key={c.latest.uniqueName}>
               <CardContent className="flex items-start gap-3 pt-6">
@@ -312,6 +312,7 @@ function Catalogue({ onInstall }: { onInstall: (source: PackageSource) => void }
                   <p className="text-xs text-muted-foreground">
                     {[c.latest.publisher, `v${c.latest.version}`, c.installed ? t('solutions.catalogue.have', { version: c.installed }) : null].filter(Boolean).join(' · ')}
                   </p>
+                  {c.latest.notes ? <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">{c.latest.notes}</p> : null}
                 </div>
                 {!c.installed || upgrade ? (
                   <Button size="sm" variant="outline" onClick={() => onInstall({ catalogName: c.latest.uniqueName, catalogVersion: c.latest.version })}>

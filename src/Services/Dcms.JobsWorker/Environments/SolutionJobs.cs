@@ -217,7 +217,7 @@ public sealed class SolutionImportJob(
             var key = SolutionFiles.VersionKey(target.TenantId, solutionId, version);
             var (size, sha) = await files.PutFileAsync(key, path, ct);
             await packages.RecordVersionAsync(target.TenantId, solutionId, version, tip,
-                payload.Source.CatalogName is null ? SolutionVersion.Imported : SolutionVersion.Catalogue, payload.By, ct, package: (key, size, sha));
+                payload.Source.CatalogName is null ? SolutionVersion.Imported : SolutionVersion.Catalogue, payload.By, ct, notes: manifest.Notes, package: (key, size, sha));
             if (payload.Source.UploadId is { } upload) await files.DeleteAsync(SolutionFiles.UploadKey(target.TenantId, upload), ct);
             await audit.AuditAsync(payload.Source.CatalogName is null ? AuditActions.SolutionImported : AuditActions.SolutionInstalledFromCatalog,
                 target, "solution", solutionId, manifest.UniqueName, ct, ("version", version), ("managed", payload.Choices.Managed));
@@ -298,6 +298,43 @@ public sealed class SolutionDeleteJob(
         environments.Evict(target.TenantId);
         await audit.AuditAsync(AuditActions.SolutionDeleted, target, "solution", solution.Id, solution.UniqueName, ct, ("repository", solution.RepoFullName));
         return new { solutionId = solution.Id };
+    }
+}
+
+/// <summary>
+/// Publishes a version a workspace keeps to the platform catalogue: the very file the version job
+/// made, read and checked as any published package is. Started from the platform console.
+/// </summary>
+public sealed class SolutionCatalogPublishJob(TenancyDbContext db, SolutionFiles files, SolutionCatalog catalog, IAuditRecorder audit)
+    : IJobHandler<SolutionCatalogPublishPayload>
+{
+    public const string Kind = SolutionJobKinds.CatalogPublish;
+
+    public async Task<object?> RunAsync(SolutionCatalogPublishPayload payload, IJobContext context)
+    {
+        var ct = context.Cancellation;
+        string? key;
+        using (RlsScope.Tenant(payload.TenantId))
+        {
+            key = await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking()
+                .Where(v => v.TenantId == payload.TenantId && v.SolutionId == payload.Solution && v.Version == payload.Version)
+                .Select(v => v.PackageKey).FirstOrDefaultAsync(ct);
+        }
+        await using var stream = (key is null ? null : await files.OpenAsync(key, ct))
+                                 ?? throw new JobFailedException("environments.errors.packageGone", payload.Version);
+        SolutionCatalog.Entry entry;
+        try
+        {
+            entry = await catalog.PublishAsync(stream, ct);
+        }
+        catch (EnvironmentMigrationException ex)
+        {
+            throw new JobFailedException(ex.Key, ex.Detail);
+        }
+        audit.Record(AuditActions.PlatformSolutionPublished).Platform().For("solution", entry.Id, entry.UniqueName)
+            .With("version", entry.Version).With("from_workspace", payload.TenantId);
+        await audit.FlushAsync(ct);
+        return new { name = entry.UniqueName, version = entry.Version };
     }
 }
 

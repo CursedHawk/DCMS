@@ -22,7 +22,9 @@ public sealed partial class SolutionCatalog(IObjectStorage storage, IOptions<Sto
     private string Bucket => options.Value.SolutionsBucket;
 
     /// <param name="Id">The solution's id, the same in every workspace it is installed in.</param>
-    public sealed record Entry(Guid Id, string UniqueName, string DisplayName, string Version, string? Publisher, DateTimeOffset PublishedAt);
+    /// <param name="Notes">The version's release notes, from its manifest (part 2).</param>
+    public sealed record Entry(Guid Id, string UniqueName, string DisplayName, string Version, string? Publisher, DateTimeOffset PublishedAt,
+        string? Notes = null);
 
     [GeneratedRegex("^[a-z][a-z0-9-]{1,62}$")]
     private static partial Regex Name();
@@ -48,7 +50,8 @@ public sealed partial class SolutionCatalog(IObjectStorage storage, IOptions<Sto
             {
                 throw new EnvironmentMigrationException("environments.errors.versionNotHigher", version);
             }
-            var entry = new Entry(manifest.Id, manifest.UniqueName, manifest.DisplayName, version, manifest.Publisher?.DisplayName, DateTimeOffset.UtcNow);
+            var entry = new Entry(manifest.Id, manifest.UniqueName, manifest.DisplayName, version, manifest.Publisher?.DisplayName, DateTimeOffset.UtcNow,
+                manifest.Notes);
             await using (var zip = File.OpenRead(path))
             {
                 await storage.PutAsync(Bucket, Key(entry.UniqueName, version, "zip"), zip, zip.Length, "application/zip", ct);

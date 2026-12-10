@@ -52,6 +52,9 @@ public static class DelegatedConsoleEndpoints
         // shortcut: the proxy buffers the body, so a package is limited by this service's request size (~30 MB); stream it if packages grow.
         Delegate(solutions, HttpMethod.Post, "", "/api/admin/platform/solutions", PlatformConsolePermissions.TenantsWrite);
         Delegate(solutions, HttpMethod.Delete, "", "/api/admin/platform/solutions", PlatformConsolePermissions.TenantsWrite, forwardQuery: true);
+        // Part 2: a workspace's kept versions, and publishing one straight from where it is kept (a job).
+        Delegate(solutions, HttpMethod.Get, "/workspaces/{id:guid}", "/api/admin/platform/tenants/{0}/solution-versions", PlatformConsolePermissions.TenantsRead);
+        Delegate(solutions, HttpMethod.Post, "/from-workspace", "/api/admin/platform/solutions/from-workspace", PlatformConsolePermissions.TenantsWrite);
 
         // ---- Rate-limit exemptions (edge schema; the edge reloads them live) ----
 

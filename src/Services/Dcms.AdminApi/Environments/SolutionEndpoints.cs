@@ -448,6 +448,8 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            // The plan shows what the target holds now: only to someone who may deploy into it, as the import asks.
+            if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
             await using var file = await OpenAsync(files, catalog, tenant.TenantId!.Value, body.Source, ct);
             if (file is null) return Results.NotFound(new { error = "environments.errors.packageGone" });
             await using var package = await packages.OpenAsync(file, ct);
