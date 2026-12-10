@@ -26,7 +26,7 @@ public sealed partial class EnvironmentMigrator
     private enum Owned { All, Own, OwnOrMain }
 
     /// <param name="Rows">Who owns what. A row naming the tenant (main's id) only pins an item to main, so no preferred solution claims it.</param>
-    private sealed record Owners(List<SolutionComponent> Rows)
+    internal sealed record Owners(List<SolutionComponent> Rows)
     {
         /// <summary>The solution owning an item other than main; null for main's.</summary>
         public Guid? Of(string kind, string key, Guid? id) => Row(kind, key, id) is { } r && r.SolutionId != r.TenantId ? r.SolutionId : null;
@@ -38,7 +38,7 @@ public sealed partial class EnvironmentMigrator
         public IEnumerable<SolutionComponent> Others(Guid? mine) => Rows.Where(r => r.SolutionId != r.TenantId && r.SolutionId != mine);
     }
 
-    private async Task<Owners> OwnersAsync(TenantEnvironment environment, CancellationToken ct, bool tracked = false)
+    internal async Task<Owners> OwnersAsync(TenantEnvironment environment, CancellationToken ct, bool tracked = false)
     {
         using var rls = environment.Scope();
         var query = db.SolutionComponents.IgnoreTenantFilter().Where(c => c.EnvironmentId == environment.Id);
@@ -264,7 +264,7 @@ public sealed partial class EnvironmentMigrator
         await RequireGitAsync(environment, ct);
         var branch = environment.BranchName;
         await using var git = repository.Open(solution.RepoFullName!);
-        var manifest = new SolutionManifest(solution.Id, solution.UniqueName, solution.DisplayName, null, new([], [], []), [], []).Encode();
+        var manifest = new SolutionManifest(solution.PackageId, solution.UniqueName, solution.DisplayName, null, new([], [], []), [], []).Encode();
         var sha = await git.CommitAsync(new Dictionary<string, byte[]> { [ManifestPath] = manifest }, [],
             $"{solution.DisplayName} in {environment.Name}", repository.Bot, repository.Bot, ct);
         await repository.ProtectAsync(solution.RepoFullName!, branch, ct);
@@ -427,7 +427,7 @@ public sealed partial class EnvironmentMigrator
             .Select(v => v.TryGetProperty("PluginId", out var p) ? p.GetString() : null).OfType<string>();
         var links = (items.GetValueOrDefault("links") ?? []).Keys.Select(k => k.Split('/', 3)).Where(p => p.Length == 3)
             .Select(p => new SolutionManifest.LinkReference(p[1], p[0]));
-        return new SolutionManifest(solution.Id, solution.UniqueName, solution.DisplayName, version,
+        return new SolutionManifest(solution.PackageId, solution.UniqueName, solution.DisplayName, version,
             new([.. plugins.Distinct().Order(StringComparer.Ordinal)], solutions,
                 [.. required.Distinct().OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)]),
             [.. variables.OrderBy(v => v.Name, StringComparer.Ordinal)],

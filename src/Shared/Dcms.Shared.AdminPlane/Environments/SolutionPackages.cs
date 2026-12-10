@@ -1,0 +1,529 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Dcms.AdminApi.Environments.Config;
+using Dcms.PluginSdk.Abstractions;
+using Dcms.Shared.Data;
+using Dcms.Shared.Data.Cms;
+using Dcms.Shared.Data.Sites;
+using Dcms.Shared.Data.Tenancy;
+using Microsoft.EntityFrameworkCore;
+
+namespace Dcms.AdminApi.Environments;
+
+/// <summary>
+/// Solution packages (ADR 0045 S4): a solution exported from an environment at a version, and
+/// imported, upgraded or uninstalled elsewhere. A package is a zip of the manifest
+/// (<c>solution.json</c>), the solution's history up to the exported commit (<c>config.bundle</c>)
+/// and the code each site and Functions app runs (<c>code/{n}.bundle</c>, listed in the manifest's
+/// <c>code</c>).
+///
+/// <para>An import is a deployment. The package's configuration becomes one commit on a
+/// <c>package/{version}</c> branch of the solution's repository, on top of what the environment
+/// holds of it, and the ordinary deployment job applies that branch: review, all or nothing,
+/// ownership and the merge commit work as for any other. An upgrade is the same with a higher
+/// version, and its diff removes what the new version dropped. An uninstall deploys a commit holding
+/// nothing. The code goes on <c>code/{kind}/{key}</c> branches of the solution's repository, where
+/// a deployment looks for the commits it names.</para>
+/// </summary>
+public sealed class SolutionPackages(
+    EnvironmentMigrator migrator, ConfigRepository repository, TenancyDbContext db, SitesDbContext sites, CmsDbContext cms,
+    IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments)
+{
+    /// <summary>The largest package read, packed and unpacked.</summary>
+    public const long MaxBytes = 256L << 20;
+
+    public const string BranchPrefix = "package/";
+
+    private const string ManifestEntry = "solution.json";
+    private const string ConfigEntry = "config.bundle";
+
+    /// <summary>What a deployment does to one item.</summary>
+    public sealed record PlanItem(string Kind, string Key, string? Label, string Action);
+
+    /// <summary>Something that stops the import here, as an <c>environments.errors.*</c> key; none: it can go ahead.</summary>
+    public sealed record Blocker(string Key, string? Detail);
+
+    /// <param name="SolutionId">The solution it upgrades, when the workspace has it already.</param>
+    /// <param name="Installed">The version installed in the environment, when it is.</param>
+    /// <param name="Removed">What the environment holds of the solution that this version drops: removed by the import.</param>
+    /// <param name="Variables">The variables it uses that the environment has no value for.</param>
+    /// <param name="LinkReferences">The link references it names that the environment binds to nothing.</param>
+    public sealed record ImportPlan(
+        SolutionManifest Manifest, Guid? SolutionId, string? Installed, List<PlanItem> Items, List<PlanItem> Removed,
+        List<Blocker> Blockers, List<SolutionManifest.Variable> Variables, List<string> LinkReferences);
+
+    /// <param name="Managed">Its items are locked where it lands: changed only by upgrades.</param>
+    /// <param name="Variables">Values for its variables (and secrets) the environment lacks.</param>
+    /// <param name="LinkReferences">Environments for the link references the environment does not bind.</param>
+    /// <param name="ConfirmRemovals">The person saw <see cref="ImportPlan.Removed"/> and agrees.</param>
+    public sealed record ImportChoices(
+        bool Managed = true, Dictionary<string, string>? Variables = null, Dictionary<string, Guid>? LinkReferences = null,
+        bool ConfirmRemovals = false);
+
+    /// <summary>The deployment an import or an uninstall leaves to the apply job; <see cref="UpTo"/> null: nothing to apply.</summary>
+    public sealed record Deployment(TenantEnvironment Target, string Branch, Guid? UpTo, string? Version, bool Managed);
+
+    // ---------------------------------------------------------------- export
+
+    /// <summary>
+    /// Packages <paramref name="view"/>'s solution as its environment holds it, at
+    /// <paramref name="version"/>, which must be higher than every version it was packaged at. The
+    /// commit is tagged <c>v{version}</c>. The package is a temporary file: delete it after use.
+    /// </summary>
+    public async Task<string> ExportAsync(TenantEnvironment view, string version, CancellationToken ct)
+    {
+        if (view.Solution is not { IsMain: false } solution) throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
+        var wanted = ParseVersion(version) ?? throw new EnvironmentMigrationException("environments.errors.badVersion", version);
+        version = wanted.ToString();
+        await using var git = repository.Open(solution.RepoFullName!);
+        var tags = await git.TagsAsync(ct);
+        if (tags.Keys.Select(t => ParseVersion(t[1..])).OfType<Version>().FirstOrDefault(v => v >= wanted) is { } higher)
+        {
+            throw new EnvironmentMigrationException("environments.errors.versionNotHigher", higher.ToString());
+        }
+        var tip = await git.ResolveAsync("refs/heads/" + view.Branch, ct)
+                  ?? throw new EnvironmentMigrationException("environments.errors.noSuchBranch", view.Branch);
+        var files = await git.ReadTreeAsync(tip, ct);
+        var read = new ConfigTree(kinds).Decode(files);
+        if (read.Errors is [var error, ..]) throw new EnvironmentMigrationException("environments.errors.notChecked", error);
+        var manifest = (SolutionManifest.Read(files) ?? throw new EnvironmentMigrationException("environments.errors.notChecked", EnvironmentMigrator.ManifestPath))
+            with { Version = version };
+
+        var path = Path.Combine(Path.GetTempPath(), $"dcms-package-{Guid.NewGuid():N}.zip");
+        var work = Git.GitCli.TempDir("dcms-package");
+        try
+        {
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                var code = new List<SolutionManifest.CodeCommit>();
+                foreach (var kind in kinds.Where(k => k.SelfMergedProperties.Count > 0))
+                {
+                    foreach (var (key, item) in read.Items.GetValueOrDefault(kind.Kind) ?? [])
+                    {
+                        foreach (var property in kind.SelfMergedProperties)
+                        {
+                            if (!item.Value.TryGetProperty(property, out var value) || value.GetString() is not { Length: > 0 } sha) continue;
+                            var repo = await CodeRepoAsync(view, kind.Kind, key, ct)
+                                       ?? throw new EnvironmentMigrationException("environments.errors.codeNotFound", $"{kind.Kind}/{key}");
+                            var bundle = Path.Combine(work, $"code-{code.Count}.bundle");
+                            await using (var codeGit = repository.Open(repo)) await codeGit.BundleAsync(sha, bundle, ct);
+                            zip.CreateEntryFromFile(bundle, $"code/{code.Count}.bundle");
+                            code.Add(new(kind.Kind, key, sha));
+                        }
+                    }
+                }
+                manifest = manifest with { Code = code };
+                var config = Path.Combine(work, ConfigEntry);
+                await git.BundleAsync(tip, config, ct);
+                zip.CreateEntryFromFile(config, ConfigEntry);
+                await using (var entry = zip.CreateEntry(ManifestEntry).Open()) await entry.WriteAsync(manifest.Encode(), ct);
+            }
+            await git.TagAsync("v" + version, tip, ct);
+            using (view.Scope())
+            {
+                var state = await db.SolutionEnvironments.IgnoreTenantFilter().FirstAsync(s => s.EnvironmentId == view.Id && s.SolutionId == solution.Id, ct);
+                state.Version = version;
+                await db.SaveChangesAsync(ct);
+            }
+            return path;
+        }
+        catch
+        {
+            File.Delete(path);
+            throw;
+        }
+        finally
+        {
+            Git.GitCli.TryDeleteDir(work);
+        }
+    }
+
+    /// <summary><c>major.minor[.build[.revision]]</c>; null for anything else.</summary>
+    public static Version? ParseVersion(string? text) =>
+        Version.TryParse(text, out var v) && text!.Count(c => c == '.') >= 1 && v.Major >= 0 ? v : null;
+
+    /// <summary>The repository holding the code of a site or a Functions app in <paramref name="view"/>'s environment.</summary>
+    private async Task<string?> CodeRepoAsync(TenantEnvironment view, string kind, string key, CancellationToken ct)
+    {
+        using var rls = view.Scope();
+        switch (kind)
+        {
+            case "sites":
+                var id = Guid.TryParse(key, out var g) ? g : Guid.Empty;
+                return await sites.Sites.IgnoreTenantFilter().AsNoTracking()
+                    .Where(s => s.TenantId == view.TenantId && (s.EnvironmentKey == key || (s.EnvironmentKey == null && s.Id == id)))
+                    .Select(s => s.GitRepoFullName).FirstOrDefaultAsync(ct);
+            default:
+                // A plugin's app (Functions): the repository bound to its instance.
+                var instance = await cms.PluginInstances.IgnoreTenantFilter().AsNoTracking()
+                    .Where(p => p.TenantId == view.TenantId && p.Slug == key).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
+                return instance is null
+                    ? null
+                    : await sites.RepoBindings.IgnoreTenantFilter().AsNoTracking()
+                        .Where(b => b.TenantId == view.TenantId && b.InstanceId == instance).Select(b => b.RepoFullName).FirstOrDefaultAsync(ct);
+        }
+    }
+
+    // ---------------------------------------------------------------- reading a package
+
+    /// <summary>A package unpacked into a temporary folder; disposing it removes the folder.</summary>
+    public sealed class Package : IAsyncDisposable
+    {
+        public required string Dir { get; init; }
+        public required SolutionManifest Manifest { get; init; }
+        public required ConfigRepoGit Config { get; init; }
+        public required string Tip { get; init; }
+        public required SortedDictionary<string, byte[]> Files { get; init; }
+        public required ConfigTreeRead Read { get; init; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Config.DisposeAsync();
+            Git.GitCli.TryDeleteDir(Dir);
+        }
+    }
+
+    /// <summary>Unpacks a package; refused when it is not one, or is larger than <see cref="MaxBytes"/> unpacked.</summary>
+    public async Task<Package> OpenAsync(Stream upload, CancellationToken ct)
+    {
+        var dir = Git.GitCli.TempDir("dcms-import");
+        try
+        {
+            SolutionManifest? manifest = null;
+            ZipArchive zip;
+            try
+            {
+                zip = new ZipArchive(upload, ZipArchiveMode.Read, leaveOpen: true);
+            }
+            catch (InvalidDataException)
+            {
+                throw new EnvironmentMigrationException("environments.errors.notAPackage");
+            }
+            using (zip)
+            {
+                long total = 0;
+                foreach (var entry in zip.Entries)
+                {
+                    // Written under names of its own, never the entry's: a package names no paths here.
+                    var name = entry.FullName switch
+                    {
+                        ManifestEntry or ConfigEntry => entry.FullName,
+                        var n when n.StartsWith("code/", StringComparison.Ordinal) && int.TryParse(n[5..^7], out var i) && n.EndsWith(".bundle", StringComparison.Ordinal) && i >= 0
+                            => $"code-{i}.bundle",
+                        _ => null,
+                    };
+                    if (name is null) continue;
+                    // Counted as it unpacks, not as the entry says: a zip can lie about its sizes.
+                    await using var source = entry.Open();
+                    await using var target = File.Create(Path.Combine(dir, name));
+                    var buffer = new byte[81920];
+                    int read;
+                    while ((read = await source.ReadAsync(buffer, ct)) > 0)
+                    {
+                        if ((total += read) > MaxBytes) throw new EnvironmentMigrationException("environments.errors.packageTooLarge");
+                        await target.WriteAsync(buffer.AsMemory(0, read), ct);
+                    }
+                }
+            }
+            var manifestPath = Path.Combine(dir, ManifestEntry);
+            if (File.Exists(manifestPath))
+            {
+                try
+                {
+                    manifest = JsonSerializer.Deserialize<SolutionManifest>(await File.ReadAllBytesAsync(manifestPath, ct), SolutionManifest.JsonOptions);
+                }
+                catch (JsonException)
+                {
+                }
+            }
+            if (manifest is null || ParseVersion(manifest.Version) is null || !File.Exists(Path.Combine(dir, ConfigEntry)))
+            {
+                throw new EnvironmentMigrationException("environments.errors.notAPackage");
+            }
+            var config = repository.OpenBundle(Path.Combine(dir, ConfigEntry));
+            var tip = await config.ResolveAsync("refs/heads/" + ConfigRepoGit.BundleBranch, ct);
+            if (tip is null)
+            {
+                await config.DisposeAsync();
+                throw new EnvironmentMigrationException("environments.errors.notAPackage");
+            }
+            var files = await config.ReadTreeAsync(tip, ct);
+            return new Package { Dir = dir, Manifest = manifest, Config = config, Tip = tip, Files = files, Read = new ConfigTree(kinds).Decode(files) };
+        }
+        catch
+        {
+            Git.GitCli.TryDeleteDir(dir);
+            throw;
+        }
+    }
+
+    // ---------------------------------------------------------------- import
+
+    /// <summary>The solution a package is, in <paramref name="tenantId"/>'s workspace: the same id, or the one it was imported as.</summary>
+    private async Task<Solution?> SolutionOfAsync(Guid tenantId, Guid packageId, CancellationToken ct)
+    {
+        using var rls = Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId);
+        return await db.Solutions.IgnoreTenantFilter().AsNoTracking()
+            .FirstOrDefaultAsync(s => s.TenantId == tenantId && (s.Id == packageId || s.OriginId == packageId), ct);
+    }
+
+    /// <summary>What importing <paramref name="package"/> into <paramref name="target"/> would do, and what stops it. Changes nothing.</summary>
+    public async Task<ImportPlan> PlanAsync(TenantEnvironment target, Package package, CancellationToken ct)
+    {
+        var m = package.Manifest;
+        var blockers = package.Read.Errors.Select(e => new Blocker("environments.errors.notChecked", e)).ToList();
+        // Its code names only its own sites' and apps' commits: they become branch names here.
+        var coded = kinds.Where(k => k.SelfMergedProperties.Count > 0).Select(k => k.Kind).ToHashSet(StringComparer.Ordinal);
+        if (m.Code.Any(c => !coded.Contains(c.Kind) || package.Read.Items.GetValueOrDefault(c.Kind)?.ContainsKey(c.Key) != true
+                            || c.Commit.Length != 40 || !c.Commit.All(char.IsAsciiHexDigitLower)))
+        {
+            blockers.Add(new("environments.errors.notAPackage", null));
+        }
+        var solution = await SolutionOfAsync(target.TenantId, m.Id, ct);
+        if (solution is null)
+        {
+            using var rls = Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId);
+            if (await db.Solutions.IgnoreTenantFilter().AnyAsync(s => s.TenantId == target.TenantId && s.UniqueName == m.UniqueName, ct))
+            {
+                blockers.Add(new("environments.errors.solutionNameTaken", m.UniqueName));
+            }
+        }
+        var views = await migrator.SolutionViewsAsync(target, ct);
+        var view = solution is null ? null : views.FirstOrDefault(v => v.Solution!.Id == solution.Id);
+        string? installed = null;
+        if (view is not null)
+        {
+            using var rls = target.Scope();
+            installed = await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+                .Where(s => s.EnvironmentId == target.Id && s.SolutionId == solution!.Id).Select(s => s.Version).FirstOrDefaultAsync(ct);
+            if (ParseVersion(installed) is { } was && was >= ParseVersion(m.Version)!)
+            {
+                blockers.Add(new("environments.errors.versionNotHigher", installed));
+            }
+        }
+        // A deployment into a gated environment waits for approvals: a package goes in before the gate and is deployed through it.
+        if (Math.Max(target.RequiredApprovals, view?.RequiredApprovals ?? 0) > 0) blockers.Add(new("environments.errors.importGated", target.Name));
+
+        foreach (var plugin in m.Requires.Plugins.Where(p => catalog.Find(p) is null)) blockers.Add(new("environments.errors.unknownPlugin", plugin));
+        foreach (var required in m.Requires.Solutions)
+        {
+            var have = await SolutionOfAsync(target.TenantId, required.Id, ct);
+            if (have is null || views.All(v => v.Solution!.Id != have.Id)) blockers.Add(new("environments.errors.solutionRequired", required.UniqueName));
+        }
+
+        var held = await migrator.ExportAsync(target, ct, whole: true);
+        var owners = await migrator.OwnersAsync(target, ct);
+        foreach (var need in m.Requires.Items.Where(i => i.Solution is null && held.GetValueOrDefault(i.Kind)?.ContainsKey(i.Key) != true))
+        {
+            blockers.Add(new("environments.errors.requiredItemMissing", $"{need.Kind}/{need.Key}"));
+        }
+
+        var items = new List<PlanItem>();
+        foreach (var (kind, entries) in package.Read.Items)
+        {
+            foreach (var (key, item) in entries)
+            {
+                var action = !(held.GetValueOrDefault(kind)?.ContainsKey(key) ?? false) ? "add"
+                    : owners.Of(kind, key, null) is not { } owner ? "takeOver"
+                    : owner == solution?.Id ? "update"
+                    : "blocked";
+                if (action == "blocked") blockers.Add(new("environments.errors.ownedByAnother", $"{kind}/{key}"));
+                items.Add(new(kind, key, item.Label, action));
+            }
+        }
+        var removed = new List<PlanItem>();
+        if (view is not null)
+        {
+            foreach (var (kind, entries) in await migrator.OwnedItemsAsync(view, ct))
+            {
+                removed.AddRange(entries.Where(e => package.Read.Items.GetValueOrDefault(kind)?.ContainsKey(e.Key) != true)
+                    .Select(e => new PlanItem(kind, e.Key, e.Value.Label, "remove")));
+            }
+        }
+
+        var values = (await migrator.VariablesAsync(target, ct)).Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
+        var names = (await environments.ListAsync(target.TenantId, ct)).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var bound = target.LinkReferences();
+        return new ImportPlan(m, solution?.Id, installed, items, removed, blockers,
+            [.. m.Variables.Where(v => !values.Contains(v.Name))],
+            [.. m.Links.Select(l => l.Name).Distinct().Where(n => !bound.ContainsKey(n) && !names.Contains(n))]);
+    }
+
+    /// <summary>
+    /// Readies <paramref name="package"/>'s import into <paramref name="target"/>: the solution made
+    /// and installed where it is not, its configuration committed on its package branch, its code
+    /// pushed, the values it needs set. What it returns is applied by the deployment job.
+    /// </summary>
+    public async Task<Deployment> ImportAsync(TenantEnvironment target, Package package, ImportChoices choices, EnvironmentApplier applier, CancellationToken ct)
+    {
+        var plan = await PlanAsync(target, package, ct);
+        if (plan.Blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
+        var values = choices.Variables ?? [];
+        if (plan.Variables.FirstOrDefault(v => !values.ContainsKey(v.Name)) is { } unset) throw new EnvironmentMigrationException("environments.errors.variableMissing", unset.Name);
+        var links = choices.LinkReferences ?? [];
+        if (plan.LinkReferences.FirstOrDefault(r => !links.ContainsKey(r)) is { } unbound) throw new EnvironmentMigrationException("environments.errors.linkReferenceMissing", unbound);
+        if (plan.Removed.Count > 0 && !choices.ConfirmRemovals) throw new EnvironmentMigrationException("environments.errors.removalsUnconfirmed", plan.Removed.Count.ToString());
+
+        var m = package.Manifest;
+        var solution = await SolutionOfAsync(target.TenantId, m.Id, ct);
+        if (solution is null)
+        {
+            Tenant tenant;
+            using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
+            {
+                tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == target.TenantId.ToString(), ct);
+            }
+            var repo = await repository.CreateSolutionRepoAsync(tenant, m.UniqueName, ct)
+                       ?? throw new EnvironmentMigrationException("environments.errors.solutionNameTaken", m.UniqueName);
+            solution = new Solution
+            {
+                Id = Guid.CreateVersion7(), TenantId = target.TenantId, OriginId = m.Id, UniqueName = m.UniqueName, DisplayName = m.DisplayName,
+                RepoFullName = repo.FullName, RepoId = repo.Id, Imported = true,
+            };
+            using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
+            {
+                db.Solutions.Add(solution);
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        var view = plan.Installed is not null || (await migrator.SolutionViewsAsync(target, ct)).Any(v => v.Solution!.Id == solution.Id)
+            ? await migrator.SolutionViewAsync(target, solution.Id, ct)
+            : await migrator.InstallAsync(solution, target, ct);
+
+        await using var git = repository.Open(solution.RepoFullName!);
+        // Its history, kept as the version's tag; and its code, where deployments look for the commits sites and apps name.
+        await git.FetchAsync(Path.Combine(package.Dir, ConfigEntry), "package", ct);
+        if (!(await git.TagsAsync(ct)).ContainsKey("v" + m.Version)) await git.TagAsync("v" + m.Version, package.Tip, ct);
+        for (var i = 0; i < m.Code.Count; i++)
+        {
+            var bundle = Path.Combine(package.Dir, $"code-{i}.bundle");
+            if (!File.Exists(bundle)) throw new EnvironmentMigrationException("environments.errors.notAPackage");
+            await git.FetchAsync(bundle, $"code{i}", ct);
+            var branch = $"code/{m.Code[i].Kind}/{m.Code[i].Key}";
+            await git.PushAsync(branch, m.Code[i].Commit, await git.ResolveAsync("refs/heads/" + branch, ct), ct);
+        }
+
+        // Its configuration as one change on top of what the environment holds of it: its diff is the upgrade.
+        var head = await git.ResolveAsync("refs/heads/" + view.Branch, ct) ?? view.HeadCommit!;
+        var files = new Dictionary<string, byte[]>(package.Files, StringComparer.Ordinal);
+        var sha = await git.CommitAsync(files, [head], $"{m.DisplayName} {m.Version}", repository.Bot, repository.Bot, ct);
+        var packageBranch = BranchPrefix + m.Version;
+        await git.PushAsync(packageBranch, sha, await git.ResolveAsync("refs/heads/" + packageBranch, ct), ct);
+
+        foreach (var variable in plan.Variables) await migrator.SetVariableAsync(target, variable.Name, values[variable.Name], variable.Secret, applier, ct);
+        if (links.Count > 0) await BindAsync(target, links, ct);
+
+        return await DeploymentAsync(view, packageBranch, m.Version, choices.Managed, ct);
+    }
+
+    private async Task BindAsync(TenantEnvironment target, Dictionary<string, Guid> links, CancellationToken ct)
+    {
+        var ids = (await environments.ListAsync(target.TenantId, ct)).Select(e => e.Id).ToHashSet();
+        if (links.Any(l => !ids.Contains(l.Value) || l.Value == target.Id)) throw new EnvironmentMigrationException("environments.errors.linkReferenceMissing", links.Keys.First());
+        var merged = new SortedDictionary<string, Guid>(target.LinkReferences(), StringComparer.Ordinal);
+        foreach (var (name, id) in links) merged[name] = id;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
+        {
+            var row = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.TenantId == target.TenantId && e.Id == target.Id, ct);
+            row.LinkReferencesJson = JsonSerializer.Serialize(merged);
+            await db.SaveChangesAsync(ct);
+        }
+        environments.Evict(target.TenantId);
+    }
+
+    private async Task<Deployment> DeploymentAsync(TenantEnvironment view, string branch, string? version, bool managed, CancellationToken ct)
+    {
+        var source = await migrator.BranchSourceAsync(view, branch, ct, package: true);
+        var pending = await migrator.PendingAsync(view, source, ct);
+        return new Deployment(view, branch, pending.Count == 0 ? null : pending[^1].Migration.MigrationId, version, managed);
+    }
+
+    // ---------------------------------------------------------------- after the deployment
+
+    /// <summary>
+    /// After a package's deployment: the version recorded, and with <paramref name="managed"/> its
+    /// items locked to deployments; after an uninstall's (<paramref name="version"/> null), the
+    /// solution gone from the environment.
+    /// </summary>
+    public async Task FinishAsync(TenantEnvironment view, string? version, bool managed, CancellationToken ct)
+    {
+        var solutionId = view.Solution!.Id;
+        var owned = (await migrator.OwnersAsync(view, ct)).Rows.Where(r => r.SolutionId == solutionId).ToList();
+        using var rls = view.Scope();
+        var keys = owned.Select(o => o.Kind + "\n" + o.Key).ToHashSet(StringComparer.Ordinal);
+        var policies = (await db.EnvironmentPolicies.IgnoreTenantFilter().Where(p => p.EnvironmentId == view.Id && p.ItemKey != null).ToListAsync(ct))
+            .Where(p => keys.Contains(p.Kind + "\n" + p.ItemKey)).ToList();
+        if (version is null)
+        {
+            db.EnvironmentPolicies.RemoveRange(policies.Where(p => p.Mode == EnvironmentOwnership.Managed));
+            db.SolutionComponents.RemoveRange(await db.SolutionComponents.IgnoreTenantFilter()
+                .Where(c => c.EnvironmentId == view.Id && c.SolutionId == solutionId).ToListAsync(ct));
+            db.SolutionEnvironments.RemoveRange(await db.SolutionEnvironments.IgnoreTenantFilter()
+                .Where(s => s.EnvironmentId == view.Id && s.SolutionId == solutionId).ToListAsync(ct));
+            db.EnvironmentBaselines.RemoveRange(await db.EnvironmentBaselines.IgnoreTenantFilter()
+                .Where(b => b.EnvironmentId == view.Id && b.SolutionId == solutionId).ToListAsync(ct));
+            db.EnvironmentMigrations.RemoveRange(await db.EnvironmentMigrations.IgnoreTenantFilter()
+                .Where(b => b.EnvironmentId == view.Id && b.SolutionId == solutionId).ToListAsync(ct));
+            var environment = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.Id == view.Id, ct);
+            if (environment.PreferredSolutionId == solutionId) environment.PreferredSolutionId = null;
+        }
+        else
+        {
+            var state = await db.SolutionEnvironments.IgnoreTenantFilter().FirstAsync(s => s.EnvironmentId == view.Id && s.SolutionId == solutionId, ct);
+            (state.Version, state.Managed) = (version, managed);
+            if (managed)
+            {
+                var locked = policies.Select(p => p.Kind + "\n" + p.ItemKey).ToHashSet(StringComparer.Ordinal);
+                db.EnvironmentPolicies.AddRange(owned.Where(o => !locked.Contains(o.Kind + "\n" + o.Key)).Select(o => new EnvironmentPolicy
+                {
+                    Id = Guid.NewGuid(), TenantId = view.TenantId, EnvironmentId = view.Id, Kind = o.Kind, ItemKey = o.Key, Mode = EnvironmentOwnership.Managed,
+                }));
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        environments.Evict(view.TenantId);
+    }
+
+    // ---------------------------------------------------------------- uninstall
+
+    /// <summary>What uninstalling would remove, and the solutions in the environment that need it (which stop it).</summary>
+    public async Task<(List<PlanItem> Removed, List<Blocker> Blockers)> UninstallPlanAsync(TenantEnvironment view, CancellationToken ct)
+    {
+        var owned = await migrator.OwnedItemsAsync(view, ct);
+        var removed = owned.SelectMany(k => k.Value.Select(e => new PlanItem(k.Key, e.Key, e.Value.Label, "remove"))).ToList();
+        var mine = removed.Select(r => r.Kind + "\n" + r.Key).ToHashSet(StringComparer.Ordinal);
+        var blockers = new List<Blocker>();
+        var whole = await migrator.ExportAsync(view, ct, whole: true);
+        var owners = await migrator.OwnersAsync(view, ct);
+        foreach (var kind in kinds)
+        {
+            foreach (var (key, item) in whole.GetValueOrDefault(kind.Kind) ?? [])
+            {
+                if (mine.Contains(kind.Kind + "\n" + key) || owners.Of(kind.Kind, key, null) is null) continue;
+                // Another solution's item pointing at one of this one's: that solution needs it.
+                if (ConfigTree.ReferencesOf(kind, key, item.Value).FirstOrDefault(r => !r.Optional && mine.Contains(r.Kind + "\n" + r.Key)) is { } need)
+                {
+                    blockers.Add(new("environments.errors.solutionNeeded", $"{kind.Kind}/{key} → {need.Kind}/{need.Key}"));
+                }
+            }
+        }
+        return (removed, blockers);
+    }
+
+    /// <summary>Readies the deployment that removes <paramref name="view"/>'s solution from its environment: a commit holding none of its items.</summary>
+    public async Task<Deployment> UninstallAsync(TenantEnvironment view, bool confirmRemovals, CancellationToken ct)
+    {
+        if (view.Solution is not { IsMain: false } solution) throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
+        var (removed, blockers) = await UninstallPlanAsync(view, ct);
+        if (blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
+        if (removed.Count > 0 && !confirmRemovals) throw new EnvironmentMigrationException("environments.errors.removalsUnconfirmed", removed.Count.ToString());
+        await using var git = repository.Open(solution.RepoFullName!);
+        var head = await git.ResolveAsync("refs/heads/" + view.Branch, ct) ?? view.HeadCommit!;
+        var files = (await git.ReadTreeAsync(head, ct)).Where(f => f.Key.StartsWith(".dcms/", StringComparison.Ordinal))
+            .ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
+        var sha = await git.CommitAsync(files, [head], $"Uninstall {solution.DisplayName} from {view.Name}", repository.Bot, repository.Bot, ct);
+        var branch = BranchPrefix + "uninstall-" + view.Name;
+        await git.PushAsync(branch, sha, await git.ResolveAsync("refs/heads/" + branch, ct), ct);
+        return await DeploymentAsync(view, branch, null, false, ct);
+    }
+}

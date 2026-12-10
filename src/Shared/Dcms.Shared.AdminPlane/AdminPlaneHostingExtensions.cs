@@ -160,6 +160,7 @@ public static class AdminPlaneHostingExtensions
         // Environments (ADR 0026): the configuration kinds a workspace's environments move between them
         // as migrations, in the order a migration applies them; plugins add theirs on top.
         builder.Services.AddScoped<Dcms.AdminApi.Environments.EnvironmentMigrator>();
+        builder.Services.AddScoped<Dcms.AdminApi.Environments.SolutionPackages>();
         builder.Services.AddScoped<Dcms.AdminApi.Plugins.PluginInstanceService>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentConfigKind, Dcms.AdminApi.Environments.Kinds.RolesConfigKind>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentConfigKind, Dcms.AdminApi.Environments.Kinds.PluginsConfigKind>();

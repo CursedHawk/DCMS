@@ -294,6 +294,97 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await ChangesAsync(prodEnv, ct)).Should().BeEmpty();
     }
 
+    /// <summary>Imports a package as the endpoint and the deployment job do together.</summary>
+    private async Task<SolutionPackages.ImportPlan> ImportAsync(Workspace ws, string path, SolutionPackages.ImportChoices choices, CancellationToken ct)
+    {
+        using var scope = _host.Services.CreateScope();
+        var packages = scope.ServiceProvider.GetRequiredService<SolutionPackages>();
+        var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
+        var target = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.DevId);
+        await using var package = await packages.OpenAsync(File.OpenRead(path), ct);
+        var plan = await packages.PlanAsync(target, package, ct);
+        var applier = new EnvironmentApplier(ws.Owner, false);
+        var deployment = await packages.ImportAsync(target, package, choices, applier, ct);
+        await RunAsync(deployment, ct);
+        return plan;
+    }
+
+    private async Task RunAsync(SolutionPackages.Deployment d, CancellationToken ct)
+    {
+        using var scope = _host.Services.CreateScope();
+        var packages = scope.ServiceProvider.GetRequiredService<SolutionPackages>();
+        var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
+        if (d.UpTo is { } upTo)
+        {
+            await migrator.ApplyAsync(d.Target, await migrator.BranchSourceAsync(d.Target, d.Branch, ct, package: true), upTo,
+                new Dictionary<string, string>(), new EnvironmentApplier(null, true), ct);
+        }
+        await packages.FinishAsync(d.Target, d.Version, d.Managed, ct);
+    }
+
+    [DockerFact]
+    public async Task A_package_imports_upgrades_and_uninstalls_in_another_workspace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        await RoleAsync(client, from, from.Dev, "hr-clerk", ["content:read"], ct);
+        await RoleAsync(client, from, from.Dev, "hr-lead", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Roles", null, from.Owner, null, ct));
+
+        string Export(string version) => Engine(async m =>
+        {
+            using var scope = _host.Services.CreateScope();
+            var view = await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().SolutionViewAsync(
+                await EnvironmentTarget.LoadAsync(_host.Services, from.ProdId, from.DevId), hr.Id, ct);
+            return await scope.ServiceProvider.GetRequiredService<SolutionPackages>().ExportAsync(view, version, ct);
+        }).GetAwaiter().GetResult();
+
+        var v1 = Export("1.0");
+        var act = () => Export("1.0");
+        act.Should().Throw<EnvironmentMigrationException>().Which.Key.Should().Be("environments.errors.versionNotHigher");
+
+        var plan = await ImportAsync(to, v1, new(), ct);
+        plan.Blockers.Should().BeEmpty();
+        plan.Items.Select(i => (i.Key, i.Action)).Should().BeEquivalentTo(new[] { ("hr-clerk", "add"), ("hr-lead", "add") });
+        (await RolesAsync(client, to, to.Dev, ct)).Should().Contain(["hr-clerk", "hr-lead"]);
+        var imported = (await OwnersAsync(to.ProdId, to.DevId, ct))["roles/hr-lead"];
+        imported.Should().NotBe(hr.Id, "a workspace's solution has its own id")
+            .And.NotBe(Guid.Empty);
+        (await ChangesAsync(to.DevEnv, ct)).Should().BeEmpty("an import leaves nothing unpublished");
+
+        // 1.1 drops a role: the upgrade removes it, once agreed to.
+        var lead = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", from.Owner, from.Dev), ct), ct))
+            .EnumerateArray().First(r => r.GetProperty("name").GetString() == "hr-lead").GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/roles/{lead}", from.Owner, from.Dev), ct)).IsSuccessStatusCode.Should().BeTrue();
+        await Engine(m => m.CutAsync(hrDev, "No lead", null, from.Owner, null, ct));
+        var v2 = Export("1.1");
+        var unconfirmed = () => ImportAsync(to, v2, new(), ct);
+        (await unconfirmed.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.removalsUnconfirmed");
+        plan = await ImportAsync(to, v2, new(ConfirmRemovals: true), ct);
+        (plan.SolutionId, plan.Installed).Should().Be((imported, "1.0"));
+        plan.Removed.Select(r => r.Key).Should().Equal("hr-lead");
+        (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("hr-clerk").And.NotContain("hr-lead");
+        var clerk = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", to.Owner, to.Dev), ct), ct))
+            .EnumerateArray().First(r => r.GetProperty("name").GetString() == "hr-clerk").GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/roles/{clerk}", to.Owner, to.Dev), ct))
+            .IsSuccessStatusCode.Should().BeFalse("a managed package's items change only by its upgrades");
+
+        // Uninstalled, it takes what it holds with it.
+        await Engine(async m =>
+        {
+            using var scope = _host.Services.CreateScope();
+            var view = await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().SolutionViewAsync(
+                await EnvironmentTarget.LoadAsync(_host.Services, to.ProdId, to.DevId), imported, ct);
+            await RunAsync(await scope.ServiceProvider.GetRequiredService<SolutionPackages>().UninstallAsync(view, confirmRemovals: true, ct), ct);
+        });
+        (await RolesAsync(client, to, to.Dev, ct)).Should().NotContain("hr-clerk");
+        (await OwnersAsync(to.ProdId, to.DevId, ct)).Should().BeEmpty();
+    }
+
     [DockerFact]
     public async Task A_solution_name_is_checked_against_the_workspace_and_its_repositories()
     {

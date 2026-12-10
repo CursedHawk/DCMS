@@ -127,6 +127,8 @@ public sealed class SitesConfigKind(
         }
         var head = await git.HeadShaAsync(site.GitRepoFullName, site.GitReleaseBranch, ct);
         if (head == sha) return;
+        // ADR 0045 S4: an imported package's code is on its solution repository's code/ branches.
+        sources = [.. sources, .. await SolutionRepoQuery.ForTenantAsync(tenancy, tenantId, ct)];
         // ADR 0044/0045: in the repository environments share, the deployed commit itself becomes this
         // environment's code when nothing here moved past it -- one commit id everywhere, history kept.
         if (sources.Contains(site.GitRepoFullName, StringComparer.Ordinal) && await FastForwardAsync(site.GitRepoFullName, site.GitReleaseBranch, head, sha, ct))

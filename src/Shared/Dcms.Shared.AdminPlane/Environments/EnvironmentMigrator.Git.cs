@@ -314,10 +314,16 @@ public sealed partial class EnvironmentMigrator
     /// one <paramref name="target"/> takes from (<see cref="TenantEnvironment.BranchSources"/>), and
     /// every commit it brings must have passed its check (<see cref="ConfigPushValidator"/>).
     /// </summary>
-    public async Task<TenantEnvironment> BranchSourceAsync(TenantEnvironment target, string branch, CancellationToken ct)
+    /// <param name="package">
+    /// A solution package's branch (ADR 0045 S4), which the platform made for an import or uninstall
+    /// that was checked and agreed to: taken whatever the environment's branch sources say. Only the
+    /// server sets it, never a request.
+    /// </param>
+    public async Task<TenantEnvironment> BranchSourceAsync(TenantEnvironment target, string branch, CancellationToken ct, bool package = false)
     {
         if (!InGit(target)) throw new EnvironmentMigrationException("environments.errors.notInGit");
-        if (!BranchPatterns.IsBranchName(branch) || !BranchPatterns.Matches(target.BranchSources, branch))
+        if (!BranchPatterns.IsBranchName(branch)
+            || !(package ? branch.StartsWith(SolutionPackages.BranchPrefix, StringComparison.Ordinal) && target.Solution is { IsMain: false } : BranchPatterns.Matches(target.BranchSources, branch)))
         {
             throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
         }

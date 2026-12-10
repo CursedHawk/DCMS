@@ -172,7 +172,7 @@ public static class EnvironmentMigrationEndpoints
     /// said "queued". A new job then, carrying this request (its deployer, not the failed one's),
     /// under the key with the failed job's id added.
     /// </summary>
-    private static async Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, JobSpec spec, CancellationToken ct)
+    internal static async Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, JobSpec spec, CancellationToken ct)
     {
         var baseKey = spec.DedupeKey;
         while (true)

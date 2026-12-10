@@ -65,7 +65,7 @@ public sealed class EnvironmentCopyJob(
 /// </summary>
 public sealed class EnvironmentApplyJob(
     EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit,
-    Tenancy.TenantDeleter deleter, ILogger<EnvironmentApplyJob> logger)
+    Tenancy.TenantDeleter deleter, SolutionPackages packages, ILogger<EnvironmentApplyJob> logger)
     : IJobHandler<EnvironmentApplyPayload>
 {
     public const string Kind = EnvironmentJobKinds.Apply;
@@ -73,11 +73,18 @@ public sealed class EnvironmentApplyJob(
     public async Task<object?> RunAsync(EnvironmentApplyPayload payload, IJobContext context)
     {
         var (target, source) = payload.Branch is { Length: > 0 } branch
-            ? await BranchPairAsync(context, branch, payload.Solution)
+            ? await BranchPairAsync(context, branch, payload.Solution, payload.Package is not null)
             : await SolutionPairAsync(await environments.JobPairAsync(context, payload.Source), payload.Solution, context.Cancellation);
-        var applied = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, () =>
-            migrator.ApplyAsync(target, source, payload.UpTo, payload.Resolutions,
-                new EnvironmentApplier(payload.AppliedBy, payload.IsSuperAdmin), context.Cancellation));
+        var applied = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, async () =>
+        {
+            // A package with nothing to change here (UpTo empty) is only recorded.
+            var done = payload.UpTo == Guid.Empty && payload.Package is not null
+                ? 0
+                : await migrator.ApplyAsync(target, source, payload.UpTo, payload.Resolutions,
+                    new EnvironmentApplier(payload.AppliedBy, payload.IsSuperAdmin), context.Cancellation);
+            if (payload.Package is { } package) await packages.FinishAsync(target, package.Version, package.Managed, context.Cancellation);
+            return done;
+        });
         audit.Record(AuditActions.EnvironmentMigrationApplied)
             .InTenant(target.TenantId)
             .With("environment", target.Name)
@@ -106,12 +113,12 @@ public sealed class EnvironmentApplyJob(
     }
 
     /// <summary>A configuration branch as the source, checked again now: it may have moved since it was asked for.</summary>
-    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string branch, Guid? solution)
+    private async Task<(TenantEnvironment, TenantEnvironment)> BranchPairAsync(IJobContext context, string branch, Guid? solution, bool package)
     {
         try
         {
             var target = await migrator.SolutionViewAsync(await environments.JobTargetAsync(context), solution, context.Cancellation);
-            return (target, await migrator.BranchSourceAsync(target, branch, context.Cancellation));
+            return (target, await migrator.BranchSourceAsync(target, branch, context.Cancellation, package));
         }
         catch (EnvironmentMigrationException ex)
         {

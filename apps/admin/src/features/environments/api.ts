@@ -334,6 +334,70 @@ export function useSolutionMutations() {
   };
 }
 
+/** ADR 0045 S4: what importing a package would do. */
+export interface ImportPlan {
+  manifest: { id: string; uniqueName: string; displayName: string; version: string; requires: { plugins: string[] } };
+  solutionId: string | null;
+  installed: string | null;
+  items: PackageItem[];
+  removed: PackageItem[];
+  blockers: { key: string; detail: string | null }[];
+  variables: { name: string; secret: boolean }[];
+  linkReferences: string[];
+}
+
+export interface PackageItem {
+  kind: string;
+  key: string;
+  label: string | null;
+  action: 'add' | 'update' | 'takeOver' | 'blocked' | 'remove';
+}
+
+export interface ImportChoices {
+  managed: boolean;
+  variables: Record<string, string>;
+  linkReferences: Record<string, string>;
+  confirmRemovals: boolean;
+}
+
+const packageForm = (file: File, choices?: ImportChoices) => {
+  const form = new FormData();
+  form.append('file', file);
+  if (choices) form.append('choices', JSON.stringify(choices));
+  return form;
+};
+
+export function usePackageMutations() {
+  return {
+    /** Downloads the package of a solution as this environment holds it. */
+    exportPackage: useMutation({
+      mutationFn: async ({ solution, version }: { solution: Solution; version: string }) => {
+        const blob = await api.downloadBlob(`/admin/solutions/${solution.id}/package`, undefined, { version });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${solution.uniqueName}-${version}.dcms.zip`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      },
+    }),
+    plan: useMutation({
+      mutationFn: ({ file, environment }: { file: File; environment: string }) =>
+        api.upload<ImportPlan>(`/admin/solutions/import/plan?environment=${environment}`, packageForm(file)),
+    }),
+    importPackage: useEnvironmentMutation(({ file, environment, choices }: { file: File; environment: string; choices: ImportChoices }) =>
+      api.upload<{ jobId: string }>(`/admin/solutions/import?environment=${environment}`, packageForm(file, choices)),
+    ),
+    uninstall: useEnvironmentMutation(({ solution, environment }: { solution: string; environment: string }) =>
+      api.post<{ jobId: string }>(`/admin/solutions/${solution}/uninstall`, { environment, confirmRemovals: true }),
+    ),
+  };
+}
+
+export const uninstallPlan = (solution: string, environment: string) =>
+  api.get<{ removed: PackageItem[]; blockers: { key: string; detail: string | null }[] }>(
+    `/admin/solutions/${solution}/uninstall?environment=${environment}`,
+  );
+
 export type Ownership = 'Mixed' | 'Local' | 'Managed';
 
 export interface Policy {

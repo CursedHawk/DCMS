@@ -3,7 +3,9 @@ using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using Dcms.Shared.Data;
 using Dcms.Shared.Data.Rls;
+using Dcms.Shared.Data.Jobs;
 using Dcms.Shared.Data.Tenancy;
+using Dcms.Shared.Jobs;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Security;
 using Dcms.Shared.Security.Authorization;
@@ -166,6 +168,90 @@ public static class SolutionEndpoints
           .WithAudit(AuditActions.SolutionPipelineChanged, "solution")
           .Cli("solutions.pipeline", "Changes which environments a solution deploys into this one from.", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0045 S4: packages. A solution as an environment holds it, at a version, as a file.
+        app.MapPost("/api/admin/solutions/{id:guid}/package", async (
+            Guid id, PackageRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            SolutionPackages packages, CurrentUser me, IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            var view = await migrator.SolutionViewAsync((await environments.CurrentAsync(tenant, ct))!, id, ct);
+            var path = await packages.ExportAsync(view, body.Version?.Trim() ?? "", ct);
+            audit.Declared?.For("solution", id, view.Solution!.UniqueName).With("version", body.Version).With("environment", view.Name);
+            return Results.File(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None, 81920, FileOptions.DeleteOnClose),
+                "application/zip", $"{view.Solution!.UniqueName}-{body.Version?.Trim()}.dcms.zip");
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
+          .WithAudit(AuditActions.SolutionPackaged, "solution")
+          .Cli("solutions.package", "Packages a solution as this environment holds it, at a version higher than any before (tagged v{version}); save it with --out.", CliRisk.Safe, crossEnvironment: true);
+
+        // What importing a package would do, and what stops it; nothing changes.
+        app.MapPost("/api/admin/solutions/import/plan", async (
+            Guid? environment, HttpRequest request, ITenantContext tenant, EnvironmentStore environments, SolutionPackages packages,
+            CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
+        {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            if (await TargetAsync(environments, tenant, environment, ct) is not { } target) return Results.NotFound();
+            if (await UploadAsync(request, ct) is not { } upload) return Results.BadRequest(new { error = "Upload the package as the multipart file 'file'." });
+            await using var package = await packages.OpenAsync(upload.OpenReadStream(), ct);
+            return Results.Ok(await packages.PlanAsync(target, package, ct));
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate).DisableAntiforgery()
+          .AuditExempt("Changes nothing: reads the upload against the environment.")
+          .Cli("solutions.import-plan", "What importing a solution package (multipart 'file') into an environment would do, and what stops it.", CliRisk.Read,
+              crossEnvironment: true, files: ["file"]);
+
+        app.MapPost("/api/admin/solutions/import", async (
+            Guid? environment, HttpRequest request, ITenantContext tenant, EnvironmentStore environments, SolutionPackages packages,
+            CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            if (await TargetAsync(environments, tenant, environment, ct) is not { } target) return Results.NotFound();
+            if (await UploadAsync(request, ct) is not { } upload) return Results.BadRequest(new { error = "Upload the package as the multipart file 'file'." });
+            SolutionPackages.ImportChoices choices;
+            try
+            {
+                choices = request.Form["choices"] is [{ Length: > 0 } json]
+                    ? System.Text.Json.JsonSerializer.Deserialize<SolutionPackages.ImportChoices>(json, System.Text.Json.JsonSerializerOptions.Web) ?? new()
+                    : new();
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Results.BadRequest(new { error = "'choices' is not valid JSON." });
+            }
+            await using var package = await packages.OpenAsync(upload.OpenReadStream(), ct);
+            var deployment = await packages.ImportAsync(target, package, choices, new EnvironmentApplier(me.UserId, me.IsSuperAdmin), ct);
+            var job = await EnqueueAsync(jobs, ledger, me, deployment, $"solutions.import:{deployment.Target.Solution!.Id:N}:{deployment.Version}", ct);
+            audit.Declared?.For("solution", deployment.Target.Solution.Id, package.Manifest.UniqueName)
+                .With("version", package.Manifest.Version).With("environment", target.Name).With("managed", choices.Managed);
+            return Results.Accepted(value: new { jobId = job.Id, solutionId = deployment.Target.Solution.Id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote).PermissionExempt(ProductionGate).DisableAntiforgery()
+          .WithAudit(AuditActions.SolutionImported, "solution")
+          .Cli("solutions.import", "Imports or upgrades a solution package (multipart 'file', with form field 'choices' as JSON) into an environment, as a deployment.", CliRisk.Dangerous,
+              crossEnvironment: true, files: ["file"]);
+
+        app.MapGet("/api/admin/solutions/{id:guid}/uninstall", async (
+            Guid id, Guid? environment, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            SolutionPackages packages, CancellationToken ct) =>
+        {
+            if (await TargetAsync(environments, tenant, environment, ct) is not { } target) return Results.NotFound();
+            var (removed, blockers) = await packages.UninstallPlanAsync(await migrator.SolutionViewAsync(target, id, ct), ct);
+            return Results.Ok(new { removed, blockers });
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+          .Cli("solutions.uninstall-plan", "What uninstalling a solution from an environment would remove, and what stops it.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPost("/api/admin/solutions/{id:guid}/uninstall", async (
+            Guid id, UninstallRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            SolutionPackages packages, CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            var deployment = await packages.UninstallAsync(await migrator.SolutionViewAsync(target, id, ct), body.ConfirmRemovals, ct);
+            var job = await EnqueueAsync(jobs, ledger, me, deployment, $"solutions.uninstall:{id:N}:{target.Id:N}", ct);
+            audit.Declared?.For("solution", id, deployment.Target.Solution!.UniqueName).With("environment", target.Name);
+            return Results.Accepted(value: new { jobId = job.Id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote).PermissionExempt(ProductionGate)
+          .WithAudit(AuditActions.SolutionUninstalled, "solution")
+          .Cli("solutions.uninstall", "Removes a solution and everything it holds from an environment, as a deployment.", CliRisk.Dangerous, crossEnvironment: true);
+
         return routes;
     }
 
@@ -192,6 +278,40 @@ public static class SolutionEndpoints
         new(environmentId, state.Branch, state.HeadCommit, state.PromotesFrom, state.RequiredApprovals, state.BranchSources, state.AutoDeployFrom, version, managed);
 
     private sealed record CreateRequest(string? UniqueName, string? DisplayName, string? Description);
+    private sealed record PackageRequest(string? Version);
+    private sealed record UninstallRequest(Guid? Environment, bool ConfirmRemovals);
+
+    private const string ProductionGate = "environments:manage in the production environment, checked in the handler (EnvironmentEndpoints.CanManageAsync).";
+
+    /// <summary>The environment named, or the request's own.</summary>
+    private static async Task<TenantEnvironment?> TargetAsync(EnvironmentStore environments, ITenantContext tenant, Guid? id, CancellationToken ct)
+    {
+        var current = (await environments.CurrentAsync(tenant, ct))!;
+        return id is null || id == current.Id ? current : await environments.GetAsync(current.TenantId, id.Value, ct);
+    }
+
+    /// <summary>The uploaded package, read up to <see cref="SolutionPackages.MaxBytes"/>.</summary>
+    private static async Task<IFormFile?> UploadAsync(HttpRequest request, CancellationToken ct)
+    {
+        if (!request.HasFormContentType) return null;
+        if (request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+        {
+            size.MaxRequestBodySize = SolutionPackages.MaxBytes;
+        }
+        return (await request.ReadFormAsync(ct)).Files.GetFile("file");
+    }
+
+    /// <summary>The deployment job a package step leaves, applied as every deployment is.</summary>
+    private static Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, CurrentUser me, SolutionPackages.Deployment d, string dedupe, CancellationToken ct) =>
+        EnvironmentMigrationEndpoints.EnqueueAsync(jobs, ledger, new JobSpec(
+            EnvironmentJobKinds.Apply, d.Target.TenantId,
+            new EnvironmentApplyPayload(Guid.Empty, d.UpTo ?? Guid.Empty, [], me.UserId, me.IsSuperAdmin, d.Branch, d.Target.Solution!.Id,
+                new PackageStep(d.Version, d.Managed)),
+            "jobs.kinds.environmentApply.title",
+            RequiredPermission: PlatformPermissions.EnvironmentsPromote,
+            DedupeKey: dedupe,
+            MaxAttempts: 1,
+            LinkPath: "/deployments") { EnvironmentId = d.Target.Id }, ct);
     /// <param name="Solution">Null (or the workspace's id) for main.</param>
     private sealed record PreferredRequest(Guid? Solution);
     private sealed record MoveRequest(string Kind, string Key);

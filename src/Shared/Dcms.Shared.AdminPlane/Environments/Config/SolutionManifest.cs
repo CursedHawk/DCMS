@@ -26,16 +26,22 @@ public sealed record SolutionManifest(
     /// <summary>A <c>${{ vars.NAME }}</c> or <c>${{ secrets.NAME }}</c> its items use: a value every environment holding it must have.</summary>
     public sealed record Variable(string Name, bool Secret);
 
+    /// <summary>A package's (S4): the code commit a site or Functions app runs, carried as <c>code/{n}.bundle</c>, n its index.</summary>
+    public sealed record CodeCommit(string Kind, string Key, string Commit);
+
+    /// <summary>In a package only: the code its items run, in the order of the bundles.</summary>
+    public List<CodeCommit> Code { get; init; } = [];
+
     /// <summary>A link's reference (<c>{kind}/{name}/…</c>): each environment binds the name to the environment it links to.</summary>
     public sealed record LinkReference(string Name, string Kind);
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
+    public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions);
 
     /// <summary>The manifest among a commit's files; null when there is none (the configuration repository) or it does not parse.</summary>
     public static SolutionManifest? Read(IReadOnlyDictionary<string, byte[]> files)
@@ -43,7 +49,7 @@ public sealed record SolutionManifest(
         if (!files.TryGetValue(EnvironmentMigrator.ManifestPath, out var bytes)) return null;
         try
         {
-            return JsonSerializer.Deserialize<SolutionManifest>(bytes, Json);
+            return JsonSerializer.Deserialize<SolutionManifest>(bytes, JsonOptions);
         }
         catch (JsonException)
         {

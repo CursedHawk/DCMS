@@ -37,8 +37,13 @@ namespace Dcms.AdminApi.Environments
 
     /// <param name="Branch">ADR 0044 GC4.3: a configuration branch it comes from instead of <paramref name="Source"/>.</param>
     /// <param name="Solution">ADR 0045: the solution deployed, along its own pipeline; null for main.</param>
+    /// <param name="Package">ADR 0045 S4: a package's import or uninstall, whose branch the platform made; set by the server only.</param>
     public sealed record EnvironmentApplyPayload(Guid Source, Guid UpTo, Dictionary<string, string> Resolutions, Guid? AppliedBy, bool IsSuperAdmin = false,
-        string? Branch = null, Guid? Solution = null);
+        string? Branch = null, Guid? Solution = null, PackageStep? Package = null);
+
+    /// <param name="Version">The version imported; null: an uninstall.</param>
+    /// <param name="Managed">Its items locked to deployments where it lands.</param>
+    public sealed record PackageStep(string? Version, bool Managed);
 
     public sealed record EnvironmentRollbackPayload(Guid MigrationId, Dictionary<string, string> Resolutions, Guid? By = null, bool IsSuperAdmin = false,
         Guid? Solution = null);

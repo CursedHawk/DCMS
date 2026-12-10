@@ -168,6 +168,9 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
     /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>
     public ConfigRepoGit Open(string fullName) => new(new GitCli(_opts.Token), UrlFor(fullName));
 
+    /// <summary>A bare clone of a git bundle file (<see cref="ConfigRepoGit.BundleAsync"/>), to read it.</summary>
+    public ConfigRepoGit OpenBundle(string path) => new(new GitCli(_opts.Token), path);
+
     /// <summary>Where the platform reaches <paramref name="fullName"/> (any repository of the git server; the token travels in a header).</summary>
     public string UrlFor(string fullName)
     {

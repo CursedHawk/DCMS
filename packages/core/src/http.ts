@@ -93,7 +93,8 @@ export interface ApiClient {
     onProgress: (fraction: number) => void,
     signal?: AbortSignal,
   ): Promise<T>;
-  downloadBlob(path: string, opts?: RequestOptions): Promise<Blob>;
+  /** The bytes a GET answers with; with `body`, a POST of it as JSON (an answer that is a file, made on request). */
+  downloadBlob(path: string, opts?: RequestOptions, body?: unknown): Promise<Blob>;
   /**
    * Fetch a protected resource with the bearer token and return an object URL.
    * Needed for media previews: <img src> can't carry the Authorization header, so
@@ -253,13 +254,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
      */
     uploadWithProgress,
     /** Fetches a binary response (e.g. a generated zip) as a Blob. */
-    downloadBlob: async (path: string, opts?: RequestOptions): Promise<Blob> => {
+    downloadBlob: async (path: string, opts?: RequestOptions, body?: unknown): Promise<Blob> => {
+      const post = body !== undefined;
       const res = await fetch(`${base}${path}`, {
-        headers: { ...(await options.headers()), ...overrides(opts) },
+        method: post ? 'POST' : 'GET',
+        headers: { ...(await options.headers()), ...overrides(opts), ...(post ? { 'Content-Type': 'application/json' } : {}) },
+        body: post ? JSON.stringify(body) : undefined,
       });
       if (!res.ok) {
         const { traceId, requestId } = traceOf(res, undefined);
-        throw new ApiError(res.status, `GET ${path} → ${res.status}`, undefined, traceId, requestId);
+        const detail = await res.json().catch(() => undefined);
+        throw new ApiError(res.status, `${post ? 'POST' : 'GET'} ${path} → ${res.status}`, detail, traceId, requestId);
       }
       return res.blob();
     },

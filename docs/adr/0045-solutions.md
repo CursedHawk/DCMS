@@ -111,6 +111,18 @@ Recorded as the phases were built; each is explained under *As built*.
   Publisher prefixes (S5) keep the names apart.
 - **A link reference does not name the solution it needs (S3)**, and binding one does not check
   that the target holds it. The reference binds to any environment of the workspace.
+- **Packages are made and read on the request (S4)**, with no export job and no MinIO. The import
+  sends the file twice: once for the plan, once with the choices. It is never stored.
+- **The import review is one dialog (S4)**, not a multi-page wizard. It has no "new environment"
+  button: when something blocks the import, it says to make an empty environment and pick it.
+- **No renaming on a clash (S4).** An item another solution owns blocks the import. Limits beyond
+  the environment count are not checked before the import; the kinds enforce them as they apply.
+- **An environment gated by approvals refuses imports (S4).** Import before the gate, then deploy
+  through it.
+- **Uninstall works for any solution (S4)**, not only managed ones. Removing items is reviewed and
+  must be agreed to.
+- **The CLI has no `dcms solution` group.** It uses the ops: `dcms op call solutions.package
+  --out …` and `solutions.import-plan` / `solutions.import` with `-f file=…`.
 - **Link references live on the environment row** (`LinkReferencesJson`), not in a table of their
   own. Links keep their target's id, so the runtime (`ContractLinks`, `EnvironmentLinkRouting`)
   is unchanged. Existing links needed no conversion: an unbound name means the environment of
@@ -160,5 +172,27 @@ manifest from what it commits:
 A push to any configuration repository is checked for missing references, except those its
 manifest declares. Links are keyed `{kind}/{reference}/{key}`. Each environment binds references
 on its Links tab (`/environments/{id}/link-references`, managed from production).
+
+**S4 (packages).** A package (`{name}-{version}.dcms.zip`) holds:
+- `solution.json`: the manifest, with its version and the code commits;
+- `config.bundle`: the solution's history up to the exported commit, which is tagged `v{version}`
+  and must be higher than every earlier tag;
+- `code/{n}.bundle`: the commit each site (`Release`) and Functions app (`Live`) runs.
+
+A solution keeps one id across workspaces: an imported one has its own row with `OriginId`, and
+its manifests carry `PackageId`. `SolutionPackages` plans an import into an environment:
+- **items:** add, update, take over from main, or blocked when another solution owns them;
+- **removed:** what an upgrade drops;
+- **blockers:** an unknown plugin, a required solution or item missing, a version not higher, an
+  environment gated by approvals;
+- **needs:** values for variables, and environments for link references.
+
+The import pushes the code to `code/{kind}/{key}` branches of the solution's repository, which
+sites and Functions apps now also search for a commit. It tags the history and commits the
+configuration as one change on `package/{version}`, on top of what the environment holds. Then the
+ordinary apply job deploys that branch; only the server may set `EnvironmentApplyPayload.Package`.
+After the apply, `FinishAsync` records the version and, for a managed import, locks the items.
+Uninstall deploys a commit holding only `.dcms/` and then removes the solution's rows from the
+environment. It is refused while another solution there points at its items.
 
 The implementation plan, phases S0–S6, is tracked on the kanban epic.

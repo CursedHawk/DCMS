@@ -574,6 +574,9 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<bool>("Imported")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("OriginId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PublisherId")
                         .HasColumnType("uuid");
 

@@ -50,6 +50,9 @@ public static class AuditActions
     public const string SolutionPreferred = "solution.preferred";
     public const string SolutionItemMoved = "solution.item_moved";
     public const string SolutionPipelineChanged = "solution.pipeline.changed";
+    public const string SolutionPackaged = "solution.packaged";
+    public const string SolutionImported = "solution.imported";
+    public const string SolutionUninstalled = "solution.uninstalled";
     public const string CodeReposUnified = "code.repos_unified";
     public const string ConfigMirrorAdded = "config.mirror.added";
     public const string PreviewBranchesChanged = "workspace.preview_branches.changed";

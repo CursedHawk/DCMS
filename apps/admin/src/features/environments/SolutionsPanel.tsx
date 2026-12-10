@@ -19,6 +19,7 @@ import {
   toastApiError,
 } from '@dcms/ui';
 import { type Environment, type Solution, useSolutionItems, useSolutionMutations, useSolutions } from './api';
+import { ImportPackage, PackageActions } from './PackagesPanel';
 
 /**
  * Solutions (ADR 0045) as this environment holds them: which are installed here, which one new
@@ -91,6 +92,7 @@ export function SolutionsPanel({
                 {s.installedHere ? (
                   <>
                     {!s.isMain && canManage ? <Pipeline solution={s} here={here} all={all} /> : null}
+                    {!s.isMain && canManage ? <PackageActions solution={s} here={here} /> : null}
                     <Items solution={s} targets={installed.filter((o) => o.id !== s.id)} canMove={canCommit} />
                   </>
                 ) : null}
@@ -99,6 +101,8 @@ export function SolutionsPanel({
           );
         })}
       </div>
+
+      {canManage ? <ImportPackage here={here} all={all} /> : null}
 
       {canManage ? (
         <form

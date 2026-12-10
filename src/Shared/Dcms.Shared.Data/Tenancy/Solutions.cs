@@ -34,6 +34,12 @@ public sealed class Solution : TenantEntity
     public long? RepoId { get; set; }
     /// <summary>Arrived as a package rather than made here.</summary>
     public bool Imported { get; set; }
+
+    /// <summary>The id the solution has where it was made, for one imported as a package: its upgrades are packages of that id.</summary>
+    public Guid? OriginId { get; set; }
+
+    /// <summary>The id its packages carry, the same in every workspace.</summary>
+    public Guid PackageId => OriginId ?? Id;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public bool IsMain => Id == TenantId;

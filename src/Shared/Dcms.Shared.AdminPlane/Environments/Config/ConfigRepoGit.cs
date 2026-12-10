@@ -160,6 +160,33 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
         throw new InvalidOperationException($"git push {branch} failed ({run.ExitCode}): {git.Redact(run.Stderr)}");
     }
 
+    /// <summary>The branch a package's bundle carries its commit on (ADR 0045 S4).</summary>
+    public const string BundleBranch = "dcms-package";
+
+    /// <summary>
+    /// <paramref name="commit"/> and its history as a git bundle at <paramref name="path"/>, on
+    /// <see cref="BundleBranch"/>: read back with <see cref="ConfigRepository.OpenBundle"/>, or
+    /// into a repository with <see cref="FetchAsync"/>.
+    /// </summary>
+    public async Task BundleAsync(string commit, string path, CancellationToken ct)
+    {
+        var dir = await DirAsync(ct);
+        await git.RunAsync(dir, null, ct, "update-ref", "refs/heads/" + BundleBranch, commit);
+        await git.RunAsync(dir, null, ct, "bundle", "create", "--quiet", path, "refs/heads/" + BundleBranch);
+    }
+
+    /// <summary>The version tags (<c>v…</c>) of the remote, by name, with their commits.</summary>
+    public async Task<Dictionary<string, string>> TagsAsync(CancellationToken ct)
+    {
+        var text = await git.RunAsync(await DirAsync(ct), null, ct, "ls-remote", "--tags", "--refs", "origin", "refs/tags/v*");
+        return text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t', 2))
+            .ToDictionary(p => p[1]["refs/tags/".Length..], p => p[0], StringComparer.Ordinal);
+    }
+
+    /// <summary>Tags <paramref name="commit"/> <paramref name="tag"/> on the remote; refused when the tag is there already.</summary>
+    public async Task TagAsync(string tag, string commit, CancellationToken ct) =>
+        await git.RunAsync(await DirAsync(ct), null, ct, "push", "--quiet", "origin", $"{commit}:refs/tags/{tag}");
+
     public ValueTask DisposeAsync()
     {
         if (_dir is not null) GitCli.TryDeleteDir(_dir);

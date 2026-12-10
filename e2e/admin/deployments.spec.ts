@@ -213,3 +213,33 @@ test('a solution has its own changes and commits, picked above the tabs', async 
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/migrations').map((r) => r.body))
     .toEqual([{ name: 'Payroll', solution: HR }]);
 });
+
+test('a package is reviewed before it is imported: what it brings, drops and needs', async ({ page, api }) => {
+  api.on('GET', '/api/admin/solutions', {
+    preferred: null,
+    solutions: [
+      { id: TENANT.tenantId, uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
+    ],
+  });
+  api.on('POST', '/api/admin/solutions/import/plan', {
+    manifest: { id: 'p1', uniqueName: 'hr', displayName: 'HR', version: '1.1', requires: { plugins: [] } },
+    solutionId: 's1', installed: '1.0',
+    items: [{ kind: 'roles', key: 'hr-clerk', label: null, action: 'update' }],
+    removed: [{ kind: 'roles', key: 'hr-lead', label: null, action: 'remove' }],
+    blockers: [], variables: [{ name: 'COMPANY', secret: false }], linkReferences: [],
+  });
+  api.on('POST', '/api/admin/solutions/import', { jobId: 'j1', solutionId: 's1' });
+  await page.goto('/deployments?tab=solutions');
+
+  await page.getByLabel('Import a solution package').setInputFiles({ name: 'hr-1.1.dcms.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
+  await page.getByRole('button', { name: 'Review' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Upgrades version 1.0')).toBeVisible();
+  await expect(dialog.getByText('roles: hr-lead')).toBeVisible();
+  const go = dialog.getByRole('button', { name: 'Import', exact: true });
+  await expect(go).toBeDisabled();
+  await dialog.getByLabel('Value for COMPANY').fill('Acme');
+  await dialog.getByText('Remove them, with any data they hold').click();
+  await go.click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').length).toBe(1);
+});
