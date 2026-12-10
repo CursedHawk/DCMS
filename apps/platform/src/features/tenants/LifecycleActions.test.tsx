@@ -19,7 +19,7 @@ const tenant: TenantRow = {
 };
 
 const operator = (...permissions: string[]) =>
-  api.get.mockImplementation((path: string) => Promise.resolve(path === '/me' ? me(...permissions) : { domains: [], members: [], plugins: [] }));
+  api.get.mockImplementation((path: string) => Promise.resolve(path === '/me' ? me(...permissions) : path === '/solutions' ? [] : { domains: [], members: [], plugins: [] }));
 
 describe('LifecycleActions', () => {
   beforeEach(() => {

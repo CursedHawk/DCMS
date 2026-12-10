@@ -154,7 +154,47 @@ export interface CreatedTenant {
 
 /** A workspace with no members yet: its owner is invited and becomes the owner by accepting (ADR 0043). */
 export const useCreateTenant = () =>
-  useTenantMutation((body: { slug: string; name: string; ownerEmail: string }) => platformApi.post<CreatedTenant>('/tenants', body));
+  useTenantMutation((body: { slug: string; name: string; ownerEmail: string; solutions?: CatalogPick[] }) =>
+    platformApi.post<CreatedTenant>('/tenants', body),
+  );
+
+/** ADR 0045 S6: a version of a solution in the platform's catalogue. */
+export interface CatalogEntry {
+  id: string;
+  uniqueName: string;
+  displayName: string;
+  version: string;
+  publisher: string | null;
+  publishedAt: string;
+}
+
+export interface CatalogPick {
+  name: string;
+  version: string;
+}
+
+export const useCatalog = (enabled = true) =>
+  useQuery({ queryKey: ['platform-solutions'], enabled, queryFn: () => platformApi.get<CatalogEntry[]>('/solutions') });
+
+export function useCatalogMutations() {
+  const qc = useQueryClient();
+  const done = () => void qc.invalidateQueries({ queryKey: ['platform-solutions'] });
+  return {
+    publish: useMutation({
+      mutationFn: (file: File) => {
+        const form = new FormData();
+        form.append('file', file);
+        return platformApi.upload<CatalogEntry>('/solutions', form);
+      },
+      onSuccess: done,
+    }),
+    withdraw: useMutation({
+      mutationFn: (e: CatalogEntry) =>
+        platformApi.del<void>(`/solutions?name=${encodeURIComponent(e.uniqueName)}&version=${encodeURIComponent(e.version)}`),
+      onSuccess: done,
+    }),
+  };
+}
 
 export const useRenameTenant = (tenantId: string) =>
   useTenantMutation((name: string) => platformApi.patch<{ name: string }>(`/tenants/${tenantId}`, { name }));

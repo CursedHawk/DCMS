@@ -161,6 +161,7 @@ public static class AdminPlaneHostingExtensions
         // as migrations, in the order a migration applies them; plugins add theirs on top.
         builder.Services.AddScoped<Dcms.AdminApi.Environments.EnvironmentMigrator>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.SolutionPackages>();
+        builder.Services.AddScoped<Dcms.AdminApi.Environments.SolutionCatalog>();
         builder.Services.AddScoped<Dcms.AdminApi.Plugins.PluginInstanceService>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentConfigKind, Dcms.AdminApi.Environments.Kinds.RolesConfigKind>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentConfigKind, Dcms.AdminApi.Environments.Kinds.PluginsConfigKind>();

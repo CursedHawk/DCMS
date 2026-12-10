@@ -64,8 +64,10 @@ public sealed class AdminApiProxy(HttpClient http, IServiceTokenProvider tokens,
             await context.Request.Body.CopyToAsync(buffer, ct);
             buffer.Position = 0;
             request.Content = new ByteArrayContent(buffer.ToArray());
-            request.Content.Headers.ContentType =
-                new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            // As the caller sent it: JSON, or a multipart upload (a solution package, ADR 0045 S6).
+            request.Content.Headers.ContentType = context.Request.ContentType is { Length: > 0 } type
+                ? System.Net.Http.Headers.MediaTypeHeaderValue.Parse(type)
+                : new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         }
 
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(

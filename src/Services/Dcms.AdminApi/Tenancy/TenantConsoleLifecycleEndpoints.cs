@@ -24,7 +24,8 @@ public static class TenantConsoleLifecycleEndpoints
         + "checked the operator's platform permission. ADR 0003 keeps the write here.";
     private const string NotCli = "A platform operator route, for the platform console: not a workspace operation.";
 
-    public sealed record CreateRequest(string? Slug, string? Name, string? OwnerEmail);
+    /// <param name="Solutions">ADR 0045 S6: catalogue solutions it starts with, installed in production.</param>
+    public sealed record CreateRequest(string? Slug, string? Name, string? OwnerEmail, List<Dcms.AdminApi.Environments.CatalogPick>? Solutions = null);
     public sealed record RenameRequest(string? Name);
     public sealed record TransferRequest(Guid UserId);
 
@@ -35,7 +36,7 @@ public static class TenantConsoleLifecycleEndpoints
         app.MapPost("/api/admin/platform/tenants", async (
             CreateRequest body, ConsoleCaller console, TenancyDbContext db, TenantProvisioning provisioning,
             IAuditRecorder audit, IEmailQueue emailQueue, IConfiguration configuration, ILoggerFactory loggers,
-            IPlatformSettings settings, CancellationToken ct) =>
+            IPlatformSettings settings, Dcms.AdminApi.Environments.SolutionCatalog catalog, CancellationToken ct) =>
         {
             if (!console.Allowed) return Results.Forbid();
             var slug = body.Slug?.Trim().ToLowerInvariant();
@@ -56,8 +57,17 @@ public static class TenantConsoleLifecycleEndpoints
 
             var name = string.IsNullOrWhiteSpace(body.Name) ? slug : body.Name.Trim();
             // Enriched inside provisioning, before the save that writes the declared record.
+            if (body.Solutions is { Count: > 0 } picks)
+            {
+                var offered = (await catalog.ListAsync(ct)).Select(e => (e.UniqueName, e.Version)).ToHashSet();
+                if (picks.Count > 20 || picks.Any(p => !offered.Contains((p.Name, p.Version))))
+                {
+                    return Results.BadRequest(new { error = "Pick solutions the catalogue has, by name and version." });
+                }
+            }
             var tenant = await provisioning.CreateTenantAsync(slug, name, null, null, ct,
-                t => audit.Declared?.Platform().For("tenant", t.TenantId, slug).With("ownerEmail", email));
+                t => audit.Declared?.Platform().For("tenant", t.TenantId, slug).With("ownerEmail", email).With("solutions", body.Solutions),
+                body.Solutions);
             var tenantId = tenant.TenantId;
             using var rls = RlsScope.Tenant(tenantId);
             var ownerRole = await db.TenantRoles.IgnoreTenantFilter()

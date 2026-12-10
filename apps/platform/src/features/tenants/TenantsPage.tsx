@@ -4,6 +4,7 @@ import { DataTable, EmptyState, FilterBar, LoadFailed, type Column } from '@dcms
 import { bytes, count, date } from '../../lib/format';
 import { useTenants, type TenantRow } from './api';
 import { CreateTenant } from './LifecycleActions';
+import { SolutionCatalog } from './SolutionCatalog';
 import { OpenInAdmin, StatusPill, StorageCell } from './parts';
 
 /**
@@ -137,6 +138,7 @@ export function TenantsPage() {
           />
         }
       />
+      <SolutionCatalog />
     </div>
   );
 }

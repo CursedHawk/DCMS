@@ -418,11 +418,27 @@ export function usePackageMutations() {
     importPackage: useEnvironmentMutation(({ file, environment, choices }: { file: File; environment: string; choices: ImportChoices }) =>
       api.upload<{ jobId: string }>(`/admin/solutions/import?environment=${environment}`, packageForm(file, choices)),
     ),
+    catalogPlan: useMutation({
+      mutationFn: (body: { name: string; version: string; environment: string }) => api.post<ImportPlan>('/admin/solutions/catalog/plan', body),
+    }),
+    catalogImport: useEnvironmentMutation((body: { name: string; version: string; environment: string; choices: ImportChoices }) =>
+      api.post<{ jobId: string }>('/admin/solutions/catalog/import', body),
+    ),
     uninstall: useEnvironmentMutation(({ solution, environment }: { solution: string; environment: string }) =>
       api.post<{ jobId: string }>(`/admin/solutions/${solution}/uninstall`, { environment, confirmRemovals: true }),
     ),
   };
 }
+
+/** ADR 0045 S6: the platform's catalogue, each solution's newest version and the one installed here. */
+export interface CatalogOffer {
+  latest: { id: string; uniqueName: string; displayName: string; version: string; publisher: string | null };
+  versions: string[];
+  installed: string | null;
+}
+
+export const useCatalog = (enabled = true) =>
+  useQuery({ queryKey: ['environments', 'catalog'], enabled, queryFn: () => api.get<CatalogOffer[]>('/admin/solutions/catalog') });
 
 export const uninstallPlan = (solution: string, environment: string) =>
   api.get<{ removed: PackageItem[]; blockers: { key: string; detail: string | null }[] }>(

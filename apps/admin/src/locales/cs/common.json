@@ -3223,7 +3223,10 @@
       "secret": "Tajemství {{name}}",
       "linkReference": "Prostředí pro odkaz {{name}}",
       "managed": "Spravované: položky se mění jen povýšením",
-      "import": "Importovat"
+      "import": "Importovat",
+      "catalog": "Z katalogu platformy",
+      "upToDate": "Nainstalováno",
+      "upgradeAvailable": "Nainstalováno {{from}}: k dispozici povýšení"
     },
     "publishers": {
       "publisher": "Vydavatel",

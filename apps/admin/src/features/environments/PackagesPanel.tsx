@@ -29,6 +29,7 @@ import {
   type ImportPlan,
   type Solution,
   uninstallPlan,
+  useCatalog,
   usePackageMutations,
   usePublisherMutations,
   usePublishers,
@@ -91,6 +92,9 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
   const { t } = useTranslation();
   const m = usePackageMutations();
   const [file, setFile] = useState<File | null>(null);
+  // From the platform's catalogue rather than a file (S6).
+  const [pick, setPick] = useState<{ name: string; version: string } | null>(null);
+  const catalog = useCatalog();
   const [target, setTarget] = useState(here.id);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [managed, setManaged] = useState(true);
@@ -101,8 +105,11 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
   const envs = all.filter((e) => e.ready !== false);
   const others = envs.filter((e) => e.id !== target);
 
-  const review = (f: File, environment: string) =>
-    m.plan.mutate({ file: f, environment }, { onSuccess: (p) => (setPlan(p), setValues({}), setLinks({}), setConfirmRemovals(false)), onError: fail });
+  const opened = (p: ImportPlan) => (setPlan(p), setValues({}), setLinks({}), setConfirmRemovals(false));
+  const review = (f: File, environment: string) => (setPick(null), m.plan.mutate({ file: f, environment }, { onSuccess: opened, onError: fail }));
+  const reviewOffer = (name: string, version: string) => (
+    setPick({ name, version }), m.catalogPlan.mutate({ name, version, environment: target }, { onSuccess: opened, onError: fail })
+  );
   const ready =
     plan !== null &&
     plan.blockers.length === 0 &&
@@ -131,6 +138,27 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
           <Upload className="h-4 w-4" /> {t('deployments.packages.review')}
         </Button>
       </div>
+      {(catalog.data ?? []).length > 0 ? (
+        <ul className="flex flex-col gap-1 text-sm" aria-label={t('deployments.packages.catalog')}>
+          {(catalog.data ?? []).map((o) => (
+            <li key={o.latest.uniqueName} className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{o.latest.displayName}</span>
+              <span className="text-muted-foreground">{o.latest.version}</span>
+              {o.installed !== null ? (
+                <Badge tone={o.installed === o.latest.version ? 'secondary' : 'warning'}>
+                  {o.installed === o.latest.version ? t('deployments.packages.upToDate') : t('deployments.packages.upgradeAvailable', { from: o.installed })}
+                </Badge>
+              ) : null}
+              <span className="flex-1" />
+              {o.installed !== o.latest.version ? (
+                <Button size="sm" variant="outline" disabled={m.catalogPlan.isPending} onClick={() => reviewOffer(o.latest.uniqueName, o.latest.version)}>
+                  {t('deployments.packages.review')}
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <Dialog open={plan !== null} onOpenChange={(open) => !open && setPlan(null)}>
         {plan ? (
@@ -213,14 +241,13 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
                 {t('common.cancel')}
               </Button>
               <Button
-                disabled={!ready || m.importPackage.isPending}
-                onClick={() =>
-                  file &&
-                  m.importPackage.mutate(
-                    { file, environment: target, choices: { managed, variables: values, linkReferences: links, confirmRemovals } },
-                    { onSuccess: () => (setPlan(null), toast.success(t('deployments.queued'))), onError: fail },
-                  )
-                }
+                disabled={!ready || m.importPackage.isPending || m.catalogImport.isPending}
+                onClick={() => {
+                  const choices = { managed, variables: values, linkReferences: links, confirmRemovals };
+                  const done = { onSuccess: () => (setPlan(null), toast.success(t('deployments.queued'))), onError: fail };
+                  if (pick) m.catalogImport.mutate({ ...pick, environment: target, choices }, done);
+                  else if (file) m.importPackage.mutate({ file, environment: target, choices }, done);
+                }}
               >
                 {t('deployments.packages.import')}
               </Button>

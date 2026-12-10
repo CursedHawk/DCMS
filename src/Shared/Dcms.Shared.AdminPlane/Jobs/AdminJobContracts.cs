@@ -30,7 +30,10 @@ namespace Dcms.AdminApi.Environments
     public sealed record ConfigValidatePushPayload(string Repo, string Sha, string Branch);
 
     /// <summary>Moves the workspace's configuration into its configuration repository (ADR 0044 GC1.3).</summary>
-    public sealed record EnvironmentGitConvertPayload(Guid? By);
+    /// <param name="Solutions">ADR 0045 S6: catalogue solutions (name, version) installed in production once it is in git.</param>
+    public sealed record EnvironmentGitConvertPayload(Guid? By, List<CatalogPick>? Solutions = null);
+
+    public sealed record CatalogPick(string Name, string Version);
 
     /// <summary>ADR 0044 GC3.5: one repository per site and Functions app, shared by every environment.</summary>
     public sealed record CodeUnifyPayload(Guid? By);

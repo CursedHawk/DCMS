@@ -3149,7 +3149,10 @@
       "secret": "Secret {{name}}",
       "linkReference": "Environment for link reference {{name}}",
       "managed": "Managed: its items change only by upgrades",
-      "import": "Import"
+      "import": "Import",
+      "catalog": "From the platform's catalogue",
+      "upToDate": "Installed",
+      "upgradeAvailable": "{{from}} installed: upgrade available"
     },
     "publishers": {
       "publisher": "Publisher",

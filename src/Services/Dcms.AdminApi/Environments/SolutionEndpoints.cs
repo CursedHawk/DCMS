@@ -350,7 +350,7 @@ public static class SolutionEndpoints
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (EnvironmentEndpoints.CanManageAsync).";
 
     /// <summary>The environment named, or the request's own.</summary>
-    private static async Task<TenantEnvironment?> TargetAsync(EnvironmentStore environments, ITenantContext tenant, Guid? id, CancellationToken ct)
+    internal static async Task<TenantEnvironment?> TargetAsync(EnvironmentStore environments, ITenantContext tenant, Guid? id, CancellationToken ct)
     {
         var current = (await environments.CurrentAsync(tenant, ct))!;
         return id is null || id == current.Id ? current : await environments.GetAsync(current.TenantId, id.Value, ct);
@@ -360,7 +360,7 @@ public static class SolutionEndpoints
     /// environments:promote in the environment a package step deploys into, which may not be the
     /// request's (whose permission the endpoint table checks): a deployment is the target's to allow.
     /// </summary>
-    private static async Task<bool> CanPromoteInAsync(TenantEnvironment target, CurrentUser me, IPermissionResolver permissions, CancellationToken ct)
+    internal static async Task<bool> CanPromoteInAsync(TenantEnvironment target, CurrentUser me, IPermissionResolver permissions, CancellationToken ct)
     {
         if (me.IsSuperAdmin) return true;
         if (me.UserId is not { } userId) return false;
@@ -369,7 +369,7 @@ public static class SolutionEndpoints
     }
 
     /// <summary>The uploaded package, read up to <see cref="SolutionPackages.MaxBytes"/>.</summary>
-    private static async Task<IFormFile?> UploadAsync(HttpRequest request, CancellationToken ct)
+    internal static async Task<IFormFile?> UploadAsync(HttpRequest request, CancellationToken ct)
     {
         if (!request.HasFormContentType) return null;
         if (request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
@@ -380,7 +380,7 @@ public static class SolutionEndpoints
     }
 
     /// <summary>The deployment job a package step leaves, applied as every deployment is.</summary>
-    private static Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, CurrentUser me, SolutionPackages.Deployment d, string dedupe, CancellationToken ct) =>
+    internal static Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, CurrentUser me, SolutionPackages.Deployment d, string dedupe, CancellationToken ct) =>
         EnvironmentMigrationEndpoints.EnqueueAsync(jobs, ledger, new JobSpec(
             EnvironmentJobKinds.Apply, d.Target.TenantId,
             new EnvironmentApplyPayload(Guid.Empty, d.UpTo ?? Guid.Empty, [], me.UserId, me.IsSuperAdmin, d.Branch, d.Target.Solution!.Id,

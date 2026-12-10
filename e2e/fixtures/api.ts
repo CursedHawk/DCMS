@@ -227,6 +227,7 @@ export function adminApi(
     ])
     .on('GET', '/api/admin/environments/migrations', [])
     .on('GET', '/api/admin/publishers', [])
+    .on('GET', '/api/admin/solutions/catalog', [])
     .on('GET', '/api/admin/solutions', {
       preferred: null,
       solutions: [{ id: 'main', uniqueName: 'main', displayName: 'Main', description: null, repository: null, isMain: true, installedHere: true, installs: [] }],
@@ -383,6 +384,7 @@ export function platformApi(options: { permissions?: string[]; isSuperAdmin?: bo
   api
     .on('GET', '/api/platform/me', me)
     .on('GET', '/api/platform/tenants', data.PLATFORM_TENANTS)
+    .on('GET', '/api/platform/solutions', [])
     .on('GET', '/api/platform/audit', data.PLATFORM_AUDIT)
     .on('GET', '/api/platform/audit/:id', data.PLATFORM_AUDIT_RECORD)
     .on('GET', '/api/platform/notifications', { items: [], unreadCount: 0, nextCursor: null })

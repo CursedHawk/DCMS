@@ -129,6 +129,12 @@ Recorded as the phases were built; each is explained under *As built*.
 - **Code is taken only from the item's own `code/{kind}/{key}` branch (S4, security review).** Its
   tip must be exactly the commit named. An import or uninstall also needs `environments:promote`
   in the environment it deploys into.
+- **The catalogue is object storage, not a table (S6).** It lives under `solution-catalog/` in
+  the sites bucket: a zip and its manifest per version. Workspaces see it on the Solutions tab
+  (Deployments), not under Marketplace. The console uploads a package through platform-api's
+  proxy, which buffers the body, so a catalogue package is limited by that service's request size.
+- **A new workspace's solutions are installed by its git conversion job (S6)**, managed, into
+  production, once its configuration is in git.
 - **Link references live on the environment row** (`LinkReferencesJson`), not in a table of their
   own. Links keep their target's id, so the runtime (`ContractLinks`, `EnvironmentLinkRouting`)
   is unchanged. Existing links needed no conversion: an unbound name means the environment of
@@ -206,5 +212,14 @@ prefix. Setting a solution's publisher (`/solutions/{id}/publisher`) makes every
 add start with `{prefix}-`. That applies to plugin slugs, role names, API connection slugs and
 user-auth role keys (`SolutionPrefix`); otherwise the commit is refused with the name to use. The
 manifest carries the publisher, and an import makes it in the target workspace by name.
+
+**S6 (catalogue).** `SolutionCatalog` keeps published packages (`{name}/{version}.zip` and
+`.json`). Console routes publish, list and withdraw them: `/api/admin/platform/solutions`, behind
+platform-api's `/api/platform/solutions`, needing `platform:tenants:write` (read to list). The
+proxy now keeps the caller's content type. A workspace lists the catalogue with the version
+installed in the current environment (`/solutions/catalog`). It plans and imports a version as it
+would a file (`/solutions/catalog/plan`, `/import`), so an upgrade is the same review. The console's
+Create workspace takes catalogue solutions (`CreateRequest.Solutions`), which ride on
+`EnvironmentGitConvertPayload.Solutions`.
 
 The implementation plan, phases S0–S6, is tracked on the kanban epic.

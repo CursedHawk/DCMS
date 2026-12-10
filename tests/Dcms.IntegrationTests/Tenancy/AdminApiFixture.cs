@@ -86,11 +86,13 @@ public sealed class AdminApiFixture : IAsyncLifetime
         await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _nats.StartAsync(), _minio.StartAsync());
 
         var minioEndpoint = $"{_minio.Hostname}:{_minio.GetMappedPublicPort(9000)}";
-        await new MinioClient()
+        var minioClient = new MinioClient()
             .WithEndpoint(minioEndpoint)
             .WithCredentials(_minio.GetAccessKey(), _minio.GetSecretKey())
-            .Build()
-            .MakeBucketAsync(new MakeBucketArgs().WithBucket(MediaBucket));
+            .Build();
+        await minioClient.MakeBucketAsync(new MakeBucketArgs().WithBucket(MediaBucket));
+        // The solution catalogue's (ADR 0045 S6), as infra/minio/init.sh makes it.
+        await minioClient.MakeBucketAsync(new MakeBucketArgs().WithBucket("dcms-sites"));
 
         await using (var nats = new NatsClient(_nats.GetConnectionString()))
         {

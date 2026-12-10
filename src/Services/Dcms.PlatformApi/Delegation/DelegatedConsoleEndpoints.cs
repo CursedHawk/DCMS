@@ -44,6 +44,15 @@ public static class DelegatedConsoleEndpoints
             "/api/admin/platform/certificates/{0}/reissue",
             PlatformConsolePermissions.CertificatesManage);
 
+        // ---- The solution catalogue (ADR 0045 S6): packages every workspace can install ----
+
+        var solutions = app.MapGroup("/api/platform/solutions");
+
+        Delegate(solutions, HttpMethod.Get, "", "/api/admin/platform/solutions", PlatformConsolePermissions.TenantsRead);
+        // shortcut: the proxy buffers the body, so a package is limited by this service's request size (~30 MB); stream it if packages grow.
+        Delegate(solutions, HttpMethod.Post, "", "/api/admin/platform/solutions", PlatformConsolePermissions.TenantsWrite);
+        Delegate(solutions, HttpMethod.Delete, "", "/api/admin/platform/solutions", PlatformConsolePermissions.TenantsWrite, forwardQuery: true);
+
         // ---- Rate-limit exemptions (edge schema; the edge reloads them live) ----
 
         var exemptions = app.MapGroup("/api/platform/rate-limit-exemptions");

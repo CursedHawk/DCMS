@@ -10,8 +10,8 @@ import {
 import { count, date } from '../../lib/format';
 import { can, useMe, Perm } from '../../lib/permissions';
 import {
-  useCreateTenant, useDeleteTenant, useRenameTenant, useRestoreTenant, useTenantDirectory, useTransferTenant,
-  type CreatedTenant, type TenantRow,
+  useCatalog, useCreateTenant, useDeleteTenant, useRenameTenant, useRestoreTenant, useTenantDirectory, useTransferTenant,
+  type CatalogPick, type CreatedTenant, type TenantRow,
 } from './api';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -25,14 +25,17 @@ export function CreateTenant() {
   const me = useMe(true);
   const create = useCreateTenant();
   const navigate = useNavigate();
-  const [form, setForm] = useState<{ name: string; slug: string; ownerEmail: string } | null>(null);
+  const [form, setForm] = useState<{ name: string; slug: string; ownerEmail: string; solutions: CatalogPick[] } | null>(null);
   const [created, setCreated] = useState<CreatedTenant | null>(null);
+  const catalog = useCatalog(!!form);
+  // The newest version of each solution the catalogue has.
+  const latest = (catalog.data ?? []).filter((e, i, all) => all.findIndex((o) => o.uniqueName === e.uniqueName) === i);
   if (!can(me.data, Perm.TenantsLifecycle)) return null;
 
   const slugOk = !!form && SLUG.test(form.slug);
   const submit = () =>
     form &&
-    create.mutate(form, {
+    create.mutate(form.solutions.length > 0 ? form : { name: form.name, slug: form.slug, ownerEmail: form.ownerEmail }, {
       onSuccess: (row) => {
         setForm(null);
         setCreated(row);
@@ -42,7 +45,7 @@ export function CreateTenant() {
 
   return (
     <>
-      <Button onClick={() => setForm({ name: '', slug: '', ownerEmail: '' })}>
+      <Button onClick={() => setForm({ name: '', slug: '', ownerEmail: '', solutions: [] })}>
         <Plus aria-hidden />
         Create workspace
       </Button>
@@ -76,6 +79,32 @@ export function CreateTenant() {
                 <Label htmlFor="ws-owner">Owner’s email</Label>
                 <Input id="ws-owner" type="email" value={form.ownerEmail} onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })} />
               </div>
+              {latest.length > 0 ? (
+                <fieldset className="space-y-1.5">
+                  <legend className="text-sm font-medium">Starts with solutions</legend>
+                  {latest.map((e) => {
+                    const on = form.solutions.some((s) => s.name === e.uniqueName);
+                    return (
+                      <label key={e.uniqueName} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() =>
+                            setForm({
+                              ...form,
+                              solutions: on
+                                ? form.solutions.filter((s) => s.name !== e.uniqueName)
+                                : [...form.solutions, { name: e.uniqueName, version: e.version }],
+                            })
+                          }
+                        />
+                        {e.displayName} {e.version}
+                      </label>
+                    );
+                  })}
+                  <p className="text-xs text-muted-foreground">Installed in production, managed, once the workspace is set up.</p>
+                </fieldset>
+              ) : null}
             </DialogBody>
           )}
           <DialogFooter>

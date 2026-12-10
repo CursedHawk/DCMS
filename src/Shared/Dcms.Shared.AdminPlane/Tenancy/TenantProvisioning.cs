@@ -26,9 +26,11 @@ public sealed class TenantProvisioning(
 
     /// <param name="shape">Sets anything else on the new row before it is saved -- an
     /// environment's workspace fields (ADR 0026).</param>
+    /// <param name="solutions">ADR 0045 S6: catalogue solutions the workspace starts with, installed
+    /// in production by the job that puts its configuration in git.</param>
     public async Task<Tenant> CreateTenantAsync(
         string slug, string? name, Guid? ownerUserId, string? ownerEmail, CancellationToken ct,
-        Action<Tenant>? shape = null)
+        Action<Tenant>? shape = null, List<CatalogPick>? solutions = null)
     {
         var tenant = new Tenant
         {
@@ -105,7 +107,7 @@ public sealed class TenantProvisioning(
         if (configRepository.Enabled)
         {
             await jobs.EnqueueAsync(new JobSpec(
-                EnvironmentJobKinds.GitConvert, tenantId, new EnvironmentGitConvertPayload(ownerUserId),
+                EnvironmentJobKinds.GitConvert, tenantId, new EnvironmentGitConvertPayload(ownerUserId, solutions),
                 "jobs.kinds.environmentGitConvert.title",
                 RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 3,
                 LinkPath: "/settings/environments"), ct);

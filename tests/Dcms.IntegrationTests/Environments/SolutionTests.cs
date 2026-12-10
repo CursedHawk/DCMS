@@ -386,6 +386,49 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_catalogue_solution_installs_and_shows_its_upgrades()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = _host.CreateClient();
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var name = "cat" + Guid.NewGuid().ToString("N")[..6];
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, name, "Catalogued", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        await RoleAsync(client, from, from.Dev, "auditor", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Auditor", null, from.Owner, null, ct));
+
+        using var scope = _host.Services.CreateScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<SolutionCatalog>();
+        var packages = scope.ServiceProvider.GetRequiredService<SolutionPackages>();
+        var path = await packages.ExportAsync(await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().SolutionViewAsync(
+            await EnvironmentTarget.LoadAsync(_host.Services, from.ProdId, from.DevId), hr.Id, ct), "2.0", ct);
+        await using (var zip = File.OpenRead(path)) (await catalog.PublishAsync(zip, ct)).Version.Should().Be("2.0");
+        await using (var again = File.OpenRead(path))
+        {
+            var twice = () => catalog.PublishAsync(again, ct);
+            await twice.Should().ThrowAsync<EnvironmentMigrationException>();
+        }
+
+        var offers = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions/catalog", to.Owner, to.Dev), ct), ct);
+        offers.EnumerateArray().Single(o => o.GetProperty("latest").GetProperty("uniqueName").GetString() == name)
+            .GetProperty("installed").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var target = await EnvironmentTarget.LoadAsync(_host.Services, to.ProdId, to.DevId);
+        await using (var file = (await catalog.OpenAsync(name, "2.0", ct))!)
+        await using (var package = await packages.OpenAsync(file, ct))
+        {
+            await RunAsync(await packages.ImportAsync(target, package, new(), new EnvironmentApplier(to.Owner, false), ct), ct);
+        }
+        (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("auditor");
+        offers = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions/catalog", to.Owner, to.Dev), ct), ct);
+        offers.EnumerateArray().Single(o => o.GetProperty("latest").GetProperty("uniqueName").GetString() == name)
+            .GetProperty("installed").GetString().Should().Be("2.0");
+        (await catalog.DeleteAsync(name, "2.0", ct)).Should().BeTrue();
+        File.Delete(path);
+    }
+
+    [DockerFact]
     public async Task What_a_publishers_solution_adds_starts_with_its_prefix()
     {
         var ct = TestContext.Current.CancellationToken;
