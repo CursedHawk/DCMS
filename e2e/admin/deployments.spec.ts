@@ -58,7 +58,7 @@ test('deploying asks first when code is not committed or built, naming each', as
 
 test('unpublished changes become a named migration', async ({ page, api }) => {
   api.on('GET', '/api/admin/environments/changes', [change('roles/Editors', null, null, { System: false, Permissions: ['content:read'] })]);
-  api.on('POST', '/api/admin/environments/migrations', migration('m1', 'Add editors', []));
+  api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
   await page.goto('/deployments?tab=changes');
 
   await expect(page.getByRole('heading', { name: 'Deployments', level: 1 })).toBeVisible();
@@ -74,7 +74,7 @@ test('a change left unticked stays out of the migration', async ({ page, api }) 
     change('roles/Editors', null, null, { System: false, Permissions: ['content:read'] }),
     change('roles/Reviewers', null, null, { System: false, Permissions: ['content:read'] }),
   ]);
-  api.on('POST', '/api/admin/environments/migrations', migration('m1', 'Editors', []));
+  api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
   await page.goto('/deployments?tab=changes');
 
   await page.getByRole('checkbox', { name: 'Include Reviewers in the migration' }).click();
@@ -89,7 +89,7 @@ test('published content goes into a migration only when ticked', async ({ page, 
     change('roles/Editors', null, null, { System: false, Permissions: ['content:read'] }),
     change('content/news/post/hello', null, null, { title: 'Hello' }),
   ]);
-  api.on('POST', '/api/admin/environments/migrations', migration('m1', 'Editors', []));
+  api.on('POST', '/api/admin/environments/migrations', { jobId: 'j-commit' });
   await page.goto('/deployments?tab=changes');
 
   await expect(page.getByRole('checkbox', { name: 'Include news/post/hello in the migration' })).not.toBeChecked();
@@ -175,7 +175,7 @@ test('the latest migration rolls back after its plan is shown', async ({ page, a
 
 test('a migration cut here is withdrawn, never rolled back over this environment’s own work', async ({ page, api }) => {
   api.on('GET', '/api/admin/environments/migrations', [{ ...migration('m1', 'Add editors', [change('roles/Editors', null, null, { Permissions: [] })]), cutHere: true }]);
-  api.on('POST', '/api/admin/environments/migrations/:id/withdraw', { status: 204 });
+  api.on('POST', '/api/admin/environments/migrations/:id/withdraw', { jobId: 'j-withdraw' });
   await page.goto('/deployments?tab=history');
 
   await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
@@ -228,7 +228,7 @@ test('a package is reviewed before it is imported: what it brings, drops and nee
     removed: [{ kind: 'roles', key: 'hr-lead', label: null, action: 'remove' }],
     blockers: [], variables: [{ name: 'COMPANY', secret: false }], linkReferences: [],
   });
-  api.on('POST', '/api/admin/solutions/import', { jobId: 'j1', solutionId: 's1' });
+  api.on('POST', '/api/admin/solutions/import', { jobId: 'j1' });
   await page.goto('/deployments?tab=solutions');
 
   await page.getByLabel('Import a solution package').setInputFiles({ name: 'hr-1.1.dcms.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
@@ -241,5 +241,5 @@ test('a package is reviewed before it is imported: what it brings, drops and nee
   await dialog.getByLabel('Value for COMPANY').fill('Acme');
   await dialog.getByText('Remove them, with any data they hold').click();
   await go.click();
-  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').length).toBe(1);
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { source: unknown }).source)).toEqual([{ uploadId: 'u1' }]);
 });

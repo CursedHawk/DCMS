@@ -12,12 +12,14 @@ namespace Dcms.AdminApi.Environments;
 /// version is two objects, <c>{name}/{version}.zip</c> and its manifest <c>{name}/{version}.json</c>,
 /// so listing reads no package.
 /// </summary>
-// shortcut: kept in the sites bucket under solution-catalog/, not a bucket of its own; give it one if it outgrows that.
 public sealed partial class SolutionCatalog(IObjectStorage storage, IOptions<StorageOptions> options, SolutionPackages packages)
 {
-    private const string Prefix = "solution-catalog/";
+    private const string Prefix = "catalog/";
 
-    private string Bucket => options.Value.SitesBucket;
+    /// <summary>Where S6 kept it, before the solutions bucket: moved by <see cref="MoveLegacyAsync"/>.</summary>
+    private const string LegacyPrefix = "solution-catalog/";
+
+    private string Bucket => options.Value.SolutionsBucket;
 
     /// <param name="Id">The solution's id, the same in every workspace it is installed in.</param>
     public sealed record Entry(Guid Id, string UniqueName, string DisplayName, string Version, string? Publisher, DateTimeOffset PublishedAt);
@@ -61,6 +63,36 @@ public sealed partial class SolutionCatalog(IObjectStorage storage, IOptions<Sto
         {
             File.Delete(path);
         }
+    }
+
+    /// <summary>
+    /// Moves what S6 published into the sites bucket to the solutions bucket, zips before their
+    /// manifests (an entry is listed only once its package is there). Idempotent; how many moved.
+    /// </summary>
+    public async Task<int> MoveLegacyAsync(CancellationToken ct)
+    {
+        var sites = options.Value.SitesBucket;
+        var keys = new List<string>();
+        await foreach (var key in storage.ListKeysAsync(sites, LegacyPrefix, ct)) keys.Add(key);
+        foreach (var key in keys.OrderBy(k => k.EndsWith(".json", StringComparison.Ordinal)))
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                await using (var file = File.Create(path)) await storage.GetToAsync(sites, key, file, ct: ct);
+                await using (var file = File.OpenRead(path))
+                {
+                    await storage.PutAsync(Bucket, Prefix + key[LegacyPrefix.Length..], file, file.Length,
+                        key.EndsWith(".json", StringComparison.Ordinal) ? "application/json" : "application/zip", ct);
+                }
+                await storage.DeleteAsync(sites, key, ct);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+        return keys.Count;
     }
 
     /// <summary>Every published version, newest first per solution.</summary>

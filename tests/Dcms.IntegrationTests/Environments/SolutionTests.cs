@@ -104,7 +104,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task A_solution_takes_what_is_made_while_preferred_and_deploys_it_on_its_own()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var ws = await WorkspaceAsync(client, ct);
         await RoleAsync(client, ws, ws.Dev, "Workspace", ["content:read"], ct);
 
@@ -155,7 +155,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task An_item_moves_between_solutions_and_its_old_owner_never_deletes_it_downstream()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var ws = await WorkspaceAsync(client, ct);
         await RoleAsync(client, ws, ws.Dev, "Payroll", ["content:read"], ct);
         var first = await Engine(m => m.CutAsync(ws.DevEnv, "Payroll", null, ws.Owner, null, ct));
@@ -193,7 +193,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task The_console_works_on_one_solution_along_its_own_pipeline()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var ws = await WorkspaceAsync(client, ct);
         async Task<JsonElement> Send(HttpMethod method, string url, string tenant, object? body = null) =>
             await JsonAsync(await client.SendAsync(Req(method, url, ws.Owner, tenant, body), ct), ct);
@@ -217,7 +217,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("solutionNotInstalled");
 
         (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr}/install", ws.Owner, ws.Prod, new { }), ct))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK, "the install job ran");
         var listed = await Send(HttpMethod.Get, "/api/admin/solutions", ws.Prod);
         var hrRow = listed.GetProperty("solutions").EnumerateArray().Single(s => s.GetProperty("uniqueName").GetString() == "hr");
         hrRow.GetProperty("installs").EnumerateArray().Select(i => i.GetProperty("environmentId").GetGuid()).Should().BeEquivalentTo([ws.DevId, ws.ProdId]);
@@ -242,7 +242,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task A_solutions_manifest_says_what_it_needs_from_outside()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var ws = await WorkspaceAsync(client, ct);
         var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
         await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
@@ -263,7 +263,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task A_link_reference_points_each_stage_at_its_own_service()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var ws = await WorkspaceAsync(client, ct);
         async Task<Guid> ServiceAsync(string name)
         {
@@ -294,39 +294,44 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await ChangesAsync(prodEnv, ct)).Should().BeEmpty();
     }
 
-    /// <summary>Imports a package as the endpoint and the deployment job do together.</summary>
-    private async Task<SolutionPackages.ImportPlan> ImportAsync(Workspace ws, string path, SolutionPackages.ImportChoices choices, CancellationToken ct)
+    /// <summary>
+    /// Makes version <paramref name="version"/> of a solution from development, as the console does
+    /// (a job, asked from production), and downloads its package.
+    /// </summary>
+    private static async Task<byte[]> VersionAsync(HttpClient client, Workspace ws, Guid solution, string version, CancellationToken ct)
     {
-        using var scope = _host.Services.CreateScope();
-        var packages = scope.ServiceProvider.GetRequiredService<SolutionPackages>();
-        var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
-        var target = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.DevId);
-        await using var package = await packages.OpenAsync(File.OpenRead(path), ct);
-        var plan = await packages.PlanAsync(target, package, ct);
-        var applier = new EnvironmentApplier(ws.Owner, false);
-        var deployment = await packages.ImportAsync(target, package, choices, applier, ct);
-        await RunAsync(deployment, ct);
-        return plan;
+        var made = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{solution}/versions", ws.Owner, ws.Prod,
+            new { version, notes = $"Release {version}", environment = ws.DevId }), ct);
+        made.StatusCode.Should().Be(HttpStatusCode.OK, await made.Content.ReadAsStringAsync(ct));
+        var file = await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{solution}/versions/{version}/package", ws.Owner, ws.Prod), ct);
+        file.StatusCode.Should().Be(HttpStatusCode.OK);
+        return await file.Content.ReadAsByteArrayAsync(ct);
     }
 
-    private async Task RunAsync(SolutionPackages.Deployment d, CancellationToken ct)
+    /// <summary>Uploads a package into <paramref name="ws"/>, plans it into development, and imports it: the console's three calls.</summary>
+    private static async Task<(JsonElement Plan, HttpResponseMessage Import)> ImportAsync(HttpClient client, Workspace ws, byte[] package, object choices, CancellationToken ct)
     {
-        using var scope = _host.Services.CreateScope();
-        var packages = scope.ServiceProvider.GetRequiredService<SolutionPackages>();
-        var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
-        if (d.UpTo is { } upTo)
-        {
-            await migrator.ApplyAsync(d.Target, await migrator.BranchSourceAsync(d.Target, d.Branch, ct, package: true), upTo,
-                new Dictionary<string, string>(), new EnvironmentApplier(null, true), ct);
-        }
-        await packages.FinishAsync(d.Target, d.Version, d.Managed, ct);
+        var form = new MultipartFormDataContent { { new ByteArrayContent(package), "file", "package.zip" } };
+        var upload = Req(HttpMethod.Post, "/api/admin/solutions/uploads", ws.Owner, ws.Prod);
+        upload.Content = form;
+        var uploadId = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("uploadId").GetGuid();
+        return await ImportAsync(client, ws, new { uploadId }, choices, ct);
+    }
+
+    private static async Task<(JsonElement Plan, HttpResponseMessage Import)> ImportAsync(HttpClient client, Workspace ws, object source, object choices, CancellationToken ct)
+    {
+        var plan = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import/plan", ws.Owner, ws.Prod,
+            new { source, environment = ws.DevId }), ct), ct);
+        var import = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import", ws.Owner, ws.Prod,
+            new { source, environment = ws.DevId, choices }), ct);
+        return (plan, import);
     }
 
     [DockerFact]
     public async Task A_package_imports_upgrades_and_uninstalls_in_another_workspace()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
         var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
         await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
@@ -335,38 +340,41 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         var hrDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, hr.Id, ct));
         await Engine(m => m.CutAsync(hrDev, "Roles", null, from.Owner, null, ct));
 
-        string Export(string version) => Engine(async m =>
-        {
-            using var scope = _host.Services.CreateScope();
-            var view = await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().SolutionViewAsync(
-                await EnvironmentTarget.LoadAsync(_host.Services, from.ProdId, from.DevId), hr.Id, ct);
-            return await scope.ServiceProvider.GetRequiredService<SolutionPackages>().ExportAsync(view, version, ct);
-        }).GetAwaiter().GetResult();
+        var v1 = await VersionAsync(client, from, hr.Id, "1.0", ct);
+        var again = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/versions", from.Owner, from.Prod,
+            new { version = "1.0", environment = from.DevId }), ct);
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await again.Content.ReadAsStringAsync(ct)).Should().Contain("environments.errors.versionNotHigher");
+        var versions = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{hr.Id}/versions", from.Owner, from.Prod), ct), ct);
+        versions.EnumerateArray().Single().GetProperty("notes").GetString().Should().Be("Release 1.0");
 
-        var v1 = Export("1.0");
-        var act = () => Export("1.0");
-        act.Should().Throw<EnvironmentMigrationException>().Which.Key.Should().Be("environments.errors.versionNotHigher");
-
-        var plan = await ImportAsync(to, v1, new(), ct);
-        plan.Blockers.Should().BeEmpty();
-        plan.Items.Select(i => (i.Key, i.Action)).Should().BeEquivalentTo(new[] { ("hr-clerk", "add"), ("hr-lead", "add") });
+        var (plan, import) = await ImportAsync(client, to, v1, new { }, ct);
+        plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
+        plan.GetProperty("items").EnumerateArray().Select(i => (i.GetProperty("key").GetString(), i.GetProperty("action").GetString()))
+            .Should().BeEquivalentTo(new[] { ("hr-clerk", "add"), ("hr-lead", "add") });
+        import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
+        var imported = (await import.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("solutionId").GetGuid();
         (await RolesAsync(client, to, to.Dev, ct)).Should().Contain(["hr-clerk", "hr-lead"]);
-        var imported = (await OwnersAsync(to.ProdId, to.DevId, ct))["roles/hr-lead"];
-        imported.Should().NotBe(hr.Id, "a workspace's solution has its own id")
-            .And.NotBe(Guid.Empty);
+        imported.Should().NotBe(hr.Id, "a workspace's solution has its own id").And.NotBe(Guid.Empty);
+        (await OwnersAsync(to.ProdId, to.DevId, ct))["roles/hr-lead"].Should().Be(imported);
         (await ChangesAsync(to.DevEnv, ct)).Should().BeEmpty("an import leaves nothing unpublished");
+        var kept = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{imported}/versions", to.Owner, to.Prod), ct), ct);
+        kept.EnumerateArray().Single().GetProperty("source").GetString().Should().Be("imported");
+        kept.EnumerateArray().Single().GetProperty("package").GetBoolean().Should().BeTrue("the imported file is kept as that version's");
 
         // 1.1 drops a role: the upgrade removes it, once agreed to.
         var lead = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", from.Owner, from.Dev), ct), ct))
             .EnumerateArray().First(r => r.GetProperty("name").GetString() == "hr-lead").GetProperty("id").GetGuid();
         (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/roles/{lead}", from.Owner, from.Dev), ct)).IsSuccessStatusCode.Should().BeTrue();
         await Engine(m => m.CutAsync(hrDev, "No lead", null, from.Owner, null, ct));
-        var v2 = Export("1.1");
-        var unconfirmed = () => ImportAsync(to, v2, new(), ct);
-        (await unconfirmed.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.removalsUnconfirmed");
-        plan = await ImportAsync(to, v2, new(ConfirmRemovals: true), ct);
-        (plan.SolutionId, plan.Installed).Should().Be((imported, "1.0"));
-        plan.Removed.Select(r => r.Key).Should().Equal("hr-lead");
+        var v2 = await VersionAsync(client, from, hr.Id, "1.1", ct);
+        var (_, unconfirmed) = await ImportAsync(client, to, v2, new { }, ct);
+        unconfirmed.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await unconfirmed.Content.ReadAsStringAsync(ct)).Should().Contain("environments.errors.removalsUnconfirmed");
+        (plan, import) = await ImportAsync(client, to, v2, new { confirmRemovals = true }, ct);
+        import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
+        (plan.GetProperty("solutionId").GetGuid(), plan.GetProperty("installed").GetString()).Should().Be((imported, "1.0"));
+        plan.GetProperty("removed").EnumerateArray().Select(r => r.GetProperty("key").GetString()).Should().Equal("hr-lead");
         (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("hr-clerk").And.NotContain("hr-lead");
         var clerk = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", to.Owner, to.Dev), ct), ct))
             .EnumerateArray().First(r => r.GetProperty("name").GetString() == "hr-clerk").GetProperty("id").GetGuid();
@@ -374,13 +382,9 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
             .IsSuccessStatusCode.Should().BeFalse("a managed package's items change only by its upgrades");
 
         // Uninstalled, it takes what it holds with it.
-        await Engine(async m =>
-        {
-            using var scope = _host.Services.CreateScope();
-            var view = await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().SolutionViewAsync(
-                await EnvironmentTarget.LoadAsync(_host.Services, to.ProdId, to.DevId), imported, ct);
-            await RunAsync(await scope.ServiceProvider.GetRequiredService<SolutionPackages>().UninstallAsync(view, confirmRemovals: true, ct), ct);
-        });
+        var uninstall = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{imported}/uninstall", to.Owner, to.Prod,
+            new { environment = to.DevId, confirmRemovals = true }), ct);
+        uninstall.StatusCode.Should().Be(HttpStatusCode.OK, await uninstall.Content.ReadAsStringAsync(ct));
         (await RolesAsync(client, to, to.Dev, ct)).Should().NotContain("hr-clerk");
         (await OwnersAsync(to.ProdId, to.DevId, ct)).Should().BeEmpty();
     }
@@ -389,7 +393,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task A_catalogue_solution_installs_and_shows_its_upgrades()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
         var name = "cat" + Guid.NewGuid().ToString("N")[..6];
         var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, name, "Catalogued", null, ct));
@@ -400,11 +404,9 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
 
         using var scope = _host.Services.CreateScope();
         var catalog = scope.ServiceProvider.GetRequiredService<SolutionCatalog>();
-        var packages = scope.ServiceProvider.GetRequiredService<SolutionPackages>();
-        var path = await packages.ExportAsync(await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().SolutionViewAsync(
-            await EnvironmentTarget.LoadAsync(_host.Services, from.ProdId, from.DevId), hr.Id, ct), "2.0", ct);
-        await using (var zip = File.OpenRead(path)) (await catalog.PublishAsync(zip, ct)).Version.Should().Be("2.0");
-        await using (var again = File.OpenRead(path))
+        var package = await VersionAsync(client, from, hr.Id, "2.0", ct);
+        await using (var zip = new MemoryStream(package)) (await catalog.PublishAsync(zip, ct)).Version.Should().Be("2.0");
+        await using (var again = new MemoryStream(package))
         {
             var twice = () => catalog.PublishAsync(again, ct);
             await twice.Should().ThrowAsync<EnvironmentMigrationException>();
@@ -414,25 +416,20 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         offers.EnumerateArray().Single(o => o.GetProperty("latest").GetProperty("uniqueName").GetString() == name)
             .GetProperty("installed").ValueKind.Should().Be(JsonValueKind.Null);
 
-        var target = await EnvironmentTarget.LoadAsync(_host.Services, to.ProdId, to.DevId);
-        await using (var file = (await catalog.OpenAsync(name, "2.0", ct))!)
-        await using (var package = await packages.OpenAsync(file, ct))
-        {
-            await RunAsync(await packages.ImportAsync(target, package, new(), new EnvironmentApplier(to.Owner, false), ct), ct);
-        }
+        var (_, import) = await ImportAsync(client, to, new { catalogName = name, catalogVersion = "2.0" }, new { }, ct);
+        import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
         (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("auditor");
         offers = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions/catalog", to.Owner, to.Dev), ct), ct);
         offers.EnumerateArray().Single(o => o.GetProperty("latest").GetProperty("uniqueName").GetString() == name)
             .GetProperty("installed").GetString().Should().Be("2.0");
         (await catalog.DeleteAsync(name, "2.0", ct)).Should().BeTrue();
-        File.Delete(path);
     }
 
     [DockerFact]
     public async Task What_a_publishers_solution_adds_starts_with_its_prefix()
     {
         var ct = TestContext.Current.CancellationToken;
-        var client = _host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var ws = await WorkspaceAsync(client, ct);
         var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
         var publisher = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/publishers", ws.Owner, ws.Prod,
@@ -455,7 +452,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     public async Task A_solution_name_is_checked_against_the_workspace_and_its_repositories()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ws = await WorkspaceAsync(_host.CreateClient(), ct);
+        var ws = await WorkspaceAsync(Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host), ct);
         foreach (var bad in new[] { "main", "configuration", "Has Space", "x" })
         {
             var refused = async () => await Engine(m => m.CreateSolutionAsync(ws.DevEnv, bad, bad, null, ct));

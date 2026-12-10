@@ -1,6 +1,7 @@
 # ADR 0045: Solutions — portable, versioned sets of configuration
 
-**Status:** accepted (2026-12-09), not yet implemented · supersedes ADR 0044's "one configuration
+**Status:** accepted (2026-12-09); S0–S6 built 2026-12-10, part 2 (the Solutions hub, version
+management, jobs for every git write) in progress · supersedes ADR 0044's "one configuration
 repository per workspace" and ADR 0028's single per-workspace pipeline
 
 ## Context

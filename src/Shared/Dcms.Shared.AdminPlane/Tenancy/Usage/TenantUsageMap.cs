@@ -49,6 +49,7 @@ public static class TenantUsageMap
             [("tenancy", "environments")] = new("workspace", "settings"),
             [("tenancy", "publishers")] = new("workspace", "settings"),
             [("tenancy", "solutions")] = new("workspace", "settings"),
+            [("tenancy", "solution_versions")] = new("workspace", "settings"),
             [("tenancy", "solution_environments")] = new("workspace", "settings"),
             [("tenancy", "solution_components")] = new("workspace", "settings"),
             [("plugins", "plugin_instances")] = new("plugins", "", Group: "x.\"PluginId\""),

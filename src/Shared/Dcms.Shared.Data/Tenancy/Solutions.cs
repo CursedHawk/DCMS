@@ -97,3 +97,32 @@ public sealed class SolutionComponent : EnvironmentEntity
     /// <summary>The item's row where its kind renames (<c>LocalId</c>): a renamed item stays its solution's.</summary>
     public Guid? ItemId { get; set; }
 }
+
+/// <summary>
+/// A version of a solution (ADR 0045 part 2): a commit tagged <c>v{Version}</c> in its repository
+/// and, once packaged, the package file in the solutions bucket. The workspace's, like the solution.
+/// </summary>
+public sealed class SolutionVersion : TenantEntity
+{
+    public const string Made = "made";
+    public const string Imported = "imported";
+    public const string Catalogue = "catalogue";
+
+    public Guid SolutionId { get; set; }
+    public string Version { get; set; } = string.Empty;
+    public string CommitSha { get; set; } = string.Empty;
+    public string? Notes { get; set; }
+
+    /// <summary><see cref="Made"/> here, <see cref="Imported"/> from a file, or installed from the <see cref="Catalogue"/>.</summary>
+    public string Source { get; set; } = Made;
+
+    /// <summary>The environment whose head it was made from (made versions).</summary>
+    public Guid? MadeIn { get; set; }
+
+    /// <summary>The package's object key; null when the file is gone (only the tag is left).</summary>
+    public string? PackageKey { get; set; }
+    public long? Size { get; set; }
+    public string? Sha256 { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

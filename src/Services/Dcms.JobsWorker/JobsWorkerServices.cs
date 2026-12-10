@@ -46,6 +46,15 @@ public static class JobsWorkerServices
         services.AddScoped<PreviewEnvironments>();
         services.AddJobHandler<ConfigValidatePushJob, ConfigValidatePushPayload>(ConfigValidatePushJob.Kind);
         services.AddJobHandler<SiteAuditJob, SiteAuditPayload>(SiteAuditJob.Kind);
+        // ADR 0045 part 2: every git write of a configuration or solution repository.
+        services.AddJobHandler<EnvironmentCommitJob, EnvironmentCommitPayload>(EnvironmentCommitJob.Kind);
+        services.AddJobHandler<EnvironmentWithdrawJob, EnvironmentWithdrawPayload>(EnvironmentWithdrawJob.Kind);
+        services.AddJobHandler<SolutionCreateJob, SolutionCreatePayload>(SolutionCreateJob.Kind);
+        services.AddJobHandler<SolutionInstallJob, SolutionInstallPayload>(SolutionInstallJob.Kind);
+        services.AddJobHandler<SolutionMoveJob, SolutionMovePayload>(SolutionMoveJob.Kind);
+        services.AddJobHandler<SolutionVersionJob, SolutionVersionPayload>(SolutionVersionJob.Kind);
+        services.AddJobHandler<SolutionImportJob, SolutionImportPayload>(SolutionImportJob.Kind);
+        services.AddJobHandler<SolutionUninstallJob, SolutionUninstallPayload>(SolutionUninstallJob.Kind);
         return services;
     }
 
@@ -99,6 +108,7 @@ public static class JobsWorkerServices
         services.AddRecurringJob<AuditMaintenanceWorker>("audit.maintenance", TimeSpan.FromHours(1), "jobs.kinds.auditMaintenance.title");
         services.AddRecurringJob<ConfigPointerReconciler>(ConfigPointerReconciler.Kind, TimeSpan.FromMinutes(15), "jobs.kinds.environmentGitReconcile.title");
         services.AddRecurringJob<GitAccessSweep>(GitAccessSweep.Kind, TimeSpan.FromHours(1), "jobs.kinds.gitAccessSweep.title");
+        services.AddRecurringJob<SolutionSweepJob>(SolutionSweepJob.Kind, TimeSpan.FromHours(1), "jobs.kinds.solutionSweep.title");
         // analytics.events has no other retention: the daily rollups hold the aggregate.
         services.AddRecurringJob<AnalyticsRetentionWorker>("analytics.retention", TimeSpan.FromHours(6), "jobs.kinds.analyticsRetention.title");
         services.AddRecurringJob<NotificationRetentionWorker>("notifications.retention",

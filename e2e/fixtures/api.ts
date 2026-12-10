@@ -206,6 +206,8 @@ export function adminApi(
     .on('POST', '/api/admin/notifications/:id/dismiss', {})
     // The jobs ring beside the bell asks for active and recently finished jobs on every page.
     .on('GET', '/api/admin/jobs', { items: [], nextCursor: null })
+    // A job a page follows (ADR 0045 part 2: commits, versions, imports): done at once, with what a test put in its id.
+    .on('GET', '/api/admin/jobs/:id', ({ params }) => ({ job: data.finishedJob(params.id), children: [] }))
 
     .on('GET', '/api/admin/media', ({ query }) => {
       const folderId = query.get('folderId');
@@ -233,6 +235,8 @@ export function adminApi(
       solutions: [{ id: 'main', uniqueName: 'main', displayName: 'Main', description: null, repository: null, isMain: true, installedHere: true, installs: [] }],
     })
     .on('GET', '/api/admin/solutions/:id/items', [])
+    .on('GET', '/api/admin/solutions/:id/versions', [])
+    .on('POST', '/api/admin/solutions/uploads', { uploadId: 'u1', size: 2, expiresAt: '2026-12-11T00:00:00Z' })
     .on('GET', '/api/admin/environments/:id/policies', [])
     .on('PUT', '/api/admin/environments/:id/policies', {})
     .on('GET', '/api/admin/environments/:id/links', [])

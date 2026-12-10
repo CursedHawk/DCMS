@@ -242,7 +242,8 @@ public sealed class EnvironmentGitConvertJob(
                 await packages.FinishAsync(deployment.Target, deployment.Version, deployment.Managed, ct);
                 return 0;
             });
-            audit.Record(AuditActions.SolutionImported).InTenant(tenantId)
+            await packages.RecordVersionAsync(tenantId, deployment.Target.Solution!.Id, deployment.Version!, package.Tip, SolutionVersion.Catalogue, null, ct);
+            audit.Record(AuditActions.SolutionInstalledFromCatalog).InTenant(tenantId)
                 .For("solution", deployment.Target.Solution!.Id, package.Manifest.UniqueName).With("version", package.Manifest.Version);
             await audit.FlushAsync(ct);
             installed++;

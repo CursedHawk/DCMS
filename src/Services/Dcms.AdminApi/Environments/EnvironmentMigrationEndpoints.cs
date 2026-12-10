@@ -35,45 +35,50 @@ public static class EnvironmentMigrationEndpoints
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
           .Cli("environments.changes", "What changed in this environment since its last migration was cut.", CliRisk.Read, crossEnvironment: true);
 
+        // ADR 0045 part 2: a commit writes git, so it is a job; what can be refused now is refused now.
         app.MapPost("/api/admin/environments/migrations", async (
             CutRequest body, ITenantContext tenant, EnvironmentStore environments, CurrentUser me, EnvironmentMigrator migrator,
-            IAuditRecorder audit, CancellationToken ct) =>
+            IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             var name = body.Name?.Trim() ?? "";
             if (name.Length is 0 or > 200) return Results.BadRequest(new { error = "Name the migration (at most 200 characters)." });
             if (body.Changes is { Count: > 500 }) return Results.BadRequest(new { error = "Choose at most 500 changes." });
-            var migration = await migrator.CutAsync(await CurrentAsync(environments, migrator, tenant, body.Solution, ct), name, body.Description?.Trim(), me.UserId, me.Email, ct,
-                body.Changes?.ToHashSet(StringComparer.Ordinal));
-            if (migration is null)
+            var view = await CurrentAsync(environments, migrator, tenant, body.Solution, ct);
+            var changes = await migrator.UnpublishedAsync(view, ct);
+            var only = body.Changes?.ToHashSet(StringComparer.Ordinal);
+            if (!changes.Any(c => only is null || only.Contains(c.Id)))
             {
-                audit.Discard(audit.Declared!);
                 return Results.Conflict(new { error = "Nothing has changed since the last migration." });
             }
-            audit.Declared?.For("environment_migration", migration.MigrationId, migration.Name)
-                .With("changes", EnvironmentMigrator.Changes(migration).Count);
-            return Results.Created($"/api/admin/environments/migrations/{migration.MigrationId}", Row(migration, null));
+            var job = await EnqueueAsync(jobs, ledger, new JobSpec(
+                SolutionJobKinds.Commit, view.TenantId,
+                new EnvironmentCommitPayload(name, body.Description?.Trim(), body.Changes, me.UserId, me.Email, SolutionOf(view)),
+                "jobs.kinds.environmentCommit.title",
+                RequiredPermission: PlatformPermissions.EnvironmentsManage,
+                DedupeKey: $"environments.commit:{view.Id:N}:{SolutionOf(view):N}:{view.HeadCommit}:{Hash(name, only)}",
+                MaxAttempts: 1,
+                LinkPath: SolutionLink(view, "changes")) { EnvironmentId = view.Id }, ct);
+            return Results.Accepted(value: new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
-          .WithAudit(AuditActions.EnvironmentMigrationCreated, "environment_migration")
-          .Cli("environments.cut-migration", "Cuts a migration from this environment's changes, ready to deploy elsewhere.", CliRisk.Safe, crossEnvironment: true);
+          .AuditExempt(JobAudits)
+          .Cli("environments.cut-migration", "Commits this environment's changes onto its branch, ready to deploy elsewhere (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapPost("/api/admin/environments/migrations/{migrationId:guid}/withdraw", async (
             Guid migrationId, Guid? solution, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
-            IAuditRecorder audit, CancellationToken ct) =>
+            IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
-            try
-            {
-                await migrator.WithdrawAsync(await CurrentAsync(environments, migrator, tenant, solution, ct), migrationId, ct);
-            }
-            catch (EnvironmentMigrationException ex)
-            {
-                audit.Discard(audit.Declared!);
-                return Results.Conflict(new { error = ex.Key });
-            }
-            audit.Declared?.For("environment_migration", migrationId, null);
-            return Results.NoContent();
+            var view = await CurrentAsync(environments, migrator, tenant, solution, ct);
+            var job = await EnqueueAsync(jobs, ledger, new JobSpec(
+                SolutionJobKinds.Withdraw, view.TenantId, new EnvironmentWithdrawPayload(migrationId, SolutionOf(view)),
+                "jobs.kinds.environmentWithdraw.title",
+                RequiredPermission: PlatformPermissions.EnvironmentsManage,
+                DedupeKey: $"environments.withdraw:{view.Id:N}:{migrationId:N}",
+                MaxAttempts: 1,
+                LinkPath: SolutionLink(view, "history")) { EnvironmentId = view.Id }, ct);
+            return Results.Accepted(value: new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
-          .WithAudit(AuditActions.EnvironmentMigrationWithdrawn, "environment_migration")
-          .Cli("environments.withdraw-migration", "Takes back the last migration cut here, before anyone deploys it: its changes are uncut again, nothing else changes.", CliRisk.Safe, crossEnvironment: true);
+          .AuditExempt(JobAudits)
+          .Cli("environments.withdraw-migration", "Takes back the last commit made here, before anyone deploys it: its changes are uncommitted again (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapGet("/api/admin/environments/migrations", async (
             Guid? solution, ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentMigrator migrator,
@@ -123,7 +128,7 @@ public static class EnvironmentMigrationEndpoints
                 RequiredPermission: PlatformPermissions.EnvironmentsPromote,
                 DedupeKey: dedupe,
                 MaxAttempts: 1,
-                LinkPath: "/deployments") { EnvironmentId = target.Id }, ct);
+                LinkPath: SolutionLink(target, "history")) { EnvironmentId = target.Id }, ct);
             return Results.Accepted(value: new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .AuditExempt(JobAudits)
@@ -206,7 +211,15 @@ public static class EnvironmentMigrationEndpoints
         EnvironmentStore environments, EnvironmentMigrator migrator, ITenantContext tenant, Guid? solution, CancellationToken ct) =>
         await migrator.SolutionViewAsync((await environments.CurrentAsync(tenant, ct))!, solution, ct);
 
-    private static Guid? SolutionOf(TenantEnvironment view) => view.Solution is { IsMain: false } s ? s.Id : null;
+    internal static Guid? SolutionOf(TenantEnvironment view) => view.Solution is { IsMain: false } s ? s.Id : null;
+
+    /// <summary>The solution page a job's result links to (ADR 0045 part 2): main's is <c>/solutions/main</c>.</summary>
+    internal static string SolutionLink(TenantEnvironment view, string tab) =>
+        $"/solutions/{(SolutionOf(view) is { } id ? id.ToString() : "main")}?tab={tab}";
+
+    private static string Hash(string name, IEnumerable<string>? only) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            name + "|" + string.Join(",", (only ?? []).Order(StringComparer.Ordinal)))))[..24];
 
     /// <summary>What the engine refuses (<see cref="EnvironmentMigrationException"/>) as a 409 naming it, as the console shows it.</summary>
     internal sealed class MigrationRefusals : IEndpointFilter
@@ -301,8 +314,8 @@ public static class EnvironmentMigrationEndpoints
         notice = reviewed?.Notice,
     };
 
-    private const string JobAudits = "Only queues the job, which records what it applied or rolled back "
-                                   + "(environment.migration.applied / rolled_back) with the resolutions once it runs.";
+    internal const string JobAudits = "Only queues the job, which records what it did (a commit, a deployment, a rollback, "
+                                    + "a solution's change) once it runs.";
 
     /// <param name="Changes">The unpublished changes to cut, by id; all of them when absent.</param>
     private sealed record CutRequest(string? Name, string? Description, List<string>? Changes, Guid? Solution = null);

@@ -1,0 +1,276 @@
+using Dcms.AdminApi.Environments.Config;
+using Dcms.Shared.Audit;
+using Dcms.Shared.Data;
+using Dcms.Shared.Data.Rls;
+using Dcms.Shared.Data.Tenancy;
+using Dcms.Shared.Jobs;
+using Microsoft.EntityFrameworkCore;
+
+namespace Dcms.AdminApi.Environments;
+
+/// <summary>
+/// ADR 0045 part 2: what writes a configuration or solution repository runs here, one job per
+/// request, under the lock of the environment it changes. The routes check and enqueue; the
+/// console follows the job.
+/// </summary>
+internal static class SolutionJobViews
+{
+    /// <summary>The job's environment as <paramref name="solution"/> (null: main) holds it.</summary>
+    public static async Task<TenantEnvironment> ViewAsync(this EnvironmentMigrator migrator, EnvironmentStore environments, IJobContext context, Guid? solution)
+    {
+        var target = await environments.JobTargetAsync(context);
+        try
+        {
+            return await migrator.SolutionViewAsync(target, solution, context.Cancellation);
+        }
+        catch (EnvironmentMigrationException ex)
+        {
+            throw new JobFailedException(ex.Key, ex.Detail);
+        }
+    }
+
+    /// <summary>What the job did, in the audit log, in the job's tenant and environment.</summary>
+    public static async Task AuditAsync(this IAuditRecorder audit, string action, TenantEnvironment where, string type, Guid id, string? name,
+        CancellationToken ct, params (string Key, object? Value)[] details)
+    {
+        var entry = audit.Record(action).InTenant(where.TenantId).With("environment", where.Name).For(type, id, name);
+        foreach (var (key, value) in details) entry.With(key, value);
+        await audit.FlushAsync(ct);
+    }
+
+    public static async Task<Solution> SolutionAsync(this TenancyDbContext db, Guid tenantId, Guid id, CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(tenantId);
+        return await db.Solutions.IgnoreTenantFilter().AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == tenantId && s.Id == id, ct)
+               ?? throw new JobFailedException("environments.errors.noSuchSolution", id.ToString());
+    }
+}
+
+/// <summary>Commits the environment's changes onto its branch (ADR 0044 GC1.4).</summary>
+public sealed class EnvironmentCommitJob(EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<EnvironmentCommitPayload>
+{
+    public const string Kind = SolutionJobKinds.Commit;
+
+    public async Task<object?> RunAsync(EnvironmentCommitPayload payload, IJobContext context)
+    {
+        var view = await migrator.ViewAsync(environments, context, payload.Solution);
+        var migration = await EnvironmentLock.RunAsync(db, view.Id, context.Cancellation, () =>
+            migrator.CutAsync(view, payload.Name, payload.Description, payload.By, payload.Email, context.Cancellation,
+                payload.Changes?.ToHashSet(StringComparer.Ordinal)))
+            ?? throw new JobFailedException("environments.errors.nothingToCommit");
+        await audit.AuditAsync(AuditActions.EnvironmentMigrationCreated, view, "environment_migration", migration.MigrationId, migration.Name,
+            context.Cancellation, ("changes", EnvironmentMigrator.Changes(migration).Count), ("solution", payload.Solution));
+        return new
+        {
+            migrationId = migration.MigrationId,
+            name = migration.Name,
+            commit = migration.CommitSha,
+            changes = EnvironmentMigrator.Changes(migration).Select(c => new { id = c.Id, kind = c.Kind, key = c.Key }),
+        };
+    }
+}
+
+/// <summary>Takes back the last commit made here, before anyone deployed it.</summary>
+public sealed class EnvironmentWithdrawJob(EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<EnvironmentWithdrawPayload>
+{
+    public const string Kind = SolutionJobKinds.Withdraw;
+
+    public async Task<object?> RunAsync(EnvironmentWithdrawPayload payload, IJobContext context)
+    {
+        var view = await migrator.ViewAsync(environments, context, payload.Solution);
+        await EnvironmentLock.RunAsync(db, view.Id, context.Cancellation, async () =>
+        {
+            await migrator.WithdrawAsync(view, payload.MigrationId, context.Cancellation);
+            return 0;
+        });
+        await audit.AuditAsync(AuditActions.EnvironmentMigrationWithdrawn, view, "environment_migration", payload.MigrationId, null,
+            context.Cancellation, ("solution", payload.Solution));
+        return new { migrationId = payload.MigrationId };
+    }
+}
+
+/// <summary>Makes a solution, with its repository, and installs it in the job's environment.</summary>
+public sealed class SolutionCreateJob(EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<SolutionCreatePayload>
+{
+    public const string Kind = SolutionJobKinds.Create;
+
+    public async Task<object?> RunAsync(SolutionCreatePayload payload, IJobContext context)
+    {
+        var target = await environments.JobTargetAsync(context);
+        var solution = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, () =>
+            migrator.CreateSolutionAsync(target, payload.UniqueName, payload.DisplayName, payload.Description, context.Cancellation,
+                payload.Id, payload.PublisherId));
+        environments.Evict(target.TenantId);
+        await audit.AuditAsync(AuditActions.SolutionCreated, target, "solution", solution.Id, solution.UniqueName, context.Cancellation,
+            ("repository", solution.RepoFullName));
+        return new { id = solution.Id, repository = solution.RepoFullName };
+    }
+}
+
+/// <summary>Installs a solution, empty, in the job's environment.</summary>
+public sealed class SolutionInstallJob(EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<SolutionInstallPayload>
+{
+    public const string Kind = SolutionJobKinds.Install;
+
+    public async Task<object?> RunAsync(SolutionInstallPayload payload, IJobContext context)
+    {
+        var target = await environments.JobTargetAsync(context);
+        var solution = await db.SolutionAsync(target.TenantId, payload.Solution, context.Cancellation);
+        await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, () => migrator.InstallAsync(solution, target, context.Cancellation));
+        environments.Evict(target.TenantId);
+        await audit.AuditAsync(AuditActions.SolutionInstalled, target, "solution", solution.Id, solution.UniqueName, context.Cancellation);
+        return new { solutionId = solution.Id };
+    }
+}
+
+/// <summary>Moves items of the job's environment into a solution: a commit in each repository they leave and join.</summary>
+public sealed class SolutionMoveJob(EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, IAuditRecorder audit)
+    : IJobHandler<SolutionMovePayload>
+{
+    public const string Kind = SolutionJobKinds.Move;
+
+    public async Task<object?> RunAsync(SolutionMovePayload payload, IJobContext context)
+    {
+        var target = await environments.JobTargetAsync(context);
+        var moved = 0;
+        await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, async () =>
+        {
+            foreach (var item in payload.Items)
+            {
+                var slash = item.IndexOf('/');
+                if (slash <= 0) throw new JobFailedException("environments.errors.noSuchItem", item);
+                await migrator.MoveAsync(target, item[..slash], item[(slash + 1)..], payload.Solution, payload.By, context.Cancellation);
+                await context.ReportAsync(++moved, payload.Items.Count);
+            }
+            return moved;
+        });
+        await audit.AuditAsync(AuditActions.SolutionItemMoved, target, "solution", payload.Solution, null, context.Cancellation, ("items", payload.Items));
+        return new { moved };
+    }
+}
+
+/// <summary>Makes a version of a solution from the job's environment: package kept, commit tagged, version recorded.</summary>
+public sealed class SolutionVersionJob(
+    EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, SolutionPackages packages, IAuditRecorder audit)
+    : IJobHandler<SolutionVersionPayload>
+{
+    public const string Kind = SolutionJobKinds.Version;
+
+    public async Task<object?> RunAsync(SolutionVersionPayload payload, IJobContext context)
+    {
+        var view = await migrator.ViewAsync(environments, context, payload.Solution);
+        var version = await EnvironmentLock.RunAsync(db, view.Id, context.Cancellation, () =>
+            packages.MakeVersionAsync(view, payload.Version, payload.Notes, payload.By, context.Cancellation));
+        await audit.AuditAsync(AuditActions.SolutionPackaged, view, "solution", payload.Solution, view.Solution!.UniqueName, context.Cancellation,
+            ("version", version.Version), ("commit", version.CommitSha));
+        return new { solutionId = payload.Solution, version = version.Version, commit = version.CommitSha, size = version.Size };
+    }
+}
+
+/// <summary>
+/// Imports a package into the job's environment and deploys it there: readied (solution, branch,
+/// code, values), then applied by the deployment job's own code, then recorded as a version with
+/// its file kept.
+/// </summary>
+public sealed class SolutionImportJob(
+    TenancyDbContext db, EnvironmentStore environments, SolutionPackages packages, SolutionFiles files, SolutionCatalog catalog,
+    EnvironmentApplyJob apply, IAuditRecorder audit) : IJobHandler<SolutionImportPayload>
+{
+    public const string Kind = SolutionJobKinds.Import;
+
+    public async Task<object?> RunAsync(SolutionImportPayload payload, IJobContext context)
+    {
+        var ct = context.Cancellation;
+        var target = await environments.JobTargetAsync(context);
+        var path = Path.Combine(Path.GetTempPath(), $"dcms-import-{Guid.NewGuid():N}.zip");
+        try
+        {
+            await context.ReportAsync(0, 3, "jobs.stages.solutionRead");
+            await using (var source = await OpenAsync(target.TenantId, payload.Source, ct)
+                                      ?? throw new JobFailedException("environments.errors.packageGone"))
+            await using (var copy = File.Create(path))
+            {
+                await source.CopyToAsync(copy, ct);
+            }
+
+            await context.ReportAsync(1, 3, "jobs.stages.solutionPrepare");
+            SolutionPackages.Deployment deployment;
+            SolutionManifest manifest;
+            string tip;
+            await using (var package = await packages.OpenAsync(File.OpenRead(path), ct))
+            {
+                (manifest, tip) = (package.Manifest, package.Tip);
+                deployment = await EnvironmentLock.RunAsync(db, target.Id, ct, () =>
+                    packages.ImportAsync(target, package, payload.Choices, new EnvironmentApplier(payload.By, payload.IsSuperAdmin), ct));
+            }
+
+            await context.ReportAsync(2, 3, "jobs.stages.solutionDeploy");
+            var solutionId = deployment.Target.Solution!.Id;
+            await apply.RunAsync(new EnvironmentApplyPayload(Guid.Empty, deployment.UpTo ?? Guid.Empty, [], payload.By, payload.IsSuperAdmin,
+                deployment.Branch, solutionId, new PackageStep(deployment.Version, deployment.Managed)), context);
+
+            var version = deployment.Version!;
+            var key = SolutionFiles.VersionKey(target.TenantId, solutionId, version);
+            var (size, sha) = await files.PutFileAsync(key, path, ct);
+            await packages.RecordVersionAsync(target.TenantId, solutionId, version, tip,
+                payload.Source.CatalogName is null ? SolutionVersion.Imported : SolutionVersion.Catalogue, payload.By, ct, package: (key, size, sha));
+            if (payload.Source.UploadId is { } upload) await files.DeleteAsync(SolutionFiles.UploadKey(target.TenantId, upload), ct);
+            await audit.AuditAsync(payload.Source.CatalogName is null ? AuditActions.SolutionImported : AuditActions.SolutionInstalledFromCatalog,
+                target, "solution", solutionId, manifest.UniqueName, ct, ("version", version), ("managed", payload.Choices.Managed));
+            await context.ReportAsync(3, 3, "jobs.stages.solutionDone");
+            return new { solutionId, version, name = manifest.UniqueName };
+        }
+        catch (EnvironmentMigrationException ex)
+        {
+            throw new JobFailedException(ex.Key, ex.Detail);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private async Task<Stream?> OpenAsync(Guid tenantId, PackageSource source, CancellationToken ct) => source switch
+    {
+        { UploadId: { } upload } => await files.OpenAsync(SolutionFiles.UploadKey(tenantId, upload), ct),
+        { CatalogName: { } name, CatalogVersion: { } version } => await catalog.OpenAsync(name, version, ct),
+        _ => null,
+    };
+}
+
+/// <summary>Removes a solution and what it holds from the job's environment, as a deployment.</summary>
+public sealed class SolutionUninstallJob(
+    EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, SolutionPackages packages, EnvironmentApplyJob apply,
+    IAuditRecorder audit) : IJobHandler<SolutionUninstallPayload>
+{
+    public const string Kind = SolutionJobKinds.Uninstall;
+
+    public async Task<object?> RunAsync(SolutionUninstallPayload payload, IJobContext context)
+    {
+        var view = await migrator.ViewAsync(environments, context, payload.Solution);
+        var deployment = await EnvironmentLock.RunAsync(db, view.Id, context.Cancellation, () =>
+            packages.UninstallAsync(view, payload.ConfirmRemovals, context.Cancellation));
+        await apply.RunAsync(new EnvironmentApplyPayload(Guid.Empty, deployment.UpTo ?? Guid.Empty, [], payload.By, payload.IsSuperAdmin,
+            deployment.Branch, payload.Solution, new PackageStep(null, false)), context);
+        await audit.AuditAsync(AuditActions.SolutionUninstalled, view, "solution", payload.Solution, view.Solution!.UniqueName, context.Cancellation);
+        return new { solutionId = payload.Solution };
+    }
+}
+
+/// <summary>Hourly: import uploads nobody imported go after a day; the catalogue S6 kept in the sites bucket moves over once.</summary>
+public sealed class SolutionSweepJob(SolutionFiles files, SolutionCatalog catalog, ILogger<SolutionSweepJob> logger) : IJobHandler<RecurringTick>
+{
+    public const string Kind = SolutionJobKinds.Sweep;
+
+    public async Task<object?> RunAsync(RecurringTick tick, IJobContext context)
+    {
+        var moved = await catalog.MoveLegacyAsync(context.Cancellation);
+        var swept = await files.SweepUploadsAsync(DateTimeOffset.UtcNow, context.Cancellation);
+        if (moved + swept > 0) logger.LogInformation("Solution files: {Moved} catalogue objects moved, {Swept} stale uploads deleted.", moved, swept);
+        return new { moved, swept };
+    }
+}

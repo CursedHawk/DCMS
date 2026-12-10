@@ -78,9 +78,11 @@ internal sealed partial class Commands
         {
             var (tenant, environment) = Scope(r);
             var solution = await SolutionAsync(r, tenant, environment, ct);
-            var result = await api.CallInAsync("/api/admin/environments/migrations", tenant, environment,
+            var queued = await api.CallInAsync("/api/admin/environments/migrations", tenant, environment,
                 new JsonObject { ["name"] = r.GetValue(message), ["solution"] = solution?["id"]?.DeepClone() }, HttpMethod.Post, ct);
-            stdout.WriteLine(Api.Str(result?["commit"]) is { } sha ? $"Committed {sha[..Math.Min(12, sha.Length)]}." : "Committed.");
+            // A commit writes git, so the server runs it as a job (ADR 0045 part 2): wait for it.
+            var job = await api.WaitJobAsync(Api.Str(queued?["jobId"])!, tenant, environment, ct);
+            stdout.WriteLine(Api.Str(job?["result"]?["commit"]) is { } sha ? $"Committed {sha[..Math.Min(12, sha.Length)]}." : "Committed.");
             return 0;
         });
 

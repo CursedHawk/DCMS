@@ -140,6 +140,30 @@ internal sealed class Api(Config config, HttpClient http, TextWriter output)
         return res.StatusCode == HttpStatusCode.NoContent ? null : await JsonAsync(res, ct);
     }
 
+    /// <summary>
+    /// Waits for a background job the server queued (ADR 0045 part 2) and returns it once it has
+    /// ended; a job that did not succeed is an error in the server's words.
+    /// </summary>
+    public async Task<JsonNode?> WaitJobAsync(string jobId, string tenant, string? environment, CancellationToken ct, TimeSpan? limit = null)
+    {
+        var until = DateTimeOffset.UtcNow + (limit ?? TimeSpan.FromMinutes(15));
+        var delay = TimeSpan.FromMilliseconds(250);
+        while (true)
+        {
+            var job = (await CallInAsync($"/api/admin/jobs/{jobId}", tenant, environment, null, null, ct))?["job"];
+            switch (Str(job?["status"]))
+            {
+                case "Succeeded":
+                    return job;
+                case "Failed" or "Canceled":
+                    throw new CliException($"The job {Str(job?["status"])?.ToLowerInvariant()}: {Str(job?["errorDetail"]) ?? Str(job?["errorKey"]) ?? "no reason given"}.");
+            }
+            if (DateTimeOffset.UtcNow > until) throw new CliException($"The job is still running; follow it in the console (job {jobId}).");
+            await Task.Delay(delay, ct);
+            delay = TimeSpan.FromMilliseconds(Math.Min(2000, delay.TotalMilliseconds * 2));
+        }
+    }
+
     private Task<HttpResponseMessage> SendAsync(string path, string? tenant, string? environment, JsonNode? body, HttpMethod? method, CancellationToken ct) =>
         RawAsync(method ?? (body is null ? HttpMethod.Get : HttpMethod.Post), path, tenant, environment,
             body is null ? null : new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), null, ct);

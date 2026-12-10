@@ -39,6 +39,7 @@ import {
 } from '@dcms/ui';
 import { can, Perm } from '../../lib/permissions';
 import { useTabParam } from '../../lib/useTabParam';
+import { followJob } from '../jobs/wait';
 import { getCurrentEnvironment } from '../../tenants';
 import {
   useApplyPending,
@@ -332,11 +333,12 @@ function Unpublished({ targets, inGit }: { targets: Environment[]; inGit: boolea
                     changes: chosen.length < list.length ? chosen.map((c) => c.id) : undefined,
                   },
                   {
-                    onSuccess: () => {
+                    onSuccess: ({ jobId }) => {
                       setName('');
                       setDescription('');
                       setFlipped(new Set());
-                      toast.success(t(inGit ? 'deployments.committed' : 'deployments.cut'));
+                      void followJob(t, jobId, { loading: t('jobs.kinds.environmentCommit.title'), success: t(inGit ? 'deployments.committed' : 'deployments.cut') })
+                        .catch(() => undefined);
                     },
                     onError: (err) => toastApiError(err, t),
                   },
@@ -448,7 +450,8 @@ function HistoryRow({ migration, latest, canRollBack, canWithdraw }: {
     });
     if (!ok) return;
     withdraw.mutate(migration.migrationId, {
-      onSuccess: () => toast.success(t('deployments.withdrawn')),
+      onSuccess: ({ jobId }) =>
+        void followJob(t, jobId, { loading: t('jobs.kinds.environmentWithdraw.title'), success: t('deployments.withdrawn') }).catch(() => undefined),
       onError: (err) => toastApiError(err, t),
     });
   };

@@ -162,6 +162,7 @@ public static class AdminPlaneHostingExtensions
         builder.Services.AddScoped<Dcms.AdminApi.Environments.EnvironmentMigrator>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.SolutionPackages>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.SolutionCatalog>();
+        builder.Services.AddScoped<Dcms.AdminApi.Environments.SolutionFiles>();
         builder.Services.AddScoped<Dcms.AdminApi.Plugins.PluginInstanceService>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentConfigKind, Dcms.AdminApi.Environments.Kinds.RolesConfigKind>();
         builder.Services.AddScoped<Dcms.PluginSdk.Abstractions.IEnvironmentConfigKind, Dcms.AdminApi.Environments.Kinds.PluginsConfigKind>();

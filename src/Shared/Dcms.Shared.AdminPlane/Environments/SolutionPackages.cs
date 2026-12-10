@@ -27,7 +27,7 @@ namespace Dcms.AdminApi.Environments;
 /// </summary>
 public sealed class SolutionPackages(
     EnvironmentMigrator migrator, ConfigRepository repository, TenancyDbContext db, SitesDbContext sites, CmsDbContext cms,
-    IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments)
+    IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments, SolutionFiles store)
 {
     /// <summary>The largest package read, packed and unpacked.</summary>
     public const long MaxBytes = 256L << 20;
@@ -65,12 +65,74 @@ public sealed class SolutionPackages(
 
     // ---------------------------------------------------------------- export
 
+    /// <summary>A package built from a commit, as a temporary file: delete it after use.</summary>
+    public sealed record Export(string Path, string Commit, string Version);
+
+    /// <summary>
+    /// Makes version <paramref name="version"/> of <paramref name="view"/>'s solution from what its
+    /// environment holds (ADR 0045 part 2): the package goes to the solutions bucket first, then the
+    /// commit is tagged <c>v{version}</c>, then the version is recorded. A version number is used
+    /// up only once its file is kept.
+    /// </summary>
+    public async Task<SolutionVersion> MakeVersionAsync(TenantEnvironment view, string version, string? notes, Guid? by, CancellationToken ct)
+    {
+        var export = await ExportAsync(view, version, ct);
+        var solution = view.Solution!;
+        var key = SolutionFiles.VersionKey(view.TenantId, solution.Id, export.Version);
+        try
+        {
+            var (size, sha) = await store.PutFileAsync(key, export.Path, ct);
+            try
+            {
+                await using var git = repository.Open(solution.RepoFullName!);
+                await git.TagAsync("v" + export.Version, export.Commit, ct);
+            }
+            catch
+            {
+                await store.DeleteAsync(key, CancellationToken.None);
+                throw;
+            }
+            using (view.Scope())
+            {
+                var state = await db.SolutionEnvironments.IgnoreTenantFilter().FirstAsync(s => s.EnvironmentId == view.Id && s.SolutionId == solution.Id, ct);
+                state.Version = export.Version;
+                await db.SaveChangesAsync(ct);
+            }
+            return await RecordVersionAsync(view.TenantId, solution.Id, export.Version, export.Commit, SolutionVersion.Made, by, ct,
+                notes, view.Id, (key, size, sha));
+        }
+        finally
+        {
+            File.Delete(export.Path);
+        }
+    }
+
+    /// <summary>Records a version of a solution, made here or installed from a package; one row per version, the first kept.</summary>
+    public async Task<SolutionVersion> RecordVersionAsync(Guid tenantId, Guid solutionId, string version, string commit, string source, Guid? by,
+        CancellationToken ct, string? notes = null, Guid? madeIn = null, (string Key, long Size, string Sha256)? package = null)
+    {
+        using var rls = Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId);
+        var row = await db.SolutionVersions.IgnoreTenantFilter().FirstOrDefaultAsync(v => v.TenantId == tenantId && v.SolutionId == solutionId && v.Version == version, ct);
+        if (row is null)
+        {
+            row = new SolutionVersion
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenantId, SolutionId = solutionId, Version = version, CommitSha = commit, Source = source,
+                Notes = notes is { Length: > 0 } n ? n[..Math.Min(n.Length, 10000)] : null, MadeIn = madeIn, CreatedBy = by,
+            };
+            db.SolutionVersions.Add(row);
+        }
+        if (row.PackageKey is null && package is { } p) (row.PackageKey, row.Size, row.Sha256) = p;
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
     /// <summary>
     /// Packages <paramref name="view"/>'s solution as its environment holds it, at
-    /// <paramref name="version"/>, which must be higher than every version it was packaged at. The
-    /// commit is tagged <c>v{version}</c>. The package is a temporary file: delete it after use.
+    /// <paramref name="version"/>, which must be higher than every version it was packaged at.
+    /// Nothing is tagged or recorded: <see cref="MakeVersionAsync"/> does that once the file is kept.
     /// </summary>
-    public async Task<string> ExportAsync(TenantEnvironment view, string version, CancellationToken ct)
+    public async Task<Export> ExportAsync(TenantEnvironment view, string version, CancellationToken ct)
     {
         if (view.Solution is not { IsMain: false } solution) throw new EnvironmentMigrationException("environments.errors.mainNotPackaged");
         var wanted = ParseVersion(version) ?? throw new EnvironmentMigrationException("environments.errors.badVersion", version);
@@ -118,14 +180,7 @@ public sealed class SolutionPackages(
                 zip.CreateEntryFromFile(config, ConfigEntry);
                 await using (var entry = zip.CreateEntry(ManifestEntry).Open()) await entry.WriteAsync(manifest.Encode(), ct);
             }
-            await git.TagAsync("v" + version, tip, ct);
-            using (view.Scope())
-            {
-                var state = await db.SolutionEnvironments.IgnoreTenantFilter().FirstAsync(s => s.EnvironmentId == view.Id && s.SolutionId == solution.Id, ct);
-                state.Version = version;
-                await db.SaveChangesAsync(ct);
-            }
-            return path;
+            return new Export(path, tip, version);
         }
         catch
         {

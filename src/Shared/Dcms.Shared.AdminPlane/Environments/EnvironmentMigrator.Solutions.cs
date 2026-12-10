@@ -219,29 +219,23 @@ public sealed partial class EnvironmentMigrator
     /// <c>{org}/{uniqueName}</c>, holding nothing yet. Items join it as they are made here while it is
     /// preferred, or are moved into it (<see cref="MoveAsync"/>).
     /// </summary>
-    public async Task<Solution> CreateSolutionAsync(TenantEnvironment environment, string uniqueName, string displayName, string? description, CancellationToken ct)
+    public async Task<Solution> CreateSolutionAsync(TenantEnvironment environment, string uniqueName, string displayName, string? description, CancellationToken ct,
+        Guid? id = null, Guid? publisherId = null)
     {
-        if (!SolutionName.IsMatch(uniqueName) || uniqueName is Solution.MainName or ConfigRepository.RepoName)
-        {
-            throw new EnvironmentMigrationException("environments.errors.badSolutionName", uniqueName);
-        }
+        await CheckSolutionNameAsync(environment, uniqueName, ct);
         await RequireGitAsync(environment, ct);
         Tenant tenant;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
         {
             tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == environment.TenantId.ToString(), ct);
-            if (await db.Solutions.IgnoreTenantFilter().AnyAsync(s => s.TenantId == environment.TenantId && s.UniqueName == uniqueName, ct))
-            {
-                throw new EnvironmentMigrationException("environments.errors.solutionNameTaken", uniqueName);
-            }
         }
         // A site's or Functions app's repository may already have the name: the org holds them all.
         var repo = await repository.CreateSolutionRepoAsync(tenant, uniqueName, ct)
                    ?? throw new EnvironmentMigrationException("environments.errors.solutionNameTaken", uniqueName);
         var solution = new Solution
         {
-            Id = Guid.CreateVersion7(), TenantId = environment.TenantId, UniqueName = uniqueName,
-            DisplayName = displayName.Length > 0 ? displayName : uniqueName, Description = description,
+            Id = id ?? Guid.CreateVersion7(), TenantId = environment.TenantId, UniqueName = uniqueName,
+            DisplayName = displayName.Length > 0 ? displayName : uniqueName, Description = description, PublisherId = publisherId,
             RepoFullName = repo.FullName, RepoId = repo.Id,
         };
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
@@ -251,6 +245,22 @@ public sealed partial class EnvironmentMigrator
         }
         await InstallAsync(solution, environment, ct);
         return solution;
+    }
+
+    /// <summary>Refuses a name a new solution cannot have: malformed, reserved, or the workspace's already.</summary>
+    public async Task CheckSolutionNameAsync(TenantEnvironment environment, string uniqueName, CancellationToken ct)
+    {
+        if (!SolutionName.IsMatch(uniqueName) || uniqueName is Solution.MainName or ConfigRepository.RepoName)
+        {
+            throw new EnvironmentMigrationException("environments.errors.badSolutionName", uniqueName);
+        }
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
+        {
+            if (await db.Solutions.IgnoreTenantFilter().AnyAsync(s => s.TenantId == environment.TenantId && s.UniqueName == uniqueName, ct))
+            {
+                throw new EnvironmentMigrationException("environments.errors.solutionNameTaken", uniqueName);
+            }
+        }
     }
 
     /// <summary>

@@ -165,8 +165,8 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
             .Distinct()];
     }
 
-    /// <summary>A bare clone of <paramref name="fullName"/> for one job; dispose it to remove it.</summary>
-    public ConfigRepoGit Open(string fullName) => new(new GitCli(_opts.Token), UrlFor(fullName));
+    /// <summary><paramref name="fullName"/>'s mirror, up to date with the git server; dispose it when done.</summary>
+    public ConfigRepoGit Open(string fullName) => new(new GitCli(_opts.Token), UrlFor(fullName), _opts.MirrorDir);
 
     /// <summary>A bare clone of a git bundle file (<see cref="ConfigRepoGit.BundleAsync"/>), to read it.</summary>
     public ConfigRepoGit OpenBundle(string path) => new(new GitCli(_opts.Token), path);

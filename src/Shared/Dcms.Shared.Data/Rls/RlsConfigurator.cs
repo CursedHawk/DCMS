@@ -54,6 +54,7 @@ public static class RlsConfigurator
         // environment holds them and what they own there are the environment's.
         ("tenancy", "publishers"),
         ("tenancy", "solutions"),
+        ("tenancy", "solution_versions"),
         ("tenancy", "solution_environments"),
         ("tenancy", "solution_components"),
         // The tenant's environments themselves (ADR 0028): a tenant table, not an environment one.

@@ -44,6 +44,58 @@ public sealed class ConfigRepoGitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_mirror_is_kept_between_uses_and_fetched_up_to_date()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mirrors = GitCli.TempDir("dcms-mirrors");
+        var other = GitCli.TempDir("dcms-other");
+        try
+        {
+            await using (var writer = new ConfigRepoGit(_git, _remote))
+            {
+                var root = await writer.CommitAsync(Files(("a.json", "1")), [], "root", Me, Bot, ct);
+                (await writer.PushAsync("main", root, null, ct)).Should().BeTrue();
+            }
+            await _git.RunAsync(other, null, ct, "init", "--bare", "--quiet");
+            await using (var seeder = new ConfigRepoGit(_git, other))
+            {
+                var foreign = await seeder.CommitAsync(Files(("b.json", "x")), [], "foreign", Me, Bot, ct);
+                (await seeder.PushAsync("feature", foreign, null, ct)).Should().BeTrue();
+            }
+
+            string first;
+            await using (var mirror = new ConfigRepoGit(_git, _remote, mirrors))
+            {
+                first = (await mirror.ResolveAsync("main", ct))!;
+                await mirror.FetchAsync(other, "elsewhere", ct);
+                (await mirror.ListRefsAsync("elsewhere", ct)).Keys.Should().Equal("feature");
+                var next = await mirror.CommitAsync(Files(("a.json", "2")), [first], "next", Me, Bot, ct);
+                (await mirror.PushAsync("main", next, first, ct)).Should().BeTrue();
+            }
+            Directory.EnumerateDirectories(mirrors).Should().ContainSingle("the mirror outlives its use");
+
+            await using (var writer = new ConfigRepoGit(_git, _remote))
+            {
+                var tip = (await writer.ResolveAsync("main", ct))!;
+                var third = await writer.CommitAsync(Files(("a.json", "3")), [tip], "third", Me, Bot, ct);
+                (await writer.PushAsync("main", third, tip, ct)).Should().BeTrue();
+                (await writer.PushAsync("gone", tip, null, ct)).Should().BeTrue();
+            }
+            await using (var mirror = new ConfigRepoGit(_git, _remote, mirrors))
+            {
+                (await mirror.LogAsync("main", ct)).Select(e => e.Subject).Should().Equal("root", "next", "third");
+                (await mirror.ListRefsAsync("heads", ct)).Keys.Should().BeEquivalentTo(["main", "gone"]);
+                (await mirror.ListRefsAsync("elsewhere", ct)).Should().BeEmpty("refs one use fetched from elsewhere leave with it");
+            }
+        }
+        finally
+        {
+            GitCli.TryDeleteDir(mirrors);
+            GitCli.TryDeleteDir(other);
+        }
+    }
+
+    [Fact]
     public async Task A_push_never_overwrites_a_branch_someone_else_moved()
     {
         var ct = TestContext.Current.CancellationToken;

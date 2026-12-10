@@ -53,6 +53,47 @@ namespace Dcms.AdminApi.Environments
 
     /// <param name="Data">The data scopes to copy as well (<see cref="Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier.Scope"/>); configuration always comes.</param>
     public sealed record EnvironmentCopyPayload(Guid Source, List<string>? Data = null);
+
+    /// <summary>
+    /// ADR 0045 part 2: every write to a configuration or solution repository runs as one of these
+    /// jobs in jobs-worker, under the environment's lock; the routes only check and enqueue.
+    /// </summary>
+    public static class SolutionJobKinds
+    {
+        public const string Commit = "environments.commit";
+        public const string Withdraw = "environments.withdraw";
+        public const string Create = "solutions.create";
+        public const string Install = "solutions.install";
+        public const string Move = "solutions.move";
+        public const string Version = "solutions.version";
+        public const string Import = "solutions.import";
+        public const string Uninstall = "solutions.uninstall";
+        public const string Sweep = "solutions.sweep";
+    }
+
+    /// <summary>Commits the environment's changes (all, or <paramref name="Changes"/>) onto its branch of <paramref name="Solution"/> (null: main).</summary>
+    public sealed record EnvironmentCommitPayload(string Name, string? Description, List<string>? Changes, Guid? By, string? Email, Guid? Solution);
+
+    public sealed record EnvironmentWithdrawPayload(Guid MigrationId, Guid? Solution);
+
+    /// <param name="Id">Chosen by the route, which answers with it: the solution's id from the start.</param>
+    public sealed record SolutionCreatePayload(Guid Id, string UniqueName, string DisplayName, string? Description, Guid? PublisherId);
+
+    public sealed record SolutionInstallPayload(Guid Solution);
+
+    /// <summary>Items (<c>kind/key</c>) of the job's environment moved into <paramref name="Solution"/>.</summary>
+    public sealed record SolutionMovePayload(Guid Solution, List<string> Items, string? By);
+
+    /// <summary>Tags the head of <paramref name="Solution"/> in the job's environment <c>v{Version}</c> and packages it.</summary>
+    public sealed record SolutionVersionPayload(Guid Solution, string Version, string? Notes, Guid? By);
+
+    /// <summary>Where a package comes from: an upload (<c>POST /api/admin/solutions/uploads</c>) or the platform catalogue.</summary>
+    public sealed record PackageSource(Guid? UploadId = null, string? CatalogName = null, string? CatalogVersion = null);
+
+    /// <summary>Imports a package into the job's environment, then deploys it there, as every deployment is.</summary>
+    public sealed record SolutionImportPayload(PackageSource Source, SolutionPackages.ImportChoices Choices, Guid? By, bool IsSuperAdmin);
+
+    public sealed record SolutionUninstallPayload(Guid Solution, bool ConfirmRemovals, Guid? By, bool IsSuperAdmin);
 }
 
 namespace Dcms.AdminApi.Sites.Audits

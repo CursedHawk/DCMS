@@ -9,6 +9,7 @@ using Dcms.Shared.Jobs;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Security;
 using Dcms.Shared.Security.Authorization;
+using Dcms.Shared.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dcms.AdminApi.Environments;
@@ -61,39 +62,49 @@ public static class SolutionEndpoints
         }).RequireAuthorization()
           .Cli("solutions.list", "The workspace's solutions (main first) and the environments each is installed in.", CliRisk.Read, crossEnvironment: true);
 
+        // ADR 0045 part 2: what writes a repository is a job; the route refuses what it can now and answers with the job.
         app.MapPost("/api/admin/solutions", async (
             CreateRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CurrentUser me,
-            IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+            IPermissionResolver permissions, TenancyDbContext db, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             // A workspace's solutions and pipelines are the workspace's: managed from production, as environments are.
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            var current = (await environments.CurrentAsync(tenant, ct))!;
             var name = body.UniqueName?.Trim().ToLowerInvariant() ?? "";
-            var solution = await migrator.CreateSolutionAsync((await environments.CurrentAsync(tenant, ct))!, name,
-                body.DisplayName?.Trim() ?? "", body.Description?.Trim() is { Length: > 0 } d ? d : null, ct);
-            audit.Declared?.For("solution", solution.Id, solution.UniqueName).With("repository", solution.RepoFullName);
-            return Results.Created($"/api/admin/solutions/{solution.Id}", new { id = solution.Id, uniqueName = solution.UniqueName, repository = solution.RepoFullName });
+            await migrator.CheckSolutionNameAsync(current, name, ct);
+            if (body.PublisherId is { } pid)
+            {
+                using var rls = RlsScope.Tenant(current.TenantId);
+                if (!await db.Publishers.IgnoreTenantFilter().AnyAsync(p => p.TenantId == current.TenantId && p.Id == pid, ct))
+                {
+                    return Results.BadRequest(new { error = "No such publisher here." });
+                }
+            }
+            var id = Guid.CreateVersion7();
+            var job = await QueueAsync(jobs, ledger, current, SolutionJobKinds.Create,
+                new SolutionCreatePayload(id, name, body.DisplayName?.Trim() ?? "", body.Description?.Trim() is { Length: > 0 } d ? d : null, body.PublisherId),
+                PlatformPermissions.EnvironmentsManage, $"solutions.create:{current.TenantId:N}:{name}", $"/solutions/{id}", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id, id });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
-          .WithAudit(AuditActions.SolutionCreated, "solution")
-          .Cli("solutions.create", "Makes a solution, with its own repository, and installs it in this environment.", CliRisk.Safe, crossEnvironment: true);
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.create", "Makes a solution, with its own repository, and installs it in this environment (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapPost("/api/admin/solutions/{id:guid}/install", async (
-            Guid id, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, TenancyDbContext db,
-            CurrentUser me, IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+            Guid id, InstallRequest? body, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db,
+            CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
-            var current = (await environments.CurrentAsync(tenant, ct))!;
-            Solution? solution;
-            using (RlsScope.Tenant(current.TenantId))
+            if (await TargetAsync(environments, tenant, body?.Environment, ct) is not { } target) return Results.NotFound();
+            using (RlsScope.Tenant(target.TenantId))
             {
-                solution = await db.Solutions.IgnoreTenantFilter().AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == current.TenantId && s.Id == id, ct);
+                if (!await db.Solutions.IgnoreTenantFilter().AnyAsync(s => s.TenantId == target.TenantId && s.Id == id, ct)) return Results.NotFound();
             }
-            if (solution is null) return Results.NotFound();
-            await migrator.InstallAsync(solution, current, ct);
-            audit.Declared?.For("solution", solution.Id, solution.UniqueName).With("environment", current.Name);
-            return Results.NoContent();
+            var job = await QueueAsync(jobs, ledger, target, SolutionJobKinds.Install, new SolutionInstallPayload(id),
+                PlatformPermissions.EnvironmentsManage, $"solutions.install:{id:N}:{target.Id:N}", $"/solutions/{id}", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
-          .WithAudit(AuditActions.SolutionInstalled, "solution")
-          .Cli("solutions.install", "Installs a solution in this environment, empty, ready to take deployments along its pipeline.", CliRisk.Safe, crossEnvironment: true);
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.install", "Installs a solution in an environment (this one when none is named), empty, ready to take deployments along its pipeline (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapPut("/api/admin/solutions/preferred", async (
             PreferredRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
@@ -118,17 +129,21 @@ public static class SolutionEndpoints
           .Cli("solutions.items", "What a solution owns in this environment.", CliRisk.Read, crossEnvironment: true);
 
         app.MapPost("/api/admin/solutions/{id:guid}/items", async (
-            Guid id, MoveRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CurrentUser me,
-            IAuditRecorder audit, CancellationToken ct) =>
+            Guid id, MoveRequest body, ITenantContext tenant, EnvironmentStore environments, CurrentUser me,
+            IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(body.Kind) || string.IsNullOrWhiteSpace(body.Key)) return Results.BadRequest(new { error = "Name the item: kind and key." });
+            var items = (body.Items ?? []).Concat(body.Kind is { Length: > 0 } && body.Key is { Length: > 0 } ? [$"{body.Kind}/{body.Key}"] : [])
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (items.Count is 0 or > 500 || items.Any(i => i.IndexOf('/') <= 0)) return Results.BadRequest(new { error = "Name 1–500 items, each kind/key." });
             var current = (await environments.CurrentAsync(tenant, ct))!;
-            await migrator.MoveAsync(current, body.Kind, body.Key, id, me.Email, ct);
-            audit.Declared?.For("solution", id, null).With("item", $"{body.Kind}/{body.Key}").With("environment", current.Name);
-            return Results.NoContent();
+            var job = await QueueAsync(jobs, ledger, current, SolutionJobKinds.Move, new SolutionMovePayload(id, items, me.Email),
+                PlatformPermissions.EnvironmentsManage,
+                $"solutions.move:{current.Id:N}:{id:N}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join(",", items.Order(StringComparer.Ordinal)))))[..24]}",
+                $"/solutions/{(id == current.TenantId ? "main" : id.ToString())}?tab=items", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
-          .WithAudit(AuditActions.SolutionItemMoved, "solution")
-          .Cli("solutions.move-item", "Moves an item into a solution here: a commit in the repository it leaves and the one it joins.", CliRisk.Safe, crossEnvironment: true);
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.move-item", "Moves items (kind and key, or items as kind/key) into a solution here: a commit in each repository they leave and join (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapPatch("/api/admin/solutions/{id:guid}/pipeline", async (
             Guid id, PipelineRequest body, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db,
@@ -229,65 +244,122 @@ public static class SolutionEndpoints
           .WithAudit(AuditActions.SolutionPublisherChanged, "solution")
           .Cli("solutions.set-publisher", "Names the publisher of a solution (null for none): what it adds from then on starts with its prefix.", CliRisk.Safe, crossEnvironment: true);
 
-        // ADR 0045 S4: packages. A solution as an environment holds it, at a version, as a file.
-        app.MapPost("/api/admin/solutions/{id:guid}/package", async (
-            Guid id, PackageRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
-            SolutionPackages packages, CurrentUser me, IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+        // ADR 0045 part 2: versions. A solution as an environment holds it, tagged, its package kept.
+        app.MapGet("/api/admin/solutions/{id:guid}/versions", async (
+            Guid id, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, CancellationToken ct) =>
+        {
+            var current = (await environments.CurrentAsync(tenant, ct))!;
+            var all = await environments.ListAsync(current.TenantId, ct);
+            List<SolutionVersion> versions;
+            using (RlsScope.Tenant(current.TenantId))
+            {
+                versions = await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking().Where(v => v.TenantId == current.TenantId && v.SolutionId == id).ToListAsync(ct);
+            }
+            var installed = new List<(Guid Environment, string Version)>();
+            foreach (var environment in all)
+            {
+                using var rls = environment.Scope();
+                if (await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking().Where(s => s.EnvironmentId == environment.Id && s.SolutionId == id)
+                        .Select(s => s.Version).FirstOrDefaultAsync(ct) is { } v)
+                {
+                    installed.Add((environment.Id, v));
+                }
+            }
+            return Results.Ok(versions.OrderByDescending(v => SolutionPackages.ParseVersion(v.Version)).Select(v => new
+            {
+                version = v.Version, commit = v.CommitSha, notes = v.Notes, source = v.Source, madeIn = v.MadeIn,
+                package = v.PackageKey is not null, size = v.Size, sha256 = v.Sha256, createdBy = v.CreatedBy, createdAt = v.CreatedAt,
+                installedIn = installed.Where(i => i.Version == v.Version).Select(i => i.Environment),
+            }));
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+          .Cli("solutions.versions", "A solution's versions, newest first, with their notes and the environments each is installed in.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPost("/api/admin/solutions/{id:guid}/versions", async (
+            Guid id, VersionRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
-            var view = await migrator.SolutionViewAsync((await environments.CurrentAsync(tenant, ct))!, id, ct);
-            var path = await packages.ExportAsync(view, body.Version?.Trim() ?? "", ct);
-            audit.Declared?.For("solution", id, view.Solution!.UniqueName).With("version", body.Version).With("environment", view.Name);
-            return Results.File(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None, 81920, FileOptions.DeleteOnClose),
-                "application/zip", $"{view.Solution!.UniqueName}-{body.Version?.Trim()}.dcms.zip");
+            if (SolutionPackages.ParseVersion(body.Version?.Trim() ?? "") is not { } version) return Results.BadRequest(new { error = "A version is major.minor.patch." });
+            if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            var view = await migrator.SolutionViewAsync(target, id, ct);
+            if (view.Solution is not { IsMain: false }) return Results.BadRequest(new { error = "Main has no versions: it is the workspace itself." });
+            var job = await QueueAsync(jobs, ledger, target, SolutionJobKinds.Version,
+                new SolutionVersionPayload(id, version.ToString(), body.Notes?.Trim(), me.UserId),
+                PlatformPermissions.EnvironmentsManage, $"solutions.version:{id:N}:{version}", $"/solutions/{id}?tab=versions", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
-          .WithAudit(AuditActions.SolutionPackaged, "solution")
-          .Cli("solutions.package", "Packages a solution as this environment holds it, at a version higher than any before (tagged v{version}); save it with --out.", CliRisk.Safe, crossEnvironment: true);
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.version", "Makes a version of a solution from what an environment holds: higher than every one before, tagged v{version}, its package kept (a job).", CliRisk.Safe, crossEnvironment: true);
+
+        app.MapGet("/api/admin/solutions/{id:guid}/versions/{version}/package", async (
+            Guid id, string version, HttpContext http, ITenantContext tenant, TenancyDbContext db, IObjectStorage storage, SolutionFiles files, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId!.Value;
+            SolutionVersion? row;
+            string? name;
+            using (RlsScope.Tenant(tenantId))
+            {
+                row = await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking().FirstOrDefaultAsync(v => v.TenantId == tenantId && v.SolutionId == id && v.Version == version, ct);
+                name = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == tenantId && s.Id == id).Select(s => s.UniqueName).FirstOrDefaultAsync(ct);
+            }
+            if (row?.PackageKey is not { } key) return Results.NotFound();
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"{name}-{version}.dcms.zip\"";
+            return await ObjectStreaming.WriteObjectAsync(http, storage, files.Bucket, key, "application/zip", ct);
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+          .Cli("solutions.download", "A version's package file; save it with --out.", CliRisk.Read, crossEnvironment: true);
+
+        // ADR 0045 part 2: a package is uploaded once; planning and importing read it from the bucket.
+        app.MapPost("/api/admin/solutions/uploads", async (
+            HttpRequest request, ITenantContext tenant, SolutionFiles files, CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
+        {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            if (await UploadAsync(request, ct) is not { } upload) return Results.BadRequest(new { error = "Upload the package as the multipart file 'file'." });
+            await using var stream = upload.OpenReadStream();
+            var id = await files.PutUploadAsync(tenant.TenantId!.Value, stream, upload.Length, ct);
+            return Results.Ok(new { uploadId = id, size = upload.Length, expiresAt = DateTimeOffset.UtcNow + SolutionFiles.UploadLifetime });
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate).DisableAntiforgery()
+          .AuditExempt("Keeps the file for a day for the import it is for; the import is audited.")
+          .Cli("solutions.upload", "Uploads a solution package (multipart 'file') for import-plan and import; kept a day.", CliRisk.Safe,
+              crossEnvironment: true, files: ["file"]);
 
         // What importing a package would do, and what stops it; nothing changes.
         app.MapPost("/api/admin/solutions/import/plan", async (
-            Guid? environment, HttpRequest request, ITenantContext tenant, EnvironmentStore environments, SolutionPackages packages,
-            CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
+            ImportRequest body, ITenantContext tenant, EnvironmentStore environments, SolutionPackages packages, SolutionFiles files,
+            SolutionCatalog catalog, CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
-            if (await TargetAsync(environments, tenant, environment, ct) is not { } target) return Results.NotFound();
-            if (await UploadAsync(request, ct) is not { } upload) return Results.BadRequest(new { error = "Upload the package as the multipart file 'file'." });
-            await using var package = await packages.OpenAsync(upload.OpenReadStream(), ct);
+            if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            await using var file = await OpenAsync(files, catalog, tenant.TenantId!.Value, body.Source, ct);
+            if (file is null) return Results.NotFound(new { error = "environments.errors.packageGone" });
+            await using var package = await packages.OpenAsync(file, ct);
             return Results.Ok(await packages.PlanAsync(target, package, ct));
-        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate).DisableAntiforgery()
-          .AuditExempt("Changes nothing: reads the upload against the environment.")
-          .Cli("solutions.import-plan", "What importing a solution package (multipart 'file') into an environment would do, and what stops it.", CliRisk.Read,
-              crossEnvironment: true, files: ["file"]);
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
+          .AuditExempt("Changes nothing: reads the package against the environment.")
+          .Cli("solutions.import-plan", "What importing a solution package (an upload, or the catalogue's name and version) into an environment would do, and what stops it.", CliRisk.Read,
+              crossEnvironment: true);
 
         app.MapPost("/api/admin/solutions/import", async (
-            Guid? environment, HttpRequest request, ITenantContext tenant, EnvironmentStore environments, SolutionPackages packages,
-            CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, IAuditRecorder audit, CancellationToken ct) =>
+            ImportRequest body, ITenantContext tenant, EnvironmentStore environments, SolutionFiles files, SolutionCatalog catalog,
+            CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
-            if (await TargetAsync(environments, tenant, environment, ct) is not { } target) return Results.NotFound();
+            if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
             if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
-            if (await UploadAsync(request, ct) is not { } upload) return Results.BadRequest(new { error = "Upload the package as the multipart file 'file'." });
-            SolutionPackages.ImportChoices choices;
-            try
-            {
-                choices = request.Form["choices"] is [{ Length: > 0 } json]
-                    ? System.Text.Json.JsonSerializer.Deserialize<SolutionPackages.ImportChoices>(json, System.Text.Json.JsonSerializerOptions.Web) ?? new()
-                    : new();
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                return Results.BadRequest(new { error = "'choices' is not valid JSON." });
-            }
-            await using var package = await packages.OpenAsync(upload.OpenReadStream(), ct);
-            var deployment = await packages.ImportAsync(target, package, choices, new EnvironmentApplier(me.UserId, me.IsSuperAdmin), ct);
-            var job = await EnqueueAsync(jobs, ledger, me, deployment, $"solutions.import:{deployment.Target.Solution!.Id:N}:{deployment.Version}", ct);
-            audit.Declared?.For("solution", deployment.Target.Solution.Id, package.Manifest.UniqueName)
-                .With("version", package.Manifest.Version).With("environment", target.Name).With("managed", choices.Managed);
-            return Results.Accepted(value: new { jobId = job.Id, solutionId = deployment.Target.Solution.Id });
-        }).RequirePermission(PlatformPermissions.EnvironmentsPromote).PermissionExempt(ProductionGate).DisableAntiforgery()
-          .WithAudit(AuditActions.SolutionImported, "solution")
-          .Cli("solutions.import", "Imports or upgrades a solution package (multipart 'file', with form field 'choices' as JSON) into an environment, as a deployment.", CliRisk.Dangerous,
-              crossEnvironment: true, files: ["file"]);
+            var source = body.Source ?? new();
+            var exists = source.UploadId is { } upload
+                ? await files.OpenAsync(SolutionFiles.UploadKey(target.TenantId, upload), ct)
+                : await catalog.OpenAsync(source.CatalogName ?? "", source.CatalogVersion ?? "", ct);
+            if (exists is null) return Results.NotFound(new { error = "environments.errors.packageGone" });
+            await exists.DisposeAsync();
+            var job = await QueueAsync(jobs, ledger, target, SolutionJobKinds.Import,
+                new SolutionImportPayload(source, body.Choices ?? new(), me.UserId, me.IsSuperAdmin),
+                PlatformPermissions.EnvironmentsPromote,
+                $"solutions.import:{target.Id:N}:{source.UploadId?.ToString("N") ?? $"{source.CatalogName}@{source.CatalogVersion}"}", "/solutions", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsPromote).PermissionExempt(ProductionGate)
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.import", "Imports or upgrades a solution package (an upload, or from the catalogue) into an environment, as a deployment (a job).", CliRisk.Dangerous,
+              crossEnvironment: true);
 
         app.MapGet("/api/admin/solutions/{id:guid}/uninstall", async (
             Guid id, Guid? environment, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
@@ -301,19 +373,21 @@ public static class SolutionEndpoints
 
         app.MapPost("/api/admin/solutions/{id:guid}/uninstall", async (
             Guid id, UninstallRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
-            SolutionPackages packages, CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger,
-            IAuditRecorder audit, CancellationToken ct) =>
+            SolutionPackages packages, CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
             if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
-            var deployment = await packages.UninstallAsync(await migrator.SolutionViewAsync(target, id, ct), body.ConfirmRemovals, ct);
-            var job = await EnqueueAsync(jobs, ledger, me, deployment, $"solutions.uninstall:{id:N}:{target.Id:N}", ct);
-            audit.Declared?.For("solution", id, deployment.Target.Solution!.UniqueName).With("environment", target.Name);
-            return Results.Accepted(value: new { jobId = job.Id });
+            var (removed, blockers) = await packages.UninstallPlanAsync(await migrator.SolutionViewAsync(target, id, ct), ct);
+            if (blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
+            if (removed.Count > 0 && !body.ConfirmRemovals) throw new EnvironmentMigrationException("environments.errors.removalsUnconfirmed", removed.Count.ToString());
+            var job = await QueueAsync(jobs, ledger, target, SolutionJobKinds.Uninstall,
+                new SolutionUninstallPayload(id, body.ConfirmRemovals, me.UserId, me.IsSuperAdmin),
+                PlatformPermissions.EnvironmentsPromote, $"solutions.uninstall:{id:N}:{target.Id:N}", "/solutions", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote).PermissionExempt(ProductionGate)
-          .WithAudit(AuditActions.SolutionUninstalled, "solution")
-          .Cli("solutions.uninstall", "Removes a solution and everything it holds from an environment, as a deployment.", CliRisk.Dangerous, crossEnvironment: true);
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.uninstall", "Removes a solution and everything it holds from an environment, as a deployment (a job).", CliRisk.Dangerous, crossEnvironment: true);
 
         return routes;
     }
@@ -341,8 +415,10 @@ public static class SolutionEndpoints
     private static InstallView Install(Guid environmentId, IConfigBranchState state, string? version, bool managed) =>
         new(environmentId, state.Branch, state.HeadCommit, state.PromotesFrom, state.RequiredApprovals, state.BranchSources, state.AutoDeployFrom, version, managed);
 
-    private sealed record CreateRequest(string? UniqueName, string? DisplayName, string? Description);
-    private sealed record PackageRequest(string? Version);
+    private sealed record CreateRequest(string? UniqueName, string? DisplayName, string? Description, Guid? PublisherId);
+    private sealed record InstallRequest(Guid? Environment);
+    private sealed record VersionRequest(string? Version, string? Notes, Guid? Environment);
+    private sealed record ImportRequest(PackageSource? Source, Guid? Environment, SolutionPackages.ImportChoices? Choices);
     private sealed record PublisherRequest(string? UniqueName, string? DisplayName, string? Prefix);
     private sealed record SolutionPublisherRequest(Guid? PublisherId);
     private sealed record UninstallRequest(Guid? Environment, bool ConfirmRemovals);
@@ -379,19 +455,33 @@ public static class SolutionEndpoints
         return (await request.ReadFormAsync(ct)).Files.GetFile("file");
     }
 
-    /// <summary>The deployment job a package step leaves, applied as every deployment is.</summary>
-    internal static Task<JobRef> EnqueueAsync(IJobQueue jobs, JobLedger ledger, CurrentUser me, SolutionPackages.Deployment d, string dedupe, CancellationToken ct) =>
+    /// <summary>A solution job in <paramref name="target"/>, deduplicated by <paramref name="dedupe"/> unless that job failed.</summary>
+    internal static Task<JobRef> QueueAsync<T>(IJobQueue jobs, JobLedger ledger, TenantEnvironment target, string kind, T payload,
+        string permission, string dedupe, string link, CancellationToken ct) =>
         EnvironmentMigrationEndpoints.EnqueueAsync(jobs, ledger, new JobSpec(
-            EnvironmentJobKinds.Apply, d.Target.TenantId,
-            new EnvironmentApplyPayload(Guid.Empty, d.UpTo ?? Guid.Empty, [], me.UserId, me.IsSuperAdmin, d.Branch, d.Target.Solution!.Id,
-                new PackageStep(d.Version, d.Managed)),
-            "jobs.kinds.environmentApply.title",
-            RequiredPermission: PlatformPermissions.EnvironmentsPromote,
+            kind, target.TenantId, payload!, $"jobs.kinds.{Camel(kind)}.title",
+            RequiredPermission: permission,
             DedupeKey: dedupe,
             MaxAttempts: 1,
-            LinkPath: "/deployments") { EnvironmentId = d.Target.Id }, ct);
+            LinkPath: link) { EnvironmentId = target.Id }, ct);
+
+    /// <summary><c>solutions.catalog-publish</c> → <c>solutionsCatalogPublish</c>: the title key of a job kind.</summary>
+    private static string Camel(string kind)
+    {
+        var parts = kind.Split('.', '-');
+        return parts[0] + string.Concat(parts[1..].Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+    }
+
+    /// <summary>The package a request names: an upload of this workspace's, or a catalogue version.</summary>
+    internal static async Task<Stream?> OpenAsync(SolutionFiles files, SolutionCatalog catalog, Guid tenantId, PackageSource? source, CancellationToken ct) => source switch
+    {
+        { UploadId: { } upload } => await files.OpenAsync(SolutionFiles.UploadKey(tenantId, upload), ct),
+        { CatalogName: { } name, CatalogVersion: { } version } => await catalog.OpenAsync(name, version, ct),
+        _ => null,
+    };
+
     /// <param name="Solution">Null (or the workspace's id) for main.</param>
     private sealed record PreferredRequest(Guid? Solution);
-    private sealed record MoveRequest(string Kind, string Key);
+    private sealed record MoveRequest(string? Kind, string? Key, List<string>? Items);
     private sealed record PipelineRequest(List<Guid>? PromotesFrom, string? BranchSources, string? AutoDeployFrom, int? RequiredApprovals);
 }

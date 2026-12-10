@@ -1717,6 +1717,33 @@
       },
       "configValidate": {
         "title": "Check pushed configuration"
+      },
+      "environmentCommit": {
+        "title": "Committing changes"
+      },
+      "environmentWithdraw": {
+        "title": "Withdrawing a commit"
+      },
+      "solutionsCreate": {
+        "title": "Creating a solution"
+      },
+      "solutionsInstall": {
+        "title": "Installing a solution"
+      },
+      "solutionsMove": {
+        "title": "Moving items between solutions"
+      },
+      "solutionsVersion": {
+        "title": "Making a solution version"
+      },
+      "solutionsImport": {
+        "title": "Importing a solution"
+      },
+      "solutionsUninstall": {
+        "title": "Uninstalling a solution"
+      },
+      "solutionSweep": {
+        "title": "Clearing old solution uploads"
       }
     },
     "stages": {
@@ -1740,7 +1767,11 @@
       },
       "auditBuilding": "Building the unpublished site",
       "auditMobile": "Testing on mobile",
-      "auditDesktop": "Testing on desktop"
+      "auditDesktop": "Testing on desktop",
+      "solutionRead": "Reading the package",
+      "solutionPrepare": "Preparing the import",
+      "solutionDeploy": "Deploying",
+      "solutionDone": "Done"
     }
   },
   "marketplace": {
@@ -2745,7 +2776,9 @@
       "linkReferenceMissing": "Pick the environment for link reference {{detail}}.",
       "removalsUnconfirmed": "It removes {{detail}} items: agree to that first.",
       "solutionNeeded": "Another solution needs it: {{detail}}.",
-      "prefixRequired": "A solution's new items start with its publisher's prefix: rename it {{detail}}."
+      "prefixRequired": "A solution's new items start with its publisher's prefix: rename it {{detail}}.",
+      "nothingToCommit": "Nothing has changed since the last commit.",
+      "packageGone": "The package is no longer there: upload it again."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

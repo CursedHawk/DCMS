@@ -70,7 +70,7 @@ export function useEnvironments() {
 }
 
 /** Every change here also changes what the switchers list. */
-function useEnvironmentMutation<TInput>(fn: (input: TInput) => Promise<unknown>) {
+function useEnvironmentMutation<TInput, TResult = unknown>(fn: (input: TInput) => Promise<TResult>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
@@ -242,10 +242,11 @@ export const useRollbackPlan = (migrationId: string | null) => {
   });
 };
 
+/** A commit of this environment's changes: a job (ADR 0045 part 2). */
 export const useCutMigration = () => {
   const solution = useContext(SolutionScope);
   return useEnvironmentMutation((body: { name: string; description?: string; changes?: string[] }) =>
-    api.post<Migration>('/admin/environments/migrations', { ...body, solution: solution ?? undefined }),
+    api.post<{ jobId: string }>('/admin/environments/migrations', { ...body, solution: solution ?? undefined }),
   );
 };
 
@@ -260,7 +261,7 @@ export const useApplyPending = () => {
 export const useWithdraw = () => {
   const solution = useContext(SolutionScope);
   return useEnvironmentMutation((migrationId: string) =>
-    api.post<void>(scoped(`/admin/environments/migrations/${migrationId}/withdraw`, solution), {}),
+    api.post<{ jobId: string }>(scoped(`/admin/environments/migrations/${migrationId}/withdraw`, solution), {}),
   );
 };
 
@@ -350,13 +351,17 @@ export const useSolutionItems = (solution: string | null) =>
 
 export function useSolutionMutations() {
   return {
-    create: useEnvironmentMutation((body: { uniqueName: string; displayName?: string; description?: string }) =>
-      api.post<{ id: string }>('/admin/solutions', body),
+    /** A job (ADR 0045 part 2): the solution's id is known at once, its repository once the job ends. */
+    create: useEnvironmentMutation((body: { uniqueName: string; displayName?: string; description?: string; publisherId?: string | null }) =>
+      api.post<{ jobId: string; id: string }>('/admin/solutions', body),
     ),
-    install: useEnvironmentMutation((id: string) => api.post<void>(`/admin/solutions/${id}/install`, {})),
+    install: useEnvironmentMutation(({ id, environment }: { id: string; environment?: string }) =>
+      api.post<{ jobId: string }>(`/admin/solutions/${id}/install`, { environment }),
+    ),
     prefer: useEnvironmentMutation((solution: string | null) => api.put<void>('/admin/solutions/preferred', { solution })),
-    move: useEnvironmentMutation(({ solution, kind, key }: { solution: string; kind: string; key: string }) =>
-      api.post<void>(`/admin/solutions/${solution}/items`, { kind, key }),
+    /** Items (`kind/key`) moved into a solution: a job. */
+    move: useEnvironmentMutation(({ solution, items }: { solution: string; items: string[] }) =>
+      api.post<{ jobId: string }>(`/admin/solutions/${solution}/items`, { items }),
     ),
     pipeline: useEnvironmentMutation(
       ({ solution, ...body }: { solution: string; promotesFrom?: string[]; requiredApprovals?: number; autoDeployFrom?: string }) =>
@@ -391,38 +396,65 @@ export interface ImportChoices {
   confirmRemovals: boolean;
 }
 
-const packageForm = (file: File, choices?: ImportChoices) => {
-  const form = new FormData();
-  form.append('file', file);
-  if (choices) form.append('choices', JSON.stringify(choices));
-  return form;
-};
+/** Where a package comes from: an upload of this workspace's, or a version in the platform's catalogue. */
+export interface PackageSource {
+  uploadId?: string;
+  catalogName?: string;
+  catalogVersion?: string;
+}
+
+/** ADR 0045 part 2: a version of a solution, tagged in its repository, its package kept. */
+export interface SolutionVersion {
+  version: string;
+  commit: string;
+  notes: string | null;
+  source: 'made' | 'imported' | 'catalogue';
+  madeIn: string | null;
+  package: boolean;
+  size: number | null;
+  sha256: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  installedIn: string[];
+}
+
+export const useSolutionVersions = (solution: string | null) =>
+  useQuery({
+    queryKey: ['solutions', solution, 'versions'],
+    enabled: !!solution,
+    queryFn: () => api.get<SolutionVersion[]>(`/admin/solutions/${solution}/versions`),
+  });
+
+/** Saves a version's package to the user's disk. */
+export async function downloadVersion(solution: { id: string; uniqueName: string }, version: string) {
+  const blob = await api.downloadBlob(`/admin/solutions/${solution.id}/versions/${version}/package`);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${solution.uniqueName}-${version}.dcms.zip`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 export function usePackageMutations() {
   return {
-    /** Downloads the package of a solution as this environment holds it. */
-    exportPackage: useMutation({
-      mutationFn: async ({ solution, version }: { solution: Solution; version: string }) => {
-        const blob = await api.downloadBlob(`/admin/solutions/${solution.id}/package`, undefined, { version });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${solution.uniqueName}-${version}.dcms.zip`;
-        a.click();
-        URL.revokeObjectURL(a.href);
+    /** Makes a version from an environment's head (this one when none is named): a job. */
+    makeVersion: useMutation({
+      mutationFn: ({ solution, ...body }: { solution: string; version: string; notes?: string; environment?: string }) =>
+        api.post<{ jobId: string }>(`/admin/solutions/${solution}/versions`, body),
+    }),
+    /** Keeps a package file a day, for planning and importing it. */
+    upload: useMutation({
+      mutationFn: (file: File) => {
+        const form = new FormData();
+        form.append('file', file);
+        return api.upload<{ uploadId: string; size: number; expiresAt: string }>('/admin/solutions/uploads', form);
       },
     }),
     plan: useMutation({
-      mutationFn: ({ file, environment }: { file: File; environment: string }) =>
-        api.upload<ImportPlan>(`/admin/solutions/import/plan?environment=${environment}`, packageForm(file)),
+      mutationFn: (body: { source: PackageSource; environment: string }) => api.post<ImportPlan>('/admin/solutions/import/plan', body),
     }),
-    importPackage: useEnvironmentMutation(({ file, environment, choices }: { file: File; environment: string; choices: ImportChoices }) =>
-      api.upload<{ jobId: string }>(`/admin/solutions/import?environment=${environment}`, packageForm(file, choices)),
-    ),
-    catalogPlan: useMutation({
-      mutationFn: (body: { name: string; version: string; environment: string }) => api.post<ImportPlan>('/admin/solutions/catalog/plan', body),
-    }),
-    catalogImport: useEnvironmentMutation((body: { name: string; version: string; environment: string; choices: ImportChoices }) =>
-      api.post<{ jobId: string }>('/admin/solutions/catalog/import', body),
+    importPackage: useEnvironmentMutation((body: { source: PackageSource; environment: string; choices: ImportChoices }) =>
+      api.post<{ jobId: string }>('/admin/solutions/import', body),
     ),
     uninstall: useEnvironmentMutation(({ solution, environment }: { solution: string; environment: string }) =>
       api.post<{ jobId: string }>(`/admin/solutions/${solution}/uninstall`, { environment, confirmRemovals: true }),

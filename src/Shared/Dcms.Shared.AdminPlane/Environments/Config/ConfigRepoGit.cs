@@ -1,27 +1,83 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
 using System.Text;
 using Dcms.AdminApi.Git;
 
 namespace Dcms.AdminApi.Environments.Config;
 
 /// <summary>
-/// The configuration repository's git (ADR 0044), on a bare clone made for one job: read a
-/// commit's whole tree, write a commit from files, find merge bases, read history, and push a
-/// branch only if it is still where the job found it. Only jobs-worker does this; the runtime
-/// never reads git.
+/// The configuration repository's git (ADR 0044), on a bare mirror: read a commit's whole tree,
+/// write a commit from files, find merge bases, read history, and push a branch only if it is
+/// still where the job found it. The runtime never reads git.
 /// </summary>
-// shortcut: a full bare clone per job; keep a persistent cache on a jobs-worker volume once a clone takes more than ~2 s.
-public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposable
+/// <remarks>
+/// With <paramref name="cacheRoot"/> the mirror is kept per repository and process and brought up
+/// to date with one fetch on first use (ADR 0045 part 2); without it (bundles) it is a throwaway
+/// clone. Only fetches and the bundle ref are serialised: reads and new objects are safe side by
+/// side, and refs this instance fetches from elsewhere live under its own namespace.
+/// </remarks>
+public sealed class ConfigRepoGit(GitCli git, string remoteUrl, string? cacheRoot = null) : IAsyncDisposable
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
+    private static readonly Meter Meter = new("Dcms.Platform");
+    private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>(
+        "dcms.git.duration", unit: "s", description: "Configuration git operations (clone, fetch, read-tree, push).");
+
+    private readonly string _scope = Guid.NewGuid().ToString("N");
     private string? _dir;
 
-    /// <summary>The bare clone; made on first use.</summary>
+    private bool Cached => cacheRoot is not null;
+
+    /// <summary>The mirror: cloned on first use, fetched once per instance afterwards.</summary>
     private async Task<string> DirAsync(CancellationToken ct)
     {
         if (_dir is not null) return _dir;
-        var dir = GitCli.TempDir("dcms-config");
-        await git.RunAsync(dir, null, ct, "clone", "--bare", "--no-tags", "--quiet", remoteUrl, ".");
-        return _dir = dir;
+        if (!Cached)
+        {
+            var temp = GitCli.TempDir("dcms-config");
+            await TimedAsync("clone", () => git.RunAsync(temp, null, ct, "clone", "--bare", "--no-tags", "--quiet", remoteUrl, "."));
+            return _dir = temp;
+        }
+        var dir = Path.Combine(cacheRoot!, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(remoteUrl)))[..32]);
+        var gate = Gates.GetOrAdd(dir, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (Directory.Exists(Path.Combine(dir, "objects")))
+            {
+                var fetched = await TimedAsync("fetch", () => git.RunRawAsync(dir, null, ct, "fetch", "--prune", "--quiet", "origin",
+                    "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"));
+                if (fetched.ExitCode == 0) return _dir = dir;
+            }
+            // First use, or a mirror git cannot bring up to date: start it again.
+            GitCli.TryDeleteDir(dir);
+            Directory.CreateDirectory(dir);
+            await TimedAsync("clone", () => git.RunAsync(dir, null, ct, "clone", "--bare", "--quiet", remoteUrl, "."));
+            return _dir = dir;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
+
+    private static async Task<T> TimedAsync<T>(string operation, Func<Task<T>> run)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            return await run();
+        }
+        finally
+        {
+            Duration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("operation", operation));
+        }
+    }
+
+    /// <summary>Where <see cref="FetchAsync"/> keeps <paramref name="prefix"/>: this instance's own namespace, except the mirror's branches.</summary>
+    private string RefsOf(string prefix) => prefix == "heads" ? "refs/heads/" : $"refs/dcms/{_scope}/{prefix}/";
 
     /// <summary>The commit a branch (or any revision) names, or null when there is none.</summary>
     public async Task<string?> ResolveAsync(string revision, CancellationToken ct)
@@ -34,6 +90,19 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
     public async Task<SortedDictionary<string, byte[]>> ReadTreeAsync(string commit, CancellationToken ct)
     {
         var dir = await DirAsync(ct);
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            return await ReadTreeAsync(dir, commit, ct);
+        }
+        finally
+        {
+            Duration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("operation", "read-tree"));
+        }
+    }
+
+    private async Task<SortedDictionary<string, byte[]>> ReadTreeAsync(string dir, string commit, CancellationToken ct)
+    {
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         var listing = await git.RunAsync(dir, null, ct, "ls-tree", "-r", "-z", "--full-tree", commit);
         var blobs = new List<(string Sha, string Path)>();
@@ -100,17 +169,18 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
         }
     }
 
-    /// <summary>Every branch of <paramref name="remoteUrl"/> into this clone, as <c>refs/{prefix}/…</c>.</summary>
+    /// <summary>Every branch of <paramref name="remoteUrl"/> into this mirror, listed by <see cref="ListRefsAsync"/> under <paramref name="prefix"/>.</summary>
     public async Task FetchAsync(string remoteUrl, string prefix, CancellationToken ct) =>
-        await git.RunAsync(await DirAsync(ct), null, ct, "fetch", "--no-tags", "--quiet", remoteUrl, $"+refs/heads/*:refs/{prefix}/*");
+        await git.RunAsync(await DirAsync(ct), null, ct, "fetch", "--no-tags", "--prune", "--quiet", remoteUrl, $"+refs/heads/*:{RefsOf(prefix)}*");
 
-    /// <summary>The refs under <c>refs/{prefix}/</c>, by their name below it, with their commits.</summary>
+    /// <summary>The refs <see cref="FetchAsync"/> brought in under <paramref name="prefix"/> (<c>heads</c>: the repository's branches), by name, with their commits.</summary>
     public async Task<Dictionary<string, string>> ListRefsAsync(string prefix, CancellationToken ct)
     {
-        var text = await git.RunAsync(await DirAsync(ct), null, ct, "for-each-ref", "--format=%(objectname) %(refname)", $"refs/{prefix}/");
+        var refs = RefsOf(prefix);
+        var text = await git.RunAsync(await DirAsync(ct), null, ct, "for-each-ref", "--format=%(objectname) %(refname)", refs);
         return text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(l => l.Split(' ', 2))
-            .ToDictionary(p => p[1][($"refs/{prefix}/").Length..], p => p[0], StringComparer.Ordinal);
+            .ToDictionary(p => p[1][refs.Length..], p => p[0], StringComparer.Ordinal);
     }
 
     /// <summary>The tree <paramref name="revision"/> holds, or null when there is no such revision.</summary>
@@ -153,8 +223,9 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
     /// </summary>
     public async Task<bool> PushAsync(string branch, string commit, string? expected, CancellationToken ct)
     {
-        var run = await git.RunRawAsync(await DirAsync(ct), null, ct, "push", "--quiet", "--porcelain",
-            $"--force-with-lease=refs/heads/{branch}:{expected ?? ""}", "origin", $"{commit}:refs/heads/{branch}");
+        var dir = await DirAsync(ct);
+        var run = await TimedAsync("push", () => git.RunRawAsync(dir, null, ct, "push", "--quiet", "--porcelain",
+            $"--force-with-lease=refs/heads/{branch}:{expected ?? ""}", "origin", $"{commit}:refs/heads/{branch}"));
         if (run.ExitCode == 0) return true;
         if (run.Stdout.Contains("[rejected]") || run.Stdout.Contains("stale info") || run.Stderr.Contains("stale info")) return false;
         throw new InvalidOperationException($"git push {branch} failed ({run.ExitCode}): {git.Redact(run.Stderr)}");
@@ -171,8 +242,19 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
     public async Task BundleAsync(string commit, string path, CancellationToken ct)
     {
         var dir = await DirAsync(ct);
-        await git.RunAsync(dir, null, ct, "update-ref", "refs/heads/" + BundleBranch, commit);
-        await git.RunAsync(dir, null, ct, "bundle", "create", "--quiet", path, "refs/heads/" + BundleBranch);
+        // The bundle's branch is one name in a shared mirror (and a fetch prunes it): one bundle at a time.
+        var gate = Cached ? Gates.GetOrAdd(dir, _ => new SemaphoreSlim(1, 1)) : null;
+        if (gate is not null) await gate.WaitAsync(ct);
+        try
+        {
+            await git.RunAsync(dir, null, ct, "update-ref", "refs/heads/" + BundleBranch, commit);
+            await git.RunAsync(dir, null, ct, "bundle", "create", "--quiet", path, "refs/heads/" + BundleBranch);
+            if (Cached) await git.RunAsync(dir, null, ct, "update-ref", "-d", "refs/heads/" + BundleBranch);
+        }
+        finally
+        {
+            gate?.Release();
+        }
     }
 
     /// <summary>The version tags (<c>v…</c>) of the remote, by name, with their commits.</summary>
@@ -187,9 +269,23 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl) : IAsyncDisposab
     public async Task TagAsync(string tag, string commit, CancellationToken ct) =>
         await git.RunAsync(await DirAsync(ct), null, ct, "push", "--quiet", "origin", $"{commit}:refs/tags/{tag}");
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        if (_dir is not null) GitCli.TryDeleteDir(_dir);
-        return ValueTask.CompletedTask;
+        if (_dir is null) return;
+        if (!Cached)
+        {
+            GitCli.TryDeleteDir(_dir);
+            return;
+        }
+        // What this instance fetched from elsewhere goes; the mirror stays for the next one.
+        try
+        {
+            var refs = await git.RunAsync(_dir, null, CancellationToken.None, "for-each-ref", "--format=delete %(refname)", $"refs/dcms/{_scope}/");
+            if (refs.Length > 0) await git.RunBytesAsync(_dir, null, Encoding.UTF8.GetBytes(refs), CancellationToken.None, "update-ref", "--stdin");
+        }
+        catch (InvalidOperationException)
+        {
+            // Left behind, they only keep objects alive; the next clone of a broken mirror drops them.
+        }
     }
 }

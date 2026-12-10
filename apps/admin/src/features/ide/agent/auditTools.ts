@@ -1,10 +1,6 @@
-import { QueryObserver } from '@tanstack/react-query';
-import type { JobDetail } from '@dcms/ui';
 import type { ToolSpec } from '../../agent/contracts';
-import { api } from '../../../lib/api';
 import { Perm } from '../../../lib/permissions';
-import { queryClient } from '../../../lib/queryClient';
-import { jobKey } from '../../jobs/api';
+import { waitForJob } from '../../jobs/wait';
 import { auditsApi, type AuditReport, type AuditView } from '../../site-source/audits';
 import type { CheckToolContext } from './checkTools';
 
@@ -15,38 +11,6 @@ import type { CheckToolContext } from './checkTools';
 
 type AuditTool = ToolSpec<CheckToolContext>;
 
-/** The audit's job ends on the server; this waits for that, as the jobs ring does. */
-const WAIT_LIMIT_MS = 10 * 60_000;
-const TERMINAL = new Set(['Succeeded', 'Failed', 'Canceled']);
-
-function waitForJob(jobId: string, signal?: AbortSignal): Promise<void> {
-  const observer = new QueryObserver(queryClient, {
-    queryKey: jobKey(jobId),
-    queryFn: () => api.get<JobDetail>(`/admin/jobs/${jobId}`),
-  });
-  return new Promise((resolve, reject) => {
-    const finish = (error?: Error) => {
-      unsubscribe();
-      clearInterval(recheck);
-      clearTimeout(limit);
-      signal?.removeEventListener('abort', aborted);
-      if (error) reject(error);
-      else resolve();
-    };
-    // The notification hub patches this query as the job moves (ADR 0024).
-    const unsubscribe = observer.subscribe((result) => {
-      if (result.data && TERMINAL.has(result.data.job.status)) finish();
-    });
-    // A push lost while the socket was down is never replayed; one slow re-check covers it
-    // without asking every few seconds.
-    const recheck = setInterval(() => void observer.refetch(), 30_000);
-    const limit = setTimeout(() => finish(new Error('The audit did not finish within 10 minutes.')), WAIT_LIMIT_MS);
-    const aborted = () => finish(new DOMException('The run was stopped.', 'AbortError'));
-    if (signal?.aborted) return aborted();
-    signal?.addEventListener('abort', aborted);
-    void observer.refetch();
-  });
-}
 
 const scoreLine = (scores: Record<string, number | null> | null | undefined) =>
   scores ? Object.entries(scores).map(([k, v]) => `${k} ${v ?? '–'}`).join(', ') : 'none';
@@ -122,7 +86,7 @@ export const AUDIT_TOOLS: AuditTool[] = [
       if (target === 'draft') await ctx.flushDraft();
       try {
         const { auditId, jobId } = await auditsApi.start(ctx.siteId, target, ctx.branch);
-        await waitForJob(jobId, signal);
+        await waitForJob(jobId, { signal });
         return { content: formatAudit(await auditsApi.get(ctx.siteId, auditId)) };
       } catch (error) {
         if ((error as Error)?.name === 'AbortError') throw error;

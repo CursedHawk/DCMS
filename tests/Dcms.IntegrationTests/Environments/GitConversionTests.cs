@@ -72,7 +72,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "gitconv-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -237,7 +237,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "gitflow-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -342,7 +342,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "unify-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -530,7 +530,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "codelock-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -697,7 +697,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "cfgaccess-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var ownerEmail = $"{owner:N}@dcms.test";
@@ -824,7 +824,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "branchdeploy-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -973,7 +973,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "preview-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -1039,7 +1039,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "mirror-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -1073,7 +1073,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "content-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
@@ -1116,7 +1116,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = Host();
-        var client = host.CreateClient();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var slug = "sitekeys-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",

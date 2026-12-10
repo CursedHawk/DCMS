@@ -1750,6 +1750,33 @@
       },
       "configValidate": {
         "title": "Kontrola nahrané konfigurace"
+      },
+      "environmentCommit": {
+        "title": "Ukládání změn"
+      },
+      "environmentWithdraw": {
+        "title": "Vrácení commitu"
+      },
+      "solutionsCreate": {
+        "title": "Vytváření řešení"
+      },
+      "solutionsInstall": {
+        "title": "Instalace řešení"
+      },
+      "solutionsMove": {
+        "title": "Přesun položek mezi řešeními"
+      },
+      "solutionsVersion": {
+        "title": "Vytváření verze řešení"
+      },
+      "solutionsImport": {
+        "title": "Import řešení"
+      },
+      "solutionsUninstall": {
+        "title": "Odinstalace řešení"
+      },
+      "solutionSweep": {
+        "title": "Úklid starých nahraných řešení"
       }
     },
     "stages": {
@@ -1773,7 +1800,11 @@
       },
       "auditBuilding": "Sestavuji nepublikovaný web",
       "auditMobile": "Test na mobilu",
-      "auditDesktop": "Test na počítači"
+      "auditDesktop": "Test na počítači",
+      "solutionRead": "Čtení balíčku",
+      "solutionPrepare": "Příprava importu",
+      "solutionDeploy": "Nasazování",
+      "solutionDone": "Hotovo"
     }
   },
   "marketplace": {
@@ -2798,7 +2829,9 @@
       "linkReferenceMissing": "Vyberte prostředí pro odkaz {{detail}}.",
       "removalsUnconfirmed": "Odebere {{detail}} položek: nejdřív to potvrďte.",
       "solutionNeeded": "Potřebuje ho jiné řešení: {{detail}}.",
-      "prefixRequired": "Nové položky řešení začínají předponou jeho vydavatele: přejmenujte ji na {{detail}}."
+      "prefixRequired": "Nové položky řešení začínají předponou jeho vydavatele: přejmenujte ji na {{detail}}.",
+      "nothingToCommit": "Od posledního commitu se nic nezměnilo.",
+      "packageGone": "Balíček už není k dispozici: nahrajte ho znovu."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

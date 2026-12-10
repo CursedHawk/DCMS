@@ -29,7 +29,7 @@ public sealed class AppHarness(ContentFlowFixture fixture, HttpClient admin, Gui
     public static async Task<AppHarness> CreateAsync(ContentFlowFixture fixture, CancellationToken ct, bool git = false)
     {
         var host = git ? await TestGit.HostAsync(fixture.Admin) : fixture.Admin;
-        var admin = host.CreateClient();
+        var admin = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
         var owner = Guid.NewGuid();
         var tenant = "da-" + Guid.NewGuid().ToString("N")[..8];
         var made = await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, "", "SuperAdmin",

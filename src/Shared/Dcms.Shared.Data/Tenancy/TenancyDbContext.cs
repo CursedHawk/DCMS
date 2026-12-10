@@ -41,6 +41,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
     public DbSet<Solution> Solutions => Set<Solution>();
     public DbSet<SolutionEnvironment> SolutionEnvironments => Set<SolutionEnvironment>();
     public DbSet<SolutionComponent> SolutionComponents => Set<SolutionComponent>();
+    public DbSet<SolutionVersion> SolutionVersions => Set<SolutionVersion>();
     public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
     public DbSet<ConfigBinding> ConfigBindings => Set<ConfigBinding>();
     public DbSet<EnvironmentLink> EnvironmentLinks => Set<EnvironmentLink>();
@@ -329,6 +330,20 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.HasIndex(x => new { x.TenantId, x.EnvironmentId, x.SolutionId });
             e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, x => CurrentEnvironmentId == null || x.EnvironmentId == CurrentEnvironmentId);
+        });
+
+        builder.Entity<SolutionVersion>(e =>
+        {
+            e.ToTable("solution_versions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Version).HasMaxLength(32).IsRequired();
+            e.Property(x => x.CommitSha).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(10000);
+            e.Property(x => x.Source).HasMaxLength(16).IsRequired();
+            e.Property(x => x.PackageKey).HasMaxLength(512);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.HasIndex(x => new { x.TenantId, x.SolutionId, x.Version }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
         });
 
         builder.Entity<EnvironmentPolicy>(e =>

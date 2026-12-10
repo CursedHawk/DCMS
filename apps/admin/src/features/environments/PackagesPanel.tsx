@@ -24,9 +24,12 @@ import {
   toastApiError,
   useConfirm,
 } from '@dcms/ui';
+import { followJob } from '../jobs/wait';
 import {
+  downloadVersion,
   type Environment,
   type ImportPlan,
+  type PackageSource,
   type Solution,
   uninstallPlan,
   useCatalog,
@@ -56,7 +59,12 @@ export function PackageActions({ solution, here }: { solution: Solution; here: E
       confirmLabel: t('deployments.packages.uninstall'),
       destructive: true,
     });
-    if (ok) m.uninstall.mutate({ solution: solution.id, environment: here.id }, { onSuccess: () => toast.success(t('deployments.queued')), onError: fail });
+    if (ok) {
+      m.uninstall.mutate(
+        { solution: solution.id, environment: here.id },
+        { onSuccess: ({ jobId }) => void followJob(t, jobId, { loading: t('jobs.kinds.solutionsUninstall.title'), success: t('jobs.status.Succeeded') }).catch(() => undefined), onError: fail },
+      );
+    }
   };
 
   return (
@@ -64,7 +72,17 @@ export function PackageActions({ solution, here }: { solution: Solution; here: E
       className="flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        m.exportPackage.mutate({ solution, version: version.trim() }, { onError: fail });
+        const wanted = version.trim();
+        m.makeVersion.mutate(
+          { solution: solution.id, version: wanted },
+          {
+            onSuccess: ({ jobId }) =>
+              void followJob(t, jobId, { loading: t('jobs.kinds.solutionsVersion.title'), success: t('jobs.status.Succeeded') })
+                .then((job) => downloadVersion(solution, (job.result as { version: string }).version))
+                .catch(() => undefined),
+            onError: fail,
+          },
+        );
       }}
     >
       <div className="flex flex-col gap-1">
@@ -72,7 +90,7 @@ export function PackageActions({ solution, here }: { solution: Solution; here: E
         <Input id={`version-${solution.id}`} className="w-32" placeholder="1.0" value={version} maxLength={40}
           onChange={(e) => setVersion(e.target.value)} />
       </div>
-      <Button type="submit" size="sm" variant="outline" disabled={!/^\d+(\.\d+){1,3}$/.test(version.trim()) || m.exportPackage.isPending}>
+      <Button type="submit" size="sm" variant="outline" disabled={!/^\d+(\.\d+){1,3}$/.test(version.trim()) || m.makeVersion.isPending}>
         <Download className="h-4 w-4" /> {t('deployments.packages.export')}
       </Button>
       <span className="flex-1" />
@@ -92,8 +110,8 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
   const { t } = useTranslation();
   const m = usePackageMutations();
   const [file, setFile] = useState<File | null>(null);
-  // From the platform's catalogue rather than a file (S6).
-  const [pick, setPick] = useState<{ name: string; version: string } | null>(null);
+  // The package reviewed: an upload, or a catalogue version (S6).
+  const [source, setSource] = useState<PackageSource | null>(null);
   const catalog = useCatalog();
   const [target, setTarget] = useState(here.id);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
@@ -106,10 +124,9 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
   const others = envs.filter((e) => e.id !== target);
 
   const opened = (p: ImportPlan) => (setPlan(p), setValues({}), setLinks({}), setConfirmRemovals(false));
-  const review = (f: File, environment: string) => (setPick(null), m.plan.mutate({ file: f, environment }, { onSuccess: opened, onError: fail }));
-  const reviewOffer = (name: string, version: string) => (
-    setPick({ name, version }), m.catalogPlan.mutate({ name, version, environment: target }, { onSuccess: opened, onError: fail })
-  );
+  const reviewSource = (s: PackageSource) => (setSource(s), m.plan.mutate({ source: s, environment: target }, { onSuccess: opened, onError: fail }));
+  const review = (f: File) => m.upload.mutate(f, { onSuccess: ({ uploadId }) => reviewSource({ uploadId }), onError: fail });
+  const reviewOffer = (name: string, version: string) => reviewSource({ catalogName: name, catalogVersion: version });
   const ready =
     plan !== null &&
     plan.blockers.length === 0 &&
@@ -134,7 +151,7 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
             ))}
           </SelectContent>
         </Select>
-        <Button disabled={!file || m.plan.isPending} onClick={() => file && review(file, target)}>
+        <Button disabled={!file || m.plan.isPending || m.upload.isPending} onClick={() => file && review(file)}>
           <Upload className="h-4 w-4" /> {t('deployments.packages.review')}
         </Button>
       </div>
@@ -151,7 +168,7 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
               ) : null}
               <span className="flex-1" />
               {o.installed !== o.latest.version ? (
-                <Button size="sm" variant="outline" disabled={m.catalogPlan.isPending} onClick={() => reviewOffer(o.latest.uniqueName, o.latest.version)}>
+                <Button size="sm" variant="outline" disabled={m.plan.isPending} onClick={() => reviewOffer(o.latest.uniqueName, o.latest.version)}>
                   {t('deployments.packages.review')}
                 </Button>
               ) : null}
@@ -241,12 +258,20 @@ export function ImportPackage({ here, all }: { here: Environment; all: Environme
                 {t('common.cancel')}
               </Button>
               <Button
-                disabled={!ready || m.importPackage.isPending || m.catalogImport.isPending}
+                disabled={!ready || !source || m.importPackage.isPending}
                 onClick={() => {
+                  if (!source) return;
                   const choices = { managed, variables: values, linkReferences: links, confirmRemovals };
-                  const done = { onSuccess: () => (setPlan(null), toast.success(t('deployments.queued'))), onError: fail };
-                  if (pick) m.catalogImport.mutate({ ...pick, environment: target, choices }, done);
-                  else if (file) m.importPackage.mutate({ file, environment: target, choices }, done);
+                  m.importPackage.mutate(
+                    { source, environment: target, choices },
+                    {
+                      onSuccess: ({ jobId }) => {
+                        setPlan(null);
+                        void followJob(t, jobId, { loading: t('jobs.kinds.solutionsImport.title'), success: t('jobs.status.Succeeded') }).catch(() => undefined);
+                      },
+                      onError: fail,
+                    },
+                  );
                 }}
               >
                 {t('deployments.packages.import')}

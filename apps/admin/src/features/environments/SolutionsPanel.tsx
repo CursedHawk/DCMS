@@ -18,6 +18,7 @@ import {
   SelectValue,
   toastApiError,
 } from '@dcms/ui';
+import { followJob } from '../jobs/wait';
 import { type Environment, type Solution, useSolutionItems, useSolutionMutations, useSolutions } from './api';
 import { CreatePublisher, ImportPackage, PackageActions, PublisherPicker } from './PackagesPanel';
 
@@ -42,6 +43,8 @@ export function SolutionsPanel({
   const { t } = useTranslation();
   const solutions = useSolutions();
   const m = useSolutionMutations();
+  const track = (jobId: string, kind: string) =>
+    followJob(t, jobId, { loading: t(`jobs.kinds.${kind}.title`), success: t('jobs.status.Succeeded') }).catch(() => undefined);
   const [name, setName] = useState('');
   const [display, setDisplay] = useState('');
   const fail = (err: unknown) => toastApiError(err, t);
@@ -83,7 +86,7 @@ export function SolutionsPanel({
                     </Button>
                   ) : null}
                   {canManage && !s.installedHere ? (
-                    <Button size="sm" disabled={m.install.isPending} onClick={() => m.install.mutate(s.id, { onError: fail })}>
+                    <Button size="sm" disabled={m.install.isPending} onClick={() => m.install.mutate({ id: s.id }, { onSuccess: ({ jobId }) => void track(jobId, 'solutionsInstall'), onError: fail })}>
                       {t('deployments.solutions.install', { name: here.name })}
                     </Button>
                   ) : null}
@@ -113,7 +116,7 @@ export function SolutionsPanel({
             e.preventDefault();
             m.create.mutate(
               { uniqueName: name.trim(), displayName: display.trim() || undefined },
-              { onSuccess: () => (setName(''), setDisplay('')), onError: fail },
+              { onSuccess: ({ jobId }) => (setName(''), setDisplay(''), void track(jobId, 'solutionsCreate')), onError: fail },
             );
           }}
         >
@@ -184,7 +187,16 @@ function Items({ solution, targets, canMove }: { solution: Solution; targets: So
             {canMove && targets.length > 0 ? (
               <Select
                 value=""
-                onValueChange={(to) => m.move.mutate({ solution: to, kind: item.kind, key: item.key }, { onError: (err) => toastApiError(err, t) })}
+                onValueChange={(to) =>
+                  m.move.mutate(
+                    { solution: to, items: [`${item.kind}/${item.key}`] },
+                    {
+                      onSuccess: ({ jobId }) =>
+                        void followJob(t, jobId, { loading: t('jobs.kinds.solutionsMove.title'), success: t('jobs.status.Succeeded') }).catch(() => undefined),
+                      onError: (err) => toastApiError(err, t),
+                    },
+                  )
+                }
               >
                 <SelectTrigger className="h-8 w-44" aria-label={t('deployments.solutions.moveTo', { name: item.label })}>
                   <SelectValue placeholder={t('deployments.solutions.moveToShort')} />

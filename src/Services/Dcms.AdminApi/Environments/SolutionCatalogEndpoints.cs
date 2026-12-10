@@ -83,43 +83,8 @@ public static class SolutionCatalogEndpoints
         }).RequirePermission(PlatformPermissions.EnvironmentsManage)
           .Cli("solutions.catalog", "The platform's solution catalogue, with the version installed in this environment.", CliRisk.Read, crossEnvironment: true);
 
-        app.MapPost("/api/admin/solutions/catalog/plan", async (
-            CatalogRequest body, ITenantContext tenant, EnvironmentStore environments, SolutionCatalog catalog, SolutionPackages packages,
-            CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
-        {
-            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
-            if (await SolutionEndpoints.TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
-            await using var file = await catalog.OpenAsync(body.Name ?? "", body.Version ?? "", ct);
-            if (file is null) return Results.NotFound();
-            await using var package = await packages.OpenAsync(file, ct);
-            return Results.Ok(await packages.PlanAsync(target, package, ct));
-        }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
-          .AuditExempt("Changes nothing: reads the catalogue's package against the environment.")
-          .Cli("solutions.catalog-plan", "What installing a catalogue solution into an environment would do, and what stops it.", CliRisk.Read, crossEnvironment: true);
-
-        app.MapPost("/api/admin/solutions/catalog/import", async (
-            CatalogRequest body, ITenantContext tenant, EnvironmentStore environments, SolutionCatalog catalog, SolutionPackages packages,
-            CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, IAuditRecorder audit, CancellationToken ct) =>
-        {
-            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
-            if (await SolutionEndpoints.TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
-            if (!await SolutionEndpoints.CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
-            await using var file = await catalog.OpenAsync(body.Name ?? "", body.Version ?? "", ct);
-            if (file is null) return Results.NotFound();
-            await using var package = await packages.OpenAsync(file, ct);
-            var deployment = await packages.ImportAsync(target, package, body.Choices ?? new(), new EnvironmentApplier(me.UserId, me.IsSuperAdmin), ct);
-            var job = await SolutionEndpoints.EnqueueAsync(jobs, ledger, me, deployment, $"solutions.import:{deployment.Target.Solution!.Id:N}:{deployment.Version}", ct);
-            audit.Declared?.For("solution", deployment.Target.Solution.Id, package.Manifest.UniqueName)
-                .With("version", package.Manifest.Version).With("environment", target.Name).With("catalog", true);
-            return Results.Accepted(value: new { jobId = job.Id, solutionId = deployment.Target.Solution.Id });
-        }).RequirePermission(PlatformPermissions.EnvironmentsPromote).PermissionExempt(ProductionGate)
-          .WithAudit(AuditActions.SolutionInstalledFromCatalog, "solution")
-          .Cli("solutions.catalog-import", "Installs or upgrades a catalogue solution in an environment, as a deployment.", CliRisk.Dangerous, crossEnvironment: true);
-
         return routes;
     }
 
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (EnvironmentEndpoints.CanManageAsync).";
-
-    private sealed record CatalogRequest(string? Name, string? Version, Guid? Environment, SolutionPackages.ImportChoices? Choices);
 }

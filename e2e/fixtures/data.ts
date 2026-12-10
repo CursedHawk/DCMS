@@ -538,3 +538,13 @@ export const PLUGIN_REFERENCE = {
   publicConfigKeys: [], permissions: [{ key: 'plugin:forms:manage', displayName: 'Manage forms' }],
   cSharp: '// dotnet add package Dcms.Plugins.Forms.Api\nusing Dcms.Plugins.Forms.Api;\n\nconsumes: [ContractRequirement.Of<IFormSubmissions>()],\nintercepts: [HookSubscription.Of<FormSubmitting, MyInterceptor>(priority: 0)],',
 };
+
+/** A job that has succeeded, as GET /api/admin/jobs/:id shows it once a followed job has ended. */
+export const finishedJob = (id: string, result: unknown = {}) => ({
+  id, tenantId: TENANT.tenantId, tenantSlug: null, tenantName: null, parentId: null,
+  kind: 'test.job', lane: 'tenant', source: 'admin-api', titleKey: 'jobs.kinds.environmentCommit.title', params: {},
+  status: 'Succeeded', done: 1, total: 1, stageKey: null, errorKey: null, errorDetail: null, linkPath: null,
+  cancelable: false, cancelRequested: false, retryable: false, attempts: 1, maxAttempts: 1, actorUserId: null,
+  createdAt: '2026-12-10T10:00:00Z', startedAt: '2026-12-10T10:00:01Z', finishedAt: '2026-12-10T10:00:02Z', updatedAt: '2026-12-10T10:00:02Z',
+  seq: 2, origin: { actorKind: 'User', actorName: null, service: null, traceId: null }, routine: false, links: [], result,
+});

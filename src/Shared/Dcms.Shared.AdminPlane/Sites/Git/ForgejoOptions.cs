@@ -29,6 +29,12 @@ public sealed class ForgejoOptions
     public string OrgPrefix { get; set; } = "tenant-";
 
     /// <summary>Git identity stamped on commits admin-api makes on a user's behalf.</summary>
+    /// <summary>
+    /// Where configuration and solution repositories are mirrored between jobs (ADR 0045 part 2):
+    /// each use fetches instead of cloning. Lost with the container, which only costs one clone.
+    /// </summary>
+    public string MirrorDir { get; set; } = Path.Combine(Path.GetTempPath(), "dcms-git-mirrors");
+
     public string CommitterName { get; set; } = "DCMS";
     public string CommitterEmail { get; set; } = "noreply@highgeek.eu";
 

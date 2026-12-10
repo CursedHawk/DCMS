@@ -173,6 +173,7 @@ public sealed class TenantDeleter(
                      (storageOptions.Value.MediaBucket, $"tenants/{tenantId}/"),
                      (storageOptions.Value.SitesBucket, $"{tenantId}/"),
                      (storageOptions.Value.BuildLogsBucket, $"{tenantId}/"),
+                     (storageOptions.Value.SolutionsBucket, Dcms.AdminApi.Environments.SolutionFiles.TenantPrefix(tenantId)),
                  })
         {
             try

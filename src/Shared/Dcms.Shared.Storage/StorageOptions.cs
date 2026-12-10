@@ -12,6 +12,9 @@ public sealed class StorageOptions
     public string SitesBucket { get; set; } = "dcms-sites";
     public string BuildLogsBucket { get; set; } = "dcms-build-logs";
 
+    /// <summary>Solution packages (ADR 0045): version files, import uploads, the platform catalogue.</summary>
+    public string SolutionsBucket { get; set; } = "dcms-solutions";
+
     /// <summary>
     /// The bucket the health check probes. Defaults to <see cref="MediaBucket"/>, which is
     /// right for every service that holds the root credentials.
