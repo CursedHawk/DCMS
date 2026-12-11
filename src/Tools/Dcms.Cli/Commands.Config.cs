@@ -151,12 +151,17 @@ internal sealed partial class Commands
         var from = new Option<string?>("--from") { Description = "The environment to deploy from (its name)." };
         var branch = new Option<string?>("--branch") { Description = "Or a configuration branch to deploy from." };
         var request = new Option<bool>("--request") { Description = "Open a deploy request for others to approve, instead of deploying." };
-        Add(group, new Command("deploy", "Deploy what an environment or branch has committed into this environment.") { from, branch, request, SolutionOption, WorkspaceOption, EnvironmentOption },
+        var version = new Option<string?>("--version") { Description = "Or a version of the solution (with --solution) to deploy." };
+        Add(group, new Command("deploy", "Deploy what an environment, branch or version has committed into this environment.") { from, branch, version, request, SolutionOption, WorkspaceOption, EnvironmentOption },
             async (r, ct) =>
             {
                 var (tenant, environment) = Scope(r);
                 var solution = await SolutionAsync(r, tenant, environment, ct);
-                if ((r.GetValue(from) is null) == (r.GetValue(branch) is null)) throw new CliException("Say where from: --from <environment> or --branch <branch>.");
+                if (new[] { r.GetValue(from), r.GetValue(branch), r.GetValue(version) }.Count(v => v is not null) != 1)
+                {
+                    throw new CliException("Say where from: --from <environment>, --branch <branch> or --version <version>.");
+                }
+                if (r.GetValue(version) is not null && r.GetValue(request)) throw new CliException("A version deploys directly: drop --request.");
                 Guid? fromId = null;
                 if (r.GetValue(from) is { } name)
                 {
@@ -171,7 +176,9 @@ internal sealed partial class Commands
                     stdout.WriteLine($"Deploy request #{opened?["number"]}: {Api.Str(opened?["url"])}");
                     return 0;
                 }
-                var query = fromId is { } id ? $"from={id}" : $"branch={Uri.EscapeDataString(r.GetValue(branch)!)}";
+                var query = fromId is { } id ? $"from={id}"
+                    : r.GetValue(version) is { } wanted ? $"version={Uri.EscapeDataString(wanted)}"
+                    : $"branch={Uri.EscapeDataString(r.GetValue(branch)!)}";
                 var pending = (await api.CallInAsync(Scoped($"/api/admin/environments/pending?{query}", solution), tenant, environment, null, null, ct))?.AsArray() ?? [];
                 if (pending.Count == 0)
                 {
@@ -185,10 +192,11 @@ internal sealed partial class Commands
                 }
                 var job = await api.CallInAsync("/api/admin/environments/pending/apply", tenant, environment, new JsonObject
                 {
-                    ["from"] = fromId, ["branch"] = r.GetValue(branch), ["upTo"] = pending[^1]?["migration"]?["migrationId"]?.DeepClone(),
+                    ["from"] = fromId, ["branch"] = r.GetValue(branch), ["version"] = r.GetValue(version), ["upTo"] = pending[^1]?["migration"]?["migrationId"]?.DeepClone(),
                     ["solution"] = solution?["id"]?.DeepClone(),
                 }, HttpMethod.Post, ct);
-                stdout.WriteLine($"Deploying {pending.Count} commit(s): job {Api.Str(job?["jobId"])}.");
+                await api.WaitJobAsync(Api.Str(job?["jobId"])!, tenant, environment, ct);
+                stdout.WriteLine($"Deployed {pending.Count} commit(s).");
                 return 0;
             });
     }
