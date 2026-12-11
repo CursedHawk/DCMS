@@ -21,7 +21,7 @@ public sealed class DockerCollectionTests
             .Where(type => type.GetCustomAttribute<CollectionAttribute>() is not null)
             .SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
                 .Where(method => method.GetCustomAttribute<FactAttribute>(inherit: true) is { } fact
-                                 && fact is not DockerFactAttribute)
+                                 && fact is not (DockerFactAttribute or DockerTheoryAttribute))
                 .Select(method => $"{type.Name}.{method.Name}"))
             .ToList();
 
