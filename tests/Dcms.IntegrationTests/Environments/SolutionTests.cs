@@ -800,6 +800,36 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_setting_from_a_variable_is_checked_as_its_value_and_takes_each_environments_own()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var api = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "weather", "Weather", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, api.Id, ct));
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/environments/{from.DevId}/variables/WEATHER_HOST", from.Owner, from.Dev,
+            new { value = "dev.weather.invalid", secret = false }), ct)).EnsureSuccessStatusCode();
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/connections/weather", from.Owner, from.Dev, new
+        {
+            name = "Weather", baseUrl = "https://dev.weather.invalid/v1", authKind = "none", authName = (string?)null, secret = (string?)null,
+            operations = new[] { "/forecast" }, refreshMinutes = 60,
+        }), ct)).EnsureSuccessStatusCode();
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/{from.DevId}/bindings", from.Owner, from.Dev,
+            new { kind = "api-connections", key = "weather", path = "/BaseUrl", expression = "https://${{ vars.WEATHER_HOST }}/v1" }), ct)).EnsureSuccessStatusCode();
+        var view = await Engine(m => m.SolutionViewAsync(from.DevEnv, api.Id, ct));
+        await Engine(m => m.CutAsync(view, "Weather", null, from.Owner, null, ct));
+        var package = await VersionAsync(client, from, api.Id, "1.0", ct);
+
+        var (plan, import) = await ImportAsync(client, to, package, new { variables = new Dictionary<string, string> { ["WEATHER_HOST"] = "to.weather.invalid" } }, ct);
+        plan.GetProperty("variables").EnumerateArray().Select(v => v.GetProperty("name").GetString()).Should().Equal("WEATHER_HOST");
+        import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
+        var listed = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/connections", to.Owner, to.Dev), ct), ct);
+        var connection = (listed.ValueKind == JsonValueKind.Array ? listed : listed.GetProperty("items")).EnumerateArray()
+            .Single(c => c.GetProperty("slug").GetString() == "weather");
+        connection.GetProperty("baseUrl").GetString().Should().Be("https://to.weather.invalid/v1", "its own environment's value");
+    }
+
+    [DockerFact]
     public async Task A_catalogue_solution_installs_and_shows_its_upgrades()
     {
         var ct = TestContext.Current.CancellationToken;

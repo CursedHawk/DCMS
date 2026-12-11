@@ -134,7 +134,7 @@ public sealed class ConfigTree(IEnumerable<IEnvironmentConfigKind> kinds, Func<s
     /// <summary>What each item's kind would refuse in it (<see cref="IEnvironmentConfigKind.Validate"/>), as <c>kind/key: problem</c>.</summary>
     public IEnumerable<string> Invalid(IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items) =>
         items.Where(k => _kinds.ContainsKey(k.Key)).SelectMany(k => k.Value.SelectMany(i =>
-            _kinds[k.Key].Validate(i.Key, i.Value.Value).Select(problem => $"{k.Key}/{i.Key}: {problem}")));
+            _kinds[k.Key].Validate(i.Key, ConfigVariables.StandIn(i.Value.Value)).Select(problem => $"{k.Key}/{i.Key}: {problem}")));
 
     /// <summary>Each item's required reference that <paramref name="items"/> does not hold, as a problem.</summary>
     /// <param name="declared">What a solution's manifest says it takes from elsewhere (<c>kind/key</c>): not missing.</param>

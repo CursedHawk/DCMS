@@ -184,7 +184,14 @@ internal sealed partial class Commands
                     var key = Api.Str(v?["name"])!;
                     var value = given.GetValueOrDefault(key) ?? (v?["secret"]?.GetValue<bool>() == true ? null : Api.Str(v?["default"]));
                     if (value is null) unresolved.Add($"{key} needs a value: --var {key}=...{(Api.Str(v?["description"]) is { } d ? $"  ({d})" : "")}");
-                    else values[key] = value;
+                    else
+                    {
+                        values[key] = value;
+                        // Said, not taken silently: a default is the solution makers' guess, not this environment's value.
+                        stdout.WriteLine(given.ContainsKey(key)
+                            ? $"  var       {key} = {(v?["secret"]?.GetValue<bool>() == true ? "(secret)" : value)}"
+                            : $"  var       {key} = {value}  (its default; --var {key}=... to set another)");
+                    }
                 }
                 var givenLinks = Pairs(r.GetValue(links));
                 var linkValues = new JsonObject();

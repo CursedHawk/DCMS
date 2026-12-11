@@ -30,6 +30,23 @@ public static partial class ConfigVariables
     public static IEnumerable<(bool Secret, string Name)> Names(string text) =>
         Expression().Matches(text).Select(m => (m.Groups[1].Value == "secrets", m.Groups[2].Value));
 
+    /// <summary>The value a variable stands in as where none is known: a host name, valid in a URL or as text.</summary>
+    public const string StandInValue = "variable.example";
+
+    /// <summary>
+    /// <paramref name="value"/> as a check sees it before any environment's variables are known: every
+    /// expression replaced by <see cref="StandInValue"/>, its secrets block set aside. What a kind's rules
+    /// say of the raw <c>${{ vars.HOST }}</c> is noise; apply checks the value really resolved.
+    /// </summary>
+    public static JsonElement StandIn(JsonElement value)
+    {
+        if (!value.GetRawText().Contains("${{", StringComparison.Ordinal)) return value;
+        var node = JsonNode.Parse(value.GetRawText());
+        if (node is JsonObject obj) obj.Remove(SecretsBlock);
+        foreach (var (path, template) in Templates(node)) Set(node!, path, Expression().Replace(template, StandInValue));
+        return JsonSerializer.SerializeToElement(node);
+    }
+
     /// <summary>The secret a whole expression names, or null when it is anything else.</summary>
     public static string? SecretName(string expression)
     {
