@@ -111,11 +111,22 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         return forgejo.SetCommitStatusAsync(org, repo, sha, state, CheckContext, description, ct);
     }
 
-    /// <summary>The check's state on a commit (success, failure, pending…), or null when it was never checked.</summary>
-    public Task<string?> CheckAsync(string fullName, string sha, CancellationToken ct)
+    /// <summary>
+    /// The check's state on a commit (success, failure, pending…), or null when it was never checked
+    /// or Forgejo could not say: only shown, never relied on (a deployment checks each commit itself).
+    /// </summary>
+    public async Task<string?> CheckAsync(string fullName, string sha, CancellationToken ct)
     {
         var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
-        return forgejo.GetCommitStatusAsync(org, repo, sha, CheckContext, ct);
+        try
+        {
+            return await forgejo.GetCommitStatusAsync(org, repo, sha, CheckContext, ct);
+        }
+        catch (HttpRequestException)
+        {
+            // Forgejo's status API answers 500 now and then: one commit's unknown check is no reason to fail the list.
+            return null;
+        }
     }
 
     /// <summary>
