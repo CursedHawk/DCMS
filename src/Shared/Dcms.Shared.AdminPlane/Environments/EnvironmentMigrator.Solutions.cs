@@ -272,13 +272,27 @@ public sealed partial class EnvironmentMigrator
     {
         if (environment.Solution is not null) throw new InvalidOperationException("Pass the environment, not a solution's view of it.");
         await RequireGitAsync(environment, ct);
+        using (environment.Scope())
+        {
+            // Checked before git: installing again would start its branch over.
+            if (await db.SolutionEnvironments.IgnoreTenantFilter().AnyAsync(s => s.EnvironmentId == environment.Id && s.SolutionId == solution.Id, ct))
+            {
+                throw new EnvironmentMigrationException("environments.errors.solutionInstalled", $"{solution.UniqueName} in {environment.Name}");
+            }
+        }
         var branch = environment.BranchName;
         await using var git = repository.Open(solution.RepoFullName!);
+        // Left by an uninstall: its history stays, under a tag, and the install starts afresh (a
+        // force push over it), so a deployment brings everything again.
+        var left = await git.ResolveAsync(branch, ct);
+        if (left is not null) await git.TagAsync($"uninstalled/{branch}/{left[..12]}", left, ct);
         var manifest = new SolutionManifest(solution.PackageId, solution.UniqueName, solution.DisplayName, null, new([], [], []), [], []).Encode();
         var sha = await git.CommitAsync(new Dictionary<string, byte[]> { [ManifestPath] = manifest }, [],
             $"{solution.DisplayName} in {environment.Name}", repository.Bot, repository.Bot, ct);
         await repository.ProtectAsync(solution.RepoFullName!, branch, ct);
-        if (!await git.PushAsync(branch, sha, await git.ResolveAsync(branch, ct), ct))
+        if (!(left is null
+                ? await git.PushAsync(branch, sha, null, ct)
+                : await repository.UnprotectedAsync(solution.RepoFullName!, branch, () => git.PushAsync(branch, sha, left, ct), ct)))
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
         }

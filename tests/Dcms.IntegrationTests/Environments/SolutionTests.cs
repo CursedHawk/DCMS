@@ -190,6 +190,57 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task An_item_moved_on_is_never_deleted_downstream_by_the_solution_it_left_deploying_first()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var applier = new EnvironmentApplier(ws.Owner, false);
+        async Task DeployAsync(TenantEnvironment target, TenantEnvironment source)
+        {
+            var pending = await Engine(m => m.PendingAsync(target, source, ct));
+            if (pending.Count > 0) await Engine(m => m.ApplyAsync(target, source, pending[^1].Migration.MigrationId, new Dictionary<string, string>(), applier, ct));
+        }
+        await RoleAsync(client, ws, ws.Dev, "Payroll", ["content:read"], ct);
+        await RoleAsync(client, ws, ws.Dev, "Audit", ["content:read"], ct);
+        await Engine(m => m.CutAsync(ws.DevEnv, "Roles", null, ws.Owner, null, ct));
+        await DeployAsync(ws.ProdEnv, ws.DevEnv);
+
+        // HR takes both and deploys Audit's take-over before Audit moves on; Payroll moves on first.
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        var ops = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "ops", "Ops", null, ct));
+        await Engine(m => m.MoveAsync(ws.DevEnv, "roles", "Audit", hr.Id, null, ct));
+        var (hrDev, opsDev) = (await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct)), await Engine(m => m.SolutionViewAsync(ws.DevEnv, ops.Id, ct)));
+        var hrProd = await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
+        var opsProd = await Engine(m => m.InstallAsync(ops, ws.ProdEnv, ct));
+        await DeployAsync(hrProd, hrDev);
+        (await OwnersAsync(ws.ProdId, ws.ProdId, ct))["roles/Audit"].Should().Be(hr.Id);
+        await Engine(m => m.MoveAsync(ws.DevEnv, "roles", "Payroll", hr.Id, null, ct));
+        await Engine(m => m.MoveAsync(ws.DevEnv, "roles", "Payroll", ops.Id, null, ct));
+        await Engine(m => m.MoveAsync(ws.DevEnv, "roles", "Audit", ops.Id, null, ct));
+
+        // The solutions they left deploy first: main, then HR. Neither deletes what only moved on.
+        (await Engine(m => m.PendingAsync(ws.ProdEnv, ws.DevEnv, ct))).SelectMany(p => p.Changes)
+            .Should().OnlyContain(c => c.Outcome == ChangeOutcome.Local);
+        await DeployAsync(ws.ProdEnv, ws.DevEnv);
+        (await Engine(m => m.PendingAsync(hrProd, hrDev, ct))).SelectMany(p => p.Changes)
+            .Should().OnlyContain(c => c.Outcome == ChangeOutcome.Local, "HR's history only passes the roles on");
+        await DeployAsync(hrProd, hrDev);
+        (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain(["Payroll", "Audit"]);
+        var owners = await OwnersAsync(ws.ProdId, ws.ProdId, ct);
+        owners.Should().NotContainKey("roles/Audit", "HR let go of it: main holds it until Ops deploys");
+        owners.Should().NotContainKey("roles/Payroll");
+
+        // The new owner brings them: found already here, now its own.
+        await DeployAsync(opsProd, opsDev);
+        (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain(["Payroll", "Audit"]);
+        owners = await OwnersAsync(ws.ProdId, ws.ProdId, ct);
+        (owners["roles/Payroll"], owners["roles/Audit"]).Should().Be((ops.Id, ops.Id));
+        (await ChangesAsync(opsProd, ct)).Should().BeEmpty();
+        (await ChangesAsync(await Engine(m => m.SolutionViewAsync(ws.ProdEnv, hr.Id, ct)), ct)).Should().BeEmpty();
+    }
+
+    [DockerFact]
     public async Task The_console_works_on_one_solution_along_its_own_pipeline()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -598,6 +649,8 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await unconfirmed.Content.ReadAsStringAsync(ct)).Should().Contain("environments.errors.removalsUnconfirmed");
         (plan, import) = await ImportAsync(client, to, v2, new { confirmRemovals = true }, ct);
         import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
+        plan.GetProperty("items").EnumerateArray().Select(i => (i.GetProperty("key").GetString(), i.GetProperty("action").GetString()))
+            .Should().BeEquivalentTo(new[] { ("hr-clerk", "unchanged") }, "an upgrade names only what it changes");
         (plan.GetProperty("solutionId").GetGuid(), plan.GetProperty("installed").GetString()).Should().Be((imported, "1.0"));
         plan.GetProperty("removed").EnumerateArray().Select(r => r.GetProperty("key").GetString()).Should().Equal("hr-lead");
         (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("hr-clerk").And.NotContain("hr-lead");
@@ -612,6 +665,13 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         uninstall.StatusCode.Should().Be(HttpStatusCode.OK, await uninstall.Content.ReadAsStringAsync(ct));
         (await RolesAsync(client, to, to.Dev, ct)).Should().NotContain("hr-clerk");
         (await OwnersAsync(to.ProdId, to.DevId, ct)).Should().BeEmpty();
+
+        // And it comes back: the branch the uninstall left is kept under a tag, and the install starts afresh.
+        (plan, import) = await ImportAsync(client, to, v2, new { }, ct);
+        import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
+        plan.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("action").GetString()).Should().Equal("add");
+        (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("hr-clerk");
+        (await OwnersAsync(to.ProdId, to.DevId, ct))["roles/hr-clerk"].Should().Be(imported, "the workspace's solution is the same one");
     }
 
     [DockerFact]

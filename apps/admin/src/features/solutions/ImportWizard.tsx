@@ -407,7 +407,7 @@ function TargetStep({ environments, target, onPick, onCreated }: {
   );
 }
 
-const ACTION_TONE = { add: 'secondary', update: 'outline', takeOver: 'warning', blocked: 'destructive', remove: 'destructive' } as const;
+const ACTION_TONE = { add: 'secondary', update: 'outline', unchanged: 'outline', takeOver: 'warning', blocked: 'destructive', remove: 'destructive' } as const;
 
 function ReviewStep({ plan, target, renames, unfixable, onRename, onNewEnvironment, onInstalled, targetId }: {
   plan: ImportPlan;

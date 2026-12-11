@@ -454,7 +454,7 @@ export interface PackageItem {
   kind: string;
   key: string;
   label: string | null;
-  action: 'add' | 'update' | 'takeOver' | 'blocked' | 'remove';
+  action: 'add' | 'update' | 'unchanged' | 'takeOver' | 'blocked' | 'remove';
   /** What the environment holds under this key now, and what the package brings, where there is something to weigh. */
   current?: unknown;
   value?: unknown;

@@ -3191,6 +3191,7 @@
       "actions": {
         "add": "New",
         "update": "Update",
+        "unchanged": "Unchanged",
         "takeOver": "Takes over",
         "blocked": "Owned by another solution",
         "remove": "Removed"

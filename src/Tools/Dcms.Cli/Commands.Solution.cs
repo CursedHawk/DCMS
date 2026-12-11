@@ -107,7 +107,7 @@ internal sealed partial class Commands
         var renames = new Option<string[]>("--rename") { Description = "Put an item in under a new key: kind/key=new-key.", AllowMultipleArgumentsPerToken = true };
         var unmanaged = new Option<bool>("--unmanaged") { Description = "Let its items be edited here (default: managed, changed only by its upgrades)." };
         var removals = new Option<bool>("--confirm-removals") { Description = "Agree to remove what an upgrade drops, with any data it holds." };
-        var yes = new Option<bool>("--yes", "-y") { Description = "Import. Without it, only the plan is shown." };
+        var yes = new Option<bool>("--yes", "-y") { Description = "Do it. Without it, only the plan is shown." };
         Add(group, new Command("import", "Import a package: shows its plan, then, with --yes, imports it (a job).")
             { package, into, newEnvironment, variables, links, renames, unmanaged, removals, yes, WorkspaceOption, EnvironmentOption },
             async (r, ct) =>

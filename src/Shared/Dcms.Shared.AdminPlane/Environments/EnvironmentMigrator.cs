@@ -336,7 +336,7 @@ public sealed partial class EnvironmentMigrator(
 
         // A solution may take over what main holds here (ADR 0045), so main's items are reviewed too.
         var current = await ExportAsync(target, Owned.OwnOrMain, ct);
-        var policies = await PoliciesAsync(target, ct);
+        var (policies, _) = await DeployPoliciesAsync(target, source, sourceHistory, ct);
         var deployed = (await BaselineAsync(target, current, ct)).Items;
         var pending = new List<PendingMigration>();
         foreach (var migration in sourceHistory)
@@ -377,7 +377,7 @@ public sealed partial class EnvironmentMigrator(
         // Reviewed again here, in order, against what the target really holds and will hold: the
         // review screen assumed every conflict overwritten, and a skipped one leaves the item as it
         // was for every later change — to the outcome of those changes and to what they add.
-        var policies = await PoliciesAsync(target, ct);
+        var (policies, movedAway) = await DeployPoliciesAsync(target, source, pending.Take(last + 1).Select(p => p.Migration), ct);
         var state = await ExportAsync(target, Owned.OwnOrMain, ct);
         var before = Copy(state);
         var deployed = (await BaselineAsync(target, state, ct)).Items;
@@ -408,6 +408,7 @@ public sealed partial class EnvironmentMigrator(
                 await RecordAsync(target, migration, reviewed, writes, chosen, applier.UserId, forward: true, ct);
             }
             await GitMergeAsync(target, source, plans[^1].Migration, [.. plans.Select(p => p.Migration)], ct);
+            await ReleaseAsync(target, movedAway, ct);
             await db.SaveChangesAsync(ct);
         }, async () =>
         {
@@ -1314,6 +1315,36 @@ public sealed partial class EnvironmentMigrator(
             ids = IdsOf(row);
         }
         return new Baseline(row, held, ids);
+    }
+
+    /// <summary>
+    /// The target's policies for a deployment of <paramref name="migrations"/> from <paramref name="source"/>.
+    /// ADR 0045: an item that history deletes while the source still holds it under another owner
+    /// was moved away (<see cref="MoveAsync"/>), not removed: its new owner brings it here, so this
+    /// deployment leaves it be, whichever of the two solutions deploys first.
+    /// </summary>
+    private async Task<(List<EnvironmentPolicy> Policies, List<(string Kind, string Key)> MovedAway)> DeployPoliciesAsync(
+        TenantEnvironment target, TenantEnvironment source, IEnumerable<EnvironmentMigration> migrations, CancellationToken ct)
+    {
+        var policies = await PoliciesAsync(target, ct);
+        var deleted = migrations.SelectMany(Changes).Where(c => c.After is null).Select(c => (c.Kind, c.Key)).Distinct().ToList();
+        if (deleted.Count == 0) return (policies, []);
+        var held = await ExportAsync(source, Owned.All, ct);
+        var owners = await OwnersAsync(source, ct);
+        var mine = SolutionIdOf(target);
+        var moved = deleted.Where(d => held.GetValueOrDefault(d.Kind)?.GetValueOrDefault(d.Key) is { } item
+            && owners.Of(d.Kind, d.Key, item.LocalId) != mine).ToList();
+        return ([.. moved.Select(m => new EnvironmentPolicy { Kind = m.Kind, ItemKey = m.Key, Mode = EnvironmentOwnership.Local }), .. policies], moved);
+    }
+
+    /// <summary>What moved away is no longer the target's solution's here: main holds it until its new owner deploys.</summary>
+    private async Task ReleaseAsync(TenantEnvironment target, List<(string Kind, string Key)> movedAway, CancellationToken ct)
+    {
+        if (SolutionIdOf(target) is not { } mine || movedAway.Count == 0) return;
+        using var rls = target.Scope();
+        var rows = await db.SolutionComponents.IgnoreTenantFilter().Where(c => c.EnvironmentId == target.Id && c.SolutionId == mine).ToListAsync(ct);
+        db.SolutionComponents.RemoveRange(rows.Where(r => movedAway.Contains((r.Kind, r.Key))));
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task<List<EnvironmentPolicy>> PoliciesAsync(TenantEnvironment environment, CancellationToken ct)

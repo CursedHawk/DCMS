@@ -3264,6 +3264,7 @@
       "actions": {
         "add": "Nové",
         "update": "Aktualizace",
+        "unchanged": "Beze změny",
         "takeOver": "Převezme",
         "blocked": "Patří jinému řešení",
         "remove": "Odebráno"

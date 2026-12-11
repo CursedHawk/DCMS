@@ -521,14 +521,16 @@ public sealed class SolutionPackages(
                 var current = held.GetValueOrDefault(kind)?.GetValueOrDefault(key);
                 var action = current is null ? "add"
                     : owners.Of(kind, key, null) is not { } owner ? "takeOver"
-                    : owner == solution?.Id ? "update"
-                    : "blocked";
+                    : owner != solution?.Id ? "blocked"
+                    // An upgrade lists what it really changes: the rest of its own items stay as they are.
+                    : JsonElement.DeepEquals(current.Value, item.Value) ? "unchanged"
+                    : "update";
                 if (action == "blocked") blockers.Add(new("environments.errors.ownedByAnother", $"{kind}/{key}"));
                 items.Add(new(kind, key, item.Label, action)
                 {
                     // Only where there is something to weigh it against: an add is all new.
-                    Current = current?.Value,
-                    Value = current is null ? null : item.Value,
+                    Current = action == "unchanged" ? null : current?.Value,
+                    Value = current is null || action == "unchanged" ? null : item.Value,
                     Renamable = action == "blocked" && CanRename(package.Read.Items, referenced, kind, key),
                 });
             }
