@@ -401,13 +401,12 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     /// <summary>The latest state of <paramref name="context"/> on a commit; null when it has none.</summary>
     public async Task<string?> GetCommitStatusAsync(string owner, string repo, string sha, string context, CancellationToken ct)
     {
-        // The combined status holds the latest state per context (the plain list may not be newest first).
-        var combined = await http.GetFromJsonAsync<CombinedStatus>($"/api/v1/repos/{owner}/{repo}/commits/{sha}/status", Json, ct);
-        return combined?.Statuses?.FirstOrDefault(s => s.Context == context)?.Status;
+        // The plain list, its newest by id: the combined-status endpoint answers 500 now and then.
+        var statuses = await http.GetFromJsonAsync<List<CommitStatusInfo>>($"/api/v1/repos/{owner}/{repo}/statuses/{sha}?limit=50", Json, ct);
+        return statuses?.Where(s => s.Context == context).MaxBy(s => s.Id)?.Status;
     }
 
-    public sealed record CommitStatusInfo(string? Context, string? Status);
-    public sealed record CombinedStatus(List<CommitStatusInfo>? Statuses);
+    public sealed record CommitStatusInfo(long Id, string? Context, string? Status);
 
     // ---------- branch protection ----------
 
