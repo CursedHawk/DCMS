@@ -3628,6 +3628,126 @@
       "create": "Vytvořit větev",
       "started": "Větev {{branch}} je připravená.",
       "openPreview": "Otevřít náhled"
+    },
+    "guide": {
+      "hover": "Jak fungují řešení: co jsou, jak se změny dostanou z vývoje do produkce, verze a sdílení s jinými pracovními prostory. Klikněte pro krátkého průvodce.",
+      "open": "Jak fungují řešení",
+      "progress": "{{current}} z {{total}}",
+      "chapters": "Kapitoly",
+      "back": "Zpět",
+      "next": "Další",
+      "done": "Hotovo",
+      "showMe": "Provést touto stránkou",
+      "openMain": "Otevřít Main",
+      "where": "Najdete to na kartě {{tab}} u řešení.",
+      "what": {
+        "title": "Co je řešení?",
+        "body": "Řešení je pojmenovaná část konfigurace pracovního prostoru (aplikace, weby, role, připojení, datové modely), která se verzuje a nasazuje společně.",
+        "points": [
+          "Každé řešení má vlastní git repozitář, historii a verze.",
+          "Mezi prostředími se posouvá po vlastním pipeline.",
+          "Dá se exportovat jako balíček a importovat do jiného prostředí nebo pracovního prostoru."
+        ]
+      },
+      "main": {
+        "title": "Main a vlastní řešení",
+        "body": "Každý pracovní prostor má Main. Patří do něj vše, co nevlastní žádné jiné řešení, takže můžete začít i bez vlastních řešení.",
+        "points": [
+          "Každá položka patří právě jednomu řešení. Nic se nevrství ani nesdílí.",
+          "Vlastní řešení si udělejte pro část, kterou chcete verzovat nebo dodávat samostatně, třeba CRM nebo portál.",
+          "Označte řešení „Nové položky sem“ a vše, co v daném prostředí vytvoříte, připadne jemu.",
+          "Vydavatel dává novým klíčům řešení předponu (třeba nw_), aby se při sdílení nikdy nestřetly."
+        ]
+      },
+      "pipeline": {
+        "title": "Prostředí a pipeline",
+        "body": "Řešení je nainstalované v prostředích, která ho používají. Každá instalace ví, odkud přebírá změny, a tak vzniká pipeline.",
+        "points": [
+          "Obvyklý pipeline je vývoj → staging → produkce.",
+          "Každé řešení může mít vlastní pipeline i vlastní počet potřebných schválení.",
+          "Instalace může být spravovaná: mění ji jen nasazení, nikdy ruční úpravy."
+        ],
+        "sketch": "Main i crm jedou po stejných třech prostředích, každé se nasazuje zvlášť."
+      },
+      "commit": {
+        "title": "Commitněte změny",
+        "body": "Upravujte jako obvykle v některém prostředí, třeba ve vývoji. Dokud necommitnete, nic se neposune.",
+        "points": [
+          "Karta Změny ukazuje, co se v prostředí od posledního commitu změnilo, položku po položce i s rozdíly.",
+          "Vyberte položky, napište zprávu a commitněte. Commit se uloží do repozitáře řešení.",
+          "Poslední commit jde vzít zpět, dokud ho nic nenasadilo."
+        ]
+      },
+      "deploy": {
+        "title": "Nasazujte po pipeline",
+        "body": "Nasazení převezme commity jiného prostředí, položku po položce. Je to sloučení: co toto prostředí změnilo samo, zůstane.",
+        "points": [
+          "Karta Nasazení ukazuje, co čeká z každého zdrojového prostředí, verze a větve.",
+          "Když obě strany změnily totéž pole, vyberete hodnotu pole po poli.",
+          "Odstranění, která by smazala data, jsou vypsaná a musíte je odsouhlasit.",
+          "Každé nasazení jde vrátit na kartě Historie."
+        ]
+      },
+      "versions": {
+        "title": "Verze",
+        "body": "Verze je pojmenovaný, zmrazený stav řešení, třeba 1.2.0, s poznámkami k vydání.",
+        "points": [
+          "Vytvoříte ji z posledního commitu kteréhokoli prostředí. Spolu s ní vznikne balíček.",
+          "Konkrétní verzi můžete nasadit do prostředí nebo porovnat dvě verze položku po položce.",
+          "Každá instalace ukazuje verzi, kterou obsahuje, a žádnou, jakmile se od ní změnila."
+        ]
+      },
+      "branches": {
+        "title": "Větve, náhledy a žádosti o nasazení",
+        "body": "Větší změnu začněte ve větvi, místo úprav ve sdíleném prostředí.",
+        "points": [
+          "„Zahájit změnu“ vytvoří větev a na přání i náhledové prostředí, které ji sleduje.",
+          "Až je změna hotová, otevřete žádost o nasazení. Ostatní ji zkontrolují a schválí.",
+          "Nasazením žádosti se větev sloučí. Náhledové prostředí zmizí s ní."
+        ]
+      },
+      "move": {
+        "title": "Přesun položek mezi řešeními",
+        "body": "Položky mohou kdykoli změnit vlastníka, třeba z Main do nového řešení.",
+        "points": [
+          "Na kartě Položky vyberte položky a přesuňte je do jiného řešení.",
+          "Přesun je commit v obou repozitářích a po pipeline putuje jako každá změna.",
+          "Prostředí dál v pipeline položku nikdy neztratí: zůstane jí id, data i historie."
+        ]
+      },
+      "share": {
+        "title": "Sdílení balíčky",
+        "body": "Verzi lze stáhnout jako balíček a importovat do jiného prostředí nebo pracovního prostoru.",
+        "points": [
+          "Import nejdřív ukáže plán: co přibude, co se aktualizuje nebo převezme a co mu brání.",
+          "Řešení, které potřebuje jiné (třeba portál potřebuje CRM), si nejdřív řekne o ně.",
+          "Nainstalujte ho jako spravované a v cíli zůstane jen pro čtení, takže upgrady projdou vždy čistě.",
+          "Katalog platformy nabízí řešení k instalaci a ukáže, když vyjde novější verze."
+        ]
+      },
+      "ready": {
+        "title": "Můžete začít",
+        "body": "Otevřete řešení a commitujte, verzujte a nasazujte. Dobrým začátkem je Main.",
+        "points": []
+      },
+      "tour": {
+        "cards": {
+          "title": "Vaše řešení",
+          "body": "Každá karta je jedno řešení s prostředími, kde je nainstalované, a verzí v každém z nich. Otevřete kartu a pracujte s ním."
+        },
+        "new": {
+          "title": "Nové řešení",
+          "body": "Vytvoří řešení s vlastním repozitářem. Začíná prázdné: přesuňte do něj položky nebo do něj nechte přibývat nové."
+        },
+        "import": {
+          "title": "Import",
+          "body": "Přeneste balíček z jiného pracovního prostoru nebo z katalogu. Než se cokoli změní, uvidíte celý plán."
+        },
+        "catalogue": {
+          "title": "Katalog",
+          "body": "Řešení, která platforma nabízí všem pracovním prostorům, s upozorněním na novější verzi."
+        }
+      }
     }
   }
 }

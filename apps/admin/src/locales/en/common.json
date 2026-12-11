@@ -3546,6 +3546,126 @@
       "create": "Create branch",
       "started": "Branch {{branch}} is ready.",
       "openPreview": "Open preview"
+    },
+    "guide": {
+      "hover": "How solutions work: what they are, how changes move from development to production, versions, and sharing with other workspaces. Click for a short guide.",
+      "open": "How solutions work",
+      "progress": "{{current}} of {{total}}",
+      "chapters": "Chapters",
+      "back": "Back",
+      "next": "Next",
+      "done": "Done",
+      "showMe": "Show me around this page",
+      "openMain": "Open Main",
+      "where": "You do this on a solution's {{tab}} tab.",
+      "what": {
+        "title": "What is a solution?",
+        "body": "A solution is a named set of your workspace's configuration (apps, sites, roles, connections, data models) that is versioned and deployed together.",
+        "points": [
+          "Each solution has its own git repository, history and versions.",
+          "It moves from environment to environment along its own pipeline.",
+          "It can be exported as a package and imported into another environment or workspace."
+        ]
+      },
+      "main": {
+        "title": "Main and your own solutions",
+        "body": "Every workspace has Main. It holds everything that no other solution owns, so you can start without making any solution.",
+        "points": [
+          "Every item belongs to exactly one solution. Nothing is layered or shared.",
+          "Make a solution for a part you want to version or ship on its own, such as a CRM or a portal.",
+          "Mark a solution \"New items join this\" in an environment, and what you create there joins it.",
+          "A publisher gives a solution's new keys a prefix (for example nw_), so they never clash when shared."
+        ]
+      },
+      "pipeline": {
+        "title": "Environments and pipelines",
+        "body": "A solution is installed in the environments that use it. Each installation knows where it takes changes from, which makes a pipeline.",
+        "points": [
+          "A typical pipeline is development → staging → production.",
+          "Each solution can have its own pipeline and its own number of required approvals.",
+          "An installation can be managed, so it is changed only by deployments and never edited by hand."
+        ],
+        "sketch": "Main and crm both ride the same three environments, each deployed on its own."
+      },
+      "commit": {
+        "title": "Commit your changes",
+        "body": "Edit as usual in an environment, for example development. Nothing moves until you commit.",
+        "points": [
+          "The Changes tab lists what changed in this environment since the last commit, item by item, with a diff.",
+          "Pick the items, write a message, and commit. The commit lands in the solution's repository.",
+          "The newest commit can be withdrawn while nothing has deployed it yet."
+        ]
+      },
+      "deploy": {
+        "title": "Deploy along the pipeline",
+        "body": "A deployment takes another environment's commits into this one, item by item. It is a merge: what this environment changed itself is kept.",
+        "points": [
+          "The Deploy tab shows what waits from each source environment, version and branch.",
+          "When both sides changed the same field, you choose which value to keep, field by field.",
+          "Removals that would delete data are listed and must be agreed to.",
+          "Every deployment can be rolled back from the History tab."
+        ]
+      },
+      "versions": {
+        "title": "Versions",
+        "body": "A version is a named, frozen point of a solution, such as 1.2.0, with release notes.",
+        "points": [
+          "Create one from any environment's latest commit. A package is built with it.",
+          "Deploy a specific version into an environment, or compare two versions item by item.",
+          "Each installation shows the version it holds, or none once it has changed since."
+        ]
+      },
+      "branches": {
+        "title": "Branches, previews and deploy requests",
+        "body": "For a bigger change, start a branch instead of editing a shared environment.",
+        "points": [
+          "\"Start a change\" makes a branch and, if you want, a preview environment that follows it.",
+          "Open a deploy request when the change is ready. Others review and approve it.",
+          "Deploying the request merges the branch. The preview environment goes away with it."
+        ]
+      },
+      "move": {
+        "title": "Move items between solutions",
+        "body": "Items can change owner at any time, for example from Main into a new solution.",
+        "points": [
+          "On the Items tab, pick items and move them into another solution.",
+          "A move is a commit in both repositories, and it travels down the pipeline like any change.",
+          "Environments further down never lose the item: it keeps its id, data and history."
+        ]
+      },
+      "share": {
+        "title": "Share with packages",
+        "body": "A version can be downloaded as a package and imported into another environment or workspace.",
+        "points": [
+          "Import shows a plan first: what is added, updated or taken over, and what blocks it.",
+          "A solution that needs another one (such as a portal needing the CRM) asks for that one first.",
+          "Install it as managed to keep it read-only in the target, so upgrades always apply cleanly.",
+          "The platform's catalogue lists solutions ready to install, with an upgrade badge when a newer version exists."
+        ]
+      },
+      "ready": {
+        "title": "You're ready",
+        "body": "Open a solution to commit, version and deploy it. Main is a good place to start.",
+        "points": []
+      },
+      "tour": {
+        "cards": {
+          "title": "Your solutions",
+          "body": "Each card is one solution, with the environments it is installed in and the version each one holds. Open a card to work with it."
+        },
+        "new": {
+          "title": "New solution",
+          "body": "Make a solution with its own repository. It starts empty: move items into it, or let new items join it."
+        },
+        "import": {
+          "title": "Import",
+          "body": "Bring in a package from another workspace or from the catalogue. You see the full plan before anything changes."
+        },
+        "catalogue": {
+          "title": "Catalogue",
+          "body": "Solutions the platform offers to every workspace, with an upgrade badge when a newer version is out."
+        }
+      }
     }
   }
 }

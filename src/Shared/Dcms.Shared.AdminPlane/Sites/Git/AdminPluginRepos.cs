@@ -188,28 +188,46 @@ public sealed class AdminPluginRepos(
             throw new ContractValidationException("Name a commit and the branch to put it on.");
         }
         branch = Real(binding, branch);
-        var slug = await SlugAsync(binding, ct) ?? throw new ContractValidationException("Unknown instance for this plugin.");
-        // rls: platform -- this plugin's repositories for the same instance slug in this tenant's
-        // other environments: the code the tenant's own deployment moves; nothing else is read.
-        List<string> sources;
-        using (RlsScope.Platform())
-        {
-            var instances = await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
-                .Where(p => p.TenantId == caller.TenantId && p.PluginId == caller.PluginId && p.Slug == slug && p.Id != binding.InstanceId)
-                .Select(p => p.Id).ToListAsync(ct);
-            sources = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
-                .Where(b => b.TenantId == caller.TenantId && b.PluginId == caller.PluginId && instances.Contains(b.InstanceId))
-                .Select(b => b.RepoFullName).ToListAsync(ct);
-            // ADR 0045 S4: an imported package's code is on its solution repository's code/ branches.
-            sources.AddRange(await Dcms.AdminApi.Environments.SolutionRepoQuery.CodeSourcesAsync(
-                services.GetRequiredService<TenancyDbContext>(), git, caller.TenantId, caller.PluginId, slug, input.Sha.Trim(), ct));
-        }
+        var sources = await SourcesAsync(binding, input.Sha.Trim(), ct);
         if ((await git.BranchesAsync(binding.RepoFullName, ct)).All(b => b.Name != branch))
         {
             await git.CreateBranchAsync(binding.RepoFullName, branch, binding.DefaultBranch, ct);
         }
         var message = string.IsNullOrWhiteSpace(input.Message) ? "Deploy" : input.Message.Trim()[..Math.Min(input.Message.Trim().Length, 500)];
         return new RepoAdoptResult(await git.PutTreeAsync(sources, binding.RepoFullName, input.Sha.Trim(), branch, message, ct));
+    }
+
+    public async Task<RepoContent> ContentAsync(RepoContentQuery input, CancellationToken ct)
+    {
+        var binding = await BindingAsync(input.InstanceId, ct);
+        if (string.IsNullOrWhiteSpace(input.Sha)) throw new ContractValidationException("Name a commit.");
+        var sha = input.Sha.Trim();
+        return new RepoContent(await Dcms.AdminApi.Environments.Config.CodeContent.TreeAsync(
+            services.GetRequiredService<Dcms.AdminApi.Environments.Config.ConfigRepository>(), [binding.RepoFullName, .. await SourcesAsync(binding, sha, ct)], sha, ct));
+    }
+
+    /// <summary>
+    /// Where a commit of the instance's code may be: this plugin's repositories for the same instance
+    /// slug in the tenant's other environments, and an imported package's code branches.
+    /// </summary>
+    private async Task<List<string>> SourcesAsync(RepoBinding binding, string sha, CancellationToken ct)
+    {
+        var slug = await SlugAsync(binding, ct) ?? throw new ContractValidationException("Unknown instance for this plugin.");
+        // rls: platform -- this plugin's repositories for the same instance slug in this tenant's
+        // other environments: the code the tenant's own deployment moves; nothing else is read.
+        using (RlsScope.Platform())
+        {
+            var instances = await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.TenantId == caller.TenantId && p.PluginId == caller.PluginId && p.Slug == slug && p.Id != binding.InstanceId)
+                .Select(p => p.Id).ToListAsync(ct);
+            var sources = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
+                .Where(b => b.TenantId == caller.TenantId && b.PluginId == caller.PluginId && instances.Contains(b.InstanceId))
+                .Select(b => b.RepoFullName).ToListAsync(ct);
+            // ADR 0045 S4: an imported package's code is on its solution repository's code/ branches.
+            sources.AddRange(await Dcms.AdminApi.Environments.SolutionRepoQuery.CodeSourcesAsync(
+                services.GetRequiredService<TenancyDbContext>(), git, caller.TenantId, caller.PluginId, slug, sha, ct));
+            return sources;
+        }
     }
 
     /// <summary>The repository another environment's instance of the same slug uses, when the workspace shares them.</summary>

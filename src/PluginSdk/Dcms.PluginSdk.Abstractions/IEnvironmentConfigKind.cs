@@ -78,6 +78,13 @@ public interface IEnvironmentConfigKind
     IReadOnlyCollection<string> SelfMergedProperties => [];
 
     /// <summary>
+    /// The content (the git tree) of the commit a <see cref="SelfMergedProperties"/> property names
+    /// for item <paramref name="key"/>, or null when unknown. One environment's copy of another's
+    /// code is a new commit with the same files: the reviewer then sees one value, not a conflict.
+    /// </summary>
+    Task<string?> ContentOfAsync(Guid tenantId, string key, string commit, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
     /// What the reviewer must know, or decide, before <paramref name="value"/> is applied here as
     /// it stands -- records that still point at a row being taken away -- or null. Shown with the
     /// change; the reviewer's answer comes back as <see cref="EnvironmentApplyContext.Choice"/>.

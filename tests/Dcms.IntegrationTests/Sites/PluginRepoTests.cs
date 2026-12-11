@@ -163,6 +163,16 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         RepoInfo? repo = null;
         await host.Services.GetRequiredService<PluginHandlerRunner>().RunAsync(tenantId, "functions", instanceId, async (ctx, _) =>
             repo = await ctx.Contracts.Get<IPluginRepos>().EnsureAsync(new RepoSetup("read", "edit", "deploy"), ct), ct);
+        // What a commit holds, by its tree: how the plugin's environment kind tells a copy of the same code from new code.
+        (string? Tree, string? Missing) content = default;
+        await host.Services.GetRequiredService<PluginHandlerRunner>().RunAsync(tenantId, "functions", instanceId, async (ctx, _) =>
+        {
+            var repos = ctx.Contracts.Get<IPluginRepos>();
+            var head = (await repos.HeadAsync(new RepoHeadQuery(repo!.DefaultBranch), ct)).Sha!;
+            content = ((await repos.ContentAsync(new RepoContentQuery(head), ct)).Tree, (await repos.ContentAsync(new RepoContentQuery(new string('a', 40)), ct)).Tree);
+        }, ct);
+        content.Tree.Should().MatchRegex("^[0-9a-f]{40}$");
+        content.Missing.Should().BeNull("no environment has that commit");
 
         await using var nats = new NatsClient(host.Services.GetRequiredService<IConfiguration>()["Nats:Url"]!);
         var js = nats.CreateJetStreamContext();

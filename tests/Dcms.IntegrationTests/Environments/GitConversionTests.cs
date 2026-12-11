@@ -693,6 +693,77 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
     /// pushed to by holders of environments:commit -- never onto an environment's own branch.
     /// </summary>
     [DockerFact]
+    public async Task A_site_whose_code_here_is_a_copy_of_the_same_files_is_never_a_conflict()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
+        var slug = "codecopy-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        async Task<TenantEnvironment> Env(Guid id) => await EnvironmentTarget.LoadAsync(host.Services, tenantId, id);
+        var devId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development" }), ct), ct))
+            .GetProperty("id").GetGuid();
+        using (var scope = host.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().CopyAsync(await Env(devId), await Env(tenantId), ct);
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{tenantId}", owner, slug, new { promotesFrom = new[] { devId } }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeTrue();
+        }
+        var dev = $"{slug}/development";
+        var site = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", owner, dev,
+            new { name = "Portal", renderMode = "StaticPrerender" }), ct), ct)).GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/provision", owner, dev), ct)).IsSuccessStatusCode.Should().BeTrue();
+        var cut = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, dev,
+            new { name = "Portal" }), ct), ct)).GetProperty("migrationId").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ApplyAsync(await Env(tenantId), await Env(devId), cut, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct);
+        }
+
+        // Production's code becomes a copy of the same files under another commit id, as a deployment
+        // onto a branch that had moved on leaves it.
+        Dcms.Shared.Data.Sites.Site prodSite;
+        using (var scope = host.Services.CreateScope())
+        using (RlsScope.Platform())
+        {
+            prodSite = await scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Sites.SitesDbContext>().Sites.IgnoreQueryFilters().AsNoTracking()
+                .FirstAsync(x => x.TenantId == tenantId && x.EnvironmentId == tenantId && x.Name == "Portal", ct);
+        }
+        using (var scope = host.Services.CreateScope())
+        {
+            await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(prodSite.GitRepoFullName!);
+            var head = (await git.ResolveAsync(prodSite.GitReleaseBranch, ct))!;
+            var copy = await git.CommitAsync(await git.ReadTreeAsync(head, ct), [head], "A copy", ("ci", "ci@dcms.test"), ("ci", "ci@dcms.test"), ct);
+            (await git.TreeAsync(copy, ct)).Should().Be(await git.TreeAsync(head, ct));
+            (await git.PushAsync(prodSite.GitReleaseBranch, copy, head, ct)).Should().BeTrue();
+        }
+
+        // The site moves into a solution in development, which production then installs: its add
+        // meets production's copy -- the same site, found already here.
+        using (var scope = host.Services.CreateScope())
+        {
+            var migrator = scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>();
+            var web = await migrator.CreateSolutionAsync(await Env(devId), "web", "Web", null, ct);
+            var key = prodSite.EnvironmentKey!;
+            await migrator.MoveAsync(await Env(devId), "sites", key, web.Id, null, ct);
+            var webProd = await migrator.InstallAsync(web, await Env(tenantId), ct);
+            var webDev = await migrator.SolutionViewAsync(await Env(devId), web.Id, ct);
+            var pending = await migrator.PendingAsync(webProd, webDev, ct);
+            pending.SelectMany(p => p.Changes).Where(c => c.Change.Kind == "sites")
+                .Should().OnlyContain(c => c.Outcome == ChangeOutcome.Already, "the same files under another commit id are the same site");
+            await migrator.ApplyAsync(webProd, webDev, pending[^1].Migration.MigrationId, new Dictionary<string, string>(), new EnvironmentApplier(owner, false), ct);
+            (await migrator.UnpublishedAsync(await migrator.SolutionViewAsync(await Env(tenantId), web.Id, ct), ct)).Should().BeEmpty("production keeps its own commit, as deployed");
+        }
+    }
+
+    [DockerFact]
     public async Task The_configuration_repository_is_open_to_who_works_with_environments_and_its_branches_stay_the_platforms()
     {
         var ct = TestContext.Current.CancellationToken;

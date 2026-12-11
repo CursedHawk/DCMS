@@ -49,6 +49,12 @@ public sealed record RepoMerge(string Head, string Base = "release", Guid? Insta
 /// <param name="Conflicts">Paths changed on both sides; nothing was merged. Resolve them in the IDE.</param>
 public sealed record RepoMergeResult(bool Merged, bool UpToDate, string? Sha, IReadOnlyList<string> Conflicts);
 
+/// <summary>A commit of the instance's repository, here or in another environment, by its id.</summary>
+public sealed record RepoContentQuery(string Sha, Guid? InstanceId = null);
+
+/// <summary>The commit's content: its git tree; null when no environment has the commit.</summary>
+public sealed record RepoContent(string? Tree);
+
 /// <param name="Sha">A commit of the same instance's repository in another of the tenant's environments.</param>
 /// <param name="Branch">The branch here to hold exactly that commit's files, as one new commit on top.</param>
 public sealed record RepoAdopt(string Sha, string Branch, string Message, Guid? InstanceId = null);
@@ -103,6 +109,14 @@ public interface IPluginRepos
     /// </summary>
     [Operation(OpRisk.Dangerous)]
     Task<RepoAdoptResult> AdoptAsync(RepoAdopt input, CancellationToken ct);
+
+    /// <summary>
+    /// What a commit of the instance's code holds (its git tree), looked for where
+    /// <see cref="AdoptAsync"/> looks: so the plugin's environment kind can tell a copy of the same
+    /// code under another commit id from new code.
+    /// </summary>
+    [Operation(OpRisk.Read)]
+    Task<RepoContent> ContentAsync(RepoContentQuery input, CancellationToken ct);
 }
 
 /// <summary>

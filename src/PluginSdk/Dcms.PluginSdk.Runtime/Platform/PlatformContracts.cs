@@ -55,6 +55,7 @@ public static class PlatformContracts
         public Task<RepoCommitResult> CommitAsync(RepoCommit input, CancellationToken ct) => throw Refused();
         public Task<RepoMergeResult> MergeAsync(RepoMerge input, CancellationToken ct) => throw Refused();
         public Task<RepoAdoptResult> AdoptAsync(RepoAdopt input, CancellationToken ct) => throw Refused();
+        public Task<RepoContent> ContentAsync(RepoContentQuery input, CancellationToken ct) => throw Refused();
     }
 
     private sealed class SitePlaneSecrets : IPluginSecrets

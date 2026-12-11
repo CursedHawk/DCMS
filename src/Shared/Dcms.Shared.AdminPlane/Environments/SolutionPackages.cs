@@ -523,7 +523,7 @@ public sealed class SolutionPackages(
                     : owners.Of(kind, key, null) is not { } owner ? "takeOver"
                     : owner != solution?.Id ? "blocked"
                     // An upgrade lists what it really changes: the rest of its own items stay as they are.
-                    : JsonElement.DeepEquals(current.Value, item.Value) ? "unchanged"
+                    : await migrator.SameItemAsync(target, kind, key, current.Value, item.Value, ct) ? "unchanged"
                     : "update";
                 if (action == "blocked") blockers.Add(new("environments.errors.ownedByAnother", $"{kind}/{key}"));
                 items.Add(new(kind, key, item.Label, action)

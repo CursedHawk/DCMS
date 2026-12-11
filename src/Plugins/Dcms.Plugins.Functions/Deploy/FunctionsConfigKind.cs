@@ -71,6 +71,19 @@ internal sealed class FunctionsConfigKind(
             .ToList();
     }
 
+    public async Task<string?> ContentOfAsync(Guid tenantId, string key, string commit, CancellationToken ct)
+    {
+        var instance = await contexts.FindAnyInstanceAsync(tenantId, key, ct);
+        if (instance is null || instance.PluginId != FunctionsPlugin.PluginId) return null;
+        using var scope = services.CreateScope();
+        var plugin = await scope.ServiceProvider.GetRequiredService<PluginContextFactory>()
+            .CreateAsync(tenantId, FunctionsPlugin.PluginId, instance, PluginActor.System, ct);
+        scope.ServiceProvider.GetRequiredService<PluginContextAccessor>().Current = plugin;
+        var repos = plugin.Contracts.Get<IPluginRepos>();
+        // No repository yet: nothing here to weigh the commit against.
+        return await repos.GetAsync(new RepoQuery(), ct) is null ? null : (await repos.ContentAsync(new RepoContentQuery(commit), ct)).Tree;
+    }
+
     public async Task ApplyAsync(Guid tenantId, string key, JsonElement? value, EnvironmentApplyContext context, CancellationToken ct)
     {
         // Nothing is undeployed by a migration: an app that goes, goes with its instance (the plugins kind).

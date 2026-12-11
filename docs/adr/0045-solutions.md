@@ -83,6 +83,14 @@ The IDE and git routes list and write only the current environment's branches; t
 read-only. Forgejo protection per namespace covers pushes from outside. A deployment merges the
 pointed commit into the target's live branch, so history moves with the code.
 
+**Code is compared by what it holds.** An environment whose branch had moved on gets a deployment's
+code as a new commit with the same files, so the same code can sit under two commit ids. A review
+(pending, apply, rollback) and an import plan compare a code-pointing property (sites' `Release`,
+Functions' `Live`) by the commit's git tree, found by the kind's `ContentOfAsync` in the
+repositories a deployment takes code from. Same tree means same value: it is never a change and
+never a conflict. A commit no repository has falls back to comparing ids. The values stored and
+written are still commit ids.
+
 ## Consequences
 
 - Each solution moves and versions on its own. A workspace has as many pipelines as it has solutions.

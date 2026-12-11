@@ -364,3 +364,37 @@ test('a change starts as a branch with its own preview, opened from the branch l
   await expect.poll(() => api.requestsTo('POST', `/api/admin/solutions/${HR}/changes`).map((r) => r.body))
     .toEqual([{ environment: TENANT.tenantId, branch: 'feature/payroll', preview: true }]);
 });
+
+test('the (i) beside the title says what solutions are, guides through them and hands over to the page tour', async ({ page, api }) => {
+  api.on('GET', '/api/admin/solutions', {
+    preferred: null,
+    solutions: [
+      { id: TENANT.tenantId, uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
+    ],
+  });
+  await page.goto('/solutions');
+  await expect(page.getByRole('heading', { name: 'Solutions', exact: true, level: 1 })).toBeVisible();
+
+  const info = page.getByRole('button', { name: 'How solutions work' });
+  await info.hover();
+  await expect(page.getByRole('tooltip')).toContainText('from development to production');
+  await info.click();
+
+  const guide = page.getByRole('dialog', { name: 'What is a solution?' });
+  await expect(guide.getByText('1 of 10')).toBeVisible();
+  await guide.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('dialog', { name: 'Main and your own solutions' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  const pipeline = page.getByRole('dialog', { name: 'Environments and pipelines' });
+  await expect(pipeline.getByText("You do this on a solution's Pipeline tab.")).toBeVisible();
+  // Any chapter is one click away.
+  await pipeline.getByRole('button', { name: "You're ready" }).click();
+  const ready = page.getByRole('dialog', { name: "You're ready" });
+  await expect(ready.getByText('10 of 10')).toBeVisible();
+
+  await ready.getByRole('button', { name: 'Show me around this page' }).click();
+  const tour = page.getByRole('dialog', { name: 'Page tour' });
+  await expect(tour.getByText('Your solutions')).toBeVisible();
+  await tour.getByRole('button', { name: 'Next' }).click();
+  await expect(tour.getByText('New solution')).toBeVisible();
+});

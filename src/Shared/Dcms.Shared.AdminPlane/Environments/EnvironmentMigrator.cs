@@ -341,7 +341,7 @@ public sealed partial class EnvironmentMigrator(
         var pending = new List<PendingMigration>();
         foreach (var migration in sourceHistory)
         {
-            var reviewed = await NoticedAsync(target, Review(Changes(migration), current, policies, forward: true, deployed), ct);
+            var reviewed = await NoticedAsync(target, await ReviewAsync(target, Changes(migration), current, policies, forward: true, ct, deployed), ct);
             pending.Add(new PendingMigration(migration, reviewed));
             // Later migrations are reviewed against the target as this one will leave it.
             foreach (var r in reviewed.Where(r => r.Outcome is ChangeOutcome.Apply or ChangeOutcome.Merge or ChangeOutcome.Conflict))
@@ -384,7 +384,7 @@ public sealed partial class EnvironmentMigrator(
         var plans = new List<(EnvironmentMigration Migration, List<ReviewedChange> Changes, List<ChangeWrite> Writes, Dictionary<string, string> Chosen)>();
         foreach (var p in pending.Take(last + 1))
         {
-            var reviewed = Review(Changes(p.Migration), state, policies, forward: true, deployed);
+            var reviewed = await ReviewAsync(target, Changes(p.Migration), state, policies, forward: true, ct, deployed);
             var (writes, chosen) = Choose(p.Migration.MigrationId, reviewed, resolutions, policies);
             foreach (var w in writes) SetItem(state, w.Change, w.Value);
             plans.Add((p.Migration, reviewed, writes, chosen));
@@ -831,7 +831,7 @@ public sealed partial class EnvironmentMigrator(
         var inverse = Changes(row).AsEnumerable().Reverse().Select(c => c.Inverse()).ToList();
         var current = await ExportAsync(target, Owned.OwnOrMain, ct);
         var policies = await PoliciesAsync(target, ct);
-        return (row, await NoticedAsync(target, Review(inverse, current, policies, forward: false), ct));
+        return (row, await NoticedAsync(target, await ReviewAsync(target, inverse, current, policies, forward: false, ct), ct));
     }
 
     private async Task RecordAsync(
@@ -888,12 +888,69 @@ public sealed partial class EnvironmentMigrator(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// <see cref="Review"/>, with the code the changes and the target name read as what it holds:
+    /// a site here at another environment's commit copied, its files the same, is the same site --
+    /// never a change, never a conflict.
+    /// </summary>
+    private async Task<List<ReviewedChange>> ReviewAsync(
+        TenantEnvironment target, List<ConfigChange> changes, Dictionary<string, Dictionary<string, EnvironmentConfigItem>> current,
+        List<EnvironmentPolicy> policies, bool forward, CancellationToken ct, Dictionary<string, Dictionary<string, JsonElement>>? baseline = null)
+    {
+        var values = changes.SelectMany(c => new[] { c.Before, c.After, Value(current, c), baseline is null ? null : Value(baseline, c) }
+            .Select(v => (c.Kind, c.Key, v)));
+        return Review(changes, current, policies, forward, baseline, await CodeContentAsync(target, values, ct));
+    }
+
+    /// <summary>The git tree of each commit the code-pointing properties of <paramref name="values"/> name, as their kinds know it.</summary>
+    private async Task<Dictionary<string, string>> CodeContentAsync(
+        TenantEnvironment target, IEnumerable<(string Kind, string Key, JsonElement? Value)> values, CancellationToken ct)
+    {
+        var trees = new Dictionary<string, string>(StringComparer.Ordinal);
+        var asked = new HashSet<string>(StringComparer.Ordinal);
+        using var rls = target.Scope();
+        foreach (var (kindName, key, value) in values)
+        {
+            if (value is not { ValueKind: JsonValueKind.Object } v || _kinds.FirstOrDefault(k => k.Kind == kindName) is not { SelfMergedProperties.Count: > 0 } kind) continue;
+            foreach (var property in kind.SelfMergedProperties)
+            {
+                if (!v.TryGetProperty(property, out var p) || p.ValueKind != JsonValueKind.String || p.GetString() is not { } commit || !asked.Add(commit)) continue;
+                if (await kind.ContentOfAsync(target.TenantId, key, commit, ct) is { } tree) trees[commit] = tree;
+            }
+        }
+        return trees;
+    }
+
+    /// <summary>Whether <paramref name="target"/>'s value of an item is <paramref name="other"/>, its code compared by what it holds.</summary>
+    public async Task<bool> SameItemAsync(TenantEnvironment target, string kind, string key, JsonElement held, JsonElement other, CancellationToken ct) =>
+        Same(kind, held, other, await CodeContentAsync(target, [(kind, key, held), (kind, key, other)], ct));
+
+    /// <summary>Whether two values of an item are the same, its code compared by what it holds (<see cref="CodeContentAsync"/>).</summary>
+    private bool Same(string kind, JsonElement? a, JsonElement? b, IReadOnlyDictionary<string, string>? code)
+    {
+        if (Same(a, b)) return true;
+        if (code is not { Count: > 0 } || a is not { ValueKind: JsonValueKind.Object } x || b is not { ValueKind: JsonValueKind.Object } y) return false;
+        var properties = KindOf(kind).SelfMergedProperties;
+        if (properties.Count == 0) return false;
+        JsonElement Canonical(JsonElement value)
+        {
+            var node = JsonNode.Parse(value.GetRawText())!.AsObject();
+            foreach (var property in properties)
+            {
+                if (node[property] is JsonValue p && p.TryGetValue<string>(out var commit) && code.TryGetValue(commit, out var tree)) node[property] = "tree:" + tree;
+            }
+            return JsonSerializer.SerializeToElement(node);
+        }
+        return JsonElement.DeepEquals(Canonical(x), Canonical(y));
+    }
+
     private List<ReviewedChange> Review(
         IEnumerable<ConfigChange> changes,
         Dictionary<string, Dictionary<string, EnvironmentConfigItem>> current,
         List<EnvironmentPolicy> policies,
         bool forward,
-        Dictionary<string, Dictionary<string, JsonElement>>? baseline = null)
+        Dictionary<string, Dictionary<string, JsonElement>>? baseline = null,
+        IReadOnlyDictionary<string, string>? code = null)
     {
         var reviewed = new List<ReviewedChange>();
         foreach (var change in changes)
@@ -903,16 +960,16 @@ public sealed partial class EnvironmentMigrator(
             {
                 reviewed.Add(new ReviewedChange(change, ChangeOutcome.Local, now, now, []));
             }
-            else if (Same(now, change.After))
+            else if (Same(change.Kind, now, change.After, code))
             {
                 reviewed.Add(new ReviewedChange(change, ChangeOutcome.Already, now, now, []));
             }
-            else if (Same(now, change.Before))
+            else if (Same(change.Kind, now, change.Before, code))
             {
                 reviewed.Add(new ReviewedChange(change, ChangeOutcome.Apply, now, change.After, []));
             }
             else if (forward && change.Before is null && now is { } there && baseline is not null
-                     && baseline.TryGetValue(change.Kind, out var deployed) && deployed.TryGetValue(change.Key, out var left) && Same(there, left))
+                     && baseline.TryGetValue(change.Kind, out var deployed) && deployed.TryGetValue(change.Key, out var left) && Same(change.Kind, there, left, code))
             {
                 // Added again over what a deployment left here (an app a rollback switched off),
                 // untouched since: nobody here made it, so there is nothing of theirs to keep.

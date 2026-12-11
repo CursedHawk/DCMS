@@ -166,6 +166,15 @@ public sealed class SitesConfigKind(
         }
     }
 
+    public async Task<string?> ContentOfAsync(Guid tenantId, string key, string commit, CancellationToken ct)
+    {
+        if (!git.Enabled) return null;
+        var own = (await FindAsync(tenantId, key, ct))?.GitRepoFullName;
+        List<string> repos = [.. new[] { own }.OfType<string>(), .. await SourcesAsync(tenantId, key, ct),
+            .. await SolutionRepoQuery.CodeSourcesAsync(tenancy, git, tenantId, Kind, key, commit, ct)];
+        return await Config.CodeContent.TreeAsync(repository, repos, commit, ct);
+    }
+
     private static string Short(string sha) => sha[..Math.Min(sha.Length, 12)];
 
     /// <summary>Moves <paramref name="branch"/> to <paramref name="sha"/> when that is a fast-forward from <paramref name="head"/>; false otherwise.</summary>

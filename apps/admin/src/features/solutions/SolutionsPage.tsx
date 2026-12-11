@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowRight, Boxes, Library, Lock, Package, PackagePlus, Plus, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Badge,
@@ -28,8 +28,10 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  TourTarget,
   cn,
   toastApiError,
+  usePageTour,
   usePermissions,
 } from '@dcms/ui';
 import { JobProgress } from '../../components/JobProgress';
@@ -46,6 +48,7 @@ import {
   useEnvironments,
 } from '../environments/api';
 import { ImportWizard } from './ImportWizard';
+import { SolutionsGuide } from './SolutionsGuide';
 import { compareVersions, inOrder, solutionPath } from './model';
 
 /**
@@ -63,6 +66,18 @@ export function SolutionsPage() {
   const [importing, setImporting] = useState<PackageSource | true | null>(null);
   const all = environments.data?.environments ?? [];
   const here = all.find((e) => e.name === (getCurrentEnvironment() ?? 'production'));
+  // The page's tour, which the guide's last chapter starts: it points at the real controls.
+  usePageTour(
+    useMemo(
+      () =>
+        (['cards', 'new', 'import', 'catalogue'] as const).map((key) => ({
+          target: `solutions.${key}`,
+          title: t(`solutions.guide.tour.${key}.title`),
+          body: t(`solutions.guide.tour.${key}.body`),
+        })),
+      [t],
+    ),
+  );
 
   if (environments.isLoading) return <CenteredSpinner />;
   if (environments.isError) return <LoadFailed onRetry={() => void environments.refetch()} />;
@@ -71,16 +86,21 @@ export function SolutionsPage() {
     <Page>
       <PageHeader
         title={t('solutions.title')}
+        info={<SolutionsGuide />}
         description={t('solutions.description')}
         actions={
           environments.data?.enabled && canManage ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setImporting(true)}>
-                <Upload className="h-4 w-4" /> {t('solutions.import')}
-              </Button>
-              <Button onClick={() => setCreating(true)}>
-                <Plus className="h-4 w-4" /> {t('solutions.new')}
-              </Button>
+              <TourTarget id="solutions.import">
+                <Button variant="outline" onClick={() => setImporting(true)}>
+                  <Upload className="h-4 w-4" /> {t('solutions.import')}
+                </Button>
+              </TourTarget>
+              <TourTarget id="solutions.new">
+                <Button onClick={() => setCreating(true)}>
+                  <Plus className="h-4 w-4" /> {t('solutions.new')}
+                </Button>
+              </TourTarget>
             </div>
           ) : undefined
         }
@@ -92,7 +112,7 @@ export function SolutionsPage() {
       ) : !solutions.data ? (
         <CenteredSpinner />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        <TourTarget id="solutions.cards" className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           {solutions.data.solutions.map((s) => (
             <SolutionCard key={s.id} solution={s} environments={inOrder(all)} here={here} preferred={solutions.data.preferred === s.id} />
           ))}
@@ -107,7 +127,7 @@ export function SolutionsPage() {
               </CardContent>
             </Card>
           ) : null}
-        </div>
+        </TourTarget>
       )}
       {creating ? <NewSolutionDialog onClose={() => setCreating(false)} /> : null}
       {environments.data?.enabled && canManage ? <Catalogue onInstall={(source) => setImporting(source)} /> : null}
@@ -298,7 +318,7 @@ function Catalogue({ onInstall }: { onInstall: (source: PackageSource) => void }
   const catalog = useCatalog();
   if (!catalog.data || catalog.data.length === 0) return null;
   return (
-    <section className="mt-10 flex flex-col gap-3">
+    <TourTarget id="solutions.catalogue" className="mt-10 flex flex-col gap-3">
       <SectionHeader title={t('solutions.catalogue.title')} description={t('solutions.catalogue.hint')} />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {catalog.data.map((c) => {
@@ -326,6 +346,6 @@ function Catalogue({ onInstall }: { onInstall: (source: PackageSource) => void }
           );
         })}
       </div>
-    </section>
+    </TourTarget>
   );
 }

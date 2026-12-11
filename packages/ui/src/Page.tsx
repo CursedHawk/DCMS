@@ -24,11 +24,14 @@ export function PageHeader({
   description,
   actions,
   crumbs,
+  info,
 }: {
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
   crumbs?: React.ReactNode;
+  /** A control beside the title (a guide's (i) button), outside the heading so it is not part of its name. */
+  info?: React.ReactNode;
 }) {
   return (
     <div className="mb-6">
@@ -37,7 +40,14 @@ export function PageHeader({
         {/* basis-60: on a phone the actions wrap below a title of readable width, rather than
             squeezing it into a column a word wide. */}
         <div className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+          {info ? (
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+              {info}
+            </div>
+          ) : (
+            <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+          )}
           {description ? (
             <div className="mt-1 text-sm text-muted-foreground">{description}</div>
           ) : null}
