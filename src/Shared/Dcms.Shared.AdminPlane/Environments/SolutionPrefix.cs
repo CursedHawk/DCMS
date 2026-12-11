@@ -22,7 +22,12 @@ public static partial class SolutionPrefix
         _ => null,
     };
 
-    /// <summary>Whether a key starts <c>{prefix}-</c>, or needs no prefix.</summary>
+    /// <summary>Whether a key starts <c>{prefix}-</c> or <c>{prefix}_</c>, or needs no prefix.</summary>
     public static bool Carries(string prefix, string kind, string key) =>
-        prefix.Length == 0 || Named(kind, key) is not { } name || name.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase);
+        prefix.Length == 0 || Named(kind, key) is not { } name
+        || name.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase) || name.StartsWith(prefix + "_", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The name a key would carry the prefix as: a site users' role key takes no dash, so <c>_</c> there.</summary>
+    public static string Suggest(string prefix, string kind, string key) =>
+        $"{prefix}{(kind == "user-auth" ? "_" : "-")}{Named(kind, key) ?? key}";
 }

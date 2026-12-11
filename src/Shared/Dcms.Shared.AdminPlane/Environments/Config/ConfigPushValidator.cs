@@ -64,7 +64,7 @@ public sealed partial class ConfigPushValidator(ConfigRepository repository, IEn
         IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items, string prefix) =>
         items.SelectMany(k => k.Value.Keys
             .Where(key => !(parent.TryGetValue(k.Key, out var before) && before.ContainsKey(key)) && !SolutionPrefix.Carries(prefix, k.Key, key))
-            .Select(key => $"{prefix}-{SolutionPrefix.Named(k.Key, key)}"));
+            .Select(key => SolutionPrefix.Suggest(prefix, k.Key, key)));
 
     private static string Kind(string match) =>
         match.StartsWith("vault:", StringComparison.Ordinal) ? "an encrypted value"

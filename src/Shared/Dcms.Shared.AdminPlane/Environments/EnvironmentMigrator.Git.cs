@@ -528,16 +528,41 @@ public sealed partial class EnvironmentMigrator
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", environment.BranchName);
         }
-        await MoveHeadAsync(environment, sha, ct);
+        await MoveHeadAsync(environment, sha, ct, git);
         return sha;
     }
 
+    private static bool SameItems(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> a, Dictionary<string, Dictionary<string, EnvironmentConfigItem>> b)
+    {
+        static IEnumerable<(string Kind, string Key, JsonElement Value)> Flat(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items) =>
+            items.SelectMany(k => k.Value.Select(i => (k.Key, i.Key, i.Value.Value)));
+        var left = Flat(a).ToDictionary(x => (x.Kind, x.Key), x => x.Value);
+        var right = Flat(b).ToList();
+        return left.Count == right.Count && right.All(x => left.TryGetValue((x.Kind, x.Key), out var v) && JsonElement.DeepEquals(v, x.Value));
+    }
+
     /// <summary>Records that <paramref name="environment"/>'s branch is at <paramref name="sha"/>, with whatever else is pending.</summary>
-    private async Task MoveHeadAsync(TenantEnvironment environment, string sha, CancellationToken ct)
+    private async Task MoveHeadAsync(TenantEnvironment environment, string sha, CancellationToken ct, ConfigRepoGit? git = null)
     {
         using var rls = environment.Scope();
         var row = await BranchRowAsync(environment, ct);
         row.HeadCommit = environment.HeadCommit = sha;
+        if (git is not null && row is SolutionEnvironment install)
+        {
+            // ADR 0045: an install is at the version whose items its branch holds -- a deployment of
+            // it, a rollback to it -- and at none once it has moved past it. Items, not files: a file
+            // names its environment's own row.
+            // shortcut: only the newest versions are weighed; an install rolled back past ten shows none.
+            install.Version = null;
+            var head = (await ReadCommitAsync(git, sha, environment.TenantId, ct)).Items;
+            foreach (var v in await db.SolutionVersions.IgnoreTenantFilter().AsNoTracking()
+                         .Where(v => v.SolutionId == install.SolutionId).OrderByDescending(v => v.CreatedAt).Take(10).ToListAsync(ct))
+            {
+                if (!SameItems(head, (await ReadCommitAsync(git, v.CommitSha, environment.TenantId, ct)).Items)) continue;
+                install.Version = v.Version;
+                break;
+            }
+        }
         var solutionId = SolutionIdOf(environment);
         var baseline = await db.EnvironmentBaselines.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.EnvironmentId == environment.Id && b.SolutionId == solutionId, ct);
         if (baseline is not null) baseline.CommitSha = sha;
@@ -755,7 +780,7 @@ public sealed partial class EnvironmentMigrator
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", environment.BranchName);
         }
-        await MoveHeadAsync(environment, sha, ct);
+        await MoveHeadAsync(environment, sha, ct, git);
     }
 
     /// <summary>
@@ -872,7 +897,7 @@ public sealed partial class EnvironmentMigrator
                        && deployed.All(k => read.Items.TryGetValue(k.Key, out var items) ? k.Value.Keys.All(items.ContainsKey) : k.Value.Count == 0);
             if (same && await git.IsAncestorAsync(e.HeadCommit!, remote, ct))
             {
-                await MoveHeadAsync(e, remote, ct);
+                await MoveHeadAsync(e, remote, ct, git);
                 await db.SaveChangesAsync(ct);
                 continue;
             }

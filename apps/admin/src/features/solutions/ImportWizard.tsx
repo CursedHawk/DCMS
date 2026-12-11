@@ -516,6 +516,15 @@ function PlanRow({ item }: { item: PackageItem }) {
 }
 
 /** An item another solution owns here: renamed when it can be, otherwise a new environment is the way. */
+/** A new key for a clashing item: the publisher's prefix, else a suffix. A site users' role key takes no dash. */
+function suggestRename(kind: string, key: string, prefix: string | undefined) {
+  const role = kind === 'user-auth' && key.startsWith('role:');
+  const [head, name] = role ? ['role:', key.slice(5)] : ['', key];
+  const sep = role ? '_' : '-';
+  const carries = !!prefix && (name.startsWith(`${prefix}-`) || name.startsWith(`${prefix}_`));
+  return prefix && !carries ? `${head}${prefix}${sep}${name}` : `${head}${name}${sep}2`;
+}
+
 function Clash({ item, prefix, renames, onRename, onNewEnvironment }: {
   item: PackageItem;
   prefix: string | undefined;
@@ -525,7 +534,7 @@ function Clash({ item, prefix, renames, onRename, onNewEnvironment }: {
 }) {
   const { t } = useTranslation();
   const id = `${item.kind}/${item.key}`;
-  const [to, setTo] = useState(renames[id] ?? (prefix && !item.key.startsWith(`${prefix}-`) ? `${prefix}-${item.key}` : `${item.key}-2`));
+  const [to, setTo] = useState(renames[id] ?? suggestRename(item.kind, item.key, prefix));
   return (
     <div className="flex flex-col gap-2 rounded-md border border-destructive/40 p-3 text-sm">
       <span className="flex flex-wrap items-center gap-2">

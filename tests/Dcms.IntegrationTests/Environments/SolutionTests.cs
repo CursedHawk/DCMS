@@ -382,6 +382,26 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
             new { version = "1.0", upTo, resolutions = new Dictionary<string, string>(), solution = hr.Id }), ct);
         await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, applied, ct);
         (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain("Payroll").And.NotContain("Payroll leads");
+        async Task<string?> InstalledAsync(Guid environment) =>
+            (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions", ws.Owner, ws.Prod), ct), ct)).GetProperty("solutions")
+            .EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == hr.Id).GetProperty("installs").EnumerateArray()
+            .Single(i => i.GetProperty("environmentId").GetGuid() == environment).GetProperty("version").GetString();
+        (await InstalledAsync(ws.ProdId)).Should().Be("1.0", "production holds what 1.0 holds");
+
+        // Then 1.1, and a rollback back to 1.0; a commit past a version is at none.
+        var hrProd = await Engine(m => m.SolutionViewAsync(ws.ProdEnv, hr.Id, ct));
+        var toNewest = await Engine(m => m.PendingAsync(hrProd, hrDev, ct));
+        await Engine(m => m.ApplyAsync(hrProd, hrDev, toNewest[^1].Migration.MigrationId, new Dictionary<string, string>(),
+            new EnvironmentApplier(ws.Owner, false), ct));
+        (await InstalledAsync(ws.ProdId)).Should().Be("1.1");
+        hrProd = await Engine(m => m.SolutionViewAsync(ws.ProdEnv, hr.Id, ct));
+        var last = (await Engine(m => m.HistoryAsync(hrProd, ct))).First();
+        await Engine(m => m.RollbackAsync(hrProd, last.MigrationId, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+        (await InstalledAsync(ws.ProdId)).Should().Be("1.0", "rolled back to what 1.0 holds");
+        await RoleAsync(client, ws, ws.Dev, "Payroll clerks", ["content:read"], ct);
+        hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Clerks", null, ws.Owner, null, ct));
+        (await InstalledAsync(ws.DevId)).Should().BeNull("development moved past 1.1");
 
         // Renamed for people; its unique name stays.
         var renamed = await JsonAsync(await client.SendAsync(Req(new HttpMethod("PATCH"), $"/api/admin/solutions/{hr.Id}", ws.Owner, ws.Prod,

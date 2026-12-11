@@ -435,7 +435,7 @@ public sealed partial class EnvironmentMigrator
         if (prefix.Length == 0) return;
         if (changes.FirstOrDefault(c => c.Op == "add" && !SolutionPrefix.Carries(prefix, c.Kind, c.Key)) is { } bare)
         {
-            throw new EnvironmentMigrationException("environments.errors.prefixRequired", $"{prefix}-{SolutionPrefix.Named(bare.Kind, bare.Key)}");
+            throw new EnvironmentMigrationException("environments.errors.prefixRequired", SolutionPrefix.Suggest(prefix, bare.Kind, bare.Key));
         }
     }
 

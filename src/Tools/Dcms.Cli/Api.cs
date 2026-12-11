@@ -156,7 +156,9 @@ internal sealed class Api(Config config, HttpClient http, TextWriter output)
                 case "Succeeded":
                     return job;
                 case "Failed" or "Canceled":
-                    throw new CliException($"The job {Str(job?["status"])?.ToLowerInvariant()}: {Str(job?["errorDetail"]) ?? Str(job?["errorKey"]) ?? "no reason given"}.");
+                    // The key says what went wrong, the detail which item or name.
+                    var reason = string.Join(" ", new[] { Str(job?["errorKey"]), Str(job?["errorDetail"]) }.OfType<string>());
+                    throw new CliException($"The job {Str(job?["status"])?.ToLowerInvariant()}: {(reason.Length > 0 ? reason : "no reason given")}.");
             }
             if (DateTimeOffset.UtcNow > until) throw new CliException($"The job is still running; follow it in the console (job {jobId}).");
             await Task.Delay(delay, ct);
