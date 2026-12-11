@@ -69,6 +69,19 @@ public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<C
             try
             {
                 using var scope = services.CreateScope();
+                // Hooks made before they heard branch deletions (a no-op once they do).
+                List<string> repos;
+                using (RlsScope.Platform())
+                {
+                    // rls: platform -- this one tenant's configuration and solution repository names.
+                    var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+                    var id = tenantId.ToString();
+                    repos = [.. await tenancy.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => t.Id == id && t.ConfigRepoFullName != null)
+                            .Select(t => t.ConfigRepoFullName!).ToListAsync(context.Cancellation),
+                        .. await tenancy.Solutions.IgnoreQueryFilters().AsNoTracking().Where(s => s.TenantId == tenantId && s.RepoFullName != null)
+                            .Select(s => s.RepoFullName!).ToListAsync(context.Cancellation)];
+                }
+                await scope.ServiceProvider.GetRequiredService<ConfigRepository>().EnsureHooksAsync(repos, context.Cancellation);
                 // ADR 0045: each environment's code on its own branches (a no-op once they are).
                 rehomed += await scope.ServiceProvider.GetRequiredService<CodeBranchHomes>().RehomeAsync(tenantId, context.Cancellation);
                 foreach (var problem in await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>().ReconcileAsync(tenantId, context.Cancellation))

@@ -180,10 +180,10 @@ public sealed partial class SiteGitService(
     }
 
     /// <summary>Register (idempotently) the push webhook that triggers builds.</summary>
-    public Task EnsureWebhookAsync(string repoFullName, CancellationToken ct)
+    public Task EnsureWebhookAsync(string repoFullName, CancellationToken ct, bool deletes = false)
     {
         var (org, repo) = Split(repoFullName);
-        return forgejo.EnsurePushWebhookAsync(org, repo, _opts.WebhookUrl, _opts.WebhookSecret, ct);
+        return forgejo.EnsurePushWebhookAsync(org, repo, _opts.WebhookUrl, _opts.WebhookSecret, ct, deletes);
     }
 
     /// <summary>

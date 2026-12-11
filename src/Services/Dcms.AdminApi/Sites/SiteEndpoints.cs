@@ -778,11 +778,15 @@ public static class SiteEndpoints
             {
                 return Results.Ok(new { ignored = "not a push" });
             }
-            var gitRef = refEl.GetString() ?? "";
-            var repoFull = repoEl.TryGetProperty("full_name", out var fn) ? fn.GetString() ?? "" : "";
-            var afterSha = root.TryGetProperty("after", out var af) ? af.GetString() : null;
-
             const string heads = "refs/heads/";
+            // Forgejo reports a deleted branch as its own event (its short name, no `after`), not as a push.
+            var deletedBranch = (request.Headers["X-Forgejo-Event"].FirstOrDefault() ?? request.Headers["X-Gitea-Event"].FirstOrDefault()) == "delete"
+                                && root.TryGetProperty("ref_type", out var refType) && refType.GetString() == "branch";
+            var gitRef = refEl.GetString() ?? "";
+            if (deletedBranch && !gitRef.StartsWith(heads, StringComparison.Ordinal)) gitRef = heads + gitRef;
+            var repoFull = repoEl.TryGetProperty("full_name", out var fn) ? fn.GetString() ?? "" : "";
+            var afterSha = deletedBranch ? new string('0', 40) : root.TryGetProperty("after", out var af) ? af.GetString() : null;
+
             var pushed = gitRef.StartsWith(heads, StringComparison.Ordinal) ? gitRef[heads.Length..] : null;
 
             // ADR 0044 GC4.1: a push to a workspace's configuration repository is checked; the check
@@ -809,6 +813,7 @@ public static class SiteEndpoints
                     return Results.Ok(new { configuration = pushedSha, jobId = job.Id });
                 }
             }
+            if (deletedBranch) return Results.Ok(new { ignored = "a deleted branch outside configuration" });
 
             // A signed webhook with no tenant: the repository name is what says whose site this is,
             // so that one lookup is platform-wide and everything after it acts as the site's tenant.

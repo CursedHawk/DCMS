@@ -524,7 +524,16 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         var other = PreviewNames.NameOf(PreviewNames.KeyOf(hr, "feature/two"));
         (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/changes", ws.Owner, ws.Prod,
             new { environment = ws.DevId, branch = "feature/two", preview = true }), ct), ct)).GetProperty("preview").GetString().Should().Be(other);
-        (await PushedAsync(new string('0', 40), "feature/two")).GetProperty("previewRemoved").GetBoolean().Should().BeTrue();
+        // As Forgejo says it: its own `delete` event, the branch's short name, no `after`.
+        var deletion = System.Text.Json.JsonSerializer.Serialize(new { @ref = "feature/two", ref_type = "branch", repository = new { full_name = hr.RepoFullName } });
+        var hook = new HttpRequestMessage(HttpMethod.Post, "/api/internal/git/webhook") { Content = new StringContent(deletion, System.Text.Encoding.UTF8, "application/json") };
+        hook.Headers.Add("X-Forgejo-Event", "delete");
+        var secret = _host.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Forgejo:WebhookSecret"]!;
+        hook.Headers.Add("X-Gitea-Signature", Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(secret), System.Text.Encoding.UTF8.GetBytes(deletion))).ToLowerInvariant());
+        var heard = await JsonAsync(await client.SendAsync(hook, ct), ct);
+        (await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, heard.GetProperty("jobId").GetGuid(), ct))
+            .GetProperty("previewRemoved").GetBoolean().Should().BeTrue(heard.ToString());
         (await EnvironmentNamesAsync()).Should().NotContain(other);
     }
 

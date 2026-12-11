@@ -367,17 +367,24 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
 
     // ---------- webhooks ----------
 
-    public async Task EnsurePushWebhookAsync(string owner, string repo, string url, string secret, CancellationToken ct)
+    /// <param name="deletes">Also Forgejo's <c>delete</c> event: a deleted branch is not reported as a push.</param>
+    public async Task EnsurePushWebhookAsync(string owner, string repo, string url, string secret, CancellationToken ct, bool deletes = false)
     {
-        // Avoid duplicates: skip if a hook already targets this url.
+        string[] events = deletes ? ["push", "delete"] : ["push"];
+        // Avoid duplicates: a hook already targeting this url is kept, its events widened when short.
         var existing = await http.GetFromJsonAsync<List<WebhookInfo>>(
             $"/api/v1/repos/{owner}/{repo}/hooks?limit=50", Json, ct) ?? [];
-        if (existing.Any(h => h.Config is not null &&
-                              h.Config.TryGetValue("url", out var u) && u == url))
+        var hook = existing.FirstOrDefault(h => h.Config is not null && h.Config.TryGetValue("url", out var u) && u == url);
+        if (hook is not null)
+        {
+            if (events.All(e => hook.Events?.Contains(e) == true)) return;
+            using var patch = await http.PatchAsJsonAsync($"/api/v1/repos/{owner}/{repo}/hooks/{hook.Id}", new { events, active = true }, Json, ct);
+            if (!patch.IsSuccessStatusCode) await ThrowFor(patch, ct);
             return;
+        }
 
         var body = new CreateHookOption(
-            Type: "gitea", Active: true, Events: ["push"],
+            Type: "gitea", Active: true, Events: events,
             Config: new Dictionary<string, string>
             {
                 ["url"] = url,
@@ -629,7 +636,7 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     private sealed record FilesResponse(FileCommit? Commit);
     private sealed record FileCommit(string Sha);
 
-    private sealed record WebhookInfo(long Id, Dictionary<string, string>? Config);
+    private sealed record WebhookInfo(long Id, Dictionary<string, string>? Config, List<string>? Events);
     private sealed record CreateHookOption(string Type, bool Active, string[] Events, Dictionary<string, string> Config);
 
     private sealed record UserSearchResult(List<UserInfo>? Data, bool Ok);

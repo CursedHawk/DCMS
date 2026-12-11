@@ -38,8 +38,9 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         {
             await forgejo.ProtectBranchAsync(org, RepoName, environment.BranchName, on: true, ct);
         }
-        // GC4.1: every push is checked (config.validate-push); best effort, as for sites.
-        try { await sites.EnsureWebhookAsync(repo.FullName, ct); } catch (HttpRequestException) { }
+        // GC4.1: every push is checked (config.validate-push), and a deleted branch takes its
+        // preview with it; best effort, as for sites.
+        try { await sites.EnsureWebhookAsync(repo.FullName, ct, deletes: true); } catch (HttpRequestException) { }
         if (tenant.ConfigRepoFullName != repo.FullName || tenant.ConfigRepoId != repo.Id)
         {
             var row = await db.Tenants.FindAsync([tenant.Id], ct) ?? throw new InvalidOperationException("No such tenant.");
@@ -61,9 +62,26 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         await forgejo.EnsureOrgAsync(org, ct);
         if (await forgejo.GetRepoAsync(org, name, ct) is not null) return null;
         var repo = await forgejo.CreateRepoAsync(org, name, TenantEnvironment.Production, ct, autoInit: false);
-        try { await sites.EnsureWebhookAsync(repo.FullName, ct); } catch (HttpRequestException) { }
+        try { await sites.EnsureWebhookAsync(repo.FullName, ct, deletes: true); } catch (HttpRequestException) { }
         return repo;
     }
+
+    /// <summary>
+    /// The webhook of configuration and solution repositories made before it heard deletions,
+    /// brought up to date; once per repository per process, best effort.
+    /// </summary>
+    public async Task EnsureHooksAsync(IEnumerable<string> repos, CancellationToken ct)
+    {
+        if (!Enabled) return;
+        foreach (var repo in repos)
+        {
+            if (!Hooked.TryAdd(repo, 0)) continue;
+            try { await sites.EnsureWebhookAsync(repo, ct, deletes: true); }
+            catch (HttpRequestException) { Hooked.TryRemove(repo, out _); }
+        }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Hooked = new(StringComparer.Ordinal);
 
     /// <summary>Lets only the bot push <paramref name="branch"/> of the configuration repository.</summary>
     /// <summary>Deletes <paramref name="branch"/>, its protection first (Forgejo keeps a protected branch from everyone).</summary>
