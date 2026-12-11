@@ -168,7 +168,7 @@ function StartChangeDialog({ solution, env, onClose }: { solution: Solution; env
   const [preview, setPreview] = useState(true);
   const [jobId, setJobId] = useState<string | null>(null);
   const name = branch.trim();
-  const valid = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(name) && !name.startsWith('preview/') && !name.includes('..') && !name.endsWith('/');
+  const valid = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(name) && !/^preview(-of)?\//.test(name) && !name.includes('..') && !name.endsWith('/');
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">

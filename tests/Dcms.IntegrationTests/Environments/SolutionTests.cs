@@ -396,7 +396,8 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         // Started from development, with a preview: a branch at development's head, and an environment following it.
         var started = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/changes", ws.Owner, ws.Prod,
             new { environment = ws.DevId, branch = "feature/pay", preview = true }), ct), ct);
-        var name = PreviewNames.NameOf("hr/feature/pay");
+        var name = PreviewNames.NameOf(PreviewNames.KeyOf(hr, "feature/pay"));
+        name.Should().NotBe(PreviewNames.NameOf("hr/feature/pay"), "main's branch hr/feature/pay is another branch, previewed apart");
         started.GetProperty("preview").GetString().Should().Be(name);
         var branches = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/branches?solution={hr.Id}", ws.Owner, ws.Dev), ct), ct);
         branches.EnumerateArray().Single(b => b.GetProperty("name").GetString() == "feature/pay").GetProperty("preview").GetString().Should().Be(name);
@@ -449,7 +450,7 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
 
         // Another change, never merged: deleting its branch deletes its preview.
-        var other = PreviewNames.NameOf("hr/feature/two");
+        var other = PreviewNames.NameOf(PreviewNames.KeyOf(hr, "feature/two"));
         (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/changes", ws.Owner, ws.Prod,
             new { environment = ws.DevId, branch = "feature/two", preview = true }), ct), ct)).GetProperty("preview").GetString().Should().Be(other);
         (await PushedAsync(new string('0', 40), "feature/two")).GetProperty("previewRemoved").GetBoolean().Should().BeTrue();

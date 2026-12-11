@@ -42,7 +42,7 @@ public sealed class PreviewEnvironments(
     /// </summary>
     public async Task<TenantEnvironment?> EnsureAsync(Guid tenantId, string branch, CancellationToken ct, Solution? solution = null, TenantEnvironment? from = null)
     {
-        if (branch.StartsWith(Prefix, StringComparison.Ordinal) || !BranchPatterns.IsBranchName(branch)) return null;
+        if (PreviewNames.IsPreviewBranch(branch) || !BranchPatterns.IsBranchName(branch)) return null;
         if (solution is { IsMain: true }) solution = null;
         var key = KeyOf(solution, branch);
         environments.Evict(tenantId);
@@ -83,7 +83,7 @@ public sealed class PreviewEnvironments(
         {
             Id = Guid.NewGuid(), TenantId = tenantId, Name = NameOf(key), Order = source.Order,
             Purpose = EnvironmentPurpose.Feature, ForkedFrom = source.Id, PromotesFrom = [],
-            Branch = BranchOf(key),
+            Branch = PreviewNames.BranchOf(solution, branch),
             // Main follows the branch only in main's preview; in a solution's, only that solution does.
             BranchSources = solution is null ? branch : null, AutoDeployFrom = solution is null ? branch : null,
         };

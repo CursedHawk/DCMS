@@ -207,15 +207,23 @@ public static class SolutionEndpoints
         // Part 2: a change begins as a branch of the solution at what an environment holds, previewed if asked.
         app.MapPost("/api/admin/solutions/{id:guid}/changes", async (
             Guid id, StartChangeRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
-            CurrentUser me, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
+            TenancyDbContext db, CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
         {
             var branch = body.Branch?.Trim() ?? "";
-            if (!BranchPatterns.IsBranchName(branch) || branch.StartsWith(PreviewNames.Prefix, StringComparison.Ordinal))
+            if (!BranchPatterns.IsBranchName(branch) || PreviewNames.IsPreviewBranch(branch))
             {
                 return Results.BadRequest(new { error = "environments.errors.badBranchName", detail = branch });
             }
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } from) return Results.NotFound();
+            // A change starts from what that environment holds: whoever starts it may commit there.
+            if (!await HoldsInAsync(from, me, permissions, PlatformPermissions.EnvironmentsCommit, ct)) return Results.Forbid();
             var view = await migrator.SolutionViewAsync(from, id, ct);
+            // A preview its branch patterns do not ask for is an environment made on request: production's managers' to make.
+            if (body.Preview && !BranchPatterns.Matches(view.Solution is { IsMain: false } own ? own.PreviewBranches : await MainPreviewsAsync(db, from.TenantId, ct), branch)
+                && !await EnvironmentEndpoints.CanManageAsync(from.TenantId, me, permissions, ct))
+            {
+                return Results.Forbid();
+            }
             if (view.HeadCommit is null) return Results.Conflict(new { error = "environments.errors.notInGit" });
             // An environment's own branch is the platform's: a change never takes its name.
             if ((await environments.ListAsync(from.TenantId, ct)).Any(e => e.Name == branch || e.Branch == branch))
@@ -225,7 +233,8 @@ public static class SolutionEndpoints
             var job = await QueueAsync(jobs, ledger, from, SolutionJobKinds.StartChange, new SolutionStartChangePayload(id, branch, body.Preview),
                 PlatformPermissions.EnvironmentsCommit, $"solutions.start-change:{id:N}:{branch}", $"/solutions/{(view.Solution is { IsMain: false } s ? s.Id : "main")}?tab=branches", ct);
             return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
-        }).RequirePermission(PlatformPermissions.EnvironmentsCommit)
+        }).RequirePermission(PlatformPermissions.EnvironmentsCommit).PermissionExempt(
+              "environments:commit in the environment the change starts from, and environments:manage in production for a preview its patterns do not ask for; checked in the handler.")
           .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
           .Cli("solutions.start-change", "Starts a change: a branch of the solution at what an environment holds, with a preview environment following it if asked (a job).", CliRisk.Safe, crossEnvironment: true);
 
@@ -625,12 +634,22 @@ public static class SolutionEndpoints
     /// environments:promote in the environment a package step deploys into, which may not be the
     /// request's (whose permission the endpoint table checks): a deployment is the target's to allow.
     /// </summary>
-    internal static async Task<bool> CanPromoteInAsync(TenantEnvironment target, CurrentUser me, IPermissionResolver permissions, CancellationToken ct)
+    internal static Task<bool> CanPromoteInAsync(TenantEnvironment target, CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
+        HoldsInAsync(target, me, permissions, PlatformPermissions.EnvironmentsPromote, ct);
+
+    /// <summary>Whether the caller holds <paramref name="permission"/> in <paramref name="target"/> itself, not only where the request runs.</summary>
+    private static async Task<bool> HoldsInAsync(TenantEnvironment target, CurrentUser me, IPermissionResolver permissions, string permission, CancellationToken ct)
     {
         if (me.IsSuperAdmin) return true;
         if (me.UserId is not { } userId) return false;
         using var scope = RlsScope.Environment(target.TenantId, target.Id);
-        return (await permissions.GetPermissionsAsync(target.TenantId, userId, ct)).Contains(PlatformPermissions.EnvironmentsPromote);
+        return (await permissions.GetPermissionsAsync(target.TenantId, userId, ct)).Contains(permission);
+    }
+
+    private static async Task<string?> MainPreviewsAsync(TenancyDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(tenantId);
+        return await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.PreviewBranches).FirstOrDefaultAsync(ct);
     }
 
     /// <summary>The uploaded package, read up to <see cref="SolutionPackages.MaxBytes"/>.</summary>
