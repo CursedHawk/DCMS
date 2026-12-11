@@ -770,6 +770,28 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         // Again, now that the library holds it: nothing more to add, and no second copy.
         var (again, _) = await ImportAsync(client, to, package, new { }, ct);
         again.GetProperty("mediaFiles").GetInt32().Should().Be(0);
+
+        // A file under another file's hash is refused, whatever its manifest says.
+        using var forged = new MemoryStream();
+        forged.Write(package);
+        using (var zip = new System.IO.Compression.ZipArchive(forged, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            zip.GetEntry($"media/{hash}")!.Delete();
+            await using (var entry = zip.CreateEntry($"media/{hash}").Open()) await entry.WriteAsync("not the cover"u8.ToArray(), ct);
+            // Its manifest rewritten to vouch for nothing: the bytes still have to be the hash they are named by.
+            System.Text.Json.Nodes.JsonObject manifest;
+            await using (var read = zip.GetEntry("solution.json")!.Open()) manifest = System.Text.Json.Nodes.JsonNode.Parse(read)!.AsObject();
+            manifest.Remove("checksums");
+            zip.GetEntry("solution.json")!.Delete();
+            await using (var entry = zip.CreateEntry("solution.json").Open()) await entry.WriteAsync(System.Text.Encoding.UTF8.GetBytes(manifest.ToJsonString()), ct);
+        }
+        var upload = Req(HttpMethod.Post, "/api/admin/solutions/uploads", to.Owner, to.Prod);
+        upload.Content = new MultipartFormDataContent { { new ByteArrayContent(forged.ToArray()), "file", "package.zip" } };
+        var uploadId = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("uploadId").GetGuid();
+        var refused = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import/plan", to.Owner, to.Prod,
+            new { source = new { uploadId }, environment = to.DevId }), ct);
+        refused.IsSuccessStatusCode.Should().BeFalse();
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("environments.errors.packageChanged");
     }
 
     [DockerFact]

@@ -399,6 +399,14 @@ public sealed class SolutionPackages(
             {
                 throw new EnvironmentMigrationException("environments.errors.packageChanged", ConfigEntry);
             }
+            // A media file is named by its hash: one whose bytes are not that hash would stand in for another file.
+            foreach (var media in Directory.EnumerateFiles(dir, "media-*"))
+            {
+                if (!string.Equals(await Sha256Async(media, ct), Path.GetFileName(media)[6..], StringComparison.Ordinal))
+                {
+                    throw new EnvironmentMigrationException("environments.errors.packageChanged", $"media/{Path.GetFileName(media)[6..]}");
+                }
+            }
             var config = repository.OpenBundle(Path.Combine(dir, ConfigEntry));
             var tip = await config.ResolveAsync("refs/heads/" + ConfigRepoGit.BundleBranch, ct);
             if (tip is null)
