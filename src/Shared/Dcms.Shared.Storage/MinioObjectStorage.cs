@@ -250,12 +250,28 @@ public sealed class MinioObjectStorage(IMinioClient client) : IObjectStorage
 
     public async Task<int> CopyPrefixAsync(string bucket, string fromPrefix, string toPrefix, CancellationToken ct = default)
     {
+        // Read and written back, not a server-side copy: minio-dotnet 7.0.0's CopyObject is refused by
+        // vps1's MinIO ("signature does not match"), so no build was ever reused there. Each file goes
+        // through a temp file, never memory. shortcut: twice the bytes over the wire; CopyObject again
+        // once the SDK's signing is fixed.
         var copied = 0;
         await foreach (var key in ListKeysAsync(bucket, fromPrefix, ct).ConfigureAwait(false))
         {
-            await client.CopyObjectAsync(new CopyObjectArgs()
-                .WithBucket(bucket).WithObject(toPrefix + key[fromPrefix.Length..])
-                .WithCopyObjectSource(new CopySourceObjectArgs().WithBucket(bucket).WithObject(key)), ct).ConfigureAwait(false);
+            var info = await StatAsync(bucket, key, ct).ConfigureAwait(false);
+            if (info is null) continue;
+            var temp = Path.GetTempFileName();
+            try
+            {
+                await using (var file = File.Create(temp)) await GetToAsync(bucket, key, file, ct: ct).ConfigureAwait(false);
+                await using (var file = File.OpenRead(temp))
+                {
+                    await PutAsync(bucket, toPrefix + key[fromPrefix.Length..], file, file.Length, info.ContentType ?? "application/octet-stream", ct).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
             copied++;
         }
         return copied;

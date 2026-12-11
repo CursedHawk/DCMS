@@ -542,19 +542,24 @@ public class SitePublishTests(SitePublishFixture fixture)
         using var scope = fixture.Admin.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
         var bucket = scope.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value.SitesBucket;
-        using (RlsScope.Environment(tenantId, tenantId))
+        // A copy usually comes from another environment of the workspace (a deployment, a copied environment).
+        var sourceEnvironment = copyOfTheCommit ? Guid.NewGuid() : tenantId;
+        using (RlsScope.Environment(tenantId, sourceEnvironment))
         {
             var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
-            foreach (var (id, name) in new[] { (siteA, "App A"), (siteB, "App B") })
-            {
-                // A copy may sit in another repository of the workspace (a package's site, say).
-                var repo = copyOfTheCommit && id == siteA ? $"tenant-{slug}/other" : $"tenant-{slug}/app";
-                db.Sites.Add(new Site { Id = id, TenantId = tenantId, EnvironmentId = tenantId, Name = name, RenderMode = SiteRenderMode.ReactApp, GitRepoFullName = repo });
-            }
-            db.Builds.Add(new SiteBuild { Id = built, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteA, Status = SiteBuildStatus.Succeeded, GitCommitSha = sourceSha,
+            // A copy may sit in another repository of the workspace (a package's site, say).
+            db.Sites.Add(new Site { Id = siteA, TenantId = tenantId, EnvironmentId = sourceEnvironment, Name = "App A", RenderMode = SiteRenderMode.ReactApp,
+                GitRepoFullName = copyOfTheCommit ? $"tenant-{slug}/other" : $"tenant-{slug}/app" });
+            db.Builds.Add(new SiteBuild { Id = built, TenantId = tenantId, EnvironmentId = sourceEnvironment, SiteId = siteA, Status = SiteBuildStatus.Succeeded, GitCommitSha = sourceSha,
                 ArtifactPrefix = $"{tenantId}/{siteA}/{built}", CompletedAt = DateTimeOffset.UtcNow, DefinitionSnapshotJson = sourceFiles,
                 // Built before builds had a hash (the commit is what finds it), or after.
                 ContentHash = copyOfTheCommit ? SiteFileMap.ContentHash(sourceFiles) : null });
+            await db.SaveChangesAsync(ct);
+        }
+        using (RlsScope.Environment(tenantId, tenantId))
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
+            db.Sites.Add(new Site { Id = siteB, TenantId = tenantId, EnvironmentId = tenantId, Name = "App B", RenderMode = SiteRenderMode.ReactApp, GitRepoFullName = $"tenant-{slug}/app" });
             db.Builds.Add(new SiteBuild { Id = wanted, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteB, Status = SiteBuildStatus.Queued, GitCommitSha = sha,
                 ArtifactPrefix = $"{tenantId}/{siteB}/{wanted}", DefinitionSnapshotJson = files });
             await db.SaveChangesAsync(ct);
@@ -563,9 +568,13 @@ public class SitePublishTests(SitePublishFixture fixture)
         await storage.PutAsync(bucket, $"{tenantId}/{siteA}/{built}/index.html", new MemoryStream(html), html.Length, "text/html", ct);
 
         var events = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Messaging.IEventPublisher>();
-        await events.PublishAsync(Dcms.Shared.Contracts.Messaging.Subjects.SitePublishSubjectFor("ReactApp"),
-            new Dcms.Shared.Contracts.Events.SitePublishRequested(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, siteB, wanted, "ReactApp", false), ct,
-            messageId: $"build:{wanted}");
+        // Published as the console does, from its environment: the builder works in that environment.
+        using (RlsScope.Environment(tenantId, tenantId))
+        {
+            await events.PublishAsync(Dcms.Shared.Contracts.Messaging.Subjects.SitePublishSubjectFor("ReactApp"),
+                new Dcms.Shared.Contracts.Events.SitePublishRequested(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, siteB, wanted, "ReactApp", false), ct,
+                messageId: $"build:{wanted}");
+        }
 
         SiteBuild? after = null;
         await PollUntil(async () =>
