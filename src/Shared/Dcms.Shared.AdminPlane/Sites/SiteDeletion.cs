@@ -50,6 +50,21 @@ public sealed class SiteDeleter(
     AuditScope scope,
     ILogger<SiteDeleter> logger)
 {
+    /// <summary>
+    /// Whether any site or app binding of <paramref name="tenantId"/>, in any environment, still
+    /// names <paramref name="repoFullName"/>. Since code is one repository shared by every
+    /// environment (ADR 0044), a site or an environment that goes takes only its rows: the
+    /// repository goes with the last of them. Deleting it with the first took every other
+    /// environment's code (test1, 2026-12-11).
+    /// </summary>
+    public async Task<bool> RepoInUseAsync(Guid tenantId, string repoFullName, CancellationToken ct)
+    {
+        // rls: platform -- every environment of this one tenant, which the query names.
+        using var rls = Dcms.Shared.Data.Rls.RlsScope.Platform();
+        return await sites.Sites.IgnoreQueryFilters().AnyAsync(s => s.TenantId == tenantId && s.GitRepoFullName == repoFullName, ct)
+               || await sites.RepoBindings.IgnoreQueryFilters().AnyAsync(b => b.TenantId == tenantId && b.RepoFullName == repoFullName, ct);
+    }
+
     /// <summary>A site of the request's workspace (an id from the URL: the tenant filter scopes it).</summary>
     public Task<SiteDeletionResult?> DeleteAsync(Guid siteId, CancellationToken ct) => DeleteAsync(siteId, null, ct);
 
@@ -151,7 +166,7 @@ public sealed class SiteDeleter(
         }
 
         var repoDeleted = false;
-        if (!string.IsNullOrWhiteSpace(repoFullName))
+        if (!string.IsNullOrWhiteSpace(repoFullName) && !await RepoInUseAsync(siteTenant, repoFullName!, ct))
         {
             repoDeleted = await git.DeleteRepoAsync(repoFullName!, ct);
         }

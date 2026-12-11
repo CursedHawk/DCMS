@@ -2802,7 +2802,8 @@
       "mediaNotFound": "A media file its content names ({{detail}}) is not in this workspace's library any more: put it back, or change the content, then package it.",
       "mediaMissing": "Its content names a media file ({{detail}}) that is neither in this workspace's library nor in the package.",
       "mediaRefused": "The library refused a media file of the package: {{detail}}",
-      "mediaOverQuota": "Its media files do not fit in this workspace's storage: free up space, or ask the platform operator for more."
+      "mediaOverQuota": "Its media files do not fit in this workspace's storage: free up space, or ask the platform operator for more.",
+      "contentNotInGit": "Its content includes {{detail}}, which this workspace keeps out of git: add {{detail}} to the workspace's content in git (Environments → Git), then import."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

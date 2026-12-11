@@ -721,11 +721,8 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         var ct = TestContext.Current.CancellationToken;
         var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
         var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
-        foreach (var ws in new[] { from, to })
-        {
-            (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", ws.Owner, ws.Prod, new { patterns = "news/post" }), ct))
-                .EnsureSuccessStatusCode();
-        }
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", from.Owner, from.Prod, new { patterns = "news/post" }), ct))
+            .EnsureSuccessStatusCode();
         var news = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "news", "News", null, ct));
         await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, news.Id, ct));
         var blog = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", from.Owner, from.Dev,
@@ -744,6 +741,14 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         {
             zip.Entries.Select(e => e.FullName).Should().Contain($"media/{hash}", "the file its content names goes with it");
         }
+
+        // A workspace that keeps that content out of git would drop it: the plan says so, and nothing goes in.
+        var (closed, dropped) = await ImportAsync(client, to, package, new { }, ct);
+        closed.GetProperty("blockers").EnumerateArray().Select(b => (b.GetProperty("key").GetString(), b.GetProperty("detail").GetString()))
+            .Should().Equal([("environments.errors.contentNotInGit", "news/post")]);
+        dropped.IsSuccessStatusCode.Should().BeFalse();
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", to.Owner, to.Prod, new { patterns = "news/post" }), ct))
+            .EnsureSuccessStatusCode();
 
         var (plan, import) = await ImportAsync(client, to, package, new { }, ct);
         plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();

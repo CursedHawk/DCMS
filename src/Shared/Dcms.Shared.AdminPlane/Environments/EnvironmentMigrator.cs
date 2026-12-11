@@ -91,7 +91,7 @@ public sealed partial class EnvironmentMigrator(
     /// ADR 0044 GC5.1: what of a workspace's configuration git holds -- everything but content, and
     /// of content only the <c>{app}/{type}</c> its <see cref="Tenant.ContentInGit"/> names.
     /// </summary>
-    private async Task<Func<string, string, bool>> GitScopeAsync(Guid tenantId, CancellationToken ct)
+    internal async Task<Func<string, string, bool>> GitScopeAsync(Guid tenantId, CancellationToken ct)
     {
         if (_gitScopes.TryGetValue(tenantId, out var known)) return known;
         string? patterns;

@@ -567,6 +567,14 @@ public sealed class SolutionPackages(
             blockers.Add(new("environments.errors.requiredItemMissing", $"{need.Kind}/{need.Key}"));
         }
 
+        // Content the workspace keeps out of git would be dropped on the way in: it is opted in first.
+        var holds = await migrator.GitScopeAsync(target.TenantId, ct);
+        foreach (var type in (package.Read.Items.GetValueOrDefault("content") ?? []).Keys.Where(k => !holds("content", k))
+                     .Select(k => string.Join('/', k.Split('/', 3).Take(2))).Distinct(StringComparer.Ordinal))
+        {
+            blockers.Add(new("environments.errors.contentNotInGit", type));
+        }
+
         var items = new List<PlanItem>();
         var referenced = ReferencedIn(package.Read.Items);
         foreach (var (kind, entries) in package.Read.Items)

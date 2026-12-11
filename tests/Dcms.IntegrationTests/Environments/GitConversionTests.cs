@@ -518,6 +518,25 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         var marketing = status.EnumerateArray().Single(x => x.GetProperty("kind").GetString() == "sites");
         marketing.GetProperty("id").GetGuid().Should().Be(site);
         marketing.GetProperty("drafts").EnumerateArray().Select(x => x.GetString()).Should().Equal("main");
+
+        // An environment that goes takes its rows, never the repository every other environment builds from.
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Tenancy.TenantDeleter>().DeleteEnvironmentAsync(tenantId, devId, ct)).Should().NotBeNull();
+        }
+        (await Sites()).Select(x => x.EnvironmentId).Should().Equal([tenantId]);
+        using (var http = new HttpClient { BaseAddress = new Uri(_forgejo!.BaseUrl) })
+        {
+            http.DefaultRequestHeaders.Add("Authorization", $"token {_forgejo.Token}");
+            (await http.GetAsync($"/api/v1/repos/{shared}", ct)).IsSuccessStatusCode.Should().BeTrue("production's site still builds from it");
+        }
+        // And the site that goes last takes it.
+        using (var scope = host.Services.CreateScope())
+        {
+            var prodSite = (await Sites()).Single().Id;
+            using var rls = RlsScope.Environment(tenantId, tenantId);
+            (await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.SiteDeleter>().DeleteAsync(prodSite, tenantId, ct))!.RepoDeleted.Should().BeTrue();
+        }
     }
 
     /// <summary>
