@@ -763,6 +763,38 @@ public sealed partial class EnvironmentMigrator
     /// one commit there holds the copy as it was written here (a site's release is this
     /// environment's commit until code repositories are shared). Its branch is the bot's.
     /// </summary>
+    /// <summary>
+    /// ADR 0045 part 2: an empty environment of a workspace in git gets a branch of its own that
+    /// shares no history -- a root commit holding only the workspace's meta files -- so a deployment
+    /// from anywhere finds everything pending, as a solution's first install does. Its baseline
+    /// lists every kind empty.
+    /// </summary>
+    public async Task StartEmptyAsync(TenantEnvironment environment, TenantEnvironment source, CancellationToken ct)
+    {
+        if (!InGit(source) || InGit(environment)) return;
+        await using var git = await OpenGitAsync(environment, ct);
+        var branch = environment.Branch ?? environment.Name;
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        await CarryMetaAsync(git, source.HeadCommit!, files, ct);
+        var sha = await git.CommitAsync(files, [], $"{environment.Name}, empty", repository.Bot, repository.Bot, ct);
+        await repository.ProtectAsync(await RepoNameAsync(environment, ct), branch, ct);
+        if (!await git.PushAsync(branch, sha, await git.ResolveAsync(branch, ct), ct))
+        {
+            throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
+        }
+        using var rls = environment.Scope();
+        var row = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.TenantId == environment.TenantId && e.Id == environment.Id, ct);
+        row.Branch = environment.Branch = branch;
+        row.HeadCommit = environment.HeadCommit = sha;
+        row.CodeBranch ??= $"env/{environment.Name}";
+        db.EnvironmentBaselines.Add(new EnvironmentBaseline
+        {
+            Id = Guid.NewGuid(), TenantId = environment.TenantId, EnvironmentId = environment.Id, CommitSha = sha,
+            ItemsJson = Serialize(_kinds.ToDictionary(k => k.Kind, _ => new Dictionary<string, JsonElement>())),
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task GitBranchCopyAsync(TenantEnvironment target, TenantEnvironment source,
         Dictionary<string, Dictionary<string, JsonElement>> items, CancellationToken ct)
     {

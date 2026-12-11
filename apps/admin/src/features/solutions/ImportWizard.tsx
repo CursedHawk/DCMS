@@ -22,10 +22,13 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
+  Spinner,
   cn,
   toastApiError,
 } from '@dcms/ui';
+import { toast } from 'sonner';
 import { JobProgress } from '../../components/JobProgress';
+import { api } from '../../lib/api';
 import { waitForJob } from '../jobs/wait';
 import {
   type Environment,
@@ -347,6 +350,22 @@ function TargetStep({ environments, target, onPick, onCreated }: {
   const { t } = useTranslation();
   const add = useAddEnvironment();
   const [name, setName] = useState('');
+  const [preparing, setPreparing] = useState<string | null>(null);
+  /** In a workspace in git a new environment's branch is made by a job: it is a target once it opens. */
+  const whenReady = async (made: Environment) => {
+    setPreparing(made.name);
+    try {
+      const open = (e: Environment) => e.ready && !!e.headCommit;
+      for (let i = 0; !open(made) && i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        made = (await api.get<{ environments: Environment[] }>('/admin/environments')).environments.find((e) => e.id === made.id) ?? made;
+      }
+      if (open(made)) onCreated(made);
+      else toast.error(t('environments.errors.notReady', { detail: made.name }));
+    } finally {
+      setPreparing(null);
+    }
+  };
   const open = environments.filter((e) => e.ready !== false && e.isMember && e.purpose !== 'feature');
   return (
     <div className="flex flex-col gap-4">
@@ -365,7 +384,7 @@ function TargetStep({ environments, target, onPick, onCreated }: {
         className="flex flex-col gap-2 rounded-md border border-dashed p-3"
         onSubmit={(e) => {
           e.preventDefault();
-          add.mutate({ name: name.trim(), empty: true }, { onSuccess: (created) => (setName(''), onCreated(created)), onError: (err) => toastApiError(err, t) });
+          add.mutate({ name: name.trim(), empty: true }, { onSuccess: (created) => (setName(''), void whenReady(created)), onError: (err) => toastApiError(err, t) });
         }}
       >
         <Label htmlFor="import-new-env" className="flex items-center gap-2">
@@ -374,10 +393,15 @@ function TargetStep({ environments, target, onPick, onCreated }: {
         <p className="text-xs text-muted-foreground">{t('solutions.wizard.target.newHint')}</p>
         <div className="flex gap-2">
           <Input id="import-new-env" value={name} maxLength={40} placeholder="hr-trial" onChange={(e) => setName(e.target.value)} />
-          <Button type="submit" variant="outline" disabled={!name.trim() || add.isPending}>
+          <Button type="submit" variant="outline" disabled={!name.trim() || add.isPending || !!preparing}>
             {t('solutions.wizard.target.create')}
           </Button>
         </div>
+        {preparing ? (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+            <Spinner className="h-3 w-3" /> {t('solutions.wizard.target.preparing', { name: preparing })}
+          </p>
+        ) : null}
       </form>
     </div>
   );

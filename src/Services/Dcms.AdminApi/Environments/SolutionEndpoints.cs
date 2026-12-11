@@ -98,6 +98,7 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body?.Environment, ct) is not { } target) return Results.NotFound();
+            if (await NotReadyAsync(environments, target, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = target.Name });
             using (RlsScope.Tenant(target.TenantId))
             {
                 if (!await db.Solutions.IgnoreTenantFilter().AnyAsync(s => s.TenantId == target.TenantId && s.Id == id, ct)) return Results.NotFound();
@@ -215,6 +216,7 @@ public static class SolutionEndpoints
                 return Results.BadRequest(new { error = "environments.errors.badBranchName", detail = branch });
             }
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } from) return Results.NotFound();
+            if (await NotReadyAsync(environments, from, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = from.Name });
             // A change starts from what that environment holds: whoever starts it may commit there.
             if (!await HoldsInAsync(from, me, permissions, PlatformPermissions.EnvironmentsCommit, ct)) return Results.Forbid();
             var view = await migrator.SolutionViewAsync(from, id, ct);
@@ -439,6 +441,7 @@ public static class SolutionEndpoints
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (SolutionPackages.ParseVersion(body.Version?.Trim() ?? "") is not { } version) return Results.BadRequest(new { error = "A version is major.minor.patch." });
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            if (await NotReadyAsync(environments, target, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = target.Name });
             var view = await migrator.SolutionViewAsync(target, id, ct);
             if (view.Solution is not { IsMain: false }) return Results.BadRequest(new { error = "Main has no versions: it is the workspace itself." });
             var job = await QueueAsync(jobs, ledger, target, SolutionJobKinds.Version,
@@ -490,6 +493,7 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            if (await NotReadyAsync(environments, target, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = target.Name });
             // The plan shows what the target holds now: only to someone who may deploy into it, as the import asks.
             if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
             await using var file = await OpenAsync(files, catalog, tenant.TenantId!.Value, body.Source, ct);
@@ -525,6 +529,7 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            if (await NotReadyAsync(environments, target, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = target.Name });
             if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
             var source = body.Source ?? new();
             var exists = source.UploadId is { } upload
@@ -558,6 +563,7 @@ public static class SolutionEndpoints
         {
             if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
             if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            if (await NotReadyAsync(environments, target, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = target.Name });
             if (!await CanPromoteInAsync(target, me, permissions, ct)) return Results.Forbid();
             var (removed, blockers) = await packages.UninstallPlanAsync(await migrator.SolutionViewAsync(target, id, ct), ct);
             if (blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
@@ -624,6 +630,13 @@ public static class SolutionEndpoints
     private const string ProductionGate = "environments:manage in the production environment, checked in the handler (EnvironmentEndpoints.CanManageAsync).";
 
     /// <summary>The environment named, or the request's own.</summary>
+    /// <summary>
+    /// Whether <paramref name="target"/> is still being set up: a copy not done, or, in a workspace in
+    /// git, an empty environment whose branch a job is still making.
+    /// </summary>
+    private static async Task<bool> NotReadyAsync(EnvironmentStore environments, TenantEnvironment target, CancellationToken ct) =>
+        !target.IsReady || target.HeadCommit is null && (await environments.GetAsync(target.TenantId, target.TenantId, ct))?.HeadCommit is not null;
+
     internal static async Task<TenantEnvironment?> TargetAsync(EnvironmentStore environments, ITenantContext tenant, Guid? id, CancellationToken ct)
     {
         var current = (await environments.CurrentAsync(tenant, ct))!;

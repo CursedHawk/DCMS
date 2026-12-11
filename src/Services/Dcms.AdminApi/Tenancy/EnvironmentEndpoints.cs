@@ -188,7 +188,8 @@ public static class EnvironmentEndpoints
                 PromotesFrom = feature ? [source.Id] : [],
                 MergesOwnChangesOnly = body.MergesOwnChangesOnly ?? feature,
                 DeleteWhenMerged = feature && body.DeleteWhenMerged == true,
-                // A copy is closed until it is complete; an empty one is ready now.
+                // A copy is closed until it is complete; an empty one is ready now. In a workspace in
+                // git its branch follows (a job, below); made before then, its changes wait as uncommitted.
                 ReadyAt = body.Empty == true ? DateTimeOffset.UtcNow : null,
             };
             audit.Declared?.For("environment", created.Id, name).With("from", source.Name).With("copy", scopes);
@@ -207,10 +208,10 @@ public static class EnvironmentEndpoints
             // had there; its configuration follows as a job (a site's repository is pushed;
             // plugins are set up): the environment exists now and fills in over the next moments.
             await members.SeedAsync(created, source, ct);
-            if (body.Empty != true)
+            if (body.Empty != true || source.HeadCommit is not null)
             {
                 await jobs.EnqueueAsync(new JobSpec(
-                    EnvironmentJobKinds.Copy, tenantId, new EnvironmentCopyPayload(source.Id, scopes),
+                    EnvironmentJobKinds.Copy, tenantId, new EnvironmentCopyPayload(source.Id, scopes, Empty: body.Empty == true),
                     "jobs.kinds.environmentCopy.title", new { environment = name },
                     RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 1,
                     LinkPath: "/settings/environments") { EnvironmentId = created.Id }, ct);

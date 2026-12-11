@@ -458,6 +458,51 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_package_goes_into_a_new_empty_environment_once_its_branch_is_made()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        await RoleAsync(client, from, from.Dev, "hr-clerk", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Roles", null, from.Owner, null, ct));
+        var v1 = await VersionAsync(client, from, hr.Id, "1.0", ct);
+
+        // In a workspace in git, an empty environment takes a package once a job has made its own branch.
+        var made = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", to.Owner, to.Prod,
+            new { name = "trial", empty = true }), ct), ct);
+        var trial = made.GetProperty("id").GetGuid();
+        made.GetProperty("ready").GetBoolean().Should().BeTrue("an empty environment is open at once");
+        made.GetProperty("headCommit").ValueKind.Should().Be(JsonValueKind.Null, "its branch is a job's to make");
+        var form = new MultipartFormDataContent { { new ByteArrayContent(v1), "file", "package.zip" } };
+        var upload = Req(HttpMethod.Post, "/api/admin/solutions/uploads", to.Owner, to.Prod);
+        upload.Content = form;
+        var source = new { uploadId = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("uploadId").GetGuid() };
+        var early = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import", to.Owner, to.Prod, new { source, environment = trial, choices = new { } }), ct);
+        early.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await early.Content.ReadAsStringAsync(ct)).Should().Contain("environments.errors.notReady");
+
+        Guid copy;
+        using (var scope = _host.Services.CreateScope())
+        using (RlsScope.Platform())
+        {
+            copy = await scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Jobs.JobsDbContext>().Jobs.IgnoreQueryFilters().AsNoTracking()
+                .Where(j => j.Kind == EnvironmentJobKinds.Copy && j.EnvironmentId == trial).Select(j => j.Id).SingleAsync(ct);
+        }
+        await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, copy, ct);
+        var opened = await EnvironmentTarget.LoadAsync(_host.Services, to.ProdId, trial);
+        (opened.IsReady, opened.HeadCommit is not null).Should().Be((true, true));
+        (await RolesAsync(client, to, $"{to.Prod}/trial", ct)).Should().NotContain("hr-clerk", "it starts with nothing");
+
+        var imported = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import", to.Owner, to.Prod, new { source, environment = trial, choices = new { } }), ct);
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync(ct));
+        (await RolesAsync(client, to, $"{to.Prod}/trial", ct)).Should().Contain("hr-clerk");
+        (await RolesAsync(client, to, to.Prod, ct)).Should().NotContain("hr-clerk", "only the new environment took it");
+    }
+
+    [DockerFact]
     public async Task A_clash_with_another_solutions_item_is_cleared_by_renaming_it_on_import()
     {
         var ct = TestContext.Current.CancellationToken;

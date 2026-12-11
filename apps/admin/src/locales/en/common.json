@@ -2797,7 +2797,8 @@
       "packageChanged": "The package was changed after it was made: {{detail}} does not match what its manifest vouches for.",
       "branchExists": "A branch named {{detail}} is already there.",
       "badBranchName": "{{detail}} is not a branch name a change can have.",
-      "noPreview": "No preview environment could be made for {{detail}}."
+      "noPreview": "No preview environment could be made for {{detail}}.",
+      "notReady": "Environment {{detail}} is still being set up. Try again in a moment."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3496,7 +3497,8 @@
         "gated": "deploys need approvals",
         "new": "A new, empty environment",
         "newHint": "Try a package without touching what you have, or import one that clashes with what an environment holds.",
-        "create": "Create"
+        "create": "Create",
+        "preparing": "Setting up {{name}}…"
       },
       "review": {
         "title": "Review",

@@ -2850,7 +2850,8 @@
       "packageChanged": "Balíček byl po vytvoření změněn: {{detail}} neodpovídá tomu, co zaručuje jeho manifest.",
       "branchExists": "Větev {{detail}} už existuje.",
       "badBranchName": "{{detail}} není název větve, který může změna mít.",
-      "noPreview": "Pro {{detail}} nešlo vytvořit náhledové prostředí."
+      "noPreview": "Pro {{detail}} nešlo vytvořit náhledové prostředí.",
+      "notReady": "Prostředí {{detail}} se ještě připravuje. Zkuste to za chvíli."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3576,7 +3577,8 @@
         "gated": "nasazení vyžaduje schválení",
         "new": "Nové prázdné prostředí",
         "newHint": "Vyzkoušejte balíček, aniž byste se dotkli toho, co máte, nebo importujte balíček, který koliduje s obsahem prostředí.",
-        "create": "Vytvořit"
+        "create": "Vytvořit",
+        "preparing": "Připravuje se {{name}}…"
       },
       "review": {
         "title": "Kontrola",

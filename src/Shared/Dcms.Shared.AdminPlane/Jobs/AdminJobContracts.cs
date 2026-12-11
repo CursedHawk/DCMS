@@ -53,7 +53,8 @@ namespace Dcms.AdminApi.Environments
         Guid? Solution = null);
 
     /// <param name="Data">The data scopes to copy as well (<see cref="Dcms.PluginSdk.Abstractions.IEnvironmentDataCopier.Scope"/>); configuration always comes.</param>
-    public sealed record EnvironmentCopyPayload(Guid Source, List<string>? Data = null);
+    /// <param name="Empty">Part 2: copy nothing; in a workspace in git, give the environment a branch of its own.</param>
+    public sealed record EnvironmentCopyPayload(Guid Source, List<string>? Data = null, bool Empty = false);
 
     /// <summary>
     /// ADR 0045 part 2: every write to a configuration or solution repository runs as one of these

@@ -137,6 +137,14 @@ internal sealed partial class Commands
                     if (!r.GetValue(yes)) throw new CliException($"Making environment {fresh} is a change: add --yes.");
                     var made = await api.CallInAsync("/api/admin/environments", tenant, environment, new JsonObject { ["name"] = fresh, ["empty"] = true }, HttpMethod.Post, ct);
                     target = Api.Str(made?["id"]) ?? throw new CliException($"Environment {fresh} was not made.");
+                    // In a workspace in git its branch is made by a job: it opens when that is done.
+                    for (var until = DateTimeOffset.UtcNow.AddMinutes(3); ; await Task.Delay(1000, ct))
+                    {
+                        var listed = (await api.CallInAsync("/api/admin/environments", tenant, environment, null, null, ct))?["environments"]?.AsArray() ?? [];
+                        var row = listed.FirstOrDefault(e => Api.Str(e?["id"]) == target);
+                        if (row?["ready"]?.GetValue<bool>() == true && Api.Str(row["headCommit"]) is not null) break;
+                        if (DateTimeOffset.UtcNow > until) throw new CliException($"Environment {fresh} is still being set up; import into it when it is ready.");
+                    }
                     stdout.WriteLine($"Made environment {fresh}.");
                 }
                 else

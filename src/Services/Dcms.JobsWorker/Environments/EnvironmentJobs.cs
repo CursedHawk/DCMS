@@ -22,6 +22,17 @@ public sealed class EnvironmentCopyJob(
     public async Task<object?> RunAsync(EnvironmentCopyPayload payload, IJobContext context)
     {
         var (target, source) = await environments.JobPairAsync(context, payload.Source);
+        if (payload.Empty)
+        {
+            // An empty environment is open already: only its branch is made, nothing closes it meanwhile.
+            await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, async () =>
+            {
+                await migrator.StartEmptyAsync(target, source, context.Cancellation);
+                return true;
+            });
+            environments.Evict(target.TenantId);
+            return new { branch = target.BranchName };
+        }
         var scopes = payload.Data ?? [];
         Dictionary<string, int> copied = [];
         var log = EnvironmentSetupLog.Start(db, audit, target, context, migrator.KindNames, scopes);
