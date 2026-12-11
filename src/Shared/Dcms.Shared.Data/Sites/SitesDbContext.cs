@@ -45,7 +45,8 @@ public class SitesDbContext(DbContextOptions<SitesDbContext> options)
             e.Property(s => s.GitDefaultBranch).HasMaxLength(256);
             e.Property(s => s.GitReleaseBranch).HasMaxLength(256).HasDefaultValue("release");
             e.Property(s => s.EnvironmentKey).HasMaxLength(64);
-            e.HasIndex(s => new { s.TenantId, s.EnvironmentKey });
+            // ADR 0045 part 2: a key names one site in an environment; across environments, the same site.
+            e.HasIndex(s => new { s.TenantId, s.EnvironmentId, s.EnvironmentKey }).IsUnique().HasFilter("\"EnvironmentKey\" IS NOT NULL");
             e.Ignore(s => s.KeyAcrossEnvironments);
             e.HasMany(s => s.Builds).WithOne().HasForeignKey(b => b.SiteId);
             e.HasQueryFilter(QueryFilters.Tenant, s => s.TenantId == CurrentTenantId)

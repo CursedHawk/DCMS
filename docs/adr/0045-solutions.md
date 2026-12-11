@@ -354,3 +354,17 @@ Deviations in V7:
   agent and a person run it the same way.
 - `status`, `diff`, `commit`, `branches`, `deploy`, `requests` and `clone` stay where they were,
   under `dcms config … --solution`; this group does not repeat them.
+
+**V8, code and content.** A site's key is unique in its environment (a unique index on tenant,
+environment and key); a key found twice when the index arrived is kept by the oldest site, and each
+other gets the key with a suffix of its own id, going on as a site of its own.
+
+Deviations in V8:
+- The `SitesConfigKind` fallbacks stay. Laying a deployment's commits onto an environment whose
+  code moved on (`ApplyRange`), copying a tree from another repository (`PutTree`), and giving a
+  site that arrives its editor's branch (`Transplant`) are still the only ways when a shared
+  repository cannot fast-forward (a hotfix in one environment), and for a package's code.
+- Deferred to their own item: build reuse by tree (it must first be shown that a build's output
+  holds nothing of its environment, such as addresses), and `@media` references with media in
+  packages. Within a workspace media ids already carry over unchanged, as the library is the
+  workspace's; only content packaged into another workspace needs them.

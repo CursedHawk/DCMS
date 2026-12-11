@@ -205,7 +205,9 @@ namespace Dcms.Shared.Data.Migrations.Sites
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "EnvironmentKey");
+                    b.HasIndex("TenantId", "EnvironmentId", "EnvironmentKey")
+                        .IsUnique()
+                        .HasFilter("\"EnvironmentKey\" IS NOT NULL");
 
                     b.ToTable("sites", "sites");
                 });
