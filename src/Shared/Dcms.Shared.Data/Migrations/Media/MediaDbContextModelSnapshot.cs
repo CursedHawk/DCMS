@@ -95,6 +95,10 @@ namespace Dcms.Shared.Data.Migrations.Media
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("OriginSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTimeOffset?>("OriginalDeletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -127,6 +131,11 @@ namespace Dcms.Shared.Data.Migrations.Media
                     b.HasIndex("TenantId", "Category");
 
                     b.HasIndex("TenantId", "FolderId");
+
+                    b.HasIndex("TenantId", "OriginSha256")
+                        .HasFilter("\"OriginSha256\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Sha256");
 
                     b.ToTable("media_assets", "media");
                 });

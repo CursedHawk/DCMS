@@ -448,6 +448,9 @@ export interface ImportPlan {
   linkReferences: string[];
   /** The catalogue's version of each required solution the workspace lacks. */
   offers: { uniqueName: string; version: string }[];
+  /** Media files its content names that the library lacks: added by the import. */
+  mediaFiles?: number;
+  mediaBytes?: number;
 }
 
 export interface PackageItem {

@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { JobProgress } from '../../components/JobProgress';
 import { api } from '../../lib/api';
 import { waitForJob } from '../jobs/wait';
+import { formatSize } from '../media/api';
 import {
   type Environment,
   type ImportPlan,
@@ -706,6 +707,7 @@ function ConfirmStep({ plan, target, managed, onManaged, confirmRemovals, onConf
       <p className="text-sm">
         {t('solutions.wizard.confirm.summary', { name: plan.manifest.displayName, version: plan.manifest.version, environment: target.name })}
         {renames > 0 ? ` ${t('solutions.wizard.confirm.renamed', { count: renames })}` : ''}
+        {plan.mediaFiles ? ` ${t('solutions.wizard.confirm.media', { count: plan.mediaFiles, size: formatSize(plan.mediaBytes ?? 0) })}` : ''}
       </p>
       <label className="flex items-start gap-2 text-sm">
         <Checkbox checked={managed} onCheckedChange={(v) => onManaged(v === true)} className="mt-0.5" />

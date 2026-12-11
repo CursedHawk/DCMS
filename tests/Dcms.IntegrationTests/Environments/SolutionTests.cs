@@ -703,6 +703,75 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await OwnersAsync(to.ProdId, to.DevId, ct))["roles/hr-clerk"].Should().Be(imported, "the workspace's solution is the same one");
     }
 
+    private static readonly byte[] Png = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    private static async Task<Guid> UploadAsync(HttpClient client, Workspace ws, CancellationToken ct)
+    {
+        var file = new ByteArrayContent(Png);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        var req = Req(HttpMethod.Post, "/api/admin/media", ws.Owner, ws.Prod);
+        req.Content = new MultipartFormDataContent { { file, "file", "cover.png" } };
+        return (await JsonAsync(await client.SendAsync(req, ct), ct)).GetProperty("id").GetGuid();
+    }
+
+    [DockerFact]
+    public async Task A_package_carries_the_media_its_content_names_into_another_workspace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        foreach (var ws in new[] { from, to })
+        {
+            (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/content", ws.Owner, ws.Prod, new { patterns = "news/post" }), ct))
+                .EnsureSuccessStatusCode();
+        }
+        var news = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "news", "News", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, news.Id, ct));
+        var blog = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", from.Owner, from.Dev,
+            new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct), ct)).GetProperty("id").GetGuid();
+        var cover = await UploadAsync(client, from, ct);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Png));
+        var post = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/content", from.Owner, from.Dev,
+            new { pluginInstanceId = blog, contentType = "post", slug = "hello", data = new { title = "Hello", coverImage = cover.ToString(), body = $"<img src=\"/api/media/{cover}/large\">" } }), ct), ct))
+            .GetProperty("id").GetGuid();
+        await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{post}/publish", from.Owner, from.Dev), ct), ct);
+        var newsDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, news.Id, ct));
+        await Engine(m => m.CutAsync(newsDev, "News", null, from.Owner, null, ct));
+
+        var package = await VersionAsync(client, from, news.Id, "1.0", ct);
+        using (var zip = new System.IO.Compression.ZipArchive(new MemoryStream(package)))
+        {
+            zip.Entries.Select(e => e.FullName).Should().Contain($"media/{hash}", "the file its content names goes with it");
+        }
+
+        var (plan, import) = await ImportAsync(client, to, package, new { }, ct);
+        plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
+        plan.GetProperty("mediaFiles").GetInt32().Should().Be(1);
+        import.StatusCode.Should().Be(HttpStatusCode.OK, await import.Content.ReadAsStringAsync(ct));
+
+        Guid[] library;
+        using (var scope = _host.Services.CreateScope())
+        using (RlsScope.Tenant(to.ProdId))
+        {
+            var media = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Media.MediaDbContext>();
+            library = await media.Assets.IgnoreQueryFilters().Where(a => a.TenantId == to.ProdId && a.Sha256 == hash).Select(a => a.Id).ToArrayAsync(ct);
+        }
+        library.Should().ContainSingle("the package added the file to this workspace's library");
+        library[0].Should().NotBe(cover);
+        var toBlog = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/instances", to.Owner, to.Dev), ct), ct))
+            .EnumerateArray().Single(i => i.GetProperty("slug").GetString() == "news").GetProperty("id").GetGuid();
+        var toPost = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content?instanceId={toBlog}&contentType=post", to.Owner, to.Dev), ct), ct))
+            .GetProperty("items").EnumerateArray().Single().GetProperty("id").GetGuid();
+        var detail = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content/{toPost}", to.Owner, to.Dev), ct), ct)).GetRawText();
+        detail.Should().Contain(library[0].ToString(), "the cover and the image in its body are this workspace's copy")
+            .And.NotContain(cover.ToString()).And.NotContain("@media:");
+
+        // Again, now that the library holds it: nothing more to add, and no second copy.
+        var (again, _) = await ImportAsync(client, to, package, new { }, ct);
+        again.GetProperty("mediaFiles").GetInt32().Should().Be(0);
+    }
+
     [DockerFact]
     public async Task A_catalogue_solution_installs_and_shows_its_upgrades()
     {

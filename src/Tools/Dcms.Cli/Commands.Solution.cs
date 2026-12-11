@@ -166,6 +166,10 @@ internal sealed partial class Commands
                     stdout.WriteLine($"  {Api.Str(item?["action"]),-9} {Api.Str(item?["kind"])}/{Api.Str(item?["key"])}{was}");
                 }
                 foreach (var item in plan["removed"]?.AsArray() ?? []) stdout.WriteLine($"  {"remove",-9} {Api.Str(item?["kind"])}/{Api.Str(item?["key"])}");
+                if ((int?)plan["mediaFiles"] is > 0 and var media)
+                {
+                    stdout.WriteLine($"  {media} media file(s), {((long?)plan["mediaBytes"] ?? 0) / 1024d / 1024:0.#} MB, go into the library.");
+                }
 
                 var unresolved = new List<string>();
                 foreach (var b in plan["blockers"]?.AsArray() ?? []) unresolved.Add($"{Api.Str(b?["key"])} {Api.Str(b?["detail"])}".Trim());

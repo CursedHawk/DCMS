@@ -127,6 +127,13 @@ public sealed class SiteBuild : EnvironmentEntity
     public string DefinitionSnapshotJson { get; set; } = "{}";
     /// <summary>Git commit the build was sourced from (Mode B git-backed sites), for provenance/rollback.</summary>
     public string? GitCommitSha { get; set; }
+    /// <summary>
+    /// What the build was made from (<see cref="SiteFileMap.ContentHash"/> of its snapshot), set by the
+    /// builder: equal files, whatever commit holds them, build to the same output (ADR 0045).
+    /// </summary>
+    public string? ContentHash { get; set; }
+    /// <summary>The build whose output this one copied instead of building; null when it built.</summary>
+    public Guid? ReusedFromBuildId { get; set; }
     public string ArtifactPrefix { get; set; } = string.Empty;
     public string? LogObjectKey { get; set; }
     public string? Error { get; set; }

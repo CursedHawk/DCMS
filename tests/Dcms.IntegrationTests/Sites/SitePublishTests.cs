@@ -520,9 +520,13 @@ public class SitePublishTests(SitePublishFixture fixture)
     /// <summary>
     /// ADR 0044 GC3.6: a commit one environment built is not built again for another environment of
     /// the same repository: its files are copied into the new build's own folder, and it goes live.
+    /// ADR 0045: nor are the same files under another commit (a copy made by a deployment onto a branch
+    /// that moved on), found by their hash -- whatever order the snapshot lists them in.
     /// </summary>
-    [DockerFact]
-    public async Task A_commit_built_once_is_copied_not_rebuilt_for_another_site_of_the_repository()
+    [DockerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_commit_built_once_is_copied_not_rebuilt_for_another_site_of_the_repository(bool copyOfTheCommit)
     {
         var ct = TestContext.Current.CancellationToken;
         var admin = fixture.Admin.CreateClient();
@@ -532,6 +536,9 @@ public class SitePublishTests(SitePublishFixture fixture)
         var (built, wanted) = (Guid.NewGuid(), Guid.NewGuid());
         var (siteA, siteB) = (Guid.NewGuid(), Guid.NewGuid());
         const string sha = "0123456789abcdef0123456789abcdef01234567";
+        var sourceSha = copyOfTheCommit ? "fedcba9876543210fedcba9876543210fedcba98" : sha;
+        const string files = """{"files":{"package.json":"{}","src/main.js":"x"}}""";
+        var sourceFiles = copyOfTheCommit ? """{"files":{"src/main.js":"x","package.json":"{}"}}""" : files;
         using var scope = fixture.Admin.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
         var bucket = scope.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value.SitesBucket;
@@ -540,12 +547,16 @@ public class SitePublishTests(SitePublishFixture fixture)
             var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
             foreach (var (id, name) in new[] { (siteA, "App A"), (siteB, "App B") })
             {
-                db.Sites.Add(new Site { Id = id, TenantId = tenantId, EnvironmentId = tenantId, Name = name, RenderMode = SiteRenderMode.ReactApp, GitRepoFullName = $"tenant-{slug}/app" });
+                // A copy may sit in another repository of the workspace (a package's site, say).
+                var repo = copyOfTheCommit && id == siteA ? $"tenant-{slug}/other" : $"tenant-{slug}/app";
+                db.Sites.Add(new Site { Id = id, TenantId = tenantId, EnvironmentId = tenantId, Name = name, RenderMode = SiteRenderMode.ReactApp, GitRepoFullName = repo });
             }
-            db.Builds.Add(new SiteBuild { Id = built, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteA, Status = SiteBuildStatus.Succeeded, GitCommitSha = sha,
-                ArtifactPrefix = $"{tenantId}/{siteA}/{built}", CompletedAt = DateTimeOffset.UtcNow, DefinitionSnapshotJson = """{"files":{"package.json":"{}"}}""" });
+            db.Builds.Add(new SiteBuild { Id = built, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteA, Status = SiteBuildStatus.Succeeded, GitCommitSha = sourceSha,
+                ArtifactPrefix = $"{tenantId}/{siteA}/{built}", CompletedAt = DateTimeOffset.UtcNow, DefinitionSnapshotJson = sourceFiles,
+                // Built before builds had a hash (the commit is what finds it), or after.
+                ContentHash = copyOfTheCommit ? SiteFileMap.ContentHash(sourceFiles) : null });
             db.Builds.Add(new SiteBuild { Id = wanted, TenantId = tenantId, EnvironmentId = tenantId, SiteId = siteB, Status = SiteBuildStatus.Queued, GitCommitSha = sha,
-                ArtifactPrefix = $"{tenantId}/{siteB}/{wanted}", DefinitionSnapshotJson = """{"files":{"package.json":"{}"}}""" });
+                ArtifactPrefix = $"{tenantId}/{siteB}/{wanted}", DefinitionSnapshotJson = files });
             await db.SaveChangesAsync(ct);
         }
         var html = "<h1>Built once</h1>"u8.ToArray();
@@ -565,6 +576,8 @@ public class SitePublishTests(SitePublishFixture fixture)
             return after.Status is SiteBuildStatus.Succeeded or SiteBuildStatus.Failed;
         }, TimeSpan.FromSeconds(30));
         after!.Status.Should().Be(SiteBuildStatus.Succeeded, after.Error);
+        after.ReusedFromBuildId.Should().Be(built);
+        after.ContentHash.Should().Be(SiteFileMap.ContentHash(files));
         await using (var copied = await storage.GetAsync(bucket, $"{tenantId}/{siteB}/{wanted}/index.html", ct))
         using (var reader = new StreamReader(copied))
         {

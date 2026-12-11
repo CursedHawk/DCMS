@@ -376,3 +376,26 @@ Deviations in V8:
   holds nothing of its environment, such as addresses), and `@media` references with media in
   packages. Within a workspace media ids already carry over unchanged, as the library is the
   workspace's; only content packaged into another workspace needs them.
+
+### Follow-up (#770): build reuse by content, media in packages
+
+- **A build is reused for the same files under any commit.** Each site build records
+  `ContentHash`, SHA-256 over its snapshot's files (paths in ordinal order, `path\0content\0`),
+  and `ReusedFromBuildId` when its artifacts were copied rather than built. The proof the plan
+  asked for: a git-backed build (Vite, static files) runs in the fixed sandbox image with a
+  scrubbed environment (PATH, CI, npm settings, HOME, the optional registry), so its output is a
+  function of its files alone; nothing of the environment (addresses, keys) goes in. Runtime
+  configuration reaches a site at request time, never through its build. Builds made before the
+  column are still found by commit and repository.
+- **Content names media by hash, `@media:{sha256}`.** A media field holding an asset id becomes
+  the marker, and so does the id in a `/api/media/{id}/…` address inside text. Applying resolves
+  the hash to the workspace's file of that hash (the oldest, where several are); one the library
+  lacks fails the apply and names the file. Within a workspace that is the same asset as before.
+- **A package carries the files its content names**, as `media/{sha256}` entries listed in the
+  manifest's `media` and its checksums (the original, or the largest copy kept when originals were
+  deleted). The plan counts what the target's library lacks (`mediaFiles`, `mediaBytes`), blocks
+  when a named file is in neither, or does not fit the storage quota; the import adds them through
+  the ordinary ingest (its checks, sanitising and quota) before the configuration is applied.
+- `MediaAsset.OriginSha256` keeps the hash a file is also known by: the one content named it by
+  when it came in a package, or what it hashed to before the worker's sanitising pass rewrote
+  `Sha256`. Both are indexed and both resolve.

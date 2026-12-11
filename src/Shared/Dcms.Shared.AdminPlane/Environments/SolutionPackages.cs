@@ -15,7 +15,7 @@ namespace Dcms.AdminApi.Environments;
 /// imported, upgraded or uninstalled elsewhere. A package is a zip of the manifest
 /// (<c>solution.json</c>), the solution's history up to the exported commit (<c>config.bundle</c>)
 /// and the code each site and Functions app runs (<c>code/{n}.bundle</c>, listed in the manifest's
-/// <c>code</c>).
+/// <c>code</c>), and the media files its content names (<c>media/{sha256}</c>, the manifest's <c>media</c>).
 ///
 /// <para>An import is a deployment. The package's configuration becomes one commit on a
 /// <c>package/{version}</c> branch of the solution's repository, on top of what the environment
@@ -27,7 +27,9 @@ namespace Dcms.AdminApi.Environments;
 /// </summary>
 public sealed class SolutionPackages(
     EnvironmentMigrator migrator, ConfigRepository repository, TenancyDbContext db, SitesDbContext sites, CmsDbContext cms,
-    IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments, SolutionFiles store)
+    IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments, SolutionFiles store,
+    Dcms.Shared.Data.Media.MediaDbContext media, Dcms.Shared.Storage.IObjectStorage storage,
+    Microsoft.Extensions.Options.IOptions<Dcms.Shared.Storage.StorageOptions> storageOptions, Dcms.AdminApi.Media.MediaIngestService ingest)
 {
     /// <summary>The largest package read, packed and unpacked.</summary>
     public const long MaxBytes = 256L << 20;
@@ -70,6 +72,12 @@ public sealed class SolutionPackages(
     {
         /// <summary>The catalogue's version of each required solution the workspace lacks.</summary>
         public List<RequiredOffer> Offers { get; init; } = [];
+
+        /// <summary>The media files its content names that the workspace's library lacks: added by the import.</summary>
+        public int MediaFiles { get; init; }
+
+        /// <summary>Their size, counted against the workspace's storage.</summary>
+        public long MediaBytes { get; init; }
     }
 
     /// <param name="Managed">Its items are locked where it lands: changed only by upgrades.</param>
@@ -205,11 +213,12 @@ public sealed class SolutionPackages(
                         }
                     }
                 }
+                var carried = await PackMediaAsync(view, read, zip, work, checksums, ct);
                 var config = Path.Combine(work, ConfigEntry);
                 await git.BundleAsync(tip, config, ct);
                 zip.CreateEntryFromFile(config, ConfigEntry);
                 checksums[ConfigEntry] = await Sha256Async(config, ct);
-                manifest = manifest with { Code = code, Notes = notes, Checksums = checksums };
+                manifest = manifest with { Code = code, Media = carried, Notes = notes, Checksums = checksums };
                 await using (var entry = zip.CreateEntry(ManifestEntry).Open()) await entry.WriteAsync(manifest.Encode(), ct);
             }
             return new Export(path, tip, version);
@@ -224,6 +233,51 @@ public sealed class SolutionPackages(
             Git.GitCli.TryDeleteDir(work);
         }
     }
+
+    /// <summary>The media files <paramref name="read"/>'s content names, packed as <c>media/{sha256}</c>.</summary>
+    private async Task<List<SolutionManifest.MediaFile>> PackMediaAsync(
+        TenantEnvironment view, ConfigTreeRead read, ZipArchive zip, string work, Dictionary<string, string> checksums, CancellationToken ct)
+    {
+        var hashes = MediaNamed(read);
+        if (hashes.Count == 0) return [];
+        Dictionary<string, Dcms.Shared.Data.Media.MediaAsset> files;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(view.TenantId)) files = await ContentMedia.FilesAsync(media, view.TenantId, hashes, ct);
+        var carried = new List<SolutionManifest.MediaFile>();
+        long total = 0;
+        foreach (var hash in hashes.Order(StringComparer.Ordinal))
+        {
+            if (!files.TryGetValue(hash, out var asset)) throw new EnvironmentMigrationException("environments.errors.mediaNotFound", hash[..12]);
+            // The original, or the largest copy kept when the workspace deleted its originals.
+            var (key, type) = asset.OriginalDeletedAt is null ? (asset.OriginalKey, asset.ContentType)
+                : asset.Variants.OrderByDescending(v => v.SizeBytes).Select(v => (v.ObjectKey, v.ContentType)).FirstOrDefault();
+            if (string.IsNullOrEmpty(key)) throw new EnvironmentMigrationException("environments.errors.mediaNotFound", hash[..12]);
+            var local = Path.Combine(work, $"media-{hash}");
+            await using (var source = await storage.GetAsync(storageOptions.Value.MediaBucket, key, ct))
+            await using (var target = File.Create(local)) await source.CopyToAsync(target, ct);
+            var size = new FileInfo(local).Length;
+            if ((total += size) > MaxBytes) throw new EnvironmentMigrationException("environments.errors.packageTooLarge");
+            zip.CreateEntryFromFile(local, $"media/{hash}");
+            checksums[$"media/{hash}"] = await Sha256Async(local, ct);
+            carried.Add(new(hash, asset.FileName, type, size));
+            File.Delete(local);
+        }
+        return carried;
+    }
+
+    /// <summary>Every media file the content in <paramref name="read"/> names.</summary>
+    private static HashSet<string> MediaNamed(ConfigTreeRead read) =>
+        (read.Items.GetValueOrDefault("content") ?? []).Values.SelectMany(i => ContentMedia.HashesIn(i.Value)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>The name a package entry is unpacked under; null for an entry that is not one.</summary>
+    private static string? LocalName(string entry) => entry switch
+    {
+        ManifestEntry or ConfigEntry => entry,
+        _ when entry.StartsWith("code/", StringComparison.Ordinal) && entry.EndsWith(".bundle", StringComparison.Ordinal)
+               && int.TryParse(entry[5..^7], out var i) && i >= 0 => $"code-{i}.bundle",
+        _ when entry.StartsWith("media/", StringComparison.Ordinal) && entry.Length == 6 + 64 && entry[6..].All(char.IsAsciiHexDigitLower)
+            => $"media-{entry[6..]}",
+        _ => null,
+    };
 
     private static string? Clamp(string? text, int max) => text is { Length: > 0 } t ? t[..Math.Min(t.Length, max)] : null;
 
@@ -300,13 +354,7 @@ public sealed class SolutionPackages(
                 foreach (var entry in zip.Entries)
                 {
                     // Written under names of its own, never the entry's: a package names no paths here.
-                    var name = entry.FullName switch
-                    {
-                        ManifestEntry or ConfigEntry => entry.FullName,
-                        var n when n.StartsWith("code/", StringComparison.Ordinal) && int.TryParse(n[5..^7], out var i) && n.EndsWith(".bundle", StringComparison.Ordinal) && i >= 0
-                            => $"code-{i}.bundle",
-                        _ => null,
-                    };
+                    var name = LocalName(entry.FullName);
                     if (name is null) continue;
                     // Counted as it unpacks, not as the entry says: a zip can lie about its sizes.
                     await using var source = entry.Open();
@@ -338,9 +386,7 @@ public sealed class SolutionPackages(
             // Every bundle the manifest vouches for, as it vouches: a package changed on the way is refused.
             foreach (var (entryName, sum) in manifest.Checksums ?? [])
             {
-                var local = entryName == ConfigEntry ? ConfigEntry
-                    : entryName.StartsWith("code/", StringComparison.Ordinal) && entryName.EndsWith(".bundle", StringComparison.Ordinal)
-                      && int.TryParse(entryName[5..^7], out var i) && i >= 0 ? $"code-{i}.bundle" : null;
+                var local = entryName == ManifestEntry ? null : LocalName(entryName);
                 var file = local is null ? null : Path.Combine(dir, local);
                 if (file is null || !File.Exists(file) || !string.Equals(await Sha256Async(file, ct), sum, StringComparison.Ordinal))
                 {
@@ -348,7 +394,8 @@ public sealed class SolutionPackages(
                 }
             }
             if (manifest.Checksums is { } listed && (!listed.ContainsKey(ConfigEntry)
-                || Directory.EnumerateFiles(dir, "code-*.bundle").Any(f => !listed.ContainsKey($"code/{Path.GetFileName(f)[5..^7]}.bundle"))))
+                || Directory.EnumerateFiles(dir, "code-*.bundle").Any(f => !listed.ContainsKey($"code/{Path.GetFileName(f)[5..^7]}.bundle"))
+                || Directory.EnumerateFiles(dir, "media-*").Any(f => !listed.ContainsKey($"media/{Path.GetFileName(f)[6..]}"))))
             {
                 throw new EnvironmentMigrationException("environments.errors.packageChanged", ConfigEntry);
             }
@@ -545,6 +592,18 @@ public sealed class SolutionPackages(
             }
         }
 
+        // Media its content names: what the library lacks comes in the package, or nothing can name it here.
+        var (adding, mediaBytes) = await MediaToAddAsync(target, package, ct);
+        foreach (var hash in adding.Where(h => !File.Exists(Path.Combine(package.Dir, $"media-{h}")))) blockers.Add(new("environments.errors.mediaMissing", hash[..12]));
+        if (mediaBytes > 0)
+        {
+            using var rls = Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId);
+            if (await ingest.UsedBytesAsync(target.TenantId, ct) + mediaBytes > await ingest.QuotaBytesAsync(target.TenantId, ct))
+            {
+                blockers.Add(new("environments.errors.mediaOverQuota", mediaBytes.ToString()));
+            }
+        }
+
         var values = (await migrator.VariablesAsync(target, ct)).Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
         var names = (await environments.ListAsync(target.TenantId, ct)).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var bound = target.LinkReferences();
@@ -555,7 +614,45 @@ public sealed class SolutionPackages(
                 Description = Clamp(v.Description, 1000),
                 Default = v.Secret ? null : Clamp(v.Default, 4000),
             })],
-            [.. m.Links.Select(l => l.Name).Distinct().Where(n => !bound.ContainsKey(n) && !names.Contains(n))]);
+            [.. m.Links.Select(l => l.Name).Distinct().Where(n => !bound.ContainsKey(n) && !names.Contains(n))])
+        {
+            MediaFiles = adding.Count,
+            MediaBytes = mediaBytes,
+        };
+    }
+
+    /// <summary>The media files <paramref name="package"/>'s content names that <paramref name="target"/>'s library lacks, and their size as carried.</summary>
+    private async Task<(List<string> Hashes, long Bytes)> MediaToAddAsync(TenantEnvironment target, Package package, CancellationToken ct)
+    {
+        var named = MediaNamed(package.Read);
+        if (named.Count == 0) return ([], 0);
+        Dictionary<string, Dcms.Shared.Data.Media.MediaAsset> have;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId)) have = await ContentMedia.FilesAsync(media, target.TenantId, named, ct);
+        var adding = named.Where(h => !have.ContainsKey(h)).Order(StringComparer.Ordinal).ToList();
+        var bytes = adding.Select(h => new FileInfo(Path.Combine(package.Dir, $"media-{h}"))).Where(f => f.Exists).Sum(f => f.Length);
+        return (adding, bytes);
+    }
+
+    /// <summary>
+    /// Adds the media files the plan found missing to <paramref name="target"/>'s library, through the
+    /// ordinary ingest (its checks, sanitising and quota), each known by the hash its content names.
+    /// </summary>
+    private async Task AddMediaAsync(TenantEnvironment target, Package package, Guid? by, CancellationToken ct)
+    {
+        var (adding, _) = await MediaToAddAsync(target, package, ct);
+        foreach (var hash in adding)
+        {
+            var info = package.Manifest.Media.FirstOrDefault(f => f.Sha256 == hash);
+            var name = Path.GetFileName(Clamp(info?.FileName, 200) ?? hash[..12]);
+            await using var file = File.OpenRead(Path.Combine(package.Dir, $"media-{hash}"));
+            Dcms.AdminApi.Media.MediaIngestService.Result result;
+            using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
+            {
+                result = await ingest.IngestAsync(file, file.Length, string.IsNullOrWhiteSpace(name) ? hash[..12] : name, null, by, ct,
+                    tenantId: target.TenantId, originSha256: hash);
+            }
+            if (!result.Ok) throw new EnvironmentMigrationException("environments.errors.mediaRefused", $"{name}: {result.Error}");
+        }
     }
 
     /// <summary>
@@ -635,6 +732,8 @@ public sealed class SolutionPackages(
         var packageBranch = BranchPrefix + m.Version;
         await git.PushAsync(packageBranch, sha, await git.ResolveAsync("refs/heads/" + packageBranch, ct), ct);
 
+        // Its media before its configuration is applied: content resolves each file by its hash.
+        await AddMediaAsync(target, package, applier.UserId, ct);
         foreach (var variable in plan.Variables) await migrator.SetVariableAsync(target, variable.Name, values[variable.Name], variable.Secret, applier, ct);
         if (links.Count > 0) await BindAsync(target, links, ct);
 

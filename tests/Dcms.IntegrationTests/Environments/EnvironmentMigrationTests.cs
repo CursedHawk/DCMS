@@ -441,12 +441,19 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
             return id;
         }
         var about = await PublishAsync("about", new { title = "About us" });
-        await PublishAsync("hello", new { title = "Hello", related = about.ToString() });
+        var file = new ByteArrayContent(Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        var upload = Req(HttpMethod.Post, "/api/admin/media", ws.Owner, ws.Prod);
+        upload.Content = new MultipartFormDataContent { { file, "file", "cover.png" } };
+        var cover = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("id").GetGuid();
+        await PublishAsync("hello", new { title = "Hello", related = about.ToString(), coverImage = cover.ToString() });
 
         var changes = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Dev), ct), ct))
             .EnumerateArray().ToList();
         var hello = changes.Single(c => c.GetProperty("id").GetString() == "content/news/post/hello");
         hello.GetProperty("after").GetProperty("related").GetString().Should().Be("@content:news/post/about", "an id means nothing in another environment");
+        hello.GetProperty("after").GetProperty("coverImage").GetString().Should().StartWith("@media:", "a media file is named by what it holds");
 
         var migration = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", ws.Owner, ws.Dev,
             new { name = "News and posts", changes = new[] { "plugins/news", "content/news/post/hello", "content/news/post/about" } }), ct), ct))
@@ -463,7 +470,8 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
         prod["hello"].Status.Should().Be("Published");
         var detail = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content/{prod["hello"].Id}", ws.Owner, ws.Prod), ct), ct);
         detail.GetRawText().Should().Contain(prod["about"].Id.ToString(), "the reference is production's own about page")
-            .And.NotContain(about.ToString());
+            .And.NotContain(about.ToString())
+            .And.Contain(cover.ToString(), "the workspace's library is shared: the same file");
 
         // Unpublished in development: unpublished in production with the next deployment, not deleted.
         await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{about}/unpublish", ws.Owner, ws.Dev), ct), ct);

@@ -65,6 +65,15 @@ public sealed record SolutionManifest(
     /// <summary>In a package only: the code its items run, in the order of the bundles.</summary>
     public List<CodeCommit> Code { get; init; } = [];
 
+    /// <summary>
+    /// In a package only: the media files its content names (<c>@media:{sha256}</c>), carried as
+    /// <c>media/{sha256}</c>; an import adds those its workspace's library lacks.
+    /// </summary>
+    public List<MediaFile> Media { get; init; } = [];
+
+    /// <param name="Sha256">The hash the content names it by.</param>
+    public sealed record MediaFile(string Sha256, string FileName, string ContentType, long Size);
+
     /// <summary>In a package only (part 2): the version's release notes, as its makers wrote them.</summary>
     public string? Notes { get; init; }
 

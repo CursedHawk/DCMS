@@ -30,6 +30,23 @@ public static class SiteFileMap
     public static string Serialize(IReadOnlyDictionary<string, string> files) =>
         JsonSerializer.Serialize(new { files });
 
+    /// <summary>
+    /// SHA-256 (hex) of a definition's files, paths in ordinal order: the same files give the same
+    /// hash whatever commit, branch or environment holds them, and whatever order the JSON lists them in.
+    /// </summary>
+    public static string ContentHash(string definitionJson)
+    {
+        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var (path, content) in Parse(definitionJson).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            sha.AppendData(Encoding.UTF8.GetBytes(path));
+            sha.AppendData([0]);
+            sha.AppendData(Encoding.UTF8.GetBytes(content));
+            sha.AppendData([0]);
+        }
+        return Convert.ToHexStringLower(sha.GetHashAndReset());
+    }
+
     /// <summary>Hash every file's content (path → hash).</summary>
     public static Dictionary<string, string> HashAll(IReadOnlyDictionary<string, string> files) =>
         files.ToDictionary(kv => kv.Key, kv => Hash(kv.Value));

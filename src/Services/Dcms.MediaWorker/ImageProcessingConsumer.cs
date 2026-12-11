@@ -144,7 +144,10 @@ public sealed class ImageProcessingConsumer(
 
         asset.ContentType = contentType;
         asset.SizeBytes = sanitized.Length;
-        asset.Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(sanitized));
+        // Content committed before this pass names the file by its old hash: it stays findable by it.
+        var sanitizedSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(sanitized));
+        if (asset.Sha256 != sanitizedSha) asset.OriginSha256 ??= asset.Sha256;
+        asset.Sha256 = sanitizedSha;
         asset.UpdatedAt = DateTimeOffset.UtcNow;
     }
 }

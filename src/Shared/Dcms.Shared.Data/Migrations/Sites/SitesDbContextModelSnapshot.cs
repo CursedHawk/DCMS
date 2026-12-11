@@ -302,6 +302,10 @@ namespace Dcms.Shared.Data.Migrations.Sites
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ContentHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -323,6 +327,9 @@ namespace Dcms.Shared.Data.Migrations.Sites
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<Guid?>("ReusedFromBuildId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("SiteId")
                         .HasColumnType("uuid");
 
@@ -341,6 +348,9 @@ namespace Dcms.Shared.Data.Migrations.Sites
                         .HasFilter("\"AuditToken\" IS NOT NULL");
 
                     b.HasIndex("SiteId", "CreatedAt");
+
+                    b.HasIndex("TenantId", "ContentHash")
+                        .HasFilter("\"ContentHash\" IS NOT NULL");
 
                     b.ToTable("site_builds", "sites");
                 });

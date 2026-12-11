@@ -2851,7 +2851,11 @@
       "branchExists": "Větev {{detail}} už existuje.",
       "badBranchName": "{{detail}} není název větve, který může změna mít.",
       "noPreview": "Pro {{detail}} nešlo vytvořit náhledové prostředí.",
-      "notReady": "Prostředí {{detail}} se ještě připravuje. Zkuste to za chvíli."
+      "notReady": "Prostředí {{detail}} se ještě připravuje. Zkuste to za chvíli.",
+      "mediaNotFound": "Soubor médií, na který obsah odkazuje ({{detail}}), už v knihovně tohoto pracovního prostoru není: vraťte ho, nebo upravte obsah, a pak balíček vytvořte.",
+      "mediaMissing": "Obsah odkazuje na soubor médií ({{detail}}), který není v knihovně tohoto pracovního prostoru ani v balíčku.",
+      "mediaRefused": "Knihovna odmítla soubor médií z balíčku: {{detail}}",
+      "mediaOverQuota": "Soubory médií z balíčku se nevejdou do úložiště tohoto pracovního prostoru: uvolněte místo, nebo požádejte provozovatele platformy o víc."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3616,7 +3620,11 @@
         "renamed_few": "{{count}} položky se vloží pod novými klíči.",
         "renamed_other": "{{count}} položek se vloží pod novými klíči.",
         "managed": "Spravované",
-        "managedHint": "Jeho položky se mohou měnit jen aktualizacemi tohoto řešení, nikdy ručně v tomto prostředí."
+        "managedHint": "Jeho položky se mohou měnit jen aktualizacemi tohoto řešení, nikdy ručně v tomto prostředí.",
+        "media_one": "Do knihovny přibude {{count}} soubor médií ({{size}}).",
+        "media_few": "Do knihovny přibudou {{count}} soubory médií ({{size}}).",
+        "media_many": "Do knihovny přibude {{count}} souborů médií ({{size}}).",
+        "media_other": "Do knihovny přibude {{count}} souborů médií ({{size}})."
       }
     },
     "change": {

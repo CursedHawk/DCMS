@@ -38,6 +38,10 @@ public class MediaDbContext(DbContextOptions<MediaDbContext> options)
             e.Property(a => a.FileName).HasMaxLength(512);
             e.Property(a => a.ContentType).HasMaxLength(128);
             e.Property(a => a.Sha256).HasMaxLength(64);
+            e.Property(a => a.OriginSha256).HasMaxLength(64);
+            // Content names media by hash (@media:{hash}, ADR 0045): found by either.
+            e.HasIndex(a => new { a.TenantId, a.Sha256 });
+            e.HasIndex(a => new { a.TenantId, a.OriginSha256 }).HasFilter("\"OriginSha256\" IS NOT NULL");
             e.Property(a => a.OriginalKey).HasMaxLength(512);
             e.Property(a => a.MetadataJson).HasColumnType("jsonb");
             e.HasIndex(a => new { a.TenantId, a.Category });

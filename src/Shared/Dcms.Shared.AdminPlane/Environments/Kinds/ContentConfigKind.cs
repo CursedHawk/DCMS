@@ -19,11 +19,13 @@ namespace Dcms.AdminApi.Environments.Kinds;
 /// <para>A reference to another content item is the source's id, which means nothing in the
 /// target: it is exported as <c>@content:{key}</c> and resolved to the target's item of that key on
 /// apply, created as an empty draft when the target does not have it yet (the same deployment
-/// usually brings it). Media ids pass unchanged: the library is the workspace's.</para>
+/// usually brings it). A media file is named by its hash, <c>@media:{sha256}</c>
+/// (<see cref="Config.ContentMedia"/>), and resolved to the library's file of that hash: the same
+/// asset within a workspace, the copy a package brought in another.</para>
 /// </summary>
 // rls: EnvironmentMigrator calls every kind inside RlsScope.Environment, the environment it works
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
-public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog) : IEnvironmentConfigKind
+public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog, Dcms.Shared.Data.Media.MediaDbContext media) : IEnvironmentConfigKind
 {
     public const string RefPrefix = "@content:";
 
@@ -46,9 +48,14 @@ public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog) :
             .Where(c => c.TenantId == tenantId && c.PublishedVersionId != null)
             .Join(db.ContentVersions.IgnoreTenantFilter(), c => c.PublishedVersionId, v => v.Id, (c, v) => new { c.Id, v.DataJson })
             .ToListAsync(ct);
-        return published.Where(p => keys.ContainsKey(p.Id))
+        var data = published.Where(p => keys.ContainsKey(p.Id)).Select(p => (p.Id, Node: JsonNode.Parse(p.DataJson))).ToList();
+        var ids = new HashSet<Guid>();
+        foreach (var (_, node) in data) Config.ContentMedia.CollectIds(node, ids);
+        ids.ExceptWith(keys.Keys);
+        var hashes = await Config.ContentMedia.HashesOfAsync(media, tenantId, ids, ct);
+        return data
             .Select(p => new EnvironmentConfigItem(keys[p.Id],
-                JsonSerializer.SerializeToElement(Mark(JsonNode.Parse(p.DataJson), keys))) { Label = keys[p.Id] })
+                JsonSerializer.SerializeToElement(Mark(p.Node, keys, hashes))) { Label = keys[p.Id] })
             .ToList();
     }
 
@@ -70,7 +77,11 @@ public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog) :
         }
 
         item ??= await PlaceholderAsync(tenantId, key, ct);
-        var resolved = await ResolveAsync(tenantId, JsonNode.Parse(value.Value.GetRawText()), ct);
+        var wanted = Config.ContentMedia.HashesIn(value.Value).ToHashSet(StringComparer.Ordinal);
+        var files = await Config.ContentMedia.FilesAsync(media, tenantId, wanted, ct);
+        Guid FileOf(string hash) => files.TryGetValue(hash, out var file) ? file.Id
+            : throw new EnvironmentConfigException($"media file {hash[..12]} of '{key}' is not in this workspace's library; import the package that carries it, or upload it");
+        var resolved = await ResolveAsync(tenantId, JsonNode.Parse(value.Value.GetRawText()), FileOf, ct);
         // SEC-13, as on every other write: rich-text fields are injected into the published site,
         // and what is sanitized is what this environment's plugin declares, not what the source did.
         var pluginId = await db.PluginInstances.IgnoreTenantFilter().AsNoTracking()
@@ -113,29 +124,33 @@ public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog) :
             .ToDictionary(c => c.Id, c => $"{slugs[c.PluginInstanceId]}/{c.ContentType}/{c.Slug}");
     }
 
-    /// <summary>The data with every content item's id replaced by its key.</summary>
-    internal static JsonNode? Mark(JsonNode? node, IReadOnlyDictionary<Guid, string> keys) => node switch
+    /// <summary>The data with every content item's id replaced by its key, and every media file's by its hash.</summary>
+    internal static JsonNode? Mark(JsonNode? node, IReadOnlyDictionary<Guid, string> keys, IReadOnlyDictionary<Guid, string>? media = null) => node switch
     {
-        JsonObject o => new JsonObject(o.Select(p => KeyValuePair.Create(p.Key, Mark(p.Value, keys)))),
-        JsonArray a => new JsonArray(a.Select(n => Mark(n, keys)).ToArray()),
+        JsonObject o => new JsonObject(o.Select(p => KeyValuePair.Create(p.Key, Mark(p.Value, keys, media)))),
+        JsonArray a => new JsonArray(a.Select(n => Mark(n, keys, media)).ToArray()),
         JsonValue v when v.TryGetValue<string>(out var s) && Guid.TryParse(s, out var id) && keys.TryGetValue(id, out var key)
             => JsonValue.Create(RefPrefix + key),
+        JsonValue v when media is { Count: > 0 } && v.TryGetValue<string>(out var s) && Config.ContentMedia.Mark(s, media) is { } marked
+            => JsonValue.Create(marked),
         _ => node?.DeepClone(),
     };
 
     /// <summary>The data with every key put back as this environment's item of that key.</summary>
-    private async Task<JsonNode?> ResolveAsync(Guid tenantId, JsonNode? node, CancellationToken ct)
+    private async Task<JsonNode?> ResolveAsync(Guid tenantId, JsonNode? node, Func<string, Guid> fileOf, CancellationToken ct)
     {
         switch (node)
         {
             case JsonObject o:
                 var obj = new JsonObject();
-                foreach (var (name, child) in o.ToList()) obj[name] = await ResolveAsync(tenantId, child, ct);
+                foreach (var (name, child) in o.ToList()) obj[name] = await ResolveAsync(tenantId, child, fileOf, ct);
                 return obj;
             case JsonArray a:
                 var arr = new JsonArray();
-                foreach (var child in a.ToList()) arr.Add(await ResolveAsync(tenantId, child, ct));
+                foreach (var child in a.ToList()) arr.Add(await ResolveAsync(tenantId, child, fileOf, ct));
                 return arr;
+            case JsonValue v when v.TryGetValue<string>(out var s) && Config.ContentMedia.Resolve(s, fileOf) is { } file:
+                return JsonValue.Create(file);
             case JsonValue v when v.TryGetValue<string>(out var s) && s.StartsWith(RefPrefix, StringComparison.Ordinal):
                 var key = s[RefPrefix.Length..];
                 var target = await FindAsync(tenantId, key, ct) ?? await PlaceholderAsync(tenantId, key, ct);

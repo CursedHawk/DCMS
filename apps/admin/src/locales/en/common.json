@@ -2798,7 +2798,11 @@
       "branchExists": "A branch named {{detail}} is already there.",
       "badBranchName": "{{detail}} is not a branch name a change can have.",
       "noPreview": "No preview environment could be made for {{detail}}.",
-      "notReady": "Environment {{detail}} is still being set up. Try again in a moment."
+      "notReady": "Environment {{detail}} is still being set up. Try again in a moment.",
+      "mediaNotFound": "A media file its content names ({{detail}}) is not in this workspace's library any more: put it back, or change the content, then package it.",
+      "mediaMissing": "Its content names a media file ({{detail}}) that is neither in this workspace's library nor in the package.",
+      "mediaRefused": "The library refused a media file of the package: {{detail}}",
+      "mediaOverQuota": "Its media files do not fit in this workspace's storage: free up space, or ask the platform operator for more."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3534,7 +3538,9 @@
         "renamed_one": "{{count}} item goes in under a new key.",
         "renamed_other": "{{count}} items go in under new keys.",
         "managed": "Managed",
-        "managedHint": "Its items can only change through upgrades of this solution, never by hand in this environment."
+        "managedHint": "Its items can only change through upgrades of this solution, never by hand in this environment.",
+        "media_one": "{{count}} media file ({{size}}) is added to the library.",
+        "media_other": "{{count}} media files ({{size}}) are added to the library."
       }
     },
     "change": {

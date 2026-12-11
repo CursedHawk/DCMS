@@ -98,7 +98,8 @@ public sealed class MediaIngestService(
         Guid? createdBy,
         CancellationToken ct,
         Guid? tenantId = null,
-        Guid? parentJobId = null)
+        Guid? parentJobId = null,
+        string? originSha256 = null)
     {
         if (length <= 0) return Result.Failed("Empty file.");
         if (length > MaxUploadBytes) return Result.Failed(TooLarge);
@@ -174,7 +175,7 @@ public sealed class MediaIngestService(
 
             return await RecordAsync(
                 assetId, effectiveTenantId, sniff, key, storeLength, Convert.ToHexStringLower(digest),
-                fileName, folderId, createdBy, parentJobId, ct);
+                fileName, folderId, createdBy, parentJobId, ct, originSha256);
         }
         finally
         {
@@ -199,7 +200,7 @@ public sealed class MediaIngestService(
 
     private async Task<Result> RecordAsync(
         Guid assetId, Guid tenantId, SniffResult sniff, string key, long sizeBytes, string sha256,
-        string fileName, Guid? folderId, Guid? createdBy, Guid? parentJobId, CancellationToken ct)
+        string fileName, Guid? folderId, Guid? createdBy, Guid? parentJobId, CancellationToken ct, string? originSha256 = null)
     {
         // Everything with a processing pass to run starts in Processing and goes to the worker.
         // SVG is in that set now: it has no raster ladder, but it does need the XML sanitiser,
@@ -217,6 +218,7 @@ public sealed class MediaIngestService(
             ContentType = sniff.ContentType,
             SizeBytes = sizeBytes,
             Sha256 = sha256,
+            OriginSha256 = originSha256 == sha256 ? null : originSha256,
             OriginalKey = key,
             FolderId = folderId,
             Status = needsProcessing ? MediaStatus.Processing : MediaStatus.Ready,

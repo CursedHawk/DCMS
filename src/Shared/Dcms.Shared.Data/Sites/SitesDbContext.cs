@@ -78,6 +78,8 @@ public class SitesDbContext(DbContextOptions<SitesDbContext> options)
             e.Property(b => b.ArtifactPrefix).HasMaxLength(256);
             e.Property(b => b.LogObjectKey).HasMaxLength(256);
             e.Property(b => b.GitCommitSha).HasMaxLength(64);
+            e.Property(b => b.ContentHash).HasMaxLength(64);
+            e.HasIndex(b => new { b.TenantId, b.ContentHash }).HasFilter("\"ContentHash\" IS NOT NULL");
             e.Property(b => b.Branch).HasMaxLength(256);
             e.Property(b => b.AuditToken).HasMaxLength(64);
             e.HasIndex(b => b.AuditToken).IsUnique().HasFilter("\"AuditToken\" IS NOT NULL");

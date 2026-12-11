@@ -222,6 +222,7 @@ public sealed class SitePublishConsumer(
             return;
         }
         build.Status = SiteBuildStatus.Building;
+        build.ContentHash ??= SiteFileMap.ContentHash(build.DefinitionSnapshotJson);
         await db.SaveChangesAsync(ct);
         // The job's id is the build's (ADR 0024). This is also the "Building" moment the console
         // never used to hear about: it reaches the jobs ring, and the deployments view with it.
@@ -231,8 +232,8 @@ public sealed class SitePublishConsumer(
             ? parsed : SiteRenderMode.StaticPrerender;
         if (await ReuseAsync(db, build, mode, ct))
         {
-            // ADR 0044 GC3.6: the very commit is built already -- another environment of the same
-            // repository built it -- and these modes' output is the commit's files and nothing else.
+            // ADR 0044 GC3.6 / ADR 0045: these files are built already -- under this commit or a copy
+            // of it -- and these modes' output is the files and nothing else.
         }
         else if (mode.IsViteApp())
         {
@@ -408,26 +409,31 @@ public sealed class SitePublishConsumer(
     // deterministic key) whether the build succeeds or fails, so the IDE can show
     // the user exactly why a build failed.
     /// <summary>
-    /// ADR 0044 GC3.6: build once, deploy everywhere. A Vite app's or a static bundle's output depends
-    /// on its files alone (the builder runs with a scrubbed environment), so a commit some environment
-    /// of the same repository built already is copied, inside the store, into this build's own folder
-    /// -- never pointed at: deleting that environment's site deletes its folder. Mode A's prerender also
-    /// reads the workspace's content and settings, so it always builds. A copy that fails builds instead.
+    /// ADR 0044 GC3.6, ADR 0045: build once, deploy everywhere. A Vite app's or a static bundle's output
+    /// depends on its files alone: the snapshot is the commit's files, and the builder adds only a fixed,
+    /// scrubbed environment and a fixed sandbox image, nothing of the site, environment or workspace. So
+    /// files this workspace built already, in any of its environments and under any commit (a deployment
+    /// onto a branch that moved on copies a commit), are copied, inside the store, into this build's own
+    /// folder -- never pointed at: deleting that environment's site deletes its folder. Mode A's prerender
+    /// also reads the workspace's content and settings, so it always builds. A copy that fails builds instead.
     /// </summary>
     private async Task<bool> ReuseAsync(SitesDbContext db, SiteBuild build, SiteRenderMode mode, CancellationToken ct)
     {
-        if (build.IsAudit || build.GitCommitSha is not { } sha || !(mode.IsViteApp() || mode == SiteRenderMode.StaticFiles)) return false;
+        if (build.IsAudit || build.GitCommitSha is not { } sha || build.ContentHash is not { } hash
+            || !(mode.IsViteApp() || mode == SiteRenderMode.StaticFiles)) return false;
         var repo = await db.Sites.IgnoreTenantFilter().AsNoTracking().Where(s => s.Id == build.SiteId).Select(s => s.GitRepoFullName).FirstOrDefaultAsync(ct);
         if (repo is null) return false;
         var source = await (
                 from b in db.Builds.IgnoreTenantFilter().AsNoTracking()
                 join s in db.Sites.IgnoreTenantFilter().AsNoTracking() on b.SiteId equals s.Id
-                // The same files too, not only the same commit: what was built is what this build would build.
-                where b.TenantId == build.TenantId && b.Id != build.Id && b.GitCommitSha == sha && b.AuditToken == null
+                // Found by its files' hash (or, built before there was one, by the very commit), and
+                // then the files compared whole: what was built is what this build would build.
+                where b.TenantId == build.TenantId && b.Id != build.Id && b.AuditToken == null
+                      && (b.ContentHash == hash || (b.ContentHash == null && b.GitCommitSha == sha && s.GitRepoFullName == repo))
                       && b.DefinitionSnapshotJson == build.DefinitionSnapshotJson
-                      && b.Status == SiteBuildStatus.Succeeded && s.GitRepoFullName == repo && s.RenderMode == mode
+                      && b.Status == SiteBuildStatus.Succeeded && s.RenderMode == mode
                 orderby b.CompletedAt descending
-                select new { b.Id, b.ArtifactPrefix })
+                select new { b.Id, b.ArtifactPrefix, b.GitCommitSha })
             .FirstOrDefaultAsync(ct);
         if (source is null) return false;
         try
@@ -435,8 +441,10 @@ public sealed class SitePublishConsumer(
             var copied = await storage.CopyPrefixAsync(Bucket, source.ArtifactPrefix + "/", build.ArtifactPrefix + "/", ct);
             if (copied == 0) return false;
             build.LogObjectKey = LogKey(build.ArtifactPrefix);
-            await StoreLogAsync(build.ArtifactPrefix, $"✓ Commit {sha[..Math.Min(12, sha.Length)]} was built already (build {source.Id}); its {copied} file(s) were copied, nothing was rebuilt.\n", ct);
-            logger.LogInformation("Build {BuildId} reuses build {SourceId} of commit {Sha}.", build.Id, source.Id, sha);
+            build.ReusedFromBuildId = source.Id;
+            var what = source.GitCommitSha == sha ? $"Commit {Short(sha)}" : $"The files of commit {Short(sha)} (as commit {Short(source.GitCommitSha)})";
+            await StoreLogAsync(build.ArtifactPrefix, $"✓ {what} were built already (build {source.Id}); its {copied} file(s) were copied, nothing was rebuilt.\n", ct);
+            logger.LogInformation("Build {BuildId} reuses build {SourceId} (commit {Sha}).", build.Id, source.Id, sha);
             return true;
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -446,6 +454,8 @@ public sealed class SitePublishConsumer(
             return false;
         }
     }
+
+    private static string Short(string? sha) => sha is null ? "?" : sha[..Math.Min(12, sha.Length)];
 
     private async Task BuildReactAppAsync(SitePublishRequested job, SiteRenderMode mode, string definitionJson, string artifactPrefix, CancellationToken ct)
     {

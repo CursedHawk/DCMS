@@ -38,6 +38,12 @@ public sealed class MediaAsset : TenantEntity
     public string ContentType { get; set; } = string.Empty;
     public long SizeBytes { get; set; }
     public string Sha256 { get; set; } = string.Empty;
+    /// <summary>
+    /// The hash this file is also known by (ADR 0045): the one content elsewhere names it by
+    /// (<c>@media:{hash}</c>) when it came in a package, or what it hashed to before the worker's
+    /// sanitising pass rewrote <see cref="Sha256"/>. Null when it is known by its own hash alone.
+    /// </summary>
+    public string? OriginSha256 { get; set; }
     public string OriginalKey { get; set; } = string.Empty;
 
     /// <summary>
