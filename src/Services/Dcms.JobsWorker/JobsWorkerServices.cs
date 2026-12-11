@@ -57,6 +57,7 @@ public static class JobsWorkerServices
         services.AddJobHandler<SolutionUninstallJob, SolutionUninstallPayload>(SolutionUninstallJob.Kind);
         services.AddJobHandler<SolutionDeleteJob, SolutionDeletePayload>(SolutionDeleteJob.Kind);
         services.AddJobHandler<SolutionCatalogPublishJob, SolutionCatalogPublishPayload>(SolutionCatalogPublishJob.Kind);
+        services.AddJobHandler<SolutionStartChangeJob, SolutionStartChangePayload>(SolutionStartChangeJob.Kind);
         return services;
     }
 

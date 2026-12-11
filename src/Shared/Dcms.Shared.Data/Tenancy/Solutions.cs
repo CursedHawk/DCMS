@@ -46,6 +46,12 @@ public sealed class Solution : TenantEntity
     /// Which variables it has comes from its items; this only explains them. Carried in its manifest.
     /// </summary>
     public string? VariablesJson { get; set; }
+
+    /// <summary>
+    /// ADR 0045 part 2: branch patterns of this solution's repository whose pushes get a preview
+    /// environment of their own (as <see cref="Tenant.PreviewBranches"/> does for main).
+    /// </summary>
+    public string? PreviewBranches { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public bool IsMain => Id == TenantId;

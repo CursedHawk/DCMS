@@ -1784,6 +1784,9 @@
       },
       "solutionsCatalogPublish": {
         "title": "Zveřejnění v katalogu"
+      },
+      "solutionsStartChange": {
+        "title": "Zahájení změny"
       }
     },
     "stages": {
@@ -1811,7 +1814,9 @@
       "solutionRead": "Čtení balíčku",
       "solutionPrepare": "Příprava importu",
       "solutionDeploy": "Nasazování",
-      "solutionDone": "Hotovo"
+      "solutionDone": "Hotovo",
+      "branching": "Vytváření větve",
+      "previewing": "Příprava náhledu"
     }
   },
   "marketplace": {
@@ -2842,7 +2847,10 @@
       "solutionStillInstalled": "Řešení je stále nainstalované v {{detail}}: nejdřív ho tam odinstalujte.",
       "cannotRename": "{{detail}} nelze vložit pod jiným klíčem: jeho druh si při přejmenování neuchová identitu, nebo na něj v balíčku něco odkazuje.",
       "badRename": "Nepoužitelný nový klíč: {{detail}}",
-      "packageChanged": "Balíček byl po vytvoření změněn: {{detail}} neodpovídá tomu, co zaručuje jeho manifest."
+      "packageChanged": "Balíček byl po vytvoření změněn: {{detail}} neodpovídá tomu, co zaručuje jeho manifest.",
+      "branchExists": "Větev {{detail}} už existuje.",
+      "badBranchName": "{{detail}} není název větve, který může změna mít.",
+      "noPreview": "Pro {{detail}} nešlo vytvořit náhledové prostředí."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3486,7 +3494,8 @@
       "from": "Bere nasazení z",
       "noSource": "nic se sem nenasazuje",
       "onlyStage": "Není nainstalované v žádném jiném prostředí.",
-      "saved": "Pipeline prostředí {{name}} uložena."
+      "saved": "Pipeline prostředí {{name}} uložena.",
+      "previewsSaved": "Náhledové větve uloženy."
     },
     "items": {
       "title": "Položky",
@@ -3606,6 +3615,16 @@
         "managed": "Spravované",
         "managedHint": "Jeho položky se mohou měnit jen aktualizacemi tohoto řešení, nikdy ručně v tomto prostředí."
       }
+    },
+    "change": {
+      "start": "Zahájit změnu",
+      "hint": "Nová větev tohoto řešení podle stavu prostředí {{environment}}. Pushujte do ní a pak ji nasaďte přes žádost.",
+      "branch": "Název větve",
+      "preview": "Náhled ve vlastním prostředí",
+      "previewHint": "Odvozené z tohoto prostředí; každý push do větve se v něm hned projeví. Zmizí po sloučení nebo smazání větve.",
+      "create": "Vytvořit větev",
+      "started": "Větev {{branch}} je připravená.",
+      "openPreview": "Otevřít náhled"
     }
   }
 }

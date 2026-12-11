@@ -153,6 +153,42 @@ public sealed class SolutionMoveJob(EnvironmentMigrator migrator, TenancyDbConte
     }
 }
 
+/// <summary>
+/// Starts a change (part 2): the branch, at the job's environment's head of the solution, then its
+/// preview environment if asked for. Later pushes to the branch are checked, and previewed there.
+/// </summary>
+public sealed class SolutionStartChangeJob(
+    EnvironmentMigrator migrator, EnvironmentStore environments, Config.ConfigRepository repository, PreviewEnvironments previews, IAuditRecorder audit)
+    : IJobHandler<SolutionStartChangePayload>
+{
+    public const string Kind = SolutionJobKinds.StartChange;
+
+    public async Task<object?> RunAsync(SolutionStartChangePayload payload, IJobContext context)
+    {
+        var ct = context.Cancellation;
+        var view = await migrator.ViewAsync(environments, context, payload.Solution);
+        if (view.HeadCommit is null) throw new JobFailedException("environments.errors.notInGit");
+        await context.ReportAsync(0, 2, "jobs.stages.branching");
+        await using (var git = repository.Open(await migrator.RepoNameAsync(view, ct)))
+        {
+            // With lease on nothing: a branch already there is never moved.
+            if (!await git.PushAsync(payload.Branch, view.HeadCommit, null, ct)) throw new JobFailedException("environments.errors.branchExists", payload.Branch);
+        }
+        TenantEnvironment? preview = null;
+        if (payload.Preview)
+        {
+            await context.ReportAsync(1, 2, "jobs.stages.previewing");
+            var environment = await environments.JobTargetAsync(context);
+            preview = await previews.EnsureAsync(view.TenantId, payload.Branch, ct, view.Solution, environment)
+                      ?? throw new JobFailedException("environments.errors.noPreview", payload.Branch);
+        }
+        await audit.AuditAsync(AuditActions.SolutionChangeStarted, view, "solution", payload.Solution, view.Solution?.UniqueName, ct,
+            ("branch", payload.Branch), ("preview", preview?.Name));
+        await context.ReportAsync(2, 2, "jobs.stages.solutionDone");
+        return new { branch = payload.Branch, preview = preview?.Name };
+    }
+}
+
 /// <summary>Makes a version of a solution from the job's environment: package kept, commit tagged, version recorded.</summary>
 public sealed class SolutionVersionJob(
     EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, SolutionPackages packages, IAuditRecorder audit)

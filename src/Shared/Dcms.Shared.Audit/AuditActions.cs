@@ -57,6 +57,7 @@ public static class AuditActions
     public const string SolutionPublisherChanged = "solution.publisher.changed";
     public const string SolutionUpdated = "solution.updated";
     public const string SolutionDeleted = "solution.deleted";
+    public const string SolutionChangeStarted = "solution.change_started";
     public const string PublisherCreated = "publisher.created";
     public const string PlatformSolutionPublished = "platform.solution.published";
     public const string PlatformSolutionWithdrawn = "platform.solution.withdrawn";

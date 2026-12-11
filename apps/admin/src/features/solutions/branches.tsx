@@ -1,11 +1,35 @@
-import { Check, ExternalLink, GitBranch } from 'lucide-react';
+import { Check, Eye, ExternalLink, GitBranch, GitBranchPlus } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Badge, Button, Card, CardContent, CenteredSpinner, LoadFailed, SectionHeader, toastApiError } from '@dcms/ui';
 import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CenteredSpinner,
+  Checkbox,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+  LoadFailed,
+  SectionHeader,
+  toastApiError,
+} from '@dcms/ui';
+import { JobProgress } from '../../components/JobProgress';
+import { switchEnvironment } from '../../tenants';
+import {
+  type Solution,
   useConfigBranches,
   useDeployRequestMutations,
   useDeployRequests,
+  useSolutionMutations,
   type Environment,
 } from '../environments/api';
 
@@ -17,15 +41,28 @@ const short = (sha: string | null | undefined) => sha?.slice(0, 12) ?? '';
  * goes to the solution `SolutionScope` names.
  */
 
-export function Branches({ env }: { env: Environment }) {
+export function Branches({ env, solution, canStart = false }: { env: Environment; solution?: Solution; canStart?: boolean }) {
   const { t } = useTranslation();
   const branches = useConfigBranches(env.name);
   const { request } = useDeployRequestMutations(env.name);
+  const [starting, setStarting] = useState(false);
   if (branches.isLoading) return <CenteredSpinner />;
   if (branches.isError) return <LoadFailed onRetry={() => void branches.refetch()} />;
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeader title={t('environments.git.branchesTitle')} description={t('environments.git.branchesHint')} />
+      <SectionHeader
+        title={t('environments.git.branchesTitle')}
+        description={t('environments.git.branchesHint')}
+        actions={
+          solution && canStart ? (
+            <Button size="sm" onClick={() => setStarting(true)}>
+              <GitBranchPlus aria-hidden />
+              {t('solutions.change.start')}
+            </Button>
+          ) : null
+        }
+      />
+      {starting && solution ? <StartChangeDialog solution={solution} env={env} onClose={() => setStarting(false)} /> : null}
       <Card>
         <CardContent className="divide-y p-0">
           {(branches.data ?? []).map((b) => (
@@ -37,6 +74,12 @@ export function Branches({ env }: { env: Environment }) {
               {b.check ? <Badge tone={b.check === 'success' ? 'success' : 'outline'}>{t('environments.git.check', { state: b.check })}</Badge> : null}
               {b.autoDeploys ? <Badge>{t('environments.git.autoDeploys')}</Badge> : b.deploysHere ? <Badge tone="outline">{t('environments.git.deploysHere')}</Badge> : null}
               <span className="flex-1" />
+              {b.preview ? (
+                <Button variant="ghost" size="sm" onClick={() => switchEnvironment(b.preview!, window.location.pathname + window.location.search)}>
+                  <Eye aria-hidden />
+                  {t('solutions.change.openPreview')}
+                </Button>
+              ) : null}
               {b.deploysHere && !b.environment ? (
                 <Button
                   variant="outline"
@@ -113,3 +156,67 @@ export function Requests({ env }: { env: Environment }) {
   );
 }
 
+
+/**
+ * Starts a change (part 2): a branch of the solution at what this environment holds, and, if asked,
+ * a preview environment forked from here that follows each push of it. A job.
+ */
+function StartChangeDialog({ solution, env, onClose }: { solution: Solution; env: Environment; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { startChange } = useSolutionMutations();
+  const [branch, setBranch] = useState('');
+  const [preview, setPreview] = useState(true);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const name = branch.trim();
+  const valid = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(name) && !name.startsWith('preview/') && !name.includes('..') && !name.endsWith('/');
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('solutions.change.start')}</DialogTitle>
+          <DialogDescription>{t('solutions.change.hint', { environment: env.name })}</DialogDescription>
+        </DialogHeader>
+        {jobId ? (
+          <DialogBody>
+            <JobProgress jobId={jobId} onDone={(job) => job.status === 'Succeeded' && toast.success(t('solutions.change.started', { branch: name }))} />
+          </DialogBody>
+        ) : (
+          <form
+            id="start-change"
+            onSubmit={(e) => {
+              e.preventDefault();
+              startChange.mutate(
+                { id: solution.id, environment: env.id, branch: name, preview },
+                { onSuccess: (r) => setJobId(r.jobId), onError: (err) => toastApiError(err, t) },
+              );
+            }}
+          >
+            <DialogBody className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="change-branch">{t('solutions.change.branch')}</Label>
+                <Input id="change-branch" value={branch} placeholder="feature/payroll" onChange={(e) => setBranch(e.target.value)} />
+              </div>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox checked={preview} onCheckedChange={(v) => setPreview(v === true)} className="mt-0.5" />
+                <span>
+                  {t('solutions.change.preview')}
+                  <span className="block text-xs text-muted-foreground">{t('solutions.change.previewHint')}</span>
+                </span>
+              </label>
+            </DialogBody>
+          </form>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t(jobId ? 'common.close' : 'common.cancel')}
+          </Button>
+          {jobId ? null : (
+            <Button type="submit" form="start-change" disabled={!valid || startChange.isPending}>
+              {t('solutions.change.create')}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

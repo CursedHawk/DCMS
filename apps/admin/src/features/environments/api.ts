@@ -313,6 +313,8 @@ export interface Solution {
   repository: string | null;
   isMain: boolean;
   publisherId: string | null;
+  /** Branch patterns whose pushes get a preview environment (main's are the workspace's). */
+  previewBranches?: string | null;
   installedHere: boolean;
   installs: SolutionInstall[];
 }
@@ -392,8 +394,13 @@ export function useSolutionMutations() {
       displayName?: string;
       description?: string;
       variables?: Record<string, { description: string | null; default: string | null }>;
+      previewBranches?: string;
     }) =>
       api.patch<{ id: string }>(`/admin/solutions/${id}`, body),
+    ),
+    /** A job (part 2): a branch at what an environment holds, with a preview following it if asked. */
+    startChange: useEnvironmentMutation(({ id, ...body }: { id: string; environment: string; branch: string; preview: boolean }) =>
+      api.post<{ jobId: string }>(`/admin/solutions/${id}/changes`, body),
     ),
     remove: useEnvironmentMutation((id: string) => api.del<{ jobId: string }>(`/admin/solutions/${id}`)),
     /** A job (ADR 0045 part 2): the solution's id is known at once, its repository once the job ends. */
@@ -797,6 +804,8 @@ export interface ConfigBranch {
   check: string | null;
   deploysHere: boolean;
   autoDeploys: boolean;
+  /** The environment previewing this branch, when it has one (part 2). */
+  preview?: string | null;
 }
 export interface DeployRequest {
   number: number;

@@ -334,3 +334,33 @@ test('a version is made from an environment, numbered after the latest, and depl
   await expect.poll(() => api.requestsTo('POST', `/api/admin/solutions/${HR}/versions`).map((r) => r.body))
     .toEqual([{ version: '2.0.0', notes: 'Payroll rework', environment: TENANT.tenantId }]);
 });
+
+test('a change starts as a branch with its own preview, opened from the branch list', async ({ page, api }) => {
+  const HR = 'bbbbbbbb-0000-0000-0000-0000000000a1';
+  api.on('GET', '/api/admin/solutions', {
+    preferred: null,
+    solutions: [
+      { id: TENANT.tenantId, uniqueName: 'main', displayName: 'Main', description: null, repository: 'acme/configuration', isMain: true, installedHere: true, installs: [] },
+      {
+        id: HR, uniqueName: 'hr', displayName: 'HR', description: null, repository: 'acme/hr', isMain: false, installedHere: true,
+        installs: [{ environmentId: TENANT.tenantId, branch: 'production', headCommit: 'abc', promotesFrom: [], requiredApprovals: 0, branchSources: null, autoDeployFrom: null, version: null, managed: false }],
+      },
+    ],
+  });
+  api.on('GET', '/api/admin/environments/branches', [
+    { name: 'feature/pay', head: 'c'.repeat(40), environment: null, check: 'success', deploysHere: false, autoDeploys: false, preview: 'pv-hr-feature-pay-1a2b3c' },
+  ]);
+  api.on('POST', `/api/admin/solutions/${HR}/changes`, { jobId: 'j-change' });
+  await page.goto(`/solutions/${HR}?tab=branches`);
+
+  await expect(page.getByRole('button', { name: 'Open preview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Start a change' }).click();
+  const dialog = page.getByRole('dialog');
+  const create = dialog.getByRole('button', { name: 'Create branch' });
+  await dialog.getByLabel('Branch name').fill('preview/x');
+  await expect(create).toBeDisabled();
+  await dialog.getByLabel('Branch name').fill('feature/payroll');
+  await create.click();
+  await expect.poll(() => api.requestsTo('POST', `/api/admin/solutions/${HR}/changes`).map((r) => r.body))
+    .toEqual([{ environment: TENANT.tenantId, branch: 'feature/payroll', preview: true }]);
+});

@@ -577,6 +577,9 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<Guid?>("OriginId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PreviewBranches")
+                        .HasColumnType("text");
+
                     b.Property<Guid?>("PublisherId")
                         .HasColumnType("uuid");
 

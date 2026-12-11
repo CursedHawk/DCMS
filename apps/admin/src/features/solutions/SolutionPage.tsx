@@ -204,7 +204,7 @@ function SolutionView({ solution, others, all, preferred }: { solution: Solution
         ) : null}
         {installedHere && inGit && here ? (
           <TabsContent value="branches" className="flex flex-col gap-8">
-            <Branches env={here} />
+            <Branches env={here} solution={solution} canStart={can(me, Perm.EnvironmentsCommit)} />
             <Requests env={here} />
           </TabsContent>
         ) : null}

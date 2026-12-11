@@ -304,3 +304,19 @@ Deviations in V5:
 - Uploading a file to the catalogue from the console stays a request, not a job: it is one checked
   copy, and the ~30 MB proxy limit still applies (noted at the delegation).
 - The workspace's catalogue view is a section of the Solutions list, not a separate tab.
+
+**V3, a solution's own changes and previews.** A solution has its own preview branch patterns
+(`solutions.PreviewBranches`, edited on its Pipeline tab; main's stay the workspace's). A push to a
+matching branch of the solution's repository, or **Start a change** on its Branches tab (the
+`solutions.start-change` job: the branch at an environment's head, a preview forked from there if
+asked), makes a feature environment named for `{solution}/{branch}`. In it only that solution follows
+the branch, deployed whole push by push; main and every other solution there follow nothing. The
+Branches tab shows **Open preview** on a previewed branch. The preview goes when the branch is
+deleted, or once a deployment has taken the branch whole into another environment (merged), and
+the branches the preview kept in each repository go with it. Main's previews now prune theirs too.
+
+Deviations in V3:
+- A preview is removed by a merge only when the branch is deployed whole (nothing left pending
+  from it); Forgejo's own merge of a deploy request is not watched.
+- Previews of main and of solutions are named and found by environment name (`pv-…`), no longer by
+  their main branch; the two agree for every preview made before.

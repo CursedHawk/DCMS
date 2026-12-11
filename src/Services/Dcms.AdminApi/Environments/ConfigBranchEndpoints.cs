@@ -41,6 +41,9 @@ public static class ConfigBranchEndpoints
                     check = owner is null ? await repository.CheckAsync(fullName, head, ct) : null,
                     deploysHere = owner is null && BranchPatterns.Matches(current.BranchSources, name),
                     autoDeploys = BranchPatterns.Matches(current.AutoDeployFrom, owner?.Name ?? name),
+                    // Part 2: the environment previewing this branch, when it has one.
+                    preview = owner is null ? all.FirstOrDefault(e => e.Purpose == EnvironmentPurpose.Feature
+                        && e.Name == PreviewNames.NameOf(PreviewNames.KeyOf(current.Solution, name)))?.Name : null,
                 });
             }
             return Results.Ok(items);

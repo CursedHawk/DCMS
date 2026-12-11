@@ -381,6 +381,82 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_change_to_a_solution_is_previewed_on_its_own_and_its_preview_goes_once_merged_or_deleted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        await RoleAsync(client, ws, ws.Dev, "hr-clerk", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Clerk", null, ws.Owner, null, ct));
+        var before = (await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct))).HeadCommit!;
+
+        // Started from development, with a preview: a branch at development's head, and an environment following it.
+        var started = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/changes", ws.Owner, ws.Prod,
+            new { environment = ws.DevId, branch = "feature/pay", preview = true }), ct), ct);
+        var name = PreviewNames.NameOf("hr/feature/pay");
+        started.GetProperty("preview").GetString().Should().Be(name);
+        var branches = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/branches?solution={hr.Id}", ws.Owner, ws.Dev), ct), ct);
+        branches.EnumerateArray().Single(b => b.GetProperty("name").GetString() == "feature/pay").GetProperty("preview").GetString().Should().Be(name);
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/changes", ws.Owner, ws.Prod,
+            new { environment = ws.DevId, branch = "development", preview = false }), ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // A push to the branch shows in the preview at once; main there follows nothing.
+        await RoleAsync(client, ws, ws.Dev, "hr-lead", ["content:read"], ct);
+        await Engine(m => m.CutAsync(hrDev, "Lead", null, ws.Owner, null, ct));
+        var lead = (await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct))).HeadCommit!;
+        using (var scope = _host.Services.CreateScope())
+        await using (var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(hr.RepoFullName!))
+        {
+            (await git.PushAsync("feature/pay", lead, before, ct)).Should().BeTrue();
+        }
+        async Task<JsonElement> PushedAsync(string sha, string branch)
+        {
+            using var scope = _host.Services.CreateScope();
+            var job = await scope.ServiceProvider.GetRequiredService<Dcms.Shared.Jobs.IJobQueue>().EnqueueAsync(new Dcms.Shared.Jobs.JobSpec(
+                EnvironmentJobKinds.ValidatePush, ws.ProdId, new ConfigValidatePushPayload(hr.RepoFullName!, sha, branch), "jobs.kinds.configValidate.title"), ct);
+            return await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, job.Id, ct);
+        }
+        var pushed = await PushedAsync(lead, "feature/pay");
+        pushed.GetProperty("deployed").EnumerateArray().Select(d => d.GetString())
+            .Should().Contain(d => d!.StartsWith(name + ": previewed"), pushed.ToString());
+        (await RolesAsync(client, ws, $"{ws.Prod}/{name}", ct)).Should().Contain(["hr-clerk", "hr-lead"]);
+
+        // Production takes the branch whole: merged, so its preview goes, and the branches it kept with it.
+        await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
+        using (RlsScope.Tenant(ws.ProdId))
+        using (var scope = _host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().SolutionEnvironments.IgnoreTenantFilter()
+                .Where(s => s.EnvironmentId == ws.ProdId && s.SolutionId == hr.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.BranchSources, "feature/*"), ct);
+        }
+        var pending = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/environments/pending?branch=feature%2Fpay&solution={hr.Id}", ws.Owner, ws.Prod), ct), ct);
+        var upTo = pending.EnumerateArray().Last().GetProperty("migration").GetProperty("migrationId").GetGuid();
+        var applied = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/pending/apply", ws.Owner, ws.Prod,
+            new { branch = "feature/pay", upTo, resolutions = new Dictionary<string, string>(), solution = hr.Id }), ct);
+        (await Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, applied, ct)).GetProperty("previewRemoved").GetBoolean().Should().BeTrue();
+        (await RolesAsync(client, ws, ws.Prod, ct)).Should().Contain("hr-lead");
+        async Task<List<string>> EnvironmentNamesAsync() =>
+            [.. (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments", ws.Owner, ws.Prod), ct), ct))
+                .GetProperty("environments").EnumerateArray().Select(e => e.GetProperty("name").GetString()!)];
+        (await EnvironmentNamesAsync()).Should().NotContain(name);
+        using (var scope = _host.Services.CreateScope())
+        await using (var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(hr.RepoFullName!))
+        {
+            (await git.ListRefsAsync("heads", ct)).Keys.Should().NotContain(name, "the preview's own branch went with it").And.Contain("feature/pay");
+        }
+
+        // Another change, never merged: deleting its branch deletes its preview.
+        var other = PreviewNames.NameOf("hr/feature/two");
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr.Id}/changes", ws.Owner, ws.Prod,
+            new { environment = ws.DevId, branch = "feature/two", preview = true }), ct), ct)).GetProperty("preview").GetString().Should().Be(other);
+        (await PushedAsync(new string('0', 40), "feature/two")).GetProperty("previewRemoved").GetBoolean().Should().BeTrue();
+        (await EnvironmentNamesAsync()).Should().NotContain(other);
+    }
+
+    [DockerFact]
     public async Task A_clash_with_another_solutions_item_is_cleared_by_renaming_it_on_import()
     {
         var ct = TestContext.Current.CancellationToken;

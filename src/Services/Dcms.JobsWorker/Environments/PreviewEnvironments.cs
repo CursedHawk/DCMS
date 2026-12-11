@@ -16,54 +16,76 @@ namespace Dcms.AdminApi.Environments;
 /// gets an environment of its own. It is a feature environment forked from the first stage's committed
 /// state (no data copied), on its own branch <c>preview/&lt;branch&gt;</c>, taking deployments from that
 /// branch alone and deploying each checked push of it at once. Deleting the branch deletes it.
+/// ADR 0045 part 2: so too a branch of a solution's repository matching its
+/// <see cref="Solution.PreviewBranches"/> (or started with a preview): the environment is forked from
+/// the first stage that holds the solution, and only that solution follows the branch there. A
+/// deployment that takes the whole branch somewhere else (merged) removes it too, and with it go the
+/// preview's own branches.
 /// </summary>
 public sealed class PreviewEnvironments(
     TenancyDbContext db, EnvironmentStore environments, EnvironmentMigrator migrator, WorkspaceMembers members,
-    TenantDeleter deleter, IAuditRecorder audit, ILogger<PreviewEnvironments> logger)
+    TenantDeleter deleter, ConfigRepository repository, IAuditRecorder audit, ILogger<PreviewEnvironments> logger)
 {
-    public const string Prefix = "preview/";
+    public const string Prefix = PreviewNames.Prefix;
 
-    public static string BranchOf(string branch) => Prefix + branch;
+    public static string BranchOf(string branch) => PreviewNames.BranchOf(branch);
 
-    /// <summary>A valid environment name (1-32 of a-z 0-9 -), the same for the same branch.</summary>
-    public static string NameOf(string branch)
-    {
-        var slug = new string([.. branch.ToLowerInvariant().Select(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' ? c : '-')]).Trim('-');
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(branch)))[..6];
-        return $"pv-{(slug.Length > 22 ? slug[..22].TrimEnd('-') : slug)}-{hash}".Replace("--", "-");
-    }
+    public static string KeyOf(Solution? solution, string branch) => PreviewNames.KeyOf(solution, branch);
 
-    /// <summary>The branch's preview environment, made now if the workspace wants one and it has none.</summary>
-    public async Task<TenantEnvironment?> EnsureAsync(Guid tenantId, string branch, CancellationToken ct)
+    public static string NameOf(string branch) => PreviewNames.NameOf(branch);
+
+    public static bool IsPreviewOf(TenantEnvironment target, string branch) => PreviewNames.IsPreviewOf(target, branch);
+
+    /// <summary>
+    /// The branch's preview environment, made now if it has none and its patterns want one, or
+    /// <paramref name="from"/> is given (a change started with a preview, forked from there).
+    /// </summary>
+    public async Task<TenantEnvironment?> EnsureAsync(Guid tenantId, string branch, CancellationToken ct, Solution? solution = null, TenantEnvironment? from = null)
     {
         if (branch.StartsWith(Prefix, StringComparison.Ordinal) || !BranchPatterns.IsBranchName(branch)) return null;
-        string? patterns;
-        using (RlsScope.Tenant(tenantId))
-        {
-            patterns = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.PreviewBranches).FirstOrDefaultAsync(ct);
-        }
-        if (!BranchPatterns.Matches(patterns, branch)) return null;
+        if (solution is { IsMain: true }) solution = null;
+        var key = KeyOf(solution, branch);
         environments.Evict(tenantId);
         var all = await environments.ListAsync(tenantId, ct);
-        if (all.Any(e => e.BranchName == branch)) return null;
-        if (all.FirstOrDefault(e => e.BranchName == BranchOf(branch)) is { } existing) return existing;
-        var source = all.Where(e => e.Purpose == EnvironmentPurpose.Stage && e.HeadCommit is not null).MinBy(e => e.Order)
-                     ?? all.Single(e => e.IsProduction);
+        if (all.FirstOrDefault(e => e.Name == NameOf(key) && e.Purpose == EnvironmentPurpose.Feature) is { } existing) return existing;
+        if (from is null)
+        {
+            string? patterns;
+            using (RlsScope.Tenant(tenantId))
+            {
+                patterns = solution is not null ? solution.PreviewBranches
+                    : await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.PreviewBranches).FirstOrDefaultAsync(ct);
+            }
+            if (!BranchPatterns.Matches(patterns, branch)) return null;
+        }
+        // An environment's own branch is no change of anyone's.
+        var holding = new List<TenantEnvironment>();
+        foreach (var e in all.Where(e => e.HeadCommit is not null))
+        {
+            if (solution is null) holding.Add(e);
+            else holding.AddRange((await migrator.SolutionViewsAsync(e, ct)).Where(v => v.Solution!.Id == solution.Id && v.HeadCommit is not null));
+        }
+        if (holding.Any(e => e.BranchName == branch)) return null;
+        var source = from ?? all.Where(e => e.Purpose == EnvironmentPurpose.Stage && holding.Any(h => h.Id == e.Id)).MinBy(e => e.Order)
+                     ?? all.SingleOrDefault(e => e.IsProduction && holding.Any(h => h.Id == e.Id));
+        if (source is null) return null;
         string? identifier;
         using (RlsScope.Tenant(tenantId))
         {
             identifier = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.Identifier).FirstOrDefaultAsync(ct);
         }
-        if (identifier is null || await Dcms.AdminApi.Tenancy.RealmNames.TakenAsync(db, Dcms.AdminApi.Tenancy.RealmNames.Of(identifier, NameOf(branch)), ct))
+        if (identifier is null || await Dcms.AdminApi.Tenancy.RealmNames.TakenAsync(db, Dcms.AdminApi.Tenancy.RealmNames.Of(identifier, NameOf(key)), ct))
         {
-            logger.LogWarning("No preview environment for {Branch} in workspace {Tenant}: another workspace's sign-in realm has its name.", branch, tenantId);
+            logger.LogWarning("No preview environment for {Branch} in workspace {Tenant}: another workspace's sign-in realm has its name.", key, tenantId);
             return null;
         }
         var created = new TenantEnvironment
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, Name = NameOf(branch), Order = source.Order,
+            Id = Guid.NewGuid(), TenantId = tenantId, Name = NameOf(key), Order = source.Order,
             Purpose = EnvironmentPurpose.Feature, ForkedFrom = source.Id, PromotesFrom = [],
-            Branch = BranchOf(branch), BranchSources = branch, AutoDeployFrom = branch,
+            Branch = BranchOf(key),
+            // Main follows the branch only in main's preview; in a solution's, only that solution does.
+            BranchSources = solution is null ? branch : null, AutoDeployFrom = solution is null ? branch : null,
         };
         using (RlsScope.Tenant(tenantId))
         {
@@ -77,7 +99,7 @@ public sealed class PreviewEnvironments(
                 // Another push of the same branch made it first.
                 db.ChangeTracker.Clear();
                 environments.Evict(tenantId);
-                return (await environments.ListAsync(tenantId, ct)).FirstOrDefault(e => e.BranchName == BranchOf(branch));
+                return (await environments.ListAsync(tenantId, ct)).FirstOrDefault(e => e.Name == NameOf(key));
             }
         }
         environments.Evict(tenantId);
@@ -94,33 +116,66 @@ public sealed class PreviewEnvironments(
                 await db.Environments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId && e.Id == created.Id)
                     .ExecuteUpdateAsync(s => s.SetProperty(e => e.ReadyAt, DateTimeOffset.UtcNow), ct);
             }
+            // The copy gave every solution the environment's own pipeline; here only the previewed one follows its branch.
+            // (A solution's installs are visible in their environment's scope only.)
+            using (created.Scope())
+            {
+                var followed = solution?.Id;
+                await db.SolutionEnvironments.IgnoreTenantFilter().Where(s => s.TenantId == tenantId && s.EnvironmentId == created.Id)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(r => r.BranchSources, r => r.SolutionId == followed ? branch : null)
+                        .SetProperty(r => r.AutoDeployFrom, r => r.SolutionId == followed ? branch : null), ct);
+            }
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            logger.LogWarning(failure, "Preview environment for {Branch} could not be set up; removing it.", branch);
+            logger.LogWarning(failure, "Preview environment for {Branch} could not be set up; removing it.", key);
             await deleter.DeleteEnvironmentAsync(tenantId, created.Id, CancellationToken.None);
             environments.Evict(tenantId);
             throw;
         }
         audit.Record(AuditActions.EnvironmentCreated).InTenant(tenantId)
-            .For("environment", created.Id, created.Name).With("from", source.Name).With("preview", branch);
+            .For("environment", created.Id, created.Name).With("from", source.Name).With("preview", key);
         await audit.FlushAsync(ct);
         environments.Evict(tenantId);
         return (await environments.ListAsync(tenantId, ct)).First(e => e.Id == created.Id);
     }
 
-    /// <summary>Deletes the branch's preview environment, if it has one.</summary>
-    public async Task<bool> RemoveAsync(Guid tenantId, string branch, CancellationToken ct)
+    /// <summary>
+    /// Deletes the preview environment of <paramref name="branch"/> (of <paramref name="solution"/>,
+    /// main when null), if it has one, and the branches it kept in every repository.
+    /// </summary>
+    public async Task<bool> RemoveAsync(Guid tenantId, string branch, CancellationToken ct, Solution? solution = null)
     {
         environments.Evict(tenantId);
-        if ((await environments.ListAsync(tenantId, ct)).FirstOrDefault(e => e.BranchName == BranchOf(branch) && e.Purpose == EnvironmentPurpose.Feature)
+        if ((await environments.ListAsync(tenantId, ct)).FirstOrDefault(e => e.Name == NameOf(KeyOf(solution, branch)) && e.Purpose == EnvironmentPurpose.Feature)
             is not { } preview)
         {
             return false;
         }
-        // shortcut: the preview/<branch> branch stays in the configuration repository as a record; prune by hand if it ever matters.
+        var branches = new List<(string Repo, string Branch)>();
+        if (preview.HeadCommit is not null)
+        {
+            branches.Add((await migrator.RepoNameAsync(preview, ct), preview.BranchName));
+            foreach (var view in await migrator.SolutionViewsAsync(preview, ct))
+            {
+                if (view.HeadCommit is not null) branches.Add((await migrator.RepoNameAsync(view, ct), view.BranchName));
+            }
+        }
         await deleter.DeleteEnvironmentAsync(tenantId, preview.Id, ct);
         environments.Evict(tenantId);
+        foreach (var (repo, name) in branches)
+        {
+            try
+            {
+                await repository.DeleteBranchAsync(repo, name, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The environment is gone; a branch left behind is only clutter.
+                logger.LogWarning(ex, "Branch {Branch} of {Repo} stayed after its preview went.", name, repo);
+            }
+        }
         return true;
     }
 }

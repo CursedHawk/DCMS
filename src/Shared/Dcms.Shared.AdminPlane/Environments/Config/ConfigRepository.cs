@@ -66,6 +66,14 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
     }
 
     /// <summary>Lets only the bot push <paramref name="branch"/> of the configuration repository.</summary>
+    /// <summary>Deletes <paramref name="branch"/>, its protection first (Forgejo keeps a protected branch from everyone).</summary>
+    public async Task DeleteBranchAsync(string fullName, string branch, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        await forgejo.ProtectBranchAsync(org, repo, branch, on: false, ct);
+        await forgejo.DeleteBranchAsync(org, repo, branch, ct);
+    }
+
     public Task ProtectAsync(string fullName, string branch, CancellationToken ct)
     {
         var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);

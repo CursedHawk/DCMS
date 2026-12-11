@@ -1751,6 +1751,9 @@
       },
       "solutionsCatalogPublish": {
         "title": "Publish to the catalogue"
+      },
+      "solutionsStartChange": {
+        "title": "Starting a change"
       }
     },
     "stages": {
@@ -1778,7 +1781,9 @@
       "solutionRead": "Reading the package",
       "solutionPrepare": "Preparing the import",
       "solutionDeploy": "Deploying",
-      "solutionDone": "Done"
+      "solutionDone": "Done",
+      "branching": "Making the branch",
+      "previewing": "Setting up its preview"
     }
   },
   "marketplace": {
@@ -2789,7 +2794,10 @@
       "solutionStillInstalled": "The solution is still installed in {{detail}}: uninstall it there first.",
       "cannotRename": "{{detail}} cannot go in under another key: its kind keeps no identity across a rename, or something in the package points at it.",
       "badRename": "Not a usable new key: {{detail}}",
-      "packageChanged": "The package was changed after it was made: {{detail}} does not match what its manifest vouches for."
+      "packageChanged": "The package was changed after it was made: {{detail}} does not match what its manifest vouches for.",
+      "branchExists": "A branch named {{detail}} is already there.",
+      "badBranchName": "{{detail}} is not a branch name a change can have.",
+      "noPreview": "No preview environment could be made for {{detail}}."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3407,7 +3415,8 @@
       "from": "Takes deployments from",
       "noSource": "nothing deploys in",
       "onlyStage": "It is installed in no other environment.",
-      "saved": "Pipeline of {{name}} saved."
+      "saved": "Pipeline of {{name}} saved.",
+      "previewsSaved": "Preview branches saved."
     },
     "items": {
       "title": "Items",
@@ -3524,6 +3533,16 @@
         "managed": "Managed",
         "managedHint": "Its items can only change through upgrades of this solution, never by hand in this environment."
       }
+    },
+    "change": {
+      "start": "Start a change",
+      "hint": "A new branch of this solution at what {{environment}} holds. Push to it, then deploy it through a request.",
+      "branch": "Branch name",
+      "preview": "Preview it in an environment of its own",
+      "previewHint": "Forked from this environment; every push to the branch shows there at once. It goes when the branch is merged or deleted.",
+      "create": "Create branch",
+      "started": "Branch {{branch}} is ready.",
+      "openPreview": "Open preview"
     }
   }
 }

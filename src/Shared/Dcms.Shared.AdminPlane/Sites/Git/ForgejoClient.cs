@@ -131,6 +131,13 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         return info?.Commit?.Id;
     }
 
+    /// <summary>Deletes a branch; one already gone is no error.</summary>
+    public async Task DeleteBranchAsync(string owner, string repo, string branch, CancellationToken ct)
+    {
+        using var res = await http.DeleteAsync($"/api/v1/repos/{owner}/{repo}/branches/{Uri.EscapeDataString(branch)}", ct);
+        if (res.StatusCode is not (HttpStatusCode.NoContent or HttpStatusCode.NotFound)) await ThrowFor(res, ct);
+    }
+
     public async Task CreateBranchAsync(string owner, string repo, string newBranch, string fromBranch, CancellationToken ct)
     {
         using var res = await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/branches",

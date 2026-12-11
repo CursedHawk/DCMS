@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Badge, Button, Card, CardContent, Checkbox, Input, SectionHeader, toastApiError } from '@dcms/ui';
-import { type Environment, type Solution, useSolutionMutations, useUpdateEnvironment } from '../environments/api';
+import { type Environment, type Solution, useGitSettingMutations, useSolutionMutations, useUpdateEnvironment } from '../environments/api';
 import { type Stage, stagesOf } from './model';
 
 /**
@@ -18,6 +18,7 @@ export function PipelineTab({ solution, environments, canManage }: { solution: S
     <div className="flex flex-col gap-4">
       <SectionHeader title={t('solutions.pipeline.title')} description={t(solution.isMain ? 'solutions.pipeline.mainHint' : 'solutions.pipeline.hint')} />
       {stages.length === 0 ? <p className="text-sm text-muted-foreground">{t('solutions.notInstalled')}</p> : null}
+      {stages.length > 0 ? <Previews solution={solution} canManage={canManage} /> : null}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {stages.map((s) => (
           <StageCard key={s.environment.id} solution={solution} stage={s} others={stages.filter((o) => o.environment.id !== s.environment.id)} canManage={canManage} />
@@ -101,6 +102,47 @@ function StageCard({ solution, stage, others, canManage }: { solution: Solution;
             </div>
           ) : null}
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Which branches of the solution's repository get a preview environment when pushed (part 2); main's are the workspace's. */
+function Previews({ solution, canManage }: { solution: Solution; canManage: boolean }) {
+  const { t } = useTranslation();
+  const { update } = useSolutionMutations();
+  const { previews } = useGitSettingMutations();
+  const [patterns, setPatterns] = useState(solution.previewBranches ?? '');
+  const pending = update.isPending || previews.isPending;
+  const done = { onSuccess: () => toast.success(t('solutions.pipeline.previewsSaved')), onError: (err: unknown) => toastApiError(err, t) };
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 pt-6">
+        <label htmlFor="preview-branches" className="text-sm font-medium">
+          {t('environments.git.previewBranches')}
+        </label>
+        <p className="text-xs text-muted-foreground">{t('environments.git.previewHint')}</p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            id="preview-branches"
+            className="font-mono sm:flex-1"
+            value={patterns}
+            placeholder="feature/*"
+            disabled={!canManage}
+            onChange={(e) => setPatterns(e.target.value)}
+          />
+          {canManage ? (
+            <Button
+              variant="outline"
+              disabled={pending || patterns.trim() === (solution.previewBranches ?? '')}
+              onClick={() =>
+                solution.isMain ? previews.mutate(patterns.trim(), done) : update.mutate({ id: solution.id, previewBranches: patterns.trim() }, done)
+              }
+            >
+              {t('common.save')}
+            </Button>
+          ) : null}
+        </div>
       </CardContent>
     </Card>
   );

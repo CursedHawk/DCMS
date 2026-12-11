@@ -14,7 +14,7 @@ export const ALL_TENANT_PERMISSIONS = [
   'tenant:settings', 'members:manage', 'roles:manage', 'domains:manage', 'plugins:manage',
   'media:read', 'media:write', 'site:edit', 'site:publish', 'ai:settings', 'ai:knowledge', 'analytics:read',
   'content:read', 'content:write', 'content:publish', 'chat:read', 'chat:manage',
-  'audit:read', 'audit:export', 'environments:manage', 'environments:promote',
+  'audit:read', 'audit:export', 'environments:manage', 'environments:promote', 'environments:commit',
 ];
 
 /** GET /api/admin/environments for a workspace with production alone (ADR 0028). */

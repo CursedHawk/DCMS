@@ -39,12 +39,13 @@ public static class SolutionEndpoints
             var current = (await environments.CurrentAsync(tenant, ct))!;
             var all = await environments.ListAsync(current.TenantId, ct);
             List<Solution> solutions;
-            string? configRepo;
+            string? configRepo, mainPreviews;
             using (RlsScope.Tenant(current.TenantId))
             {
                 solutions = await db.Solutions.IgnoreTenantFilter().AsNoTracking().Where(s => s.TenantId == current.TenantId)
                     .OrderBy(s => s.UniqueName).ToListAsync(ct);
-                configRepo = await db.Tenants.AsNoTracking().Where(t => t.Id == current.TenantId.ToString()).Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(ct);
+                (configRepo, mainPreviews) = await db.Tenants.AsNoTracking().Where(t => t.Id == current.TenantId.ToString())
+                    .Select(t => new ValueTuple<string?, string?>(t.ConfigRepoFullName, t.PreviewBranches)).FirstOrDefaultAsync(ct);
             }
             // Row security shows each environment only its own installs: asked in each one's scope.
             var installs = new List<SolutionEnvironment>();
@@ -54,6 +55,7 @@ public static class SolutionEndpoints
                 installs.AddRange(await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking().Where(s => s.EnvironmentId == environment.Id).ToListAsync(ct));
             }
             var main = Solution.Main(current.TenantId, configRepo);
+            main.PreviewBranches = mainPreviews;
             return Results.Ok(new
             {
                 preferred = current.PreferredSolutionId,
@@ -189,12 +191,43 @@ public static class SolutionEndpoints
                         string.IsNullOrEmpty(v.Value.Default) ? null : v.Value.Default), StringComparer.Ordinal);
                 solution.VariablesJson = kept.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(kept, SolutionManifest.JsonOptions);
             }
+            if (body.PreviewBranches is { } previews)
+            {
+                if (previews.Trim().Length > 500) return Results.BadRequest(new { error = "At most 500 characters of branch patterns." });
+                solution.PreviewBranches = previews.Trim() is { Length: > 0 } p ? p : null;
+            }
             await db.SaveChangesAsync(ct);
-            audit.Declared?.For("solution", id, solution.UniqueName).With("display_name", solution.DisplayName).With("description", solution.Description);
-            return Results.Ok(new { id, displayName = solution.DisplayName, description = solution.Description });
+            audit.Declared?.For("solution", id, solution.UniqueName).With("display_name", solution.DisplayName).With("description", solution.Description)
+                .With("preview_branches", solution.PreviewBranches);
+            return Results.Ok(new { id, displayName = solution.DisplayName, description = solution.Description, previewBranches = solution.PreviewBranches });
         }).RequirePermission(PlatformPermissions.EnvironmentsManage).PermissionExempt(ProductionGate)
           .WithAudit(AuditActions.SolutionUpdated, "solution")
           .Cli("solutions.update", "Renames a solution for people (its display name) or changes its description; its unique name stays.", CliRisk.Safe, crossEnvironment: true);
+
+        // Part 2: a change begins as a branch of the solution at what an environment holds, previewed if asked.
+        app.MapPost("/api/admin/solutions/{id:guid}/changes", async (
+            Guid id, StartChangeRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator,
+            CurrentUser me, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
+        {
+            var branch = body.Branch?.Trim() ?? "";
+            if (!BranchPatterns.IsBranchName(branch) || branch.StartsWith(PreviewNames.Prefix, StringComparison.Ordinal))
+            {
+                return Results.BadRequest(new { error = "environments.errors.badBranchName", detail = branch });
+            }
+            if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } from) return Results.NotFound();
+            var view = await migrator.SolutionViewAsync(from, id, ct);
+            if (view.HeadCommit is null) return Results.Conflict(new { error = "environments.errors.notInGit" });
+            // An environment's own branch is the platform's: a change never takes its name.
+            if ((await environments.ListAsync(from.TenantId, ct)).Any(e => e.Name == branch || e.Branch == branch))
+            {
+                return Results.Conflict(new { error = "environments.errors.branchExists", detail = branch });
+            }
+            var job = await QueueAsync(jobs, ledger, from, SolutionJobKinds.StartChange, new SolutionStartChangePayload(id, branch, body.Preview),
+                PlatformPermissions.EnvironmentsCommit, $"solutions.start-change:{id:N}:{branch}", $"/solutions/{(view.Solution is { IsMain: false } s ? s.Id : "main")}?tab=branches", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsCommit)
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.start-change", "Starts a change: a branch of the solution at what an environment holds, with a preview environment following it if asked (a job).", CliRisk.Safe, crossEnvironment: true);
 
         app.MapDelete("/api/admin/solutions/{id:guid}", async (
             Guid id, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
@@ -543,6 +576,7 @@ public static class SolutionEndpoints
             repository = s.RepoFullName,
             isMain = s.IsMain,
             publisherId = s.PublisherId,
+            previewBranches = s.PreviewBranches,
             installedHere = list.Any(i => i.EnvironmentId == here),
             installs = list,
         };
@@ -568,7 +602,10 @@ public static class SolutionEndpoints
     }
 
     private sealed record InstallRequest(Guid? Environment);
-    private sealed record SolutionUpdateRequest(string? DisplayName, string? Description, Dictionary<string, SolutionManifest.VariableInfo>? Variables = null);
+    private sealed record SolutionUpdateRequest(string? DisplayName, string? Description, Dictionary<string, SolutionManifest.VariableInfo>? Variables = null,
+        string? PreviewBranches = null);
+
+    private sealed record StartChangeRequest(Guid? Environment, string? Branch, bool Preview);
     private sealed record VersionRequest(string? Version, string? Notes, Guid? Environment);
     private sealed record ImportRequest(PackageSource? Source, Guid? Environment, SolutionPackages.ImportChoices? Choices);
     private sealed record PublisherRequest(string? UniqueName, string? DisplayName, string? Prefix);
