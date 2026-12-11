@@ -341,3 +341,16 @@ Deviations in V6:
   status: the status checks the content, and the deployment says which key needs the prefix.
 - Roles get no name check of their permissions: the roles API accepts any permission name, so git
   must not refuse what the console allows.
+
+**V7, `dcms solution`.** `create`, `versions`, `version` (a number or `--bump major|minor|patch`,
+`--notes`, `--from <environment>`), `export` (a version's package to a file), `import` (a file or
+`catalog:<name>@<version>`, `--into` or `--new-env`, `--var`, `--link`, `--rename`, `--unmanaged`,
+`--confirm-removals`), `install`, `uninstall` and `start` (a change, previewed unless
+`--no-preview`). Every write waits for its job and says how it ended. `import` shows the plan and
+names each thing left to decide with the flag that decides it; only `--yes` imports.
+
+Deviations in V7:
+- Not interactive: what the plan leaves open is named, with its flag, and the command stops, so an
+  agent and a person run it the same way.
+- `status`, `diff`, `commit`, `branches`, `deploy`, `requests` and `clone` stay where they were,
+  under `dcms config … --solution`; this group does not repeat them.
