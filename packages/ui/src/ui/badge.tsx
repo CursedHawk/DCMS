@@ -7,7 +7,7 @@ const tones: Record<Tone, string> = {
   secondary: 'bg-secondary text-secondary-foreground border-transparent',
   success: 'bg-success/12 text-success-foreground border-transparent',
   warning: 'bg-warning/15 text-warning-foreground border-transparent',
-  destructive: 'bg-destructive/10 text-destructive border-transparent',
+  destructive: 'bg-destructive/10 text-destructive-text border-transparent',
   outline: 'text-foreground border-border',
 };
 

@@ -196,7 +196,7 @@ function PreviewRow({ preview }: { preview: ChangePreview }) {
             className={cn(
               'flex gap-1.5 whitespace-pre-wrap break-all font-mono text-2xs leading-snug',
               line.sign === '-'
-                ? 'bg-destructive/10 text-destructive'
+                ? 'bg-destructive/10 text-destructive-text'
                 : 'bg-success/10 text-success-foreground',
             )}
           >

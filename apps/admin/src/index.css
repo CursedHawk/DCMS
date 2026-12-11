@@ -34,6 +34,7 @@
   /* Text on a success/warning tint: the fills above are too light to read as text on white. */
   --success-foreground: 142 72% 26%;
   --warning-foreground: 32 95% 30%;
+  --destructive-text: 0 72% 40%;
   --border: 220 13% 87%;
   /* A field's edge is how you find it (WCAG 1.4.11); darker than the rules between cards. */
   --input: 220 13% 80%;
@@ -68,6 +69,7 @@
   --warning: 38 92% 55%;
   --success-foreground: 142 64% 62%;
   --warning-foreground: 43 96% 64%;
+  --destructive-text: 0 90% 72%;
   --border: 217 33% 21%;
   --input: 217 30% 28%;
   --ring: 243 75% 66%;

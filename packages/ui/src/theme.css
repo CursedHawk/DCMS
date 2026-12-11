@@ -56,6 +56,8 @@
   --color-warning: hsl(var(--warning));
   --color-success-foreground: hsl(var(--success-foreground));
   --color-warning-foreground: hsl(var(--warning-foreground));
+  /* Destructive as text on its own tint (bg-destructive/10): 4.5:1 at small sizes. */
+  --color-destructive-text: hsl(var(--destructive-text));
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));

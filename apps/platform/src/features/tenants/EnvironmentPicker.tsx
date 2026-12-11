@@ -20,7 +20,7 @@ export function EnvironmentPicker({
 }) {
   const [open, setOpen] = useState(false);
   const tone = selected.isProduction
-    ? 'border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/15'
+    ? 'border-destructive/40 bg-destructive/10 text-destructive-text hover:bg-destructive/15'
     : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15';
 
   return (

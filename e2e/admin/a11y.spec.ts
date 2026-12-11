@@ -52,3 +52,31 @@ test('the sign-in screen has no serious axe violations', async ({ page }) => {
 
   expect(await violations(page)).toEqual([]);
 });
+
+test('the Solutions hub, a solution and the import wizard have no serious axe violations', async ({ page, api }) => {
+  const dev = 'aaaaaaaa-0000-0000-0000-0000000000d1';
+  api.on('GET', '/api/admin/environments', {
+    enabled: true,
+    workspaceId: 'aaaaaaaa-0000-0000-0000-000000000001',
+    environments: [
+      { id: dev, name: 'development', order: -1, purpose: 'stage', isProduction: false, promotesFrom: [], isMember: true },
+      { id: 'aaaaaaaa-0000-0000-0000-000000000001', name: 'production', order: 0, purpose: 'stage', isProduction: true, promotesFrom: [dev], isMember: true },
+    ],
+  });
+  api.on('GET', '/api/admin/environments/pending', []);
+  api.on('GET', '/api/admin/environments/code-status', []);
+  await page.goto('/solutions');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Import package' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  for (const tab of ['overview', 'history', 'pipeline', 'settings']) {
+    await page.goto(`/solutions/main?tab=${tab}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(await violations(page), tab).toEqual([]);
+  }
+});

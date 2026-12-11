@@ -690,7 +690,7 @@ function Banner({ tone, icon, message, children }: { tone: 'destructive' | 'warn
     <div
       className={cn(
         'flex shrink-0 items-center gap-2 border-b px-3 py-2 text-sm',
-        tone === 'destructive' ? 'bg-destructive/10 text-destructive' : 'bg-warning/10 text-warning-foreground',
+        tone === 'destructive' ? 'bg-destructive/10 text-destructive-text' : 'bg-warning/10 text-warning-foreground',
       )}
     >
       {icon}

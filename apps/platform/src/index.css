@@ -56,6 +56,7 @@
   --warning: 38 78% 57%;
   --success-foreground: 132 55% 25%;
   --warning-foreground: 32 80% 30%;
+  --destructive-text: 0 72% 40%;
 
   --border: 190 12% 83%;
   --input: 190 12% 74%;
@@ -100,6 +101,7 @@
   --warning: 38 76% 62%;
   --success-foreground: 132 45% 64%;
   --warning-foreground: 43 80% 68%;
+  --destructive-text: 0 90% 72%;
 
   --border: 197 18% 23%;
   --input: 197 16% 30%;
