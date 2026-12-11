@@ -338,7 +338,8 @@ public sealed partial class EnvironmentMigrator
                     .Where(e => e.TenantId == target.TenantId && e.SolutionId == solutionId && e.Branch != null).Select(e => e.Branch!).ToListAsync(ct);
         }
         if (environmentBranches.Contains(branch)) throw new EnvironmentMigrationException("environments.errors.branchNotSource", branch);
-        return await RefSourceAsync(target, branch, "refs/heads/" + branch, ct);
+        // A package's commits were made elsewhere, under its own rules: checked, but not held to this publisher's prefix.
+        return await RefSourceAsync(target, branch, "refs/heads/" + branch, ct, prefixed: !package);
     }
 
     /// <summary>
@@ -372,8 +373,58 @@ public sealed partial class EnvironmentMigrator
         return "refs/tags/v" + parsed;
     }
 
+    /// <summary>
+    /// Part 2 (<c>dcms config validate</c>, <c>diff</c>): what is wrong with a working tree as a push
+    /// would be checked, and, when it reads, what it changes against what the view's branch holds.
+    /// </summary>
+    public async Task<(List<string> Problems, List<ConfigChange> Changes)> CheckFilesAsync(TenantEnvironment view, IReadOnlyDictionary<string, byte[]> files, CancellationToken ct)
+    {
+        var tree = new ConfigTree(_kinds);
+        var problems = ConfigPushValidator.Problems(tree, files);
+        if (!InGit(view) || problems.Count > 0) return (problems, []);
+        await using var git = repository.Open(await RepoNameAsync(view, ct));
+        var head = ItemsOf(await ReadCommitAsync(git, view.HeadCommit!, view.TenantId, ct));
+        var after = ItemsOf(tree.Decode(files));
+        return (problems, Diff(
+            head.ToDictionary(k => k.Key, k => k.Value.ToDictionary(i => i.Key, i => i.Value.Value, StringComparer.Ordinal), StringComparer.Ordinal),
+            after,
+            head.ToDictionary(k => k.Key, k => k.Value.Where(i => i.Value.LocalId is not null)
+                .ToDictionary(i => i.Key, i => i.Value.LocalId!.Value, StringComparer.Ordinal), StringComparer.Ordinal)));
+    }
+
+    /// <summary>The heads of the view's solution's environment branches: what only the platform writes.</summary>
+    private async Task<List<string>> EnvironmentHeadsAsync(TenantEnvironment view, ConfigRepoGit git, CancellationToken ct)
+    {
+        if (view.Solution is not { IsMain: false } solution) return [];
+        var refs = await git.ListRefsAsync("heads", ct);
+        List<TenantEnvironment> environments;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(view.TenantId))
+        {
+            environments = await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == view.TenantId).ToListAsync(ct);
+        }
+        var heads = new List<string>();
+        foreach (var e in environments)
+        {
+            // A solution's installs are visible in their environment's scope only.
+            using var scope = Dcms.Shared.Data.Rls.RlsScope.Environment(view.TenantId, e.Id);
+            var state = await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+                .FirstOrDefaultAsync(r => r.EnvironmentId == e.Id && r.SolutionId == solution.Id, ct);
+            if (state is not null && refs.TryGetValue(state.Branch ?? e.Branch ?? e.Name, out var head)) heads.Add(head);
+        }
+        return heads;
+    }
+
+    private static async Task<bool> HeldByAnyAsync(ConfigRepoGit git, string sha, IEnumerable<string> heads, CancellationToken ct)
+    {
+        foreach (var head in heads)
+        {
+            if (await git.MergeBaseAsync(sha, head, ct) == sha) return true;
+        }
+        return false;
+    }
+
     /// <summary>A ref of the target's repository as a deployment source, every commit it could apply checked.</summary>
-    private async Task<TenantEnvironment> RefSourceAsync(TenantEnvironment target, string branch, string refName, CancellationToken ct)
+    private async Task<TenantEnvironment> RefSourceAsync(TenantEnvironment target, string branch, string refName, CancellationToken ct, bool prefixed = true)
     {
         var fullName = await RepoNameAsync(target, ct);
         await using var git = repository.Open(fullName);
@@ -384,11 +435,22 @@ public sealed partial class EnvironmentMigrator
         // (MainLine). The dcms/validate status says the same to people, but anyone who may push can
         // also set it.
         var tree = new ConfigTree(_kinds);
+        // Part 2: what a commit pushed from outside adds carries the publisher's prefix, as a commit made here must
+        // (RequirePrefixAsync). The platform's own commits are those its environment branches hold, which only it writes.
+        var prefix = prefixed ? await PrefixAsync(target, ct) : "";
+        var platformHeads = prefix.Length == 0 ? [] : await EnvironmentHeadsAsync(target, git, ct);
         foreach (var c in await git.LogAsync(@base is null ? tip : $"{@base}..{tip}", ct))
         {
-            if (ConfigPushValidator.Problems(tree, await git.ReadTreeAsync(c.Sha, ct)) is [var first, ..])
+            var files = await git.ReadTreeAsync(c.Sha, ct);
+            if (ConfigPushValidator.Problems(tree, files) is [var first, ..])
             {
                 throw new EnvironmentMigrationException("environments.errors.notChecked", $"{c.Sha[..12]} {c.Subject}: {first}");
+            }
+            if (prefix.Length == 0 || await HeldByAnyAsync(git, c.Sha, platformHeads, ct)) continue;
+            var parent = c.Parents.Count == 0 ? [] : tree.Decode(await git.ReadTreeAsync(c.Parents[0], ct)).Items;
+            if (ConfigPushValidator.Unprefixed(parent, tree.Decode(files).Items, prefix).FirstOrDefault() is { } bare)
+            {
+                throw new EnvironmentMigrationException("environments.errors.prefixRequired", bare);
             }
         }
         var source = new TenantEnvironment

@@ -119,8 +119,40 @@ public static class ConfigBranchEndpoints
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
           .Cli("environments.deploy-requests", "The open deploy requests into this environment, with their approvals so far.", CliRisk.Read, crossEnvironment: true);
 
+        // Part 2: a working tree checked as a push would be, and what it changes against this environment (dcms config validate / diff).
+        app.MapPost("/api/admin/config/check", async (
+            CheckBody body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
+        {
+            if (body.Files is not { Count: > 0 and <= 5000 } given) return Results.BadRequest(new { error = "Send 1–5000 files, each path to base64 content." });
+            var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            long total = 0;
+            foreach (var (path, content) in given)
+            {
+                if (path.Length is 0 or > 400 || path.StartsWith('/') || path.Contains("..", StringComparison.Ordinal) || path.Contains('\\'))
+                    return Results.BadRequest(new { error = $"Not a repository path: {path}" });
+                byte[] bytes;
+                try
+                {
+                    bytes = Convert.FromBase64String(content ?? "");
+                }
+                catch (FormatException)
+                {
+                    return Results.BadRequest(new { error = $"Not base64: {path}" });
+                }
+                if ((total += bytes.Length) > 20 * 1024 * 1024) return Results.BadRequest(new { error = "At most 20 MB of files." });
+                files[path] = bytes;
+            }
+            var current = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, body.Solution, ct);
+            var (problems, changes) = await migrator.CheckFilesAsync(current, files, ct);
+            return Results.Ok(new { valid = problems.Count == 0, problems, changes = changes.Select(c => EnvironmentMigrationEndpoints.View(c)) });
+        }).RequirePermission(PlatformPermissions.EnvironmentsCommit)
+          .AuditExempt("Reads the files it is sent and this environment's branch; nothing changes.")
+          .Cli("config.check", "Checks a configuration working tree as a push would be checked, and what it changes against this environment's branch.", CliRisk.Read, crossEnvironment: true);
+
         return routes;
     }
+
+    private sealed record CheckBody(Dictionary<string, string?>? Files, Guid? Solution = null);
 
     private sealed record DeployRequestBody(Guid? From, string? Branch, string? Title, Guid? Solution = null);
 }

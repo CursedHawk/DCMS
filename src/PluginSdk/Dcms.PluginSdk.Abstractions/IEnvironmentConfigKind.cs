@@ -53,6 +53,14 @@ public interface IEnvironmentConfigKind
     IEnumerable<ConfigReference> References(string key, JsonElement value) => [];
 
     /// <summary>
+    /// What is wrong with <paramref name="value"/> as this kind would refuse it when applied, said
+    /// before any deployment (ADR 0045 part 2): a push to a configuration repository is checked
+    /// with it, so a commit that cannot apply is never green. Only rules that need nothing but the
+    /// value; none, the default.
+    /// </summary>
+    IEnumerable<string> Validate(string key, JsonElement value) => [];
+
+    /// <summary>
     /// What applying <paramref name="value"/> needs its applier to hold beyond
     /// <see cref="Permission"/>: an item that acts with its publisher's authority — a Dynamic Apps
     /// flow using a permissioned action — must be deployed by someone who holds it. The engine

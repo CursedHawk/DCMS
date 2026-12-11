@@ -38,6 +38,23 @@ public sealed class ApiConnectionsConfigKind(CmsDbContext db, IConfiguration con
 
     private sealed record Value(string Name, string BaseUrl, string AuthKind, string? AuthName, string[] Operations, int RefreshMinutes);
 
+    /// <summary>The rules the connection screen and apply hold a connection to, said at the push.</summary>
+    public IEnumerable<string> Validate(string key, JsonElement value)
+    {
+        Value? wanted;
+        try
+        {
+            wanted = value.Deserialize<Value>();
+        }
+        catch (JsonException)
+        {
+            wanted = null;
+        }
+        if (wanted is null) return ["not an API connection"];
+        return ApiConnectionRules.Problem(key, wanted.Name, wanted.BaseUrl, wanted.AuthKind, wanted.AuthName,
+            wanted.Operations ?? [], wanted.RefreshMinutes, config.GetValue("Connections:AllowLocal", false)) is { } problem ? [problem] : [];
+    }
+
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct) =>
         (await db.ApiConnections.IgnoreTenantFilter().AsNoTracking().Where(c => c.TenantId == tenantId).ToListAsync(ct))
         .Select(c => new EnvironmentConfigItem(c.Slug, JsonSerializer.SerializeToElement(

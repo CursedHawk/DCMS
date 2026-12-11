@@ -653,6 +653,80 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
 
         await RoleAsync(client, ws, ws.Dev, "acme-clerk", ["content:read"], ct);
         (await Engine(m => m.CutAsync(hrDev, "Clerk", null, ws.Owner, null, ct, only: ["roles/acme-clerk"]))).Should().NotBeNull();
+
+        // Part 2: a commit pushed from outside is held to the prefix too, when a deployment takes it;
+        // the platform's own commits on the branch are not checked again.
+        var head = (await Engine(m => m.SolutionViewAsync(devEnv, hr.Id, ct))).HeadCommit!;
+        async Task<string> PushRoleAsync(string branch, string key)
+        {
+            using var scope = _host.Services.CreateScope();
+            await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(hr.RepoFullName!);
+            var files = new Dictionary<string, byte[]>(await git.ReadTreeAsync(head, ct));
+            var template = System.Text.Json.Nodes.JsonNode.Parse(files.First(f => System.Text.Encoding.UTF8.GetString(f.Value).Contains("\"acme-clerk\"")).Value)!;
+            template["id"] = Guid.NewGuid().ToString("D");
+            template["key"] = key;
+            files[$"roles/{key}.json"] = System.Text.Encoding.UTF8.GetBytes(template.ToJsonString());
+            var sha = await git.CommitAsync(files, [head], $"Add {key}", ("Someone", "someone@example.test"), ("Someone", "someone@example.test"), ct);
+            (await git.PushAsync(branch, sha, null, ct)).Should().BeTrue();
+            return sha;
+        }
+        await PushRoleAsync("feature/bare", "lead");
+        await PushRoleAsync("feature/named", "acme-lead");
+        var takes = await Engine(m => m.SolutionViewAsync(devEnv, hr.Id, ct));
+        takes.BranchSources = "feature/*";
+        var refused = async () => await Engine(m => m.BranchSourceAsync(takes, "feature/bare", ct));
+        (await refused.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Should().Match<EnvironmentMigrationException>(e =>
+            e.Key == "environments.errors.prefixRequired" && e.Detail == "acme-lead");
+        (await Engine(m => m.BranchSourceAsync(takes, "feature/named", ct))).HeadCommit.Should().NotBeNull();
+    }
+
+    [DockerFact]
+    public async Task A_working_tree_is_checked_as_a_push_and_shows_what_it_changes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        await RoleAsync(client, ws, ws.Dev, "clerk", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Clerk", null, ws.Owner, null, ct));
+        var head = (await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct))).HeadCommit!;
+        Dictionary<string, byte[]> files;
+        using (var scope = _host.Services.CreateScope())
+        await using (var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(hr.RepoFullName!))
+        {
+            files = new Dictionary<string, byte[]>(await git.ReadTreeAsync(head, ct));
+        }
+        async Task<JsonElement> CheckAsync(Dictionary<string, byte[]> tree) => await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/config/check", ws.Owner, ws.Dev,
+            new { files = tree.ToDictionary(f => f.Key, f => Convert.ToBase64String(f.Value)), solution = hr.Id }), ct), ct);
+
+        var role = System.Text.Json.Nodes.JsonNode.Parse(files.First(f => System.Text.Encoding.UTF8.GetString(f.Value).Contains("\"clerk\"")).Value)!;
+        role["id"] = Guid.NewGuid().ToString("D");
+        role["key"] = "lead";
+        var edited = new Dictionary<string, byte[]>(files) { ["roles/lead.json"] = System.Text.Encoding.UTF8.GetBytes(role.ToJsonString()) };
+        var ok = await CheckAsync(edited);
+        ok.GetProperty("valid").GetBoolean().Should().BeTrue(ok.ToString());
+        ok.GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("id").GetString()).Should().Equal("roles/lead");
+
+        edited["roles/broken.json"] = "{ not json"u8.ToArray();
+        var broken = await CheckAsync(edited);
+        broken.GetProperty("valid").GetBoolean().Should().BeFalse();
+        broken.GetProperty("problems").EnumerateArray().Should().ContainSingle(p => p.GetString()!.Contains("roles/broken.json"));
+
+        // A kind's own rules (IEnvironmentConfigKind.Validate): a connection apply would refuse is a problem here.
+        edited.Remove("roles/broken.json");
+        edited["api-connections/crm.json"] = System.Text.Encoding.UTF8.GetBytes(new System.Text.Json.Nodes.JsonObject
+        {
+            ["kind"] = "api-connections", ["id"] = Guid.NewGuid().ToString("D"), ["key"] = "crm",
+            ["spec"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = "CRM", ["baseUrl"] = "ftp://crm.example.test", ["authKind"] = "none", ["authName"] = null,
+                ["operations"] = new System.Text.Json.Nodes.JsonArray(), ["refreshMinutes"] = 60,
+            },
+        }.ToJsonString());
+        var invalid = await CheckAsync(edited);
+        invalid.GetProperty("problems").EnumerateArray().Should().Contain(p => p.GetString()!.StartsWith("api-connections/crm: "), invalid.ToString());
     }
 
     [DockerFact]

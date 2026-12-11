@@ -400,19 +400,25 @@ public sealed partial class EnvironmentMigrator
         }
     }
 
+    /// <summary>The prefix of the view's solution's publisher; empty for main or a solution without one.</summary>
+    private async Task<string> PrefixAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        if (environment.Solution is not { IsMain: false, PublisherId: { } publisherId }) return "";
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
+        {
+            return await db.Publishers.IgnoreTenantFilter().AsNoTracking().Where(p => p.TenantId == environment.TenantId && p.Id == publisherId)
+                .Select(p => p.Prefix).FirstOrDefaultAsync(ct) ?? "";
+        }
+    }
+
     /// <summary>
     /// ADR 0045 S5: what a solution with a publisher adds starts with its prefix. Only additions:
     /// items it took over or was given keep the names they had.
     /// </summary>
     private async Task RequirePrefixAsync(TenantEnvironment environment, IEnumerable<ConfigChange> changes, CancellationToken ct)
     {
-        if (environment.Solution is not { IsMain: false, PublisherId: { } publisherId }) return;
-        string prefix;
-        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
-        {
-            prefix = await db.Publishers.IgnoreTenantFilter().AsNoTracking().Where(p => p.TenantId == environment.TenantId && p.Id == publisherId)
-                .Select(p => p.Prefix).FirstOrDefaultAsync(ct) ?? "";
-        }
+        var prefix = await PrefixAsync(environment, ct);
+        if (prefix.Length == 0) return;
         if (changes.FirstOrDefault(c => c.Op == "add" && !SolutionPrefix.Carries(prefix, c.Kind, c.Key)) is { } bare)
         {
             throw new EnvironmentMigrationException("environments.errors.prefixRequired", $"{prefix}-{SolutionPrefix.Named(bare.Kind, bare.Key)}");

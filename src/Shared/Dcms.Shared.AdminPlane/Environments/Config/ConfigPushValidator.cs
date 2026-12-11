@@ -43,6 +43,7 @@ public sealed partial class ConfigPushValidator(ConfigRepository repository, IEn
         var read = tree.Decode(files);
         var problems = read.Errors.ToList();
         if (problems.Count == 0) problems.AddRange(tree.MissingReferences(read.Items, SolutionManifest.Read(files)?.Declared));
+        if (problems.Count == 0) problems.AddRange(tree.Invalid(read.Items));
         foreach (var (path, bytes) in files)
         {
             if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
@@ -54,6 +55,16 @@ public sealed partial class ConfigPushValidator(ConfigRepository repository, IEn
         }
         return problems;
     }
+
+    /// <summary>
+    /// What <paramref name="items"/> adds over <paramref name="parent"/> without the publisher's
+    /// <paramref name="prefix"/> (ADR 0045 S5), as the key it should have been.
+    /// </summary>
+    public static IEnumerable<string> Unprefixed(IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> parent,
+        IReadOnlyDictionary<string, Dictionary<string, EnvironmentConfigItem>> items, string prefix) =>
+        items.SelectMany(k => k.Value.Keys
+            .Where(key => !(parent.TryGetValue(k.Key, out var before) && before.ContainsKey(key)) && !SolutionPrefix.Carries(prefix, k.Key, key))
+            .Select(key => $"{prefix}-{SolutionPrefix.Named(k.Key, key)}"));
 
     private static string Kind(string match) =>
         match.StartsWith("vault:", StringComparison.Ordinal) ? "an encrypted value"

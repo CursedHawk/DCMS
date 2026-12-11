@@ -320,3 +320,24 @@ Deviations in V3:
   from it); Forgejo's own merge of a deploy request is not watched.
 - Previews of main and of solutions are named and found by environment name (`pv-…`), no longer by
   their main branch; the two agree for every preview made before.
+
+**V6, validation and checks.** A config kind may say what it would refuse in a value
+(`IEnvironmentConfigKind.Validate`, a default member of the SDK); a push's check runs it, so a
+commit that cannot apply is never green. API connections use it with the rules their screen and
+apply already hold. A commit pushed from outside the platform must give what it adds the
+publisher's prefix: checked when a deployment takes it (a branch, a version, a preview), against
+its own parent, never against older items, and not for a package's commits, which were made
+under their own workspace's rules. `POST /api/admin/config/check` checks a working tree as a push
+would be checked and lists what it changes against the environment's branch, item by item; the CLI
+gives it as `dcms config validate` and `dcms config diff`, scoped with `--solution`.
+
+Deviations in V6:
+- No `RequireGreenChecks` switch: every deployment from a branch, version or deploy request
+  already checks each commit it could apply again (RefSourceAsync), whatever any status says. A
+  switch would add nothing.
+- No dry-run review of auto-deploy targets in the push check; the push job's result already lists
+  each target's outcome (deployed, request opened, refused and why).
+- The prefix on pushed commits is enforced when a deployment takes them, not in the push's
+  status: the status checks the content, and the deployment says which key needs the prefix.
+- Roles get no name check of their permissions: the roles API accepts any permission name, so git
+  must not refuse what the console allows.

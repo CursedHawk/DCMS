@@ -505,7 +505,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
         fromDev.EnumerateArray().Select(p => p.GetProperty("migration").GetProperty("name").GetString()).Should().Equal(["Development later"]);
         using (var scope = _host.Services.CreateScope())
         {
-            var job = ActivatorUtilities.CreateInstance<EnvironmentApplyJob>(scope.ServiceProvider);
+            var job = ActivatorUtilities.CreateInstance<EnvironmentApplyJob>(scope.ServiceProvider, ActivatorUtilities.CreateInstance<PreviewEnvironments>(scope.ServiceProvider));
             using var rls = RlsScope.Environment(ws.ProdId, featureId);
             await job.RunAsync(new EnvironmentApplyPayload(ws.DevId, later, [], ws.Owner), new JobRun(ws.ProdId, featureId, ct));
         }
@@ -523,7 +523,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
         devPending.EnumerateArray().Should().ContainSingle();
         using (var scope = _host.Services.CreateScope())
         {
-            var job = ActivatorUtilities.CreateInstance<EnvironmentApplyJob>(scope.ServiceProvider);
+            var job = ActivatorUtilities.CreateInstance<EnvironmentApplyJob>(scope.ServiceProvider, ActivatorUtilities.CreateInstance<PreviewEnvironments>(scope.ServiceProvider));
             using var rls = RlsScope.Environment(ws.ProdId, ws.DevId);
             await job.RunAsync(new EnvironmentApplyPayload(featureId, featureCut, [], ws.Owner), new JobRun(ws.ProdId, ws.DevId, ct));
         }

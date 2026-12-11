@@ -25,6 +25,30 @@ internal sealed partial class Commands
     private static string Scoped(string path, JsonNode? solution) =>
         solution is null ? path : $"{path}{(path.Contains('?') ? '&' : '?')}solution={Api.Str(solution["id"])}";
 
+    /// <summary>The working tree's files (tracked and new, not ignored), sent to be checked against this environment.</summary>
+    private async Task<JsonNode?> CheckTreeAsync(ParseResult r, string? directory, CancellationToken ct)
+    {
+        var dir = Path.GetFullPath(directory ?? ".");
+        var list = new ProcessStartInfo("git", ["-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        {
+            UseShellExecute = false, RedirectStandardOutput = true,
+        };
+        using var git = Process.Start(list)!;
+        var listed = await git.StandardOutput.ReadToEndAsync(ct);
+        await git.WaitForExitAsync(ct);
+        if (git.ExitCode != 0) throw new CliException($"{dir} is not a git working tree. Clone one with: dcms config clone");
+        var files = new JsonObject();
+        foreach (var path in listed.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var full = Path.Combine(dir, path);
+            if (File.Exists(full)) files[path] = Convert.ToBase64String(await File.ReadAllBytesAsync(full, ct));
+        }
+        var (tenant, environment) = Scope(r);
+        var solution = await SolutionAsync(r, tenant, environment, ct);
+        return await api.CallInAsync("/api/admin/config/check", tenant, environment,
+            new JsonObject { ["files"] = files, ["solution"] = solution?["id"]?.DeepClone() }, HttpMethod.Post, ct);
+    }
+
     private void AddConfigCommands(RootCommand root)
     {
         var group = new Command("config", "The workspace's configuration in git: clone, status, commit, branches, deploy; per solution with --solution.");
@@ -72,6 +96,32 @@ internal sealed partial class Commands
             stdout.WriteLine(changes.Count == 0 ? "Nothing to commit." : $"{changes.Count} uncommitted. Next: dcms config commit -m \"...\"");
             return 0;
         });
+
+        // Part 2: a working tree checked before it is pushed, and what it would change here.
+        var tree = new Argument<string?>("directory") { Description = "The working tree (default: the current directory).", Arity = ArgumentArity.ZeroOrOne };
+        Add(group, new Command("validate", "Check a cloned configuration working tree as a push would be checked.") { tree, SolutionOption, WorkspaceOption, EnvironmentOption },
+            async (r, ct) =>
+            {
+                var checkedTree = await CheckTreeAsync(r, r.GetValue(tree), ct);
+                var problems = checkedTree?["problems"]?.AsArray() ?? [];
+                foreach (var p in problems) stdout.WriteLine(Api.Str(p));
+                stdout.WriteLine(problems.Count == 0 ? "The configuration is valid." : $"{problems.Count} problem(s).");
+                return problems.Count == 0 ? 0 : 1;
+            });
+        Add(group, new Command("diff", "What a cloned working tree changes against this environment's branch, item by item.") { tree, SolutionOption, WorkspaceOption, EnvironmentOption },
+            async (r, ct) =>
+            {
+                var checkedTree = await CheckTreeAsync(r, r.GetValue(tree), ct);
+                if (checkedTree?["problems"]?.AsArray() is { Count: > 0 } problems)
+                {
+                    foreach (var p in problems) stdout.WriteLine(Api.Str(p));
+                    return 1;
+                }
+                var changes = checkedTree?["changes"]?.AsArray() ?? [];
+                foreach (var c in changes) stdout.WriteLine($"{Api.Str(c?["op"]) ?? "change",-8} {Api.Str(c?["kind"]),-18} {Api.Str(c?["key"])}");
+                stdout.WriteLine(changes.Count == 0 ? "No changes against this environment." : $"{changes.Count} change(s).");
+                return 0;
+            });
 
         var message = new Option<string>("--message", "-m") { Description = "What the commit does.", Required = true };
         Add(group, new Command("commit", "Commit what this environment changed, onto its branch.") { message, SolutionOption, WorkspaceOption, EnvironmentOption }, async (r, ct) =>
