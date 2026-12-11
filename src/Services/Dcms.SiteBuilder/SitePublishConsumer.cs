@@ -442,8 +442,8 @@ public sealed class SitePublishConsumer(
             if (copied == 0) return false;
             build.LogObjectKey = LogKey(build.ArtifactPrefix);
             build.ReusedFromBuildId = source.Id;
-            var what = source.GitCommitSha == sha ? $"Commit {Short(sha)}" : $"The files of commit {Short(sha)} (as commit {Short(source.GitCommitSha)})";
-            await StoreLogAsync(build.ArtifactPrefix, $"✓ {what} were built already (build {source.Id}); its {copied} file(s) were copied, nothing was rebuilt.\n", ct);
+            var what = source.GitCommitSha == sha ? $"Commit {Short(sha)} was" : $"The files of commit {Short(sha)} (as commit {Short(source.GitCommitSha)}) were";
+            await StoreLogAsync(build.ArtifactPrefix, $"✓ {what} built already (build {source.Id}); its {copied} file(s) were copied, nothing was rebuilt.\n", ct);
             logger.LogInformation("Build {BuildId} reuses build {SourceId} (commit {Sha}).", build.Id, source.Id, sha);
             return true;
         }
