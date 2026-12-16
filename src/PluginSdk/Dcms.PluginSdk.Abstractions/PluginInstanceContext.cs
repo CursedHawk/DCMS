@@ -20,6 +20,12 @@ public sealed record PluginInstanceContext(
 {
     private readonly Guid _environmentId;
 
+    /// <summary>
+    /// The plugin version this app is pinned to (ADR 0047); null where the caller did not read it.
+    /// An init property, not a constructor parameter, so builds made against an older SDK still bind.
+    /// </summary>
+    public string? PluginVersion { get; init; }
+
     /// <summary>The environment of the tenant the instance belongs to (ADR 0028); production, the tenant's id, when not given.</summary>
     public Guid EnvironmentId
     {

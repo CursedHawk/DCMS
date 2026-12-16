@@ -424,6 +424,11 @@ public sealed class PluginRegistry : IPluginCatalog
 
     private static void ValidateManifest(PluginManifest manifest)
     {
+        if (!PluginVersions.TryParse(manifest.Version, out _))
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{manifest.Id}' version '{manifest.Version}' must be major.minor.patch (ADR 0047).");
+        }
         var actions = new HashSet<string>(StringComparer.Ordinal);
         foreach (var permission in manifest.Permissions)
         {

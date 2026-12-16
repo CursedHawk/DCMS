@@ -55,6 +55,9 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
     /// <summary>The platform settings' overrides (ADR 0043); see <see cref="PlatformSettings"/>.</summary>
     public DbSet<PlatformSetting> Settings => Set<PlatformSetting>();
 
+    /// <summary>Released plugin versions (ADR 0047); see <see cref="PluginRelease"/>.</summary>
+    public DbSet<PluginRelease> PluginReleases => Set<PluginRelease>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -83,6 +86,19 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
             e.Property(x => x.Key).HasMaxLength(128);
             e.Property(x => x.Value).HasColumnType("jsonb").IsRequired();
             e.Property(x => x.UpdatedBy).HasMaxLength(320);
+        });
+
+        builder.Entity<PluginRelease>(e =>
+        {
+            e.ToTable("plugin_releases");
+            e.HasKey(x => new { x.PluginId, x.Version });
+            e.Property(x => x.PluginId).HasMaxLength(64);
+            e.Property(x => x.Version).HasMaxLength(32);
+            e.Property(x => x.Source).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Sha256).HasMaxLength(64).IsRequired();
+            e.Property(x => x.ObjectKey).HasMaxLength(256).IsRequired();
+            e.Property(x => x.OverriddenBy).HasMaxLength(320);
+            e.Ignore(x => x.SupportEnds);
         });
     }
 }

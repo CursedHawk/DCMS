@@ -1746,6 +1746,9 @@
       "solutionSweep": {
         "title": "Clearing old solution uploads"
       },
+      "pluginReleases": {
+        "title": "Recording plugin versions"
+      },
       "solutionsDelete": {
         "title": "Delete solution"
       },
@@ -2748,6 +2751,7 @@
       "notAllowed": "You are not allowed to make one of these changes here.",
       "unknownKind": "This kind of configuration is not supported here.",
       "unknownPlugin": "A plugin in this deployment is not installed here.",
+      "pluginTooNew": "A plugin version in this deployment is newer than this platform runs ({{detail}}). Import it on a platform that runs that version or later.",
       "slugTakenByOtherPlugin": "An app here already uses that address for another plugin.",
       "addressLinked": "An app in this deployment uses an address another environment's app is linked at here.",
       "cannotApply": "A change could not be applied here as it stands. The job's details say which and why.",

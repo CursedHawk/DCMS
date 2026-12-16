@@ -15,6 +15,9 @@ public sealed class StorageOptions
     /// <summary>Solution packages (ADR 0045): version files, import uploads, the platform catalogue.</summary>
     public string SolutionsBucket { get; set; } = "dcms-solutions";
 
+    /// <summary>Plugin version packages (ADR 0047), written once by the jobs-worker that first runs a version.</summary>
+    public string PluginsBucket { get; set; } = "dcms-plugins";
+
     /// <summary>
     /// The bucket the health check probes. Defaults to <see cref="MediaBucket"/>, which is
     /// right for every service that holds the root credentials.

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.PluginSdk.Abstractions.Data;
 
@@ -75,6 +77,24 @@ public sealed record PluginManifest(
     // </summary>
     IReadOnlyList<AdminScreen>? AdminScreens = null)
 {
+    /// <summary>
+    /// ADR 0047: a new major's promise for the major before it -- how many days it stays supported
+    /// after this release. From the plugin project's <c>PluginPreviousSupportDays</c> (default 90).
+    /// </summary>
+    public int PreviousSupportDays { get; init; } = DefaultPreviousSupportDays;
+
+    public const int DefaultPreviousSupportDays = 90;
+
+    /// <summary>The plugin's semver as its project declares it (<c>PluginVersion</c>, ADR 0047); 1.0.0 when it declares none.</summary>
+    public static (string Version, int PreviousSupportDays) VersionOf(Assembly assembly)
+    {
+        string? Meta(string key) => assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value;
+        return (Meta("DcmsPluginVersion") is { Length: > 0 } v ? v : PluginVersions.Initial,
+                int.TryParse(Meta("DcmsPluginPreviousSupportDays"), out var days) && days > 0 ? days : DefaultPreviousSupportDays);
+    }
+
+    // Not inlined: the version is read from the assembly that calls this, the plugin's own.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static PluginManifest Create(
         string id,
         string name,
@@ -98,10 +118,12 @@ public sealed record PluginManifest(
         bool tracksVisitors = false,
         IReadOnlyList<DataSetDeclaration>? dataSets = null,
         IReadOnlyList<AdminScreen>? adminScreens = null)
-        => new(
+    {
+        var (version, supportDays) = VersionOf(Assembly.GetCallingAssembly());
+        return new(
             id,
             name,
-            "1.0.0",
+            version,
             description,
             allowMultipleInstances,
             configJsonSchema,
@@ -121,7 +143,8 @@ public sealed record PluginManifest(
             reservedSlugs ?? [],
             tracksVisitors,
             dataSets ?? [],
-            adminScreens ?? []);
+            adminScreens ?? []) { PreviousSupportDays = supportDays };
+    }
 }
 
 /// <summary>

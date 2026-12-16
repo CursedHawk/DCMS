@@ -264,6 +264,7 @@ public static class AdminPlaneHostingExtensions
         builder.Services.AddDcmsPlatformSettings(builder.Configuration);
         builder.Services.AddDcmsTenantFeatures(builder.Configuration);
         builder.Services.AddScoped<PluginAvailability>();
+        builder.Services.AddScoped<PluginReleases>();
         builder.Services.AddScoped<TenantUsageMeasurer>();
 
         return builder;

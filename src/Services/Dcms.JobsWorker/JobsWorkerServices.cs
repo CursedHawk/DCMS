@@ -122,6 +122,8 @@ public static class JobsWorkerServices
         services.AddRecurringJob<TenantUsageWorker>(TenantUsageWorker.Kind, TimeSpan.FromHours(1), "jobs.kinds.tenantUsageSweep.title");
         // Deleted workspaces past the platform's grace period (ADR 0043).
         services.AddRecurringJob<TenantPurgeWorker>(TenantPurgeWorker.Kind, TimeSpan.FromHours(1), "jobs.kinds.tenantPurge.title");
+        // The plugin versions this platform runs, packaged and recorded (ADR 0047).
+        services.AddRecurringJob<Dcms.AdminApi.Plugins.PluginReleaseJob>(Dcms.AdminApi.Plugins.PluginReleaseJob.Kind, TimeSpan.FromHours(1), "jobs.kinds.pluginReleases.title");
         services.AddJobHandler<TenantUsageJob, TenantUsagePayload>(TenantUsageJob.Kind);
         services.AddHostedService<ScheduledPublishWorker>();
         // Invitations are a passive column nothing else sweeps.

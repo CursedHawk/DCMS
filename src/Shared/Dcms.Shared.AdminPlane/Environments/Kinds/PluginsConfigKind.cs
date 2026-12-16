@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
 using Dcms.AdminApi.Plugins;
 using Dcms.PluginSdk.Abstractions;
@@ -57,7 +58,9 @@ public sealed class PluginsConfigKind(
         await db.SaveChangesAsync(ct);
     }
 
-    private sealed record Value(string PluginId, string Name, string Description, JsonNode? Config, bool Enabled, bool AiToolsEnabled);
+    // Version (ADR 0047): the app's pinned plugin version, left out at 1.0.0 so files written before versions stay unchanged.
+    private sealed record Value(string PluginId, string Name, string Description, JsonNode? Config, bool Enabled, bool AiToolsEnabled,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Version = null);
 
     /// <summary>
     /// The instances its configuration binds a consumed contract to, by slug (<see cref="ContractRequirement.BindingConfigKey"/>);
@@ -85,7 +88,8 @@ public sealed class PluginsConfigKind(
         return instances.Select(p => new EnvironmentConfigItem(p.Slug, JsonSerializer.SerializeToElement(new Value(
                 // What the workspace wants: one the platform switched off (ADR 0043) is copied as on,
                 // and the platform's pass switches it off where it is applied, to come back with it.
-                p.PluginId, p.Name, p.Description, JsonNode.Parse(p.ConfigJson), p.Enabled || p.DisabledByPlatform, p.AiToolsEnabled)))
+                p.PluginId, p.Name, p.Description, JsonNode.Parse(p.ConfigJson), p.Enabled || p.DisabledByPlatform, p.AiToolsEnabled,
+                PluginVersions.IsInitial(p.PluginVersion) ? null : p.PluginVersion)))
             {
                 Label = p.Name,
             })
@@ -110,6 +114,10 @@ public sealed class PluginsConfigKind(
         var wanted = value.Value.Deserialize<Value>()!;
         var manifest = catalog.Find(wanted.PluginId)
                        ?? throw new EnvironmentMigrationException("environments.errors.unknownPlugin", wanted.PluginId);
+        if (PluginVersions.Compare(wanted.Version ?? PluginVersions.Initial, manifest.Version) > 0)
+        {
+            throw new EnvironmentMigrationException("environments.errors.pluginTooNew", $"{manifest.Name} {wanted.Version}, this platform runs {manifest.Version}");
+        }
         var instance = await db.PluginInstances.IgnoreTenantFilter()
             .FirstOrDefaultAsync(p => p.TenantId == tenantId && p.Slug == key, ct);
         var created = instance is null;

@@ -52,4 +52,29 @@
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
 
+  <!--
+    Plugin versions (ADR 0047). Every plugin project declares its own semver, default 1.0.0:
+      <PluginVersion>2.0.0</PluginVersion>
+      <PluginPreviousSupportDays>180</PluginPreviousSupportDays>  (a new major: how long the one before stays supported)
+    CI refuses a change under a plugin's folder that does not raise its PluginVersion. Both are
+    stamped as assembly metadata, which PluginManifest.Create reads, so manifests never repeat them.
+    Items are evaluated after every property, so a project's own value wins over the default here.
+  -->
+  <PropertyGroup Condition="$(MSBuildProjectName.StartsWith('Dcms.Plugins.')) And !$(MSBuildProjectName.EndsWith('.Api'))
+                            And '$(MSBuildProjectName)' != 'Dcms.Plugins.All' And '$(MSBuildProjectName)' != 'Dcms.Plugins.Meta.Core'">
+    <DcmsIsPlugin>true</DcmsIsPlugin>
+    <PluginVersion Condition="'$(PluginVersion)' == ''">1.0.0</PluginVersion>
+    <PluginPreviousSupportDays Condition="'$(PluginPreviousSupportDays)' == ''">90</PluginPreviousSupportDays>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DcmsIsPlugin)' == 'true'">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>DcmsPluginVersion</_Parameter1>
+      <_Parameter2>$(PluginVersion)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>DcmsPluginPreviousSupportDays</_Parameter1>
+      <_Parameter2>$(PluginPreviousSupportDays)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

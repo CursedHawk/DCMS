@@ -66,6 +66,7 @@ public sealed class PluginInstanceCache(IMemoryCache memory, IServiceProvider se
         new(p.Id, p.TenantId, p.PluginId, p.Slug, p.Name, p.Description, ParseConfig(p.ConfigJson), p.AiToolsEnabled)
         {
             EnvironmentId = p.EnvironmentId,
+            PluginVersion = p.PluginVersion,
         };
 
     private static JsonDocument ParseConfig(string json)

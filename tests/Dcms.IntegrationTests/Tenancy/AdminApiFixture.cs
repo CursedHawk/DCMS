@@ -91,9 +91,10 @@ public sealed class AdminApiFixture : IAsyncLifetime
             .WithCredentials(_minio.GetAccessKey(), _minio.GetSecretKey())
             .Build();
         await minioClient.MakeBucketAsync(new MakeBucketArgs().WithBucket(MediaBucket));
-        // As infra/minio/init.sh makes them: sites, and solution packages (ADR 0045).
+        // As infra/minio/init.sh makes them: sites, solution packages (ADR 0045), plugin packages (ADR 0047).
         await minioClient.MakeBucketAsync(new MakeBucketArgs().WithBucket("dcms-sites"));
         await minioClient.MakeBucketAsync(new MakeBucketArgs().WithBucket("dcms-solutions"));
+        await minioClient.MakeBucketAsync(new MakeBucketArgs().WithBucket("dcms-plugins"));
 
         await using (var nats = new NatsClient(_nats.GetConnectionString()))
         {
