@@ -95,3 +95,31 @@ The user's decisions (2026-12-16):
 - The lane conversion deleted moved branches through Forgejo's API, which can answer 404 for a
   branch pushed moments earlier (Forgejo's branch table catches up asynchronously), leaving it in
   the old repository. Branches are now deleted by `git push :branch`.
+
+## E2 as built: an import that asks first and never half-applies
+
+- **The plan finds what the deployment would refuse**, as blockers naming the item and the fix:
+  each kind's own validation (`invalidItem`), a plugin the workspace may not use (`pluginDenied`),
+  an app's settings that do not fit this platform's version of its plugin (`pluginSettingsInvalid`),
+  an app address an environment link already holds (`addressLinked`), beside what it found before.
+- **Questions are not blockers.** A plan item that needs a person carries `choices`:
+  - `take` or `keep`: it is here outside any solution (a take-over), or this environment edited it
+    since its last commit and the package changes it too (`localEdit`);
+  - `rename` or `skip`: it clashes with what another solution owns here, or an app address held by
+    another plugin's app (`ownedByAnother` is no longer a blocker).
+- `ImportChoices.Decisions` (`kind/key` → `take` | `keep` | `skip`) answers them. The import refuses
+  (`decisionNeeded`) before writing anything while one is open; `skip` leaves the item out of the
+  package; `take` and `keep` become the deployment's review resolutions (`overwrite` / `skip`).
+- **No half-applied first install:** when readying or deploying a solution's first install fails,
+  the install, the solution and its repository are taken away again (`AbandonAsync`).
+- The wizard's review groups "Can't import yet", "Needs your decision" (rows open on their field
+  diff, with the choices as a radio group; a clash's Rename or Leave it out) and what will change;
+  Next waits for every answer. The CLI: `dcms solution import … --decide kind/key=take|keep|skip`.
+
+### E2 deviations from the plan
+
+- **A setting that does not fit is a blocker naming the problem**, not a field to fill in on the
+  spot: the package is fixed at its source, or the platform updated first.
+- **"Edited here" is the install's uncommitted change**, not a three-way merge against the installed
+  version's tag; `keep` leaves this environment's value, which then shows as its own change.
+- **No publisher-prefix warning and no tenant-limit check** in the plan yet.

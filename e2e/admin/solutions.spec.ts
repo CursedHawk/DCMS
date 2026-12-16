@@ -219,7 +219,10 @@ test('a package is imported step by step: what it brings, drops and needs', asyn
   api.on('POST', '/api/admin/solutions/import/plan', {
     manifest: { id: 'p1', uniqueName: 'hr', displayName: 'HR', version: '1.1', requires: { plugins: [] } },
     solutionId: 's1', installed: '1.0',
-    items: [{ kind: 'roles', key: 'hr-clerk', label: null, action: 'update', current: { Permissions: ['content:read'] }, value: { Permissions: ['media:read'] } }],
+    items: [
+      { kind: 'roles', key: 'hr-clerk', label: null, action: 'update', current: { Permissions: ['content:read'] }, value: { Permissions: ['media:read'] }, localEdit: true, choices: ['take', 'keep'] },
+      { kind: 'roles', key: 'hr-viewer', label: null, action: 'update', current: { Permissions: [] }, value: { Permissions: ['content:read'] } },
+    ],
     removed: [{ kind: 'roles', key: 'hr-lead', label: null, action: 'remove' }],
     blockers: [], variables: [{ name: 'COMPANY', secret: false, description: 'Shown on payslips', default: 'Acme' }], linkReferences: [], offers: [],
   });
@@ -234,9 +237,14 @@ test('a package is imported step by step: what it brings, drops and needs', asyn
   await sheet.getByRole('button', { name: 'Next' }).click();
 
   await expect(sheet.getByText('Upgrades HR from 1.0 to 1.1 in production.')).toBeVisible();
-  // An update opens to what changes in it.
-  await sheet.getByText('hr-clerk').click();
-  await expect(sheet.getByText('Permissions')).toBeVisible();
+  // ADR 0048: edited here and changed by the package too: shown open, and someone says which wins.
+  await expect(sheet.getByText('Needs your decision (1)')).toBeVisible();
+  await expect(sheet.getByText('edited here')).toBeVisible();
+  await expect(sheet.getByText('Permissions').first()).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await sheet.getByRole('radio', { name: "Keep what's here" }).click();
+  // The rest only changes: it opens on request.
+  await sheet.getByText('hr-viewer').click();
   await sheet.getByRole('button', { name: 'Next' }).click();
 
   // The makers' description and default.
@@ -250,7 +258,7 @@ test('a package is imported step by step: what it brings, drops and needs', asyn
   await go.click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => r.body)).toEqual([{
     source: { uploadId: 'u1' }, environment: TENANT.tenantId,
-    choices: { managed: true, variables: { COMPANY: 'Acme' }, linkReferences: {}, confirmRemovals: true, renames: {} },
+    choices: { managed: true, variables: { COMPANY: 'Acme' }, linkReferences: {}, confirmRemovals: true, renames: {}, decisions: { 'roles/hr-clerk': 'keep' } },
   }]);
 });
 
@@ -260,8 +268,8 @@ test('a clash with another solution is renamed in the wizard, and the plan is re
     solutionId: null, installed: null,
     items: [renamed
       ? { kind: 'roles', key: 'acme-Editors', label: null, action: 'add', renamedFrom: 'Editors' }
-      : { kind: 'roles', key: 'Editors', label: null, action: 'blocked', renamable: true, current: { Permissions: [] }, value: { Permissions: [] } }],
-    removed: [], blockers: renamed ? [] : [{ key: 'environments.errors.ownedByAnother', detail: 'roles/Editors' }],
+      : { kind: 'roles', key: 'Editors', label: null, action: 'blocked', renamable: true, current: { Permissions: [] }, value: { Permissions: [] }, choices: ['rename', 'skip'] }],
+    removed: [], blockers: [],
     variables: [], linkReferences: [], offers: [],
   });
   api.on('POST', '/api/admin/solutions/import/plan', ({ body }) => plan(!!(body as { choices?: { renames?: unknown } }).choices?.renames));
@@ -397,4 +405,33 @@ test('the (i) beside the title says what solutions are, guides through them and 
   await expect(tour.getByText('Your solutions')).toBeVisible();
   await tour.getByRole('button', { name: 'Next' }).click();
   await expect(tour.getByText('New solution')).toBeVisible();
+});
+
+test('a clash can be left out instead, and what is here outside any solution is kept or taken', async ({ page, api }) => {
+  api.on('POST', '/api/admin/solutions/import/plan', {
+    manifest: { id: 'p1', uniqueName: 'hr', displayName: 'HR', version: '1.0', requires: { plugins: [] } },
+    solutionId: null, installed: null,
+    items: [
+      { kind: 'roles', key: 'Editors', label: null, action: 'blocked', renamable: false, current: { Permissions: [] }, value: { Permissions: [] }, choices: ['skip'] },
+      { kind: 'roles', key: 'hr-clerk', label: null, action: 'takeOver', current: { Permissions: [] }, value: { Permissions: ['content:read'] }, choices: ['take', 'keep'] },
+    ],
+    removed: [], blockers: [], variables: [], linkReferences: [], offers: [],
+  });
+  api.on('POST', '/api/admin/solutions/import', { jobId: 'j1' });
+  await page.goto('/solutions');
+
+  await page.getByRole('button', { name: 'Import package' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Import a solution package').setInputFiles({ name: 'hr.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+
+  await expect(sheet.getByText('Needs your decision (2)')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Leave it out' }).click();
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await sheet.getByRole('radio', { name: "Use the package's" }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { choices: { decisions: unknown } }).choices.decisions))
+    .toEqual([{ 'roles/Editors': 'skip', 'roles/hr-clerk': 'take' }]);
 });

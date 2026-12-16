@@ -2856,7 +2856,12 @@
       "mediaRefused": "The library refused a media file of the package: {{detail}}",
       "mediaOverQuota": "Its media files do not fit in this workspace's storage: free up space, or ask the platform operator for more.",
       "contentNotInGit": "Its content includes {{detail}}, which this workspace keeps out of git: add {{detail}} to the workspace's content in git (Environments → Git), then import.",
-      "pluginTooOld": "This package needs a newer plugin than this platform runs ({{detail}}). Import it once the platform runs that version."
+      "pluginTooOld": "This package needs a newer plugin than this platform runs ({{detail}}). Import it once the platform runs that version.",
+      "decisionNeeded": "{{detail}} needs a decision before the import can start.",
+      "cannotSkip": "{{detail}} can't be left out: something else in the package needs it.",
+      "invalidItem": "Not valid here: {{detail}}",
+      "pluginDenied": "This workspace may not use the plugin of {{detail}}.",
+      "pluginSettingsInvalid": "An app's settings don't fit this platform's version of its plugin: {{detail}}"
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3571,14 +3576,22 @@
         "installing": "Installing…",
         "requiresMore": "{{name}} needs choices of its own: import it from the catalogue first, then come back.",
         "requiresElsewhere": "The catalogue does not have {{name}}: import it from its own package first.",
-        "clashes": "Clashes",
-        "clashesHint": "Another solution already owns these here. Give one a new key, or import into a new environment.",
         "renameTo": "Put it in as",
         "rename": "Rename",
         "cannotRename": "This one cannot be renamed.",
         "renamedFrom": "renamed from {{from}}",
         "items_one": "What it brings: {{count}} item",
-        "items_other": "What it brings: {{count}} items"
+        "items_other": "What it brings: {{count}} items",
+        "cannotImport": "Can't import yet",
+        "decide": "Needs your decision ({{count}})",
+        "decideHint": "Pick what happens to each of these here. Nothing is changed until you import.",
+        "decideFor": "What happens to {{name}}",
+        "editedHere": "edited here",
+        "choices": {
+          "take": "Use the package's",
+          "keep": "Keep what's here",
+          "skip": "Leave it out"
+        }
       },
       "values": {
         "title": "Values",

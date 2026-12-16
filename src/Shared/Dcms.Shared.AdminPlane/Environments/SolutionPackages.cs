@@ -29,7 +29,8 @@ public sealed class SolutionPackages(
     EnvironmentMigrator migrator, ConfigRepository repository, TenancyDbContext db, SitesDbContext sites, CmsDbContext cms,
     IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments, SolutionFiles store,
     Dcms.Shared.Data.Media.MediaDbContext media, Dcms.Shared.Storage.IObjectStorage storage,
-    Microsoft.Extensions.Options.IOptions<Dcms.Shared.Storage.StorageOptions> storageOptions, Dcms.AdminApi.Media.MediaIngestService ingest)
+    Microsoft.Extensions.Options.IOptions<Dcms.Shared.Storage.StorageOptions> storageOptions, Dcms.AdminApi.Media.MediaIngestService ingest,
+    Dcms.PluginSdk.Runtime.PluginConfigValidator pluginSettings, ITenantFeatures features)
 {
     /// <summary>The largest package read, packed and unpacked.</summary>
     public const long MaxBytes = 256L << 20;
@@ -53,6 +54,17 @@ public sealed class SolutionPackages(
 
         /// <summary>The key it was renamed from, by the import's choices.</summary>
         public string? RenamedFrom { get; init; }
+
+        /// <summary>
+        /// ADR 0048: what a person must pick before the import goes ahead (<see cref="ImportChoices.Decisions"/>):
+        /// <c>take</c> (the package's) or <c>keep</c> (what is here) where both changed it; <c>rename</c>
+        /// (<see cref="ImportChoices.Renames"/>) or <c>skip</c> where it clashes with what another owns.
+        /// Null: nothing to decide.
+        /// </summary>
+        public IReadOnlyList<string>? Choices { get; init; }
+
+        /// <summary>Changed here since it was last committed: an update would overwrite that edit.</summary>
+        public bool LocalEdit { get; init; }
     }
 
     /// <summary>A solution the package needs that the platform catalogue has: installed first, it lifts the blocker.</summary>
@@ -85,12 +97,16 @@ public sealed class SolutionPackages(
     /// <param name="LinkReferences">Environments for the link references the environment does not bind.</param>
     /// <param name="ConfirmRemovals">The person saw <see cref="ImportPlan.Removed"/> and agrees.</param>
     /// <param name="Renames">Items (<c>kind/key</c>) that go in under another key, to clear a clash (part 2).</param>
+    /// <param name="Decisions">ADR 0048: for each item the plan asks about (<c>kind/key</c>), one of its <see cref="PlanItem.Choices"/>.</param>
     public sealed record ImportChoices(
         bool Managed = true, Dictionary<string, string>? Variables = null, Dictionary<string, Guid>? LinkReferences = null,
-        bool ConfirmRemovals = false, Dictionary<string, string>? Renames = null);
+        bool ConfirmRemovals = false, Dictionary<string, string>? Renames = null, Dictionary<string, string>? Decisions = null);
 
     /// <summary>The deployment an import or an uninstall leaves to the apply job; <see cref="UpTo"/> null: nothing to apply.</summary>
-    public sealed record Deployment(TenantEnvironment Target, string Branch, Guid? UpTo, string? Version, bool Managed);
+    /// <param name="Resolutions">The decisions, as the deployment's review takes them (<c>{migration}/{kind}/{key}</c>).</param>
+    /// <param name="Created">The import made the solution: a deployment that fails takes it away again.</param>
+    public sealed record Deployment(TenantEnvironment Target, string Branch, Guid? UpTo, string? Version, bool Managed,
+        Dictionary<string, string>? Resolutions = null, bool Created = false);
 
     // ---------------------------------------------------------------- export
 
@@ -499,6 +515,36 @@ public sealed class SolutionPackages(
         return referenced;
     }
 
+    private static string? PluginOf(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty("pluginId", out var id) ? id.GetString() : null;
+
+    /// <summary>
+    /// Leaves out of <paramref name="package"/> the items decided <c>skip</c> (ADR 0048): they stay
+    /// as the environment has them, or out of it. One that something else in the package needs
+    /// cannot be left out.
+    /// </summary>
+    public void Skip(Package package, IReadOnlyDictionary<string, string>? decisions)
+    {
+        var skipped = decisions?.Where(d => d.Value == "skip").Select(d => d.Key).ToList() ?? [];
+        if (skipped.Count == 0) return;
+        var referenced = ReferencedIn(package.Read.Items);
+        foreach (var item in skipped)
+        {
+            var slash = item.IndexOf('/');
+            var (kind, key) = (slash > 0 ? item[..slash] : "", item[(slash + 1)..]);
+            if (package.Read.Items.GetValueOrDefault(kind)?.ContainsKey(key) != true) continue;
+            if (referenced.Contains(kind + "\n" + key) || !package.Read.Layout.Ids.TryGetValue((kind, key), out var id))
+            {
+                throw new EnvironmentMigrationException("environments.errors.cannotSkip", item);
+            }
+            foreach (var path in package.Files.Keys.Where(f => f.EndsWith(".json", StringComparison.Ordinal) && IsFileOf(package.Files[f], kind, id)).ToList())
+            {
+                package.Files.Remove(path);
+            }
+        }
+        package.Read = new ConfigTree(kinds).Decode(package.Files);
+    }
+
     private bool CanRename(Dictionary<string, Dictionary<string, EnvironmentConfigItem>> items, HashSet<string> referenced, string kind, string key) =>
         kinds.FirstOrDefault(k => k.Kind == kind) is { SupportsRename: true }
         && items.GetValueOrDefault(kind)?.ContainsKey(key) == true
@@ -582,6 +628,22 @@ public sealed class SolutionPackages(
             blockers.Add(new("environments.errors.contentNotInGit", type));
         }
 
+        // ADR 0048: everything the deployment would refuse is found here, before anything is written.
+        foreach (var problem in new ConfigTree(kinds).Invalid(package.Read.Items)) blockers.Add(new("environments.errors.invalidItem", problem));
+        var allowed = await features.GetAsync(target.TenantId, ct);
+        foreach (var (key, item) in package.Read.Items.GetValueOrDefault("plugins") ?? [])
+        {
+            if (item.Value.ValueKind != JsonValueKind.Object || !item.Value.TryGetProperty("pluginId", out var id) || id.GetString() is not { } pluginId) continue;
+            if (!allowed.PluginAllowed(pluginId)) blockers.Add(new("environments.errors.pluginDenied", $"{key} ({pluginId})"));
+            else if (catalog.Find(pluginId) is { } plugin && item.Value.TryGetProperty("config", out var config) && config.ValueKind == JsonValueKind.Object
+                     && pluginSettings.Validate(plugin.ConfigJsonSchema, ConfigVariables.StandIn(config).GetRawText()) is { Valid: false } invalid)
+            {
+                blockers.Add(new("environments.errors.pluginSettingsInvalid", $"{key}: {string.Join("; ", invalid.Errors.Take(3))}"));
+            }
+        }
+        // What was changed here since it was last committed: an upgrade asks before overwriting it.
+        var edited = view is null ? [] : (await migrator.UnpublishedAsync(view, ct)).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+
         var items = new List<PlanItem>();
         var referenced = ReferencedIn(package.Read.Items);
         foreach (var (kind, entries) in package.Read.Items)
@@ -590,18 +652,31 @@ public sealed class SolutionPackages(
             {
                 var current = held.GetValueOrDefault(kind)?.GetValueOrDefault(key);
                 var action = current is null ? "add"
-                    : owners.Of(kind, key, null) is not { } owner ? "takeOver"
+                    // An app's address held by another plugin's app here: never taken over.
+                    : kind == "plugins" && PluginOf(current.Value) != PluginOf(item.Value) ? "blocked"
+                    : owners.Of(kind, key, null) is not { } owner
+                        ? await migrator.SameItemAsync(target, kind, key, current.Value, item.Value, ct) ? "unchanged" : "takeOver"
                     : owner != solution?.Id ? "blocked"
                     // An upgrade lists what it really changes: the rest of its own items stay as they are.
                     : await migrator.SameItemAsync(target, kind, key, current.Value, item.Value, ct) ? "unchanged"
                     : "update";
-                if (action == "blocked") blockers.Add(new("environments.errors.ownedByAnother", $"{kind}/{key}"));
+                if (action == "add" && kind == "plugins")
+                {
+                    using var rls = Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId);
+                    if (await Tenancy.EnvironmentLinkRules.AppLinkedAsync(db, target.TenantId, key, ct)) blockers.Add(new("environments.errors.addressLinked", key));
+                }
+                var renamable = action == "blocked" && CanRename(package.Read.Items, referenced, kind, key);
+                var localEdit = action == "update" && edited.Contains($"{kind}/{key}");
                 items.Add(new(kind, key, item.Label, action)
                 {
                     // Only where there is something to weigh it against: an add is all new.
                     Current = action == "unchanged" ? null : current?.Value,
                     Value = current is null || action == "unchanged" ? null : item.Value,
-                    Renamable = action == "blocked" && CanRename(package.Read.Items, referenced, kind, key),
+                    Renamable = renamable,
+                    LocalEdit = localEdit,
+                    Choices = action == "blocked" ? renamable ? ["rename", "skip"] : ["skip"]
+                        : action == "takeOver" || localEdit ? ["take", "keep"]
+                        : null,
                 });
             }
         }
@@ -685,9 +760,17 @@ public sealed class SolutionPackages(
     /// </summary>
     public async Task<Deployment> ImportAsync(TenantEnvironment target, Package package, ImportChoices choices, EnvironmentApplier applier, CancellationToken ct)
     {
+        var decisions = choices.Decisions ?? [];
+        Skip(package, decisions);
         Rename(package, choices.Renames);
         var plan = await PlanAsync(target, package, ct);
         if (plan.Blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
+        // ADR 0048: every question answered before anything is written.
+        if (plan.Items.FirstOrDefault(i => i.Choices is { } c && !(decisions.GetValueOrDefault($"{i.Kind}/{i.Key}") is { } d && d != "rename" && c.Contains(d)))
+            is { } open)
+        {
+            throw new EnvironmentMigrationException("environments.errors.decisionNeeded", $"{open.Kind}/{open.Key}");
+        }
         var values = choices.Variables ?? [];
         if (plan.Variables.FirstOrDefault(v => !values.ContainsKey(v.Name)) is { } unset) throw new EnvironmentMigrationException("environments.errors.variableMissing", unset.Name);
         var links = choices.LinkReferences ?? [];
@@ -696,6 +779,7 @@ public sealed class SolutionPackages(
 
         var m = package.Manifest;
         var solution = await SolutionOfAsync(target.TenantId, m.Id, ct);
+        var created = solution is null;
         if (solution is null)
         {
             Tenant tenant;
@@ -731,36 +815,91 @@ public sealed class SolutionPackages(
                 await db.SaveChangesAsync(ct);
             }
         }
-        var view = plan.Installed is not null || (await migrator.SolutionViewsAsync(target, ct)).Any(v => v.Solution!.Id == solution.Id)
-            ? await migrator.SolutionViewAsync(target, solution.Id, ct)
-            : await migrator.InstallAsync(solution, target, ct);
-
-        await using var git = repository.Open(solution.RepoFullName!);
-        // Its history, kept as the version's tag; and its code, where deployments look for the commits sites and apps name.
-        await git.FetchAsync(Path.Combine(package.Dir, ConfigEntry), "package", ct);
-        if (!(await git.TagsAsync(ct)).ContainsKey("v" + m.Version)) await git.TagAsync("v" + m.Version, package.Tip, ct);
-        for (var i = 0; i < m.Code.Count; i++)
+        try
         {
-            var bundle = Path.Combine(package.Dir, $"code-{i}.bundle");
-            if (!File.Exists(bundle)) throw new EnvironmentMigrationException("environments.errors.notAPackage");
-            await git.FetchAsync(bundle, $"code{i}", ct);
-            var branch = $"code/{m.Code[i].Kind}/{m.Code[i].Key}";
-            await git.PushAsync(branch, m.Code[i].Commit, await git.ResolveAsync("refs/heads/" + branch, ct), ct);
+            var view = plan.Installed is not null || (await migrator.SolutionViewsAsync(target, ct)).Any(v => v.Solution!.Id == solution.Id)
+                ? await migrator.SolutionViewAsync(target, solution.Id, ct)
+                : await migrator.InstallAsync(solution, target, ct);
+
+            await using var git = repository.Open(solution.RepoFullName!);
+            // Its history, kept as the version's tag; and its code, where deployments look for the commits sites and apps name.
+            await git.FetchAsync(Path.Combine(package.Dir, ConfigEntry), "package", ct);
+            if (!(await git.TagsAsync(ct)).ContainsKey("v" + m.Version)) await git.TagAsync("v" + m.Version, package.Tip, ct);
+            for (var i = 0; i < m.Code.Count; i++)
+            {
+                var bundle = Path.Combine(package.Dir, $"code-{i}.bundle");
+                if (!File.Exists(bundle)) throw new EnvironmentMigrationException("environments.errors.notAPackage");
+                await git.FetchAsync(bundle, $"code{i}", ct);
+                var branch = $"code/{m.Code[i].Kind}/{m.Code[i].Key}";
+                await git.PushAsync(branch, m.Code[i].Commit, await git.ResolveAsync("refs/heads/" + branch, ct), ct);
+            }
+
+            // Its configuration as one change on top of what the environment holds of it: its diff is the upgrade.
+            var head = await git.ResolveAsync("refs/heads/" + view.Branch, ct) ?? view.HeadCommit!;
+            var files = new Dictionary<string, byte[]>(package.Files, StringComparer.Ordinal);
+            var sha = await git.CommitAsync(files, [head], $"{m.DisplayName} {m.Version}", repository.Bot, repository.Bot, ct);
+            var packageBranch = BranchPrefix + m.Version;
+            await git.PushAsync(packageBranch, sha, await git.ResolveAsync("refs/heads/" + packageBranch, ct), ct);
+
+            // Its media before its configuration is applied: content resolves each file by its hash.
+            await AddMediaAsync(target, package, applier.UserId, ct);
+            foreach (var variable in plan.Variables) await migrator.SetVariableAsync(target, variable.Name, values[variable.Name], variable.Secret, applier, ct);
+            if (links.Count > 0) await BindAsync(target, links, ct);
+
+            var deployment = await DeploymentAsync(view, packageBranch, m.Version, choices.Managed, ct);
+            return deployment with { Resolutions = await ResolutionsAsync(view, packageBranch, decisions, ct), Created = created };
         }
+        catch when (created)
+        {
+            // Nothing of a first install that could not be readied stays behind.
+            await AbandonAsync(target, solution.Id, CancellationToken.None);
+            throw;
+        }
+    }
 
-        // Its configuration as one change on top of what the environment holds of it: its diff is the upgrade.
-        var head = await git.ResolveAsync("refs/heads/" + view.Branch, ct) ?? view.HeadCommit!;
-        var files = new Dictionary<string, byte[]>(package.Files, StringComparer.Ordinal);
-        var sha = await git.CommitAsync(files, [head], $"{m.DisplayName} {m.Version}", repository.Bot, repository.Bot, ct);
-        var packageBranch = BranchPrefix + m.Version;
-        await git.PushAsync(packageBranch, sha, await git.ResolveAsync("refs/heads/" + packageBranch, ct), ct);
+    /// <summary>The decisions as the review of the package's deployment takes them: take overwrites, keep leaves what is here.</summary>
+    private async Task<Dictionary<string, string>> ResolutionsAsync(TenantEnvironment view, string branch, Dictionary<string, string> decisions, CancellationToken ct)
+    {
+        var resolutions = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (decisions.Count == 0) return resolutions;
+        var source = await migrator.BranchSourceAsync(view, branch, ct, package: true);
+        foreach (var pending in await migrator.PendingAsync(view, source, ct))
+        {
+            foreach (var change in pending.Changes)
+            {
+                if (decisions.GetValueOrDefault(change.Change.Id) is { } d && d is "take" or "keep")
+                {
+                    resolutions[$"{pending.Migration.MigrationId}/{change.Change.Id}"] = d == "take" ? "overwrite" : "skip";
+                }
+            }
+        }
+        return resolutions;
+    }
 
-        // Its media before its configuration is applied: content resolves each file by its hash.
-        await AddMediaAsync(target, package, applier.UserId, ct);
-        foreach (var variable in plan.Variables) await migrator.SetVariableAsync(target, variable.Name, values[variable.Name], variable.Secret, applier, ct);
-        if (links.Count > 0) await BindAsync(target, links, ct);
-
-        return await DeploymentAsync(view, packageBranch, m.Version, choices.Managed, ct);
+    /// <summary>
+    /// A first install whose deployment failed, taken away again (ADR 0048): the install, the
+    /// solution and its repository. Media it added and values it set stay; they harm nothing.
+    /// </summary>
+    public async Task AbandonAsync(TenantEnvironment target, Guid solutionId, CancellationToken ct)
+    {
+        Solution? solution;
+        using (target.Scope())
+        {
+            db.SolutionEnvironments.RemoveRange(await db.SolutionEnvironments.IgnoreTenantFilter()
+                .Where(s => s.EnvironmentId == target.Id && s.SolutionId == solutionId).ToListAsync(ct));
+            db.SolutionComponents.RemoveRange(await db.SolutionComponents.IgnoreTenantFilter()
+                .Where(s => s.EnvironmentId == target.Id && s.SolutionId == solutionId).ToListAsync(ct));
+            await db.SaveChangesAsync(ct);
+        }
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId))
+        {
+            solution = await db.Solutions.IgnoreTenantFilter().FirstOrDefaultAsync(s => s.TenantId == target.TenantId && s.Id == solutionId, ct);
+            if (solution is null) return;
+            db.Solutions.Remove(solution);
+            await db.SaveChangesAsync(ct);
+        }
+        environments.Evict(target.TenantId);
+        if (solution.RepoFullName is { } repo) await repository.DeleteRepoAsync(repo, ct);
     }
 
     private async Task BindAsync(TenantEnvironment target, Dictionary<string, Guid> links, CancellationToken ct)

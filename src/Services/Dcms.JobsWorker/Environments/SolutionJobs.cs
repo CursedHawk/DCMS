@@ -246,8 +246,17 @@ public sealed class SolutionImportJob(
 
             await context.ReportAsync(2, 3, "jobs.stages.solutionDeploy");
             var solutionId = deployment.Target.Solution!.Id;
-            await apply.RunAsync(new EnvironmentApplyPayload(Guid.Empty, deployment.UpTo ?? Guid.Empty, [], payload.By, payload.IsSuperAdmin,
-                deployment.Branch, solutionId, new PackageStep(deployment.Version, deployment.Managed)), context);
+            try
+            {
+                // The decisions made on the plan settle what the review would otherwise stop at (ADR 0048).
+                await apply.RunAsync(new EnvironmentApplyPayload(Guid.Empty, deployment.UpTo ?? Guid.Empty, deployment.Resolutions ?? [], payload.By, payload.IsSuperAdmin,
+                    deployment.Branch, solutionId, new PackageStep(deployment.Version, deployment.Managed)), context);
+            }
+            catch when (deployment.Created)
+            {
+                await packages.AbandonAsync(target, solutionId, CancellationToken.None);
+                throw;
+            }
 
             var version = deployment.Version!;
             var key = SolutionFiles.VersionKey(target.TenantId, solutionId, version);

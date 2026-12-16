@@ -98,7 +98,7 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
     }
 
     /// <summary>Deletes the repository of a lane that has gone (its environments with it).</summary>
-    public async Task DeleteLaneAsync(string fullName, CancellationToken ct)
+    public async Task DeleteRepoAsync(string fullName, CancellationToken ct)
     {
         if (!Enabled) return;
         var org = fullName[..fullName.IndexOf('/')];

@@ -2909,7 +2909,12 @@
       "mediaRefused": "Knihovna odmítla soubor médií z balíčku: {{detail}}",
       "mediaOverQuota": "Soubory médií z balíčku se nevejdou do úložiště tohoto pracovního prostoru: uvolněte místo, nebo požádejte provozovatele platformy o víc.",
       "contentNotInGit": "Jeho obsah zahrnuje {{detail}}, který tento pracovní prostor nedrží v gitu: přidejte {{detail}} do obsahu v gitu pracovního prostoru (Prostředí → Git) a pak importujte.",
-      "pluginTooOld": "Tento balíček potřebuje novější plugin, než jaký tato platforma provozuje ({{detail}}). Importujte ho, až platforma tuto verzi poběží."
+      "pluginTooOld": "Tento balíček potřebuje novější plugin, než jaký tato platforma provozuje ({{detail}}). Importujte ho, až platforma tuto verzi poběží.",
+      "decisionNeeded": "Před importem je třeba rozhodnout o {{detail}}.",
+      "cannotSkip": "{{detail}} nelze vynechat: potřebuje ji jiná část balíčku.",
+      "invalidItem": "Zde není platné: {{detail}}",
+      "pluginDenied": "Tento pracovní prostor nesmí používat plugin aplikace {{detail}}.",
+      "pluginSettingsInvalid": "Nastavení aplikace neodpovídá zdejší verzi jejího pluginu: {{detail}}"
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3651,15 +3656,23 @@
         "installing": "Instaluji…",
         "requiresMore": "{{name}} potřebuje vlastní volby: nejdřív ho importujte z katalogu a pak se vraťte.",
         "requiresElsewhere": "Katalog {{name}} nemá: nejdřív ho importujte z jeho vlastního balíčku.",
-        "clashes": "Kolize",
-        "clashesHint": "Tyto položky zde už vlastní jiné řešení. Dejte jim nový klíč, nebo importujte do nového prostředí.",
         "renameTo": "Vložit jako",
         "rename": "Přejmenovat",
         "cannotRename": "Tuto položku nelze přejmenovat.",
         "renamedFrom": "přejmenováno z {{from}}",
         "items_one": "Co přináší: {{count}} položka",
         "items_few": "Co přináší: {{count}} položky",
-        "items_other": "Co přináší: {{count}} položek"
+        "items_other": "Co přináší: {{count}} položek",
+        "cannotImport": "Zatím nelze importovat",
+        "decide": "Čeká na vaše rozhodnutí ({{count}})",
+        "decideHint": "U každé položky zvolte, co se tu s ní stane. Dokud neimportujete, nic se nezmění.",
+        "decideFor": "Co se stane s {{name}}",
+        "editedHere": "upraveno zde",
+        "choices": {
+          "take": "Použít z balíčku",
+          "keep": "Ponechat zdejší",
+          "skip": "Vynechat"
+        }
       },
       "values": {
         "title": "Hodnoty",

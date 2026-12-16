@@ -535,7 +535,14 @@ export interface PackageItem {
   /** It may go in under another key, clearing a clash. */
   renamable?: boolean;
   renamedFrom?: string | null;
+  /** ADR 0048: what a person picks before the import goes ahead; absent when there is nothing to decide. */
+  choices?: Decision[] | null;
+  /** Changed here since it was last committed. */
+  localEdit?: boolean;
 }
+
+/** take: the package's; keep: what is here; skip: leave it out; rename: in under another key. */
+export type Decision = 'take' | 'keep' | 'skip' | 'rename';
 
 export interface ImportChoices {
   managed: boolean;
@@ -544,6 +551,8 @@ export interface ImportChoices {
   confirmRemovals: boolean;
   /** `kind/key` to the key it goes in under. */
   renames?: Record<string, string>;
+  /** For each item the plan asks about (kind/key): take, keep or skip. */
+  decisions?: Record<string, string>;
 }
 
 /** Where a package comes from: an upload of this workspace's, or a version in the platform's catalogue. */

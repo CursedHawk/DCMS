@@ -105,11 +105,16 @@ internal sealed partial class Commands
         var variables = new Option<string[]>("--var") { Description = "A variable's value: NAME=value. Repeat for more.", AllowMultipleArgumentsPerToken = true };
         var links = new Option<string[]>("--link") { Description = "Which environment a link reference points at: reference=environment.", AllowMultipleArgumentsPerToken = true };
         var renames = new Option<string[]>("--rename") { Description = "Put an item in under a new key: kind/key=new-key.", AllowMultipleArgumentsPerToken = true };
+        var decide = new Option<string[]>("--decide")
+        {
+            Description = "Answer what the plan asks about an item: kind/key=take (the package's), keep (what is here) or skip (leave it out).",
+            AllowMultipleArgumentsPerToken = true,
+        };
         var unmanaged = new Option<bool>("--unmanaged") { Description = "Let its items be edited here (default: managed, changed only by its upgrades)." };
         var removals = new Option<bool>("--confirm-removals") { Description = "Agree to remove what an upgrade drops, with any data it holds." };
         var yes = new Option<bool>("--yes", "-y") { Description = "Do it. Without it, only the plan is shown." };
         Add(group, new Command("import", "Import a package: shows its plan, then, with --yes, imports it (a job).")
-            { package, into, newEnvironment, variables, links, renames, unmanaged, removals, yes, WorkspaceOption, EnvironmentOption },
+            { package, into, newEnvironment, variables, links, renames, decide, unmanaged, removals, yes, WorkspaceOption, EnvironmentOption },
             async (r, ct) =>
             {
                 var (tenant, environment) = Scope(r);
@@ -160,10 +165,14 @@ internal sealed partial class Commands
                 var manifest = plan["manifest"];
                 stdout.WriteLine($"{Api.Str(manifest?["displayName"])} {Api.Str(manifest?["version"])}"
                                  + (Api.Str(plan["installed"]) is { } installed ? $" (upgrading from {installed})" : ""));
+                var decided = Pairs(r.GetValue(decide));
                 foreach (var item in plan["items"]?.AsArray() ?? [])
                 {
                     var was = Api.Str(item?["renamedFrom"]) is { } old ? $" (was {old})" : "";
-                    stdout.WriteLine($"  {Api.Str(item?["action"]),-9} {Api.Str(item?["kind"])}/{Api.Str(item?["key"])}{was}");
+                    var edit = item?["localEdit"]?.GetValue<bool>() == true ? " (edited here)" : "";
+                    var id = $"{Api.Str(item?["kind"])}/{Api.Str(item?["key"])}";
+                    var answer = decided.GetValueOrDefault(id) is { } d ? $" -> {d}" : "";
+                    stdout.WriteLine($"  {Api.Str(item?["action"]),-9} {id}{was}{edit}{answer}");
                 }
                 foreach (var item in plan["removed"]?.AsArray() ?? []) stdout.WriteLine($"  {"remove",-9} {Api.Str(item?["kind"])}/{Api.Str(item?["key"])}");
                 if ((int?)plan["mediaFiles"] is > 0 and var media)
@@ -173,9 +182,17 @@ internal sealed partial class Commands
 
                 var unresolved = new List<string>();
                 foreach (var b in plan["blockers"]?.AsArray() ?? []) unresolved.Add($"{Api.Str(b?["key"])} {Api.Str(b?["detail"])}".Trim());
-                foreach (var item in (plan["items"]?.AsArray() ?? []).Where(i => Api.Str(i?["action"]) == "blocked" && i?["renamable"]?.GetValue<bool>() == true))
+                // ADR 0048: each item the plan asks about is answered, or the import does not start.
+                foreach (var item in plan["items"]?.AsArray() ?? [])
                 {
-                    unresolved.Add($"{Api.Str(item?["kind"])}/{Api.Str(item?["key"])} clashes: --rename {Api.Str(item?["kind"])}/{Api.Str(item?["key"])}=<new-key>");
+                    if (item?["choices"]?.AsArray() is not { Count: > 0 } choices) continue;
+                    var id = $"{Api.Str(item?["kind"])}/{Api.Str(item?["key"])}";
+                    var options = choices.Select(c => Api.Str(c)).OfType<string>().ToList();
+                    if (decided.GetValueOrDefault(id) is { } d && d != "rename" && options.Contains(d)) continue;
+                    var why = Api.Str(item?["action"]) == "blocked" ? "clashes with what another solution or app holds here"
+                        : item?["localEdit"]?.GetValue<bool>() == true ? "was edited here and the package changes it too"
+                        : "is here already, not in any solution";
+                    unresolved.Add($"{id} {why}: " + string.Join(" or ", options.Select(o => o == "rename" ? $"--rename {id}=<new-key>" : $"--decide {id}={o}")));
                 }
                 var given = Pairs(r.GetValue(variables));
                 var values = new JsonObject();
@@ -217,7 +234,7 @@ internal sealed partial class Commands
                     ["source"] = source.DeepClone(), ["environment"] = target, ["choices"] = new JsonObject
                     {
                         ["managed"] = !r.GetValue(unmanaged), ["variables"] = values, ["linkReferences"] = linkValues,
-                        ["confirmRemovals"] = r.GetValue(removals), ["renames"] = Json(renamed),
+                        ["confirmRemovals"] = r.GetValue(removals), ["renames"] = Json(renamed), ["decisions"] = Json(decided),
                     },
                 }, HttpMethod.Post, ct);
                 await WaitAsync(queued, tenant, environment, ct);

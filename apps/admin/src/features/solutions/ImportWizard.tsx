@@ -34,6 +34,7 @@ import { formatSize } from '../media/api';
 import {
   type Environment,
   type ImportPlan,
+  type Decision,
   type PackageItem,
   type PackageSource,
   useAddEnvironment,
@@ -69,6 +70,7 @@ export function ImportWizard({ here, all, onClose, initial }: {
   const [target, setTarget] = useState(here.id);
   const [environments, setEnvironments] = useState(all);
   const [renames, setRenames] = useState<Record<string, string>>({});
+  const [decisions, setDecisions] = useState<Record<string, string>>({});
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [planning, setPlanning] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -110,14 +112,16 @@ export function ImportWizard({ here, all, onClose, initial }: {
 
   const blockers = plan?.blockers ?? [];
   const unfixable = blockers.filter((b) => !FIXABLE.has(b.key));
+  // ADR 0048: every item the plan asks about is answered before the import starts.
+  const undecided = (plan?.items ?? []).filter((i) => i.choices?.length && !i.choices.includes(decisions[`${i.kind}/${i.key}`] as never));
   const valuesMissing =
     (plan?.variables ?? []).some((v) => !values[v.name]) || (plan?.linkReferences ?? []).some((r) => !links[r]);
   const canGo: Record<Step, boolean> = {
     source: !!source,
     target: !!targetEnv,
-    review: !!plan && blockers.length === 0,
+    review: !!plan && blockers.length === 0 && undecided.length === 0,
     values: !!plan && !valuesMissing,
-    confirm: !!plan && blockers.length === 0 && !valuesMissing && (plan.removed.length === 0 || confirmRemovals),
+    confirm: !!plan && blockers.length === 0 && undecided.length === 0 && !valuesMissing && (plan.removed.length === 0 || confirmRemovals),
   };
   const index = STEPS.indexOf(step);
 
@@ -195,6 +199,8 @@ export function ImportWizard({ here, all, onClose, initial }: {
               plan={plan}
               target={targetEnv!}
               renames={renames}
+              decisions={decisions}
+              onDecide={(id, d) => setDecisions((was) => ({ ...was, [id]: d }))}
               unfixable={unfixable}
               onRename={(next) => {
                 setRenames(next);
@@ -243,7 +249,7 @@ export function ImportWizard({ here, all, onClose, initial }: {
                       {
                         source: source!,
                         environment: target,
-                        choices: { managed, variables: values, linkReferences: links, confirmRemovals, renames },
+                        choices: { managed, variables: values, linkReferences: links, confirmRemovals, renames, decisions },
                       },
                       { onSuccess: (r) => setJobId(r.jobId), onError: (err) => toastApiError(err, t) },
                     )
@@ -410,10 +416,12 @@ function TargetStep({ environments, target, onPick, onCreated }: {
 
 const ACTION_TONE = { add: 'secondary', update: 'outline', unchanged: 'outline', takeOver: 'warning', blocked: 'destructive', remove: 'destructive' } as const;
 
-function ReviewStep({ plan, target, renames, unfixable, onRename, onNewEnvironment, onInstalled, targetId }: {
+function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onRename, onNewEnvironment, onInstalled, targetId }: {
   plan: ImportPlan;
   target: Environment;
   renames: Record<string, string>;
+  decisions: Record<string, string>;
+  onDecide: (id: string, decision: Decision) => void;
   unfixable: ImportPlan['blockers'];
   onRename: (next: Record<string, string>) => void;
   onNewEnvironment: () => void;
@@ -424,6 +432,8 @@ function ReviewStep({ plan, target, renames, unfixable, onRename, onNewEnvironme
   const prefix = plan.manifest.publisher?.prefix;
   const has = (key: string) => plan.blockers.some((b) => b.key === key);
   const blocked = plan.items.filter((i) => i.action === 'blocked');
+  // ADR 0048: both sides changed it, or it is here outside any solution: someone says which wins.
+  const asked = plan.items.filter((i) => i.action !== 'blocked' && i.choices?.length);
   const missing = plan.blockers.filter((b) => b.key === 'environments.errors.solutionRequired');
   return (
     <div className="flex flex-col gap-5">
@@ -434,7 +444,7 @@ function ReviewStep({ plan, target, renames, unfixable, onRename, onNewEnvironme
       </p>
 
       {unfixable.length > 0 ? (
-        <Callout tone="destructive" title={t('deployments.packages.blocked')}>
+        <Callout tone="destructive" title={t('solutions.wizard.review.cannotImport')}>
           <ul className="list-disc pl-5">
             {unfixable.map((b, i) => (
               <li key={i}>{t(b.key, { detail: b.detail ?? '', defaultValue: b.detail ?? b.key })}</li>
@@ -456,20 +466,34 @@ function ReviewStep({ plan, target, renames, unfixable, onRename, onNewEnvironme
         <RequiredSolution key={b.detail} name={b.detail ?? ''} offer={plan.offers.find((o) => o.uniqueName === b.detail)} target={targetId} onInstalled={onInstalled} />
       ))}
 
-      {blocked.length > 0 ? (
+      {blocked.length + asked.length > 0 ? (
         <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">{t('solutions.wizard.review.clashes')}</h3>
-          <p className="text-xs text-muted-foreground">{t('solutions.wizard.review.clashesHint')}</p>
+          <h3 className="text-sm font-medium">{t('solutions.wizard.review.decide', { count: blocked.length + asked.length })}</h3>
+          <p className="text-xs text-muted-foreground">{t('solutions.wizard.review.decideHint')}</p>
           {blocked.map((i) => (
-            <Clash key={`${i.kind}/${i.key}`} item={i} prefix={prefix} renames={renames} onRename={onRename} onNewEnvironment={onNewEnvironment} />
+            <Clash
+              key={`${i.kind}/${i.key}`}
+              item={i}
+              prefix={prefix}
+              renames={renames}
+              skipped={decisions[`${i.kind}/${i.key}`] === 'skip'}
+              onSkip={() => onDecide(`${i.kind}/${i.key}`, 'skip')}
+              onRename={onRename}
+              onNewEnvironment={onNewEnvironment}
+            />
           ))}
+          <ul className="flex flex-col gap-1.5">
+            {asked.map((i) => (
+              <PlanRow key={`${i.kind}/${i.key}`} item={i} decision={decisions[`${i.kind}/${i.key}`]} onDecide={(d) => onDecide(`${i.kind}/${i.key}`, d)} />
+            ))}
+          </ul>
         </section>
       ) : null}
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">{t('solutions.wizard.review.items', { count: plan.items.length })}</h3>
+        <h3 className="text-sm font-medium">{t('solutions.wizard.review.items', { count: plan.items.length - blocked.length - asked.length })}</h3>
         <ul className="flex flex-col gap-1.5">
-          {plan.items.filter((i) => i.action !== 'blocked').map((i) => (
+          {plan.items.filter((i) => i.action !== 'blocked' && !i.choices?.length).map((i) => (
             <PlanRow key={`${i.kind}/${i.key}`} item={i} />
           ))}
         </ul>
@@ -489,7 +513,7 @@ function ReviewStep({ plan, target, renames, unfixable, onRename, onNewEnvironme
   );
 }
 
-function PlanRow({ item }: { item: PackageItem }) {
+function PlanRow({ item, decision, onDecide }: { item: PackageItem; decision?: string; onDecide?: (d: Decision) => void }) {
   const { t } = useTranslation();
   const weighed = item.current !== undefined && item.current !== null;
   const head = (
@@ -497,21 +521,32 @@ function PlanRow({ item }: { item: PackageItem }) {
       <Badge tone="outline">{t(`deployments.kinds.${item.kind}`, { defaultValue: item.kind })}</Badge>
       <span className="min-w-0 [overflow-wrap:anywhere]">{item.label ?? item.key}</span>
       {item.renamedFrom ? <span className="text-xs text-muted-foreground">{t('solutions.wizard.review.renamedFrom', { from: item.renamedFrom })}</span> : null}
+      {item.localEdit ? <span className="text-xs text-warning-text">{t('solutions.wizard.review.editedHere')}</span> : null}
       <Badge tone={ACTION_TONE[item.action]} className="ml-auto">
         {t(`deployments.packages.actions.${item.action}`)}
       </Badge>
     </span>
   );
+  const choices = item.choices?.filter((c): c is 'take' | 'keep' => c === 'take' || c === 'keep') ?? [];
   return (
-    <li className="rounded-md border px-3 py-2">
+    <li className={cn('rounded-md border px-3 py-2', onDecide && !decision && 'border-warning/60')}>
       {weighed ? (
-        <details>
+        <details open={!!onDecide}>
           <summary className="cursor-pointer list-none">{head}</summary>
           <FieldDiff before={item.current} after={item.value} />
         </details>
       ) : (
         head
       )}
+      {onDecide && choices.length ? (
+        <div role="radiogroup" aria-label={t('solutions.wizard.review.decideFor', { name: item.label ?? item.key })} className="mt-2 flex flex-wrap gap-2">
+          {choices.map((c) => (
+            <Button key={c} type="button" size="sm" role="radio" aria-checked={decision === c} variant={decision === c ? 'default' : 'outline'} onClick={() => onDecide(c)}>
+              {decision === c ? <Check className="h-3.5 w-3.5" /> : null} {t(`solutions.wizard.review.choices.${c}`)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -526,10 +561,12 @@ function suggestRename(kind: string, key: string, prefix: string | undefined) {
   return prefix && !carries ? `${head}${prefix}${sep}${name}` : `${head}${name}${sep}2`;
 }
 
-function Clash({ item, prefix, renames, onRename, onNewEnvironment }: {
+function Clash({ item, prefix, renames, skipped, onSkip, onRename, onNewEnvironment }: {
   item: PackageItem;
   prefix: string | undefined;
   renames: Record<string, string>;
+  skipped: boolean;
+  onSkip: () => void;
   onRename: (next: Record<string, string>) => void;
   onNewEnvironment: () => void;
 }) {
@@ -543,6 +580,9 @@ function Clash({ item, prefix, renames, onRename, onNewEnvironment }: {
         <Badge tone="outline">{t(`deployments.kinds.${item.kind}`, { defaultValue: item.kind })}</Badge>
         <span className="font-medium [overflow-wrap:anywhere]">{item.label ?? item.key}</span>
         <span className="text-xs text-muted-foreground">{t('deployments.packages.actions.blocked')}</span>
+        <Button type="button" size="sm" variant={skipped ? 'default' : 'ghost'} aria-pressed={skipped} className="ml-auto" onClick={onSkip}>
+          {skipped ? <Check className="h-3.5 w-3.5" /> : null} {t('solutions.wizard.review.choices.skip')}
+        </Button>
       </span>
       {item.renamable ? (
         <form

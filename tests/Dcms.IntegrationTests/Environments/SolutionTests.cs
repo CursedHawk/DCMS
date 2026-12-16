@@ -633,6 +633,41 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task What_is_here_outside_any_solution_is_asked_about_and_nothing_is_written_until_it_is()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        await RoleAsync(client, from, from.Dev, "hr-clerk", ["content:read"], ct);
+        var hrDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Roles", null, from.Owner, null, ct));
+        var v1 = await VersionAsync(client, from, hr.Id, "1.0", ct);
+        // The target has its own hr-clerk, in no solution.
+        await RoleAsync(client, to, to.Dev, "hr-clerk", ["media:read"], ct);
+        async Task<string[]> Permissions() =>
+            [.. (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", to.Owner, to.Dev), ct), ct))
+                .EnumerateArray().Single(r => r.GetProperty("name").GetString() == "hr-clerk").GetProperty("permissions").EnumerateArray().Select(p => p.GetString()!)];
+
+        // ADR 0048: the plan asks; an import that is not told refuses before it writes anything.
+        var (plan, refused) = await ImportAsync(client, to, v1, new { }, ct);
+        var item = plan.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("key").GetString() == "hr-clerk");
+        item.GetProperty("action").GetString().Should().Be("takeOver");
+        item.GetProperty("choices").EnumerateArray().Select(c => c.GetString()).Should().Equal("take", "keep");
+        plan.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("decisionNeeded");
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions", to.Owner, to.Dev), ct), ct))
+            .GetProperty("solutions").EnumerateArray().Select(s => s.GetProperty("uniqueName").GetString()).Should().NotContain("hr");
+
+        // Kept: the role stays as it is here.
+        var (_, kept) = await ImportAsync(client, to, v1, new { decisions = new Dictionary<string, string> { ["roles/hr-clerk"] = "keep" } }, ct);
+        kept.StatusCode.Should().Be(HttpStatusCode.OK, await kept.Content.ReadAsStringAsync(ct));
+        (await Permissions()).Should().Equal("media:read");
+    }
+
+    [DockerFact]
     public async Task A_package_imports_upgrades_and_uninstalls_in_another_workspace()
     {
         var ct = TestContext.Current.CancellationToken;

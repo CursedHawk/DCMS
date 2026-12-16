@@ -507,7 +507,7 @@ public static class EnvironmentEndpoints
             db.EnvironmentLanes.Remove(lane);
             await db.SaveChangesAsync(ct);
             // Its repository held only its own environments' branches (ADR 0048), all gone now.
-            if (lane.RepoFullName is { } repo) await repos.DeleteLaneAsync(repo, ct);
+            if (lane.RepoFullName is { } repo) await repos.DeleteRepoAsync(repo, ct);
             return Results.NoContent();
         }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneDeleted, "lane")
           .Cli("environments.lanes.delete", "Deletes an empty lane.", CliRisk.Safe, crossEnvironment: true);
