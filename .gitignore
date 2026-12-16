@@ -82,3 +82,6 @@ __pycache__/
 plugins/*
 !plugins/README.md
 dist-ssr/
+
+# CI: built-in plugin admin bundles (packages/plugin-ui/scripts/build-builtin-bundles.mjs)
+.ci-plugin-admin/

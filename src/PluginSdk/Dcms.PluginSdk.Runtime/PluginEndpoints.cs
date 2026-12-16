@@ -27,13 +27,16 @@ public static class PluginEndpoints
 {
     /// <summary>Site plane (content-api): <c>/api/{slug}/...</c>.</summary>
     public static IEndpointRouteBuilder MapDcmsPluginSiteEndpoints(this IEndpointRouteBuilder app) =>
-        Map(app, "/api/{slug}", admin: false);
+        Map(app, SitePrefix, admin: false);
+
+    internal const string SitePrefix = "/api/{slug}";
+    internal const string AdminPrefix = "/api/admin/plugins/{slug}";
 
     /// <summary>Admin plane (admin-api): <c>/api/admin/plugins/{slug}/...</c>.</summary>
     /// <remarks>Returns the enclosing group so the host can add its member authentication.</remarks>
     public static RouteGroupBuilder MapDcmsPluginAdminEndpoints(this IEndpointRouteBuilder app)
     {
-        var root = app.MapGroup("/api/admin/plugins/{slug}");
+        var root = app.MapGroup(AdminPrefix);
         Map(root, string.Empty, admin: true);
         return root;
     }
@@ -96,25 +99,31 @@ public static class PluginEndpoints
 
         foreach (var plugin in registry.Plugins)
         {
-            var pluginId = plugin.Manifest.Id;
-            var instanceFilter = new PluginInstanceFilter(pluginId);
-            var group = app.MapGroup(prefix)
-                // Metadata too, for UseDcmsPluginInstanceGate: the same check, ahead of binding.
-                .WithMetadata(instanceFilter)
-                .AddEndpointFilter(instanceFilter)
-                .AddEndpointFilter(PluginPermissionConvention.DeclareAudit);
-            var builder = new LiveEndpointBuilder(group, pluginId, seen, allowContentRoutes: !admin);
-            if (admin)
-            {
-                plugin.MapAdminEndpoints(builder);
-            }
-            else
-            {
-                plugin.MapEndpoints(builder);
-            }
-            PluginPermissionConvention.Apply(group, plugin.Manifest, hostRoutes: false);
+            MapPlugin(app, prefix, admin, plugin, seen);
         }
         return app;
+    }
+
+    /// <summary>One plugin build's instance routes under <paramref name="prefix"/>: the host's, or an older build's own table (ADR 0047).</summary>
+    internal static void MapPlugin(IEndpointRouteBuilder app, string prefix, bool admin, IPlugin plugin, Dictionary<string, string> seen)
+    {
+        var pluginId = plugin.Manifest.Id;
+        var instanceFilter = new PluginInstanceFilter(pluginId) { Admin = admin };
+        var group = app.MapGroup(prefix)
+            // Metadata too, for UseDcmsPluginInstanceGate: the same check, ahead of binding.
+            .WithMetadata(instanceFilter)
+            .AddEndpointFilter(instanceFilter)
+            .AddEndpointFilter(PluginPermissionConvention.DeclareAudit);
+        var builder = new LiveEndpointBuilder(group, pluginId, seen, allowContentRoutes: !admin);
+        if (admin)
+        {
+            plugin.MapAdminEndpoints(builder);
+        }
+        else
+        {
+            plugin.MapEndpoints(builder);
+        }
+        PluginPermissionConvention.Apply(group, plugin.Manifest, hostRoutes: false);
     }
 
     private sealed class LiveEndpointBuilder(
@@ -188,6 +197,9 @@ public sealed class PluginHostContextFilter(string pluginId) : IEndpointFilter
 public sealed class PluginInstanceFilter(string pluginId) : IEndpointFilter
 {
     public string PluginId => pluginId;
+
+    /// <summary>An admin-plane route (<c>/api/admin/plugins/{slug}</c>) rather than a site one.</summary>
+    public bool Admin { get; init; }
 
     /// <summary>
     /// The instance lookup <see cref="InvokeAsync"/> starts with, for

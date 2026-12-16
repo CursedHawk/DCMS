@@ -152,13 +152,15 @@ public sealed class PluginJobHandler(PluginRegistry registry, PluginHandlerRunne
                           ?? throw new JobFailedException("jobs.error.unknownKind",
                               $"No plugin job '{payload.PluginId}/{payload.JobName}' in this build.");
         var run = new Run(context);
-        var ran = await runner.RunAsync(context.TenantId!.Value, payload.PluginId, payload.InstanceId, async (pluginContext, sp) =>
+        var ran = await runner.RunVersionsAsync(context.TenantId!.Value, payload.PluginId, payload.InstanceId, async (pluginContext, sp, build) =>
         {
+            // The serving build's own handler (ADR 0047); a build without this job skips it.
+            if (build.Manifest.Jobs?.FirstOrDefault(j => j.Name == payload.JobName)?.Handler is not { } handlerType) return;
             PluginJobRun.Current = run;
             try
             {
                 JsonElement? input = payload.PayloadJson is null ? null : JsonDocument.Parse(payload.PayloadJson).RootElement.Clone();
-                var handler = (IPluginJobHandler)ActivatorUtilities.CreateInstance(sp, declaration.Handler);
+                var handler = (IPluginJobHandler)ActivatorUtilities.CreateInstance(sp, handlerType);
                 await handler.RunAsync(input, pluginContext, context.Cancellation);
             }
             // The plugin's own refusals are answers, not accidents: retrying asks the same question.

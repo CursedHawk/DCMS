@@ -32,17 +32,49 @@ public static class PluginLoader
             .OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>Every plugin in <paramref name="directory"/>'s subdirectories; none when it does not exist.</summary>
-    public static IReadOnlyList<IPlugin> LoadFrom(string directory)
+    /// <summary>Whether the host already has <paramref name="assemblyName"/> (its own deployment's assemblies).</summary>
+    public static bool HostHas(string assemblyName) => HostAssemblies.Value.Contains(assemblyName);
+
+    /// <summary>The newest version of every plugin in <paramref name="directory"/>'s subdirectories; none when it does not exist.</summary>
+    public static IReadOnlyList<IPlugin> LoadFrom(string directory) => LoadVersions(directory).Current;
+
+    /// <summary>
+    /// Every plugin in <paramref name="directory"/> (ADR 0047): the newest version of each runs as
+    /// installed, the older ones are kept so apps pinned to them run their build. A folder may name
+    /// its version (<c>guestbook@2.0.0</c>); it must then be the version the plugin declares.
+    /// </summary>
+    public static (IReadOnlyList<IPlugin> Current, IReadOnlyList<IPlugin> Older) LoadVersions(string directory)
     {
         if (!Directory.Exists(directory))
         {
-            return [];
+            return ([], []);
         }
-        return Directory.GetDirectories(directory)
+        var all = Directory.GetDirectories(directory)
             .OrderBy(d => d, StringComparer.Ordinal)
-            .SelectMany(LoadPackage)
+            .SelectMany(folder => LoadPackage(folder).Select(plugin => (Folder: folder, Plugin: plugin)))
             .ToList();
+        foreach (var (folder, plugin) in all)
+        {
+            var name = Path.GetFileName(folder);
+            if (name.IndexOf('@') is var at and > 0 && name[(at + 1)..] != plugin.Manifest.Version)
+            {
+                throw Refused(folder, $"the folder names version {name[(at + 1)..]} but the plugin declares {plugin.Manifest.Version}");
+            }
+        }
+        var current = new List<IPlugin>();
+        var older = new List<IPlugin>();
+        foreach (var versions in all.Select(a => a.Plugin).GroupBy(p => p.Manifest.Id, StringComparer.Ordinal))
+        {
+            var ordered = versions.OrderByDescending(p => p.Manifest.Version, Comparer<string>.Create(PluginVersions.Compare)).ToList();
+            if (ordered.Select(p => p.Manifest.Version).Distinct(StringComparer.Ordinal).Count() != ordered.Count)
+            {
+                throw new InvalidOperationException(
+                    $"Refusing to start: plugin '{versions.Key}' is installed twice at the same version; name each folder {versions.Key}@<version>.");
+            }
+            current.Add(ordered[0]);
+            older.AddRange(ordered.Skip(1));
+        }
+        return (current, older);
     }
 
     private static IEnumerable<IPlugin> LoadPackage(string folder)

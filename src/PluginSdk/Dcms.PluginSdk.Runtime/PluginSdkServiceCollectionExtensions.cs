@@ -74,16 +74,24 @@ public static class PluginSdkServiceCollectionExtensions
         {
             RunsBackgroundWork = runsBackgroundWork,
         };
+        // Older plugin builds are found through platform.plugin_releases (ADR 0047).
+        if (builder.Services.All(d => d.ServiceType != typeof(Dcms.Shared.Data.Platform.PlatformDbContext)))
+        {
+            Dcms.Shared.Data.Platform.PlatformDataServiceCollectionExtensions.AddDcmsPlatformData(builder.Services, builder.Configuration);
+        }
         builder.Services.AddDcmsPlugins(host, plugins =>
         {
             configure(plugins);
             // Operator-installed plugins, beside the compiled-in set (Hosting/PluginLoader).
             if (builder.Configuration["Plugins:Directory"] is { Length: > 0 } directory)
             {
-                foreach (var plugin in Hosting.PluginLoader.LoadFrom(directory))
+                var (current, older) = Hosting.PluginLoader.LoadVersions(directory);
+                foreach (var plugin in current)
                 {
                     plugins.AddInstalled(plugin);
                 }
+                // Released so apps pinned to them keep running their build (ADR 0047).
+                builder.Services.AddSingleton(new Versions.InstalledPluginVersions(older));
             }
             plugins.AddPlatformContracts(plane);
         });
@@ -107,6 +115,10 @@ public static class PluginSdkServiceCollectionExtensions
         // another instance (Functions' HTTP invoke) -- in every role, not only the worker's.
         services.TryAddSingleton<Hosting.PluginHandlerRunner>();
         AddPluginContexts(services);
+        // Older majors beside the current builds (ADR 0047); the container they forward to is this one.
+        services.AddSingleton(new Versions.PluginHostServices(services));
+        services.AddSingleton<Versions.PluginVersionHost>();
+        services.AddScoped(sp => new Versions.PluginVersionScopes(sp));
 
         foreach (var plugin in registry.Plugins)
         {

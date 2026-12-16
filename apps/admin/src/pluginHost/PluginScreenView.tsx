@@ -3,7 +3,7 @@ import { PackageX } from 'lucide-react';
 import { CenteredSpinner, EmptyState, RequirePermission } from '@dcms/ui';
 import { resolvePermission, type PluginInstanceRef } from '@dcms/plugin-ui';
 import { can, useMyPermissions } from '../lib/permissions';
-import { screenTitle, type PluginUiInfo } from './api';
+import { moduleFor, screenTitle, type PluginUiInfo } from './api';
 import { PluginErrorBoundary, PluginFrame } from './host';
 import { hasModule, usePluginModule } from './modules';
 
@@ -23,14 +23,15 @@ export function PluginScreenView({
 }) {
   const { t, i18n } = useTranslation();
   const screen = plugin.screens.find((s) => s.id === screenId);
-  const module = usePluginModule(plugin.pluginId, plugin.module);
+  const ref = moduleFor(plugin, instance?.id);
+  const module = usePluginModule(plugin.pluginId, ref);
   const me = useMyPermissions(instance === null);
 
   if (!screen) {
     return <EmptyState icon={PackageX} title={t('pluginHost.noScreen', { plugin: plugin.name })} />;
   }
   const title = screenTitle(screen, i18n.language);
-  if (!hasModule(plugin.module)) {
+  if (!hasModule(ref)) {
     return (
       <EmptyState
         icon={PackageX}

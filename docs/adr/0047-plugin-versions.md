@@ -1,6 +1,6 @@
 # ADR 0047: Plugin versions side by side
 
-**Status:** accepted (2026-12-16) · phase PV0 built 2026-12-16, PV1–PV4 planned (epic #759) ·
+**Status:** accepted (2026-12-16) · PV0 and PV1 built 2026-12-16, PV2–PV4 planned (epic #759) ·
 amends ADR 0016 (contract majors), ADR 0043 (plugins taken away), ADR 0045 (solution requirements)
 
 ## Context
@@ -60,14 +60,39 @@ version whose support ended stops.
   (`version`, left out at 1.0.0 so files written before stay unchanged), and an apply refuses a
   version newer than the platform runs (`environments.errors.pluginTooNew`).
 
-### Runtime side by side (PV1, planned)
+### Runtime side by side (PV1, built)
 
-`VersionedPluginLoadContext` loads a package's own assemblies first and takes the host's copy of
-everything else; an older version gets a child container over the host's services plus its own
-`ConfigureServices`; the registry answers per version; a matcher policy routes `/api/{slug}` and
-`/api/admin/plugins/{slug}` to the app's version; events and timed jobs run once per version in
-use, each seeing only its own apps; host-level parts (hubs, auth schemes, gates, hosted workers)
-come from the current build only. Behind `Plugins:SideBySide`, off until PV2.
+All of it behind `Plugins:SideBySide` (off until upgrades exist in PV2): off, every app runs the
+current build whatever it is pinned to.
+
+- **Which build** (`PluginVersionHost`): an app pinned to the current major runs the compiled-in
+  build; one pinned to an older major runs the newest released build of that major. It is loaded
+  on first use: downloaded from the plugins bucket, checked against its recorded hash, unpacked
+  into a cache folder (`Plugins:VersionCache`) and loaded into its own `PluginVersionLoadContext`,
+  which takes the package's own assemblies and the host's copy of everything else.
+- **Its services** (`PluginVersionServices`): a container of its own in which every host
+  registration is forwarded -- singletons to the host's root, the rest to the host scope in
+  force (`PluginVersionScope`, set per request or job by `PluginVersionScopes`) -- and then the
+  build's own `ConfigureServices`, whose registrations win. What it registers for the host stays
+  in there unused: hosted services, gates, hubs come from the current build.
+- **Routes** (`UseDcmsPluginVersions`, in admin-api and content-api after authorization): the
+  host's route table holds the current builds; an older build's instance routes are mapped into a
+  table of their own with its container, and the middleware switches a request for an app on it
+  to the matching route, its route values and its services. Only a route the current build also
+  maps is switched (the host's authorization ran on it; the older route's own policies run too).
+- **Contracts, hooks, events, jobs, OpenAPI**: a provider app's contract comes from its build; a
+  hook interceptor from the build of the plugin's newest app here; plugin events and jobs run once
+  per build in use (`PluginHandlerRunner.RunVersionsAsync`), each with the build's own handler and
+  the app when it serves one; each app's API description from its build.
+- **Screens**: the `plugin-admin-bundles` CI job builds every built-in plugin's admin screens as a
+  standalone bundle (`dcmsPluginAdmin`); jobs-worker ships them (`plugin-admin/{assembly}/`) and
+  packs them into each release as `admin/`, as an installed plugin's are. `/api/admin/plugin-ui`
+  says which build serves each app and where an older build's screens are
+  (`/api/admin/plugin-ui/assets/{id}@{version}/`); the console loads them for that app.
+- **Degrade**: a build that cannot be had (no release, wrong hash, a load failure) answers 503
+  `plugin_version_unavailable` for its own apps and is tried again after a minute; another
+  plugin's lookups across apps (`GetAll`, `TryGet`) leave it out.
+- **Installed plugins**: `{id}@{version}` folders; the newest runs, the older ones are released.
 
 ### Upgrades (PV2), lifecycle (PV3), safeguards (PV4), planned
 
@@ -88,6 +113,20 @@ version reads; ApiCompat on the SDK and every `.Api`.
   version reads the old shape.
 
 ## Deviations from the plan
+
+PV1:
+- **Lazy loading, no route matcher policy.** Older builds load on first use, not at startup, and
+  their routes live in tables of their own that a middleware switches to after routing, rather
+  than in the host's table behind a matcher policy (the tenant is not known while routing runs).
+- **Events an older build alone subscribes to are not delivered.** Consumers are started from the
+  current builds' subscriptions; an older build is known only once loaded.
+- **Operators learn of a failed load from the error log**, not a platform notification: content-api
+  cannot raise one. PV3's sweep adds the notice.
+- **The screens' menu entries are the current build's**; only the screens' code is the older one's.
+- **Releases recorded before the bundles existed** (every 1.0.0 on dev, 2026-12-16) carry no
+  screens; an app on such a build gets the current screens.
+
+PV0:
 
 - **No GitLab package registry copy.** The plan kept a copy of each package in CI; each
   environment's bucket plus the write-once hashed row is the record, so CI uploads nothing.

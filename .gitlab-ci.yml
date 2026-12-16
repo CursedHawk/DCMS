@@ -89,6 +89,26 @@ dotnet:
       when: never
     - when: on_success
 
+# ADR 0047: each built-in plugin's admin screens as a standalone bundle, packed into the plugin's
+# released package by jobs-worker, so an app on an older major keeps that version's screens.
+plugin-admin-bundles:
+  stage: build
+  image: node:24-alpine
+  needs: []
+  before_script:
+    - npm install -g pnpm@11
+  script:
+    - pnpm install --frozen-lockfile
+    - node packages/plugin-ui/scripts/build-builtin-bundles.mjs .ci-plugin-admin
+  artifacts:
+    paths:
+      - .ci-plugin-admin/
+    expire_in: 1 day
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
+
 frontend:
   stage: build
   image: node:24-alpine
@@ -456,6 +476,8 @@ build-image:
 build-dotnet-images:
   extends: .build-image
   resource_group: registry-c
+  # The plugin admin bundles go into jobs-worker, which packs them into plugin releases (ADR 0047).
+  needs: [{ job: plugin-admin-bundles, artifacts: true }]
   script:
     - docker build --file src/Services/publish.Dockerfile --output type=local,dest=.ci-publish .
     - |

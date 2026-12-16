@@ -21,6 +21,9 @@ public static class PluginPackages
 {
     public const string ManifestFile = "dcms-plugin.json";
 
+    /// <summary>Beside the binaries: the built-in plugins' admin bundles, one folder per plugin assembly.</summary>
+    public const string AdminBundles = "plugin-admin";
+
     /// <summary>The fields of <see cref="ManifestFile"/>.</summary>
     public sealed record PackageManifest(string Id, string Version, string Assembly, string Type, int SdkMajor);
 
@@ -33,10 +36,31 @@ public static class PluginPackages
         var assembly = plugin.GetType().Assembly;
         var folder = Path.GetDirectoryName(assembly.Location)
                      ?? throw new InvalidOperationException($"Plugin '{plugin.Manifest.Id}' has no assembly file to package.");
-        var files = installed
-            ? Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
-                .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/'))
-            : OwnAssemblies(assembly).Select(a => Path.GetFileName(a.Location));
+        // Entry name -> file. A built-in plugin's screens are its bundle from the plugin-admin-bundles
+        // CI job (plugin-admin/{assembly}/ beside the binaries), packed as admin/ like an installed one's.
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (installed)
+        {
+            foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                files[Path.GetRelativePath(folder, file).Replace('\\', '/')] = file;
+            }
+        }
+        else
+        {
+            foreach (var own in OwnAssemblies(assembly))
+            {
+                files[Path.GetFileName(own.Location)] = own.Location;
+            }
+            var bundle = Path.Combine(folder, AdminBundles, assembly.GetName().Name!);
+            if (Directory.Exists(bundle))
+            {
+                foreach (var file in Directory.GetFiles(bundle, "*", SearchOption.AllDirectories))
+                {
+                    files["admin/" + Path.GetRelativePath(bundle, file).Replace('\\', '/')] = file;
+                }
+            }
+        }
         var manifest = new PackageManifest(plugin.Manifest.Id, plugin.Manifest.Version, Path.GetFileName(assembly.Location),
             plugin.GetType().FullName!, PluginLoader.SdkMajor);
 
@@ -45,12 +69,12 @@ public static class PluginPackages
         {
             // Fixed order and time: the hash depends on the files only.
             var stamp = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
-            foreach (var name in files.Where(f => f != ManifestFile).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            foreach (var (name, path) in files.Where(f => f.Key != ManifestFile))
             {
                 var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
                 entry.LastWriteTime = stamp;
                 using var target = entry.Open();
-                using var source = File.OpenRead(Path.Combine(folder, name));
+                using var source = File.OpenRead(path);
                 source.CopyTo(target);
             }
             var meta = zip.CreateEntry(ManifestFile, CompressionLevel.Optimal);

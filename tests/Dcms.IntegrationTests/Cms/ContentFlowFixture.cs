@@ -66,6 +66,11 @@ public sealed class ContentFlowFixture : IAsyncLifetime
             .WithCredentials(_minio.GetAccessKey(), _minio.GetSecretKey())
             .Build()
             .MakeBucketAsync(new MakeBucketArgs().WithBucket(MediaBucket));
+        await new MinioClient()
+            .WithEndpoint($"{_minio.Hostname}:{_minio.GetMappedPublicPort(9000)}")
+            .WithCredentials(_minio.GetAccessKey(), _minio.GetSecretKey())
+            .Build()
+            .MakeBucketAsync(new MakeBucketArgs().WithBucket("dcms-plugins"));
 
         await using (var nats = new NatsClient(_nats.GetConnectionString()))
         {
@@ -176,6 +181,9 @@ public sealed class ContentFlowFixture : IAsyncLifetime
         b.UseSetting("Storage:MediaBucket", MediaBucket);
         // The Guestbook sample, loaded as an installed plugin (see the csproj's InstallSamplePlugin).
         b.UseSetting("Plugins:Directory", InstalledPluginsDirectory);
+        // Older plugin majors beside the current builds (ADR 0047): apps on the current version are unaffected.
+        b.UseSetting("Plugins:SideBySide", "true");
+        b.UseSetting("Plugins:VersionCache", Path.Combine(Path.GetTempPath(), "dcms-plugin-versions-" + Guid.NewGuid().ToString("N")[..8]));
     }
 
     /// <summary>Returns whatever it is asked for: the value is never validated in this fixture.</summary>

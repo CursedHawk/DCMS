@@ -27,6 +27,32 @@ internal sealed class PluginHookRunner(
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>The interceptor's handler in the build that serves the plugin here; null when that build does not intercept the hook.</summary>
+    private (Type Handler, IServiceProvider Services)? Versioned(List<PluginInstanceContext> own, HookSubscription subscription, string name)
+    {
+        if (services.GetService<Versions.PluginVersionHost>() is not { SideBySide: true } versions || own.Count == 0)
+        {
+            return (subscription.Handler, services);
+        }
+        var chosen = own.OrderByDescending(i => i.PluginVersion ?? PluginVersions.Initial, Comparer<string>.Create(PluginVersions.Compare)).First();
+        if (versions.RunsCurrent(chosen))
+        {
+            return (subscription.Handler, services);
+        }
+        Versions.PluginVersionRuntime runtime;
+        try
+        {
+            runtime = versions.For(chosen);
+        }
+        catch (Versions.PluginVersionUnavailableException)
+        {
+            return null; // logged by the version host; the hook goes on without it
+        }
+        return runtime.Plugin.Manifest.Intercepts?.FirstOrDefault(h => h.HookName == name) is { } older
+            ? (older.Handler, services.GetRequiredService<Versions.PluginVersionScopes>().For(runtime))
+            : null;
+    }
+
     public async Task<HookOutcome<THook>> RunAsync<THook>(THook hook, CancellationToken ct) where THook : IPluginHook
     {
         var name = ContractIds.HookName(typeof(THook));
@@ -60,7 +86,12 @@ internal sealed class PluginHookRunner(
             var own = enabled.Where(i => i.PluginId == pluginId).ToList();
             var context = new PluginContext(
                 tenantId, pluginId, own.Count == 1 ? own[0] : null, actor, enabled, registry, services);
-            var handler = (IPluginHookHandler<THook>)ContractActivator.Create(services, subscription.Handler, context);
+            // ADR 0047: the build of the plugin's newest app here, its only one when it has one.
+            if (Versioned(own, subscription, name) is not var (handlerType, handlerServices))
+            {
+                continue;
+            }
+            var handler = (IPluginHookHandler<THook>)ContractActivator.Create(handlerServices, handlerType, context);
 
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(timeout);

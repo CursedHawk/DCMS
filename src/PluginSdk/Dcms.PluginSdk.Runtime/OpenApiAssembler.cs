@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json.Nodes;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.PluginSdk.Abstractions.Contracts;
@@ -10,8 +11,26 @@ namespace Dcms.PluginSdk.Runtime;
 /// a specific OpenAPI object-model library. Paths are mounted under
 /// /api/{instanceSlug}; tags and component schemas are namespaced per instance.
 /// </summary>
-public sealed class OpenApiAssembler(PluginRegistry registry)
+public sealed class OpenApiAssembler(PluginRegistry registry, Versions.PluginVersionHost? versions = null)
 {
+    /// <summary>The build describing <paramref name="instance"/> (ADR 0047), with the services it resolves from; null when it is unavailable.</summary>
+    private (IPlugin Plugin, IServiceProvider? Services)? BuildOf(PluginInstanceContext instance, IServiceProvider? services)
+    {
+        if (versions is null || versions.RunsCurrent(instance))
+        {
+            return registry.FindPlugin(instance.PluginId) is { } current ? (current, services) : null;
+        }
+        try
+        {
+            var runtime = versions.For(instance);
+            return (runtime.Plugin, services?.GetService<Versions.PluginVersionScopes>()?.For(runtime) ?? services);
+        }
+        catch (Versions.PluginVersionUnavailableException)
+        {
+            return null;
+        }
+    }
+
     private const string Preamble =
         "Auto-generated content API for this tenant. Each tag is a configured plugin instance; " +
         "its description states what that instance is for. List endpoints return " +
@@ -54,12 +73,13 @@ public sealed class OpenApiAssembler(PluginRegistry registry)
         var fragments = new Dictionary<Guid, OpenApiFragment>();
         foreach (var instance in instances)
         {
-            if (registry.FindPlugin(instance.PluginId) is { } plugin)
+            if (BuildOf(instance, services) is var (plugin, own))
             {
-                fragments[instance.InstanceId] = await plugin.BuildOpenApiFragmentAsync(instance, services, ct);
+                fragments[instance.InstanceId] = await plugin.BuildOpenApiFragmentAsync(instance, own!, ct);
             }
         }
-        return Build(tenantName, instances, (_, instance) => fragments[instance.InstanceId], serverUrls, tagging);
+        return Build(tenantName, instances.Where(i => fragments.ContainsKey(i.InstanceId)).ToList(),
+            (_, instance) => fragments[instance.InstanceId], serverUrls, tagging);
     }
 
     /// <summary>
@@ -71,7 +91,7 @@ public sealed class OpenApiAssembler(PluginRegistry registry)
         var versions = new List<string>();
         foreach (var instance in instances.OrderBy(i => i.Slug, StringComparer.Ordinal))
         {
-            if (registry.FindPlugin(instance.PluginId) is { } plugin && await plugin.ApiVersionAsync(instance, services, ct) is { } version)
+            if (BuildOf(instance, services) is var (plugin, own) && await plugin.ApiVersionAsync(instance, own!, ct) is { } version)
             {
                 versions.Add($"{instance.Slug}={version}");
             }
@@ -93,8 +113,7 @@ public sealed class OpenApiAssembler(PluginRegistry registry)
 
         foreach (var instance in instances.OrderBy(i => i.Slug, StringComparer.Ordinal))
         {
-            var plugin = registry.FindPlugin(instance.PluginId);
-            if (plugin is null)
+            if (BuildOf(instance, null) is not var (plugin, _))
             {
                 continue;
             }

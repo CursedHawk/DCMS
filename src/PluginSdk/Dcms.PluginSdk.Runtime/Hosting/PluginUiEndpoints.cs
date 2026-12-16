@@ -31,11 +31,11 @@ public static class PluginUiEndpoints
     public static IEndpointRouteBuilder MapDcmsPluginUiEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/admin/plugin-ui", async (
-            HttpContext http, PluginRegistry registry, CmsDbContext db, CancellationToken ct) =>
+            HttpContext http, PluginRegistry registry, CmsDbContext db, Versions.PluginVersionHost versions, CancellationToken ct) =>
         {
             var instances = await db.PluginInstances.AsNoTracking()
                 .OrderBy(p => p.Name)
-                .Select(p => new { p.Id, p.PluginId, p.Slug, p.Name, p.Enabled, p.AiToolsEnabled })
+                .Select(p => new { p.Id, p.PluginId, p.Slug, p.Name, p.Enabled, p.AiToolsEnabled, p.PluginVersion })
                 .ToListAsync(ct);
             var authz = http.RequestServices.GetService(typeof(IAuthorizationService)) as IAuthorizationService;
 
@@ -63,16 +63,38 @@ public static class PluginUiEndpoints
                                   && (await authz.AuthorizeAsync(http.User, null, PermissionPolicyProvider.AnyInstancePolicyName(permission))).Succeeded,
                     });
                 }
+                // ADR 0047: an app on an older major gets that build's screens when its package has them.
+                var own = instances.Where(i => i.PluginId == manifest.Id).ToList();
+                var builds = new Dictionary<string, object?>(StringComparer.Ordinal);
+                var buildOf = new Dictionary<Guid, string>();
+                foreach (var app in own.Where(i => !versions.RunsCurrent(manifest.Id, i.PluginVersion)))
+                {
+                    try
+                    {
+                        var runtime = await versions.ForAsync(manifest.Id, app.PluginVersion, ct);
+                        buildOf[app.Id] = runtime.Version;
+                        builds.TryAdd(runtime.Version, VersionModule(manifest.Id, runtime));
+                    }
+                    catch (Versions.PluginVersionUnavailableException)
+                    {
+                        // Its routes answer 503; the console shows the current screens meanwhile.
+                    }
+                }
                 result.Add(new
                 {
                     pluginId = manifest.Id,
                     name = manifest.Name,
                     icon = manifest.IconName,
+                    version = manifest.Version,
                     source = registry.SourceOf(manifest.Id),
                     module = Module(registry, plugin),
+                    versions = builds.Select(b => new { version = b.Key, module = b.Value }),
                     screens,
-                    instances = instances.Where(i => i.PluginId == manifest.Id)
-                        .Select(i => new { id = i.Id, slug = i.Slug, name = i.Name, enabled = i.Enabled, aiToolsEnabled = i.AiToolsEnabled }),
+                    instances = own.Select(i => new
+                    {
+                        id = i.Id, slug = i.Slug, name = i.Name, enabled = i.Enabled, aiToolsEnabled = i.AiToolsEnabled,
+                        version = i.PluginVersion, build = buildOf.GetValueOrDefault(i.Id, manifest.Version),
+                    }),
                 });
             }
             return Results.Ok(result);
@@ -80,10 +102,21 @@ public static class PluginUiEndpoints
           .PermissionExempt("Describes plugins' screens to any member; each screen states whether this caller may open it.")
           .NotForCli("The console's plugin screens: which to load, for the browser.");
 
-        app.MapGet(AssetsPrefix + "/{pluginId}/{**path}", (string pluginId, string path, PluginRegistry registry) =>
+        app.MapGet(AssetsPrefix + "/{pluginId}/{**path}", (string pluginId, string path, PluginRegistry registry, Versions.PluginVersionHost versions) =>
         {
-            if (registry.FindPlugin(pluginId) is not { } plugin || registry.SourceOf(pluginId) != "installed"
-                || AdminFolder(plugin) is not { } folder)
+            // {id}@{version}: an older build already loaded here (ADR 0047), its package's admin/ folder.
+            string? folder;
+            if (pluginId.IndexOf('@') is var at and > 0)
+            {
+                folder = versions.Loaded.FirstOrDefault(r => r.Plugin.Manifest.Id == pluginId[..at] && r.Version == pluginId[(at + 1)..])?.Folder is { } unpacked
+                    ? Path.GetFullPath(Path.Combine(unpacked, "admin"))
+                    : null;
+            }
+            else
+            {
+                folder = registry.FindPlugin(pluginId) is { } plugin && registry.SourceOf(pluginId) == "installed" ? AdminFolder(plugin) : null;
+            }
+            if (folder is null)
             {
                 return Results.NotFound();
             }
@@ -124,6 +157,23 @@ public static class PluginUiEndpoints
             kind = "url",
             url = $"{AssetsPrefix}/{id}/index.js?v={version}",
             css = css ? $"{AssetsPrefix}/{id}/index.css?v={version}" : null,
+        };
+    }
+
+    /// <summary>An older build's screens, from its unpacked package; null when the package has none.</summary>
+    private static object? VersionModule(string pluginId, Versions.PluginVersionRuntime runtime)
+    {
+        if (runtime.Folder is not { } folder || !File.Exists(Path.Combine(folder, "admin", "index.js")))
+        {
+            return null;
+        }
+        // Released builds never change, so the version names the files.
+        var id = Uri.EscapeDataString($"{pluginId}@{runtime.Version}");
+        return new
+        {
+            kind = "url",
+            url = $"{AssetsPrefix}/{id}/index.js",
+            css = File.Exists(Path.Combine(folder, "admin", "index.css")) ? $"{AssetsPrefix}/{id}/index.css" : null,
         };
     }
 

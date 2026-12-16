@@ -91,6 +91,67 @@ public sealed class PluginHandlerRunner(IServiceProvider services)
         }
         return true;
     }
+
+    /// <summary>
+    /// ADR 0047: runs plugin code once per build serving the plugin's apps here -- the app's own build
+    /// for one app, otherwise once for each build in use, each with the app when it serves only one.
+    /// <paramref name="run"/> gets that build, to take its handler types, and its services.
+    /// </summary>
+    /// <returns>False when the plugin has no enabled instance in the tenant (nothing was run).</returns>
+    public async Task<bool> RunVersionsAsync(
+        Guid tenantId, string pluginId, Guid? instanceId, Func<IPluginContext, IServiceProvider, IPlugin, Task> run, CancellationToken ct)
+    {
+        using var scope = services.CreateScope();
+        using var rls = RlsScope.Tenant(tenantId);
+        var sp = scope.ServiceProvider;
+        var versions = sp.GetRequiredService<Versions.PluginVersionHost>();
+        var factory = sp.GetRequiredService<PluginContextFactory>();
+        var own = (await factory.EnabledInstancesAsync(tenantId, ct)).Where(i => i.PluginId == pluginId).ToList();
+        if (instanceId is { } id)
+        {
+            own = own.Where(i => i.InstanceId == id).ToList();
+        }
+        if (own.Count == 0)
+        {
+            return false; // none enabled, or the one queued was disabled or deleted since
+        }
+
+        var builds = new List<(Versions.PluginVersionRuntime Runtime, List<PluginInstanceContext> Apps)>();
+        foreach (var app in own)
+        {
+            Versions.PluginVersionRuntime runtime;
+            try
+            {
+                runtime = await versions.ForAsync(app, ct);
+            }
+            catch (Versions.PluginVersionUnavailableException) when (instanceId is null)
+            {
+                continue; // that build's apps miss this one; the others run (the host logged why)
+            }
+            if (builds.FirstOrDefault(b => b.Runtime == runtime) is { Runtime: not null } known) known.Apps.Add(app);
+            else builds.Add((runtime, [app]));
+        }
+
+        var accessor = sp.GetRequiredService<PluginContextAccessor>();
+        var scopes = sp.GetRequiredService<Versions.PluginVersionScopes>();
+        try
+        {
+            foreach (var (runtime, apps) in builds)
+            {
+                var context = await factory.CreateAsync(tenantId, pluginId, apps.Count == 1 ? apps[0] : null, PluginActor.System, ct);
+                accessor.Current = context;
+                await run(context, scopes.For(runtime), runtime.Plugin);
+            }
+        }
+        finally
+        {
+            if (sp.GetService<IAuditRecorder>() is { } audit)
+            {
+                await audit.FlushAsync(ct);
+            }
+        }
+        return builds.Count > 0;
+    }
 }
 
 /// <summary>
@@ -140,10 +201,13 @@ public sealed class PluginEventConsumer(
                         {
                             // In the environment the event was raised in (ADR 0028).
                             using var environment = msg.Scope(evt.TenantId);
-                            await runner.RunAsync(evt.TenantId, pluginId, instanceId: null, async (ctx, sp) =>
+                            await runner.RunVersionsAsync(evt.TenantId, pluginId, instanceId: null, async (ctx, sp, build) =>
                             {
+                                // Each build's own handler; a build that does not subscribe sits this one out (ADR 0047).
+                                var handlerType = build.Manifest.Subscribes?.FirstOrDefault(s => s.EventName == subscription.EventName)?.Handler;
+                                if (handlerType is null) return;
                                 var payload = JsonSerializer.Deserialize(evt.PayloadJson, subscription.EventType, ContractDescriptorBuilder.Json)!;
-                                var handler = ActivatorUtilities.CreateInstance(sp, subscription.Handler);
+                                var handler = ActivatorUtilities.CreateInstance(sp, handlerType);
                                 await (Task)invoke.Invoke(null, [handler, payload, ctx, stoppingToken])!;
                             }, stoppingToken);
                         }
@@ -291,10 +355,12 @@ public sealed class PluginJobConsumer(
         {
             await using var heartbeat = AckHeartbeat.Start(msg, TimeSpan.FromMinutes(1), logger);
             using var environment = msg.Scope(job.TenantId);
-            await runner.RunAsync(job.TenantId, job.PluginId, job.InstanceId, async (ctx, sp) =>
+            await runner.RunVersionsAsync(job.TenantId, job.PluginId, job.InstanceId, async (ctx, sp, build) =>
             {
+                // The serving build's own handler (ADR 0047); a build without this job skips it.
+                if (build.Manifest.Jobs?.FirstOrDefault(j => j.Name == job.JobName)?.Handler is not { } handlerType) return;
                 JsonElement? payload = job.PayloadJson is null ? null : JsonDocument.Parse(job.PayloadJson).RootElement.Clone();
-                var handler = (IPluginJobHandler)ActivatorUtilities.CreateInstance(sp, declaration.Handler);
+                var handler = (IPluginJobHandler)ActivatorUtilities.CreateInstance(sp, handlerType);
                 await handler.RunAsync(payload, ctx, ct);
             }, ct);
             await msg.AckAsync(cancellationToken: ct);

@@ -117,8 +117,17 @@ internal sealed class PluginContext(
     public T Get<T>(Guid? providerInstanceId = null) where T : class =>
         Resolve<T>(providerInstanceId, required: true)!;
 
-    public T? TryGet<T>(Guid? providerInstanceId = null) where T : class =>
-        Resolve<T>(providerInstanceId, required: false);
+    public T? TryGet<T>(Guid? providerInstanceId = null) where T : class
+    {
+        try
+        {
+            return Resolve<T>(providerInstanceId, required: false);
+        }
+        catch (Versions.PluginVersionUnavailableException)
+        {
+            return null; // the provider's build is unavailable: as if it were not there (ADR 0047)
+        }
+    }
 
     public IReadOnlyList<T> GetAll<T>() where T : class
     {
@@ -127,7 +136,19 @@ internal sealed class PluginContext(
         {
             return [Platform<T>(registered)];
         }
-        return Candidates(registered).Select(i => Provide<T>(registered, i)).ToList();
+        // A provider whose build cannot be had (ADR 0047) is left out: it fails only its own app.
+        var all = new List<T>();
+        foreach (var candidate in Candidates(registered))
+        {
+            try
+            {
+                all.Add(Provide<T>(registered, candidate));
+            }
+            catch (Versions.PluginVersionUnavailableException)
+            {
+            }
+        }
+        return all;
     }
 
     public async Task<T> LinkedAsync<T>(string environment, string providerSlug, CancellationToken ct) where T : class
@@ -256,9 +277,28 @@ internal sealed class PluginContext(
     // A plugin provider runs as itself, serving the chosen instance.
     private T Provide<T>(RegisteredContract registered, PluginInstanceContext provider) where T : class
     {
-        var implementation = registered.ProvidedBy(provider.PluginId)!.Implementation;
+        var (implementation, providerServices) = Implementation(registered, provider);
         var providerContext = new PluginContext(tenantId, provider.PluginId, provider, actor, enabled, registry, services);
-        return ContractProxy.Create((T)Construct(implementation, providerContext), registered.Descriptor, pluginId, provider.PluginId, services);
+        return ContractProxy.Create((T)ContractActivator.Create(providerServices, implementation, providerContext),
+            registered.Descriptor, pluginId, provider.PluginId, services);
+    }
+
+    /// <summary>
+    /// The provider app's own build of the contract (ADR 0047): the current one, or the older major
+    /// it is pinned to, built from that build's container.
+    /// </summary>
+    private (Type Implementation, IServiceProvider Services) Implementation(RegisteredContract registered, PluginInstanceContext provider)
+    {
+        var current = registered.ProvidedBy(provider.PluginId)!.Implementation;
+        if (services.GetService<Versions.PluginVersionHost>() is not { } versions || versions.RunsCurrent(provider))
+        {
+            return (current, services);
+        }
+        var runtime = versions.For(provider);
+        var provision = runtime.Plugin.Manifest.Provides?.FirstOrDefault(p => p.Contract == registered.Descriptor.ContractType)
+            ?? throw new InvalidOperationException(
+                $"App '{provider.Slug}' runs {provider.PluginId} {runtime.Version}, which does not provide {registered.Descriptor.Id}; upgrade it.");
+        return (provision.Implementation, services.GetRequiredService<Versions.PluginVersionScopes>().For(runtime));
     }
 
     private object Construct(Type implementation, IPluginContext context) =>

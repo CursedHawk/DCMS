@@ -28,10 +28,34 @@ export interface PluginUiInfo {
   pluginId: string;
   name: string;
   icon: string | null;
+  /** The plugin version this platform runs (ADR 0047). */
+  version?: string;
   source: string;
   module: PluginModuleRef | null;
+  /** Older builds serving apps here, with their own screens when their package has them. */
+  versions?: { version: string; module: PluginModuleRef | null }[];
   screens: PluginScreenInfo[];
-  instances: { id: string; slug: string; name: string; enabled: boolean; aiToolsEnabled?: boolean }[];
+  instances: {
+    id: string;
+    slug: string;
+    name: string;
+    enabled: boolean;
+    aiToolsEnabled?: boolean;
+    /** The version the app is pinned to, and the build serving it. */
+    version?: string;
+    build?: string;
+  }[];
+}
+
+/**
+ * The screens module for an app (ADR 0047): its older build's own when it runs one that brought
+ * screens, otherwise the current one. Outside an app, the current one.
+ */
+export function moduleFor(plugin: PluginUiInfo | undefined, instanceId?: string | null): PluginModuleRef | null | undefined {
+  if (!plugin) return undefined;
+  const build = instanceId ? plugin.instances.find((i) => i.id === instanceId)?.build : undefined;
+  if (!build || build === plugin.version) return plugin.module;
+  return plugin.versions?.find((v) => v.version === build)?.module ?? plugin.module;
 }
 
 /** GET /admin/plugin-ui: every plugin's screens, UI module and instances (docs/adr/0019). */

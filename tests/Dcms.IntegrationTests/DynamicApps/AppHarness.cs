@@ -19,6 +19,8 @@ public sealed class AppHarness(ContentFlowFixture fixture, HttpClient admin, Gui
 
     public Guid InstanceId => instanceId;
 
+    public Guid TenantId => tenantId;
+
     private static readonly Guid SuperAdmin = Guid.NewGuid();
 
     public HttpClient Admin => admin;

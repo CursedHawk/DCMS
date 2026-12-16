@@ -4,7 +4,6 @@ using Dcms.PluginSdk.Runtime.Hosting;
 using Dcms.Shared.Data.Platform;
 using Dcms.Shared.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Dcms.AdminApi.Plugins;
@@ -21,22 +20,25 @@ namespace Dcms.AdminApi.Plugins;
 /// </summary>
 public sealed class PluginReleases(
     PluginRegistry registry, PlatformDbContext db, IObjectStorage storage, IOptions<StorageOptions> options,
-    TimeProvider clock, ILogger<PluginReleases> logger)
+    TimeProvider clock, ILogger<PluginReleases> logger, Dcms.PluginSdk.Runtime.Versions.InstalledPluginVersions? installedOlder = null)
 {
     public async Task<int> PublishAsync(CancellationToken ct)
     {
         var known = await db.PluginReleases.AsNoTracking().Select(r => new { r.PluginId, r.Version, r.Sha256 }).ToListAsync(ct);
         var published = 0;
-        foreach (var plugin in registry.Plugins.OrderBy(p => p.Manifest.Id, StringComparer.Ordinal))
+        // The running builds, and the older versions of installed plugins kept beside them.
+        var builds = registry.Plugins.Select(p => (Plugin: p, Installed: registry.SourceOf(p.Manifest.Id) == "installed"))
+            .Concat((installedOlder?.Older ?? []).Select(p => (Plugin: p, Installed: true)))
+            .OrderBy(b => b.Plugin.Manifest.Id, StringComparer.Ordinal);
+        foreach (var (plugin, installed) in builds)
         {
             var manifest = plugin.Manifest;
-            var installed = registry.SourceOf(manifest.Id) == "installed";
             byte[] package;
             try
             {
                 package = PluginPackages.Build(plugin, installed);
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or FileNotFoundException)
+            catch (Exception ex) when (ex is IOException or InvalidOperationException)
             {
                 logger.LogWarning(ex, "Plugin {Plugin} {Version} could not be packaged.", manifest.Id, manifest.Version);
                 continue;
@@ -65,18 +67,25 @@ public sealed class PluginReleases(
         }
         PluginVersions.TryParse(manifest.Version, out var v);
         var now = clock.GetUtcNow();
-        db.PluginReleases.Add(new PluginRelease
+        var added = new PluginRelease
         {
             PluginId = manifest.Id, Version = manifest.Version, Major = v.Major, Minor = v.Minor, Patch = v.Patch,
             Source = source, Sha256 = sha, ObjectKey = key, Size = package.Length, PublishedAt = now,
             PreviousSupportDays = manifest.PreviousSupportDays,
-        });
-        var older = await db.PluginReleases
-            .Where(r => r.PluginId == manifest.Id && r.SupportEndsAt == null && r.Version != manifest.Version)
-            .ToListAsync(ct);
-        foreach (var release in older.Where(r => PluginVersions.Compare(r.Version, manifest.Version) < 0))
+        };
+        db.PluginReleases.Add(added);
+        var others = await db.PluginReleases.Where(r => r.PluginId == manifest.Id && r.Version != manifest.Version).ToListAsync(ct);
+        foreach (var release in others.Where(r => r.SupportEndsAt == null && PluginVersions.Compare(r.Version, manifest.Version) < 0))
         {
             release.SupportEndsAt = release.Major < v.Major ? now.AddDays(manifest.PreviousSupportDays) : now;
+        }
+        // Recorded after a newer one (an older installed version kept beside it): superseded already.
+        if (others.Where(r => PluginVersions.Compare(r.Version, manifest.Version) > 0)
+                .OrderBy(r => r.Major).ThenBy(r => r.PublishedAt).ToList() is { Count: > 0 } newers)
+        {
+            added.SupportEndsAt = newers.FirstOrDefault(r => r.Major > v.Major) is { } successor
+                ? successor.PublishedAt.AddDays(successor.PreviousSupportDays)
+                : now;
         }
         try
         {

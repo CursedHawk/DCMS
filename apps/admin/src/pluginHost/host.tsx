@@ -19,7 +19,7 @@ import { runtimeConfig } from '../runtime-config';
 import { adminHeaders, getCurrentTenantSlug } from '../tenants';
 import { DataSetView } from '../features/plugins/DataSetView';
 import { useDataSets } from '../features/plugins/dataApi';
-import type { PluginUiInfo } from './api';
+import { moduleFor, type PluginUiInfo } from './api';
 import { usePluginModule } from './modules';
 import { useOptionalAi } from '../features/assistant/context';
 
@@ -150,7 +150,7 @@ export function usePluginWidgets(
   plugin: PluginUiInfo | undefined,
   instance: PluginScreenProps['instance'],
 ): RegistryWidgetsType {
-  const module = usePluginModule(plugin?.pluginId, plugin?.module);
+  const module = usePluginModule(plugin?.pluginId, moduleFor(plugin, instance?.id));
   return useMemo(() => {
     const widgets = module.data?.configWidgets ?? {};
     if (!plugin) return {};

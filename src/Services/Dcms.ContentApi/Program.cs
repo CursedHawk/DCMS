@@ -2,6 +2,7 @@ using Dcms.Shared.Caching.Idempotency;
 using Dcms.ContentApi.Delivery;
 using Dcms.ContentApi.Plugins;
 using Dcms.PluginSdk.Runtime;
+using Dcms.PluginSdk.Runtime.Versions;
 using Dcms.PluginSdk.Runtime.Platform;
 using Dcms.Plugins.All;
 using Dcms.PluginSdk.Abstractions;
@@ -163,6 +164,8 @@ app.UseDcmsPluginGates();
 // An /api/{slug} route's instance is checked before the endpoint binds its body, not only by its
 // endpoint filter, which runs after binding.
 app.UseDcmsPluginInstanceGate();
+// An app pinned to an older plugin major runs that build's routes (ADR 0047).
+app.UseDcmsPluginVersions();
 app.MapDcmsDefaultEndpoints();
 app.MapDcmsPlugins();
 app.MapPluginConfig();

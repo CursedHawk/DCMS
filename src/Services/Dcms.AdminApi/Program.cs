@@ -18,6 +18,7 @@ using Dcms.AdminApi.Tenancy;
 using Dcms.AdminApi.Tenancy.Usage;
 using Dcms.Plugins.All;
 using Dcms.PluginSdk.Runtime;
+using Dcms.PluginSdk.Runtime.Versions;
 using Dcms.PluginSdk.Runtime.Contracts;
 using Dcms.PluginSdk.Runtime.Data;
 using Dcms.PluginSdk.Runtime.Hosting;
@@ -246,6 +247,8 @@ app.UseServicePrincipalGuard();
 // hop. Authorization is untouched -- see PropagatedActorMiddleware.
 app.UsePropagatedActor();
 app.UseAuthorization();
+// An app pinned to an older plugin major runs that build's routes (ADR 0047).
+app.UseDcmsPluginVersions();
 
 // Only endpoints that opt in with RequireRateLimiting are affected; there is no global limiter.
 app.UseRateLimiter();

@@ -561,6 +561,31 @@ content-api and admin-api (`Plugins:Directory`) — then restart both. The loade
 An installed plugin runs in-process with the host's rights. Install only code you trust;
 tenants cannot install anything. The marketplace lists it with `source: installed`.
 
+### Versions (ADR 0047)
+
+A plugin's version is `major.minor.patch`. In this repository it is `<PluginVersion>` in the
+plugin's csproj (CI refuses a change to the plugin's folder that does not raise it); an outside
+plugin declares it as assembly metadata:
+
+```xml
+<ItemGroup>
+  <AssemblyMetadata Include="DcmsPluginVersion" Value="2.0.0" />
+  <AssemblyMetadata Include="DcmsPluginPreviousSupportDays" Value="120" />
+</ItemGroup>
+```
+
+Each app is pinned to a version. A new **major** does not replace the old one for the apps still
+on it: keep both, each in a folder named `{id}@{version}` (`guestbook@1.4.0`, `guestbook@2.0.0`).
+The newest runs as the plugin; the older ones are released and loaded beside it, each in its own
+load context and service container, for the apps pinned to them. A minor or patch release
+replaces the one before.
+
+Within a contract major an older build binds to the host's current `.Api` and SDK, so keep them
+binary-compatible: a new record property is an `init` property, never a constructor parameter,
+and a new interface member has a default implementation. What a plugin registers for the host
+itself (hosted services, request gates, configuration kinds, SignalR hubs) runs from the newest
+build only, and must read data written by apps on older ones.
+
 ## Fields the tenant defines
 
 A content type can carry fields the plugin does not know about — Roster's `member` is the
