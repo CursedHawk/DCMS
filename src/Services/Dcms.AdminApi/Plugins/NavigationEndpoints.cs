@@ -49,7 +49,6 @@ public static class NavigationEndpoints
         // have" and "what could I add" — and the first one was missing from this list, so it was
         // drawn on first paint from the SPA's fallback and then vanished when this answered.
         new("/plugins", "nav.installed", "Plug", PlatformPermissions.PluginsManage, "extend"),
-        new("/solutions", "nav.solutions", "GitBranch", PlatformPermissions.EnvironmentsPromote, "extend"),
         new("/marketplace", "nav.marketplace", "Store", PlatformPermissions.PluginsManage, "extend"),
 
         /*
@@ -65,8 +64,15 @@ public static class NavigationEndpoints
          * No permission on the entry: the landing page forwards to the first section the caller
          * may open, and the API reference names none, so it is never a link to nothing.
          */
+        // ADR 0048: the workspace's service lines and what moves between them. Environments is
+        // listed once the workspace has stages (until then it is a section of Settings, where
+        // they are switched on).
+        new("/environments", "nav.environments", "Layers", PlatformPermissions.EnvironmentsManage, "workspace"),
+        new("/solutions", "nav.solutions", "GitBranch", PlatformPermissions.EnvironmentsPromote, "workspace"),
         new("/settings", "nav.settings", "Settings", null, "workspace"),
     ];
+
+    public const string EnvironmentsPath = "/environments";
 
     public sealed record NavEntry(
         string To, string LabelKey, string Icon, string? Permission, string Group);
@@ -140,7 +146,7 @@ public static class NavigationEndpoints
 
             // Platform entries in their declared order; the apps after them.
             var items = Platform
-                .Where(e => May(e.Permission))
+                .Where(e => May(e.Permission) && (e.To != EnvironmentsPath || tenant.HasEnvironments))
                 .Select(e => new NavItem(e.To, e.LabelKey, e.Icon, e.Group))
                 .ToList();
 

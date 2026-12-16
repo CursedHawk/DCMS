@@ -1,6 +1,7 @@
 import {
   Boxes,
   GitBranch,
+  Layers,
   FileText,
   Image,
   LayoutDashboard,
@@ -50,8 +51,6 @@ export const NAV: NavItem[] = [
   { to: '/media', labelKey: 'nav.media', icon: Image, perm: Perm.MediaRead, group: 'manage' },
 
   { to: '/plugins', labelKey: 'nav.installed', icon: Plug, perm: Perm.PluginsManage, group: 'extend' },
-  // ADR 0045 part 2: versions, commits and deployments of every solution, Main included.
-  { to: '/solutions', labelKey: 'nav.solutions', icon: GitBranch, perm: Perm.EnvironmentsPromote, group: 'extend' },
   { to: '/marketplace', labelKey: 'nav.marketplace', icon: Store, perm: Perm.PluginsManage, group: 'extend' },
 
   /*
@@ -66,6 +65,11 @@ export const NAV: NavItem[] = [
    * may open, and one of them — the API reference — is open to every member, so it is never a
    * link to nothing.
    */
+  // ADR 0048: the service lines and what moves between them. Environments only once the
+  // workspace has stages (the sidebar drops it before); until then it is a section of Settings.
+  { to: '/environments', labelKey: 'nav.environments', icon: Layers, perm: Perm.EnvironmentsManage, group: 'workspace' },
+  // ADR 0045 part 2: versions, commits and deployments of every solution, Main included.
+  { to: '/solutions', labelKey: 'nav.solutions', icon: GitBranch, perm: Perm.EnvironmentsPromote, group: 'workspace' },
   { to: '/settings', labelKey: 'nav.settings', icon: Settings, group: 'workspace' },
   { to: '/tenants', labelKey: 'nav.tenants', icon: Boxes, superAdmin: true, group: 'platform' },
 ];

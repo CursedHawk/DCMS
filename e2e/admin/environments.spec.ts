@@ -16,17 +16,28 @@ const ENABLED = {
   ],
 };
 
-test('a workspace with production alone adds its first environment from settings', async ({ page, api }) => {
+test('a workspace with production alone names its service line, then adds its first stage', async ({ page, api }) => {
   api.on('POST', '/api/admin/environments', ({ body }) => ({ ...ENABLED.environments[0], name: (body as { name: string }).name }));
+  api.on('POST', '/api/admin/environments/enable', ({ body }) => ({
+    lane: { id: TENANT.tenantId, name: (body as { name: string }).name, color: 'harbor', order: 0, isMain: true },
+    repository: 'tenant-acme/website',
+  }));
   await page.goto('/settings/environments');
   await expect(page.getByRole('heading', { name: 'Environments', level: 1 })).toBeVisible();
   // No pill while the workspace has production alone.
   await expect(page.getByRole('button', { name: /Switch environment/ })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'New environment' }).last().click();
+  // ADR 0048: switching environments on names the service line; its repository takes the name.
+  await page.getByRole('button', { name: 'Set up environments' }).click();
+  const enable = page.getByRole('dialog');
+  await enable.getByLabel('Service line').fill('Website Čeština');
+  await expect(enable.getByText('Its git repository: website-cestina')).toBeVisible();
+  await enable.getByLabel('Service line').fill('Website');
+  await enable.getByRole('button', { name: 'Continue' }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/environments/enable').map((c) => c.body)).toEqual([{ name: 'Website' }]);
+
+  // Then its first stage, as any stage is made.
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio', { name: /^Stage/ }).click();
-  await dialog.getByRole('button', { name: 'Next' }).click();
   await dialog.getByLabel('Name').fill('development');
   await dialog.getByRole('button', { name: 'Next' }).click();
   await dialog.getByRole('button', { name: 'Create development' }).click();

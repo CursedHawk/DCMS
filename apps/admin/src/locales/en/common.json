@@ -43,7 +43,8 @@
     "installed": "Installed",
     "knowledge": "AI knowledge",
     "aiUsage": "AI usage",
-    "solutions": "Solutions"
+    "solutions": "Solutions",
+    "environments": "Environments"
   },
   "palette": {
     "pages": "Pages",
@@ -2730,6 +2731,15 @@
     "noPageHint": "This page isn't part of the app, or you don't have access to it."
   },
   "environments": {
+    "enable": {
+      "start": "Set up environments",
+      "title": "Name your service line",
+      "hint": "Everything this workspace has today is one service line, ending in production. Name it; its git repository takes the name. Its first stage, such as development, comes next.",
+      "name": "Service line",
+      "namePlaceholder": "Website",
+      "repository": "Its git repository: {{name}}",
+      "next": "Continue"
+    },
     "title": "Environments",
     "description": "Development, test, staging and production in one workspace: each has its own configuration and content, and all share its members and media library. Configuration moves between them as reviewed deployments.",
     "switch": "Environment: {{name}}. Switch environment",

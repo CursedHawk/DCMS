@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Navigate, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Badge,
   Button,
@@ -52,6 +52,8 @@ import {
   lockState,
   useDeleteEnvironment,
   useEnvironments,
+  useEnableEnvironments,
+  laneRepoName,
   useLaneMutations,
   useLinks,
   usePolicies,
@@ -65,7 +67,9 @@ import { lanesOf } from './lanes';
 
 // Typed as plain strings: the router's route union is built from routes.tsx, which imports this page.
 const SOLUTIONS: string = '/solutions';
-const SELF: string = '/settings/environments';
+/** ADR 0048: a section of Settings until the workspace has stages, then a Workspace page of its own. */
+const SELF: string = '/environments';
+const OFF: string = '/settings/environments';
 const TABS = ['overview', 'locks', 'variables', 'links', 'git'] as const;
 
 const COPY = 'environments.copy';
@@ -115,6 +119,7 @@ export function EnvironmentsPage() {
   // The new-environment dialog, with what is decided already (a lane's "Add stage", a station's "Add temporary").
   const [creating, setCreating] = useState<false | { purpose?: Purpose; lane?: string; from?: string }>(false);
   const [editingLane, setEditingLane] = useState<Lane | null | undefined>(undefined);
+  const [enabling, setEnabling] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const list = environments.data?.environments ?? [];
   useReadyToasts(list);
@@ -122,6 +127,11 @@ export function EnvironmentsPage() {
   const failed = useFailedCopies().filter((j) => !list.some((e) => e.name === j.params?.environment) && !dismissed.includes(j.id));
   const open = (name: string | undefined) => void navigate({ to: SELF, search: (name ? { env: name } : {}) as never });
   const selected = search.env ? list.find((e) => e.name === search.env) : undefined;
+  const inSettings = useLocation().pathname.startsWith(OFF);
+
+  // Old links (notifications, jobs) keep working whichever place the page has now.
+  if (environments.data?.enabled && inSettings) return <Navigate to={SELF} search={search as never} replace />;
+  if (environments.data && !environments.data.enabled && !inSettings) return <Navigate to={OFF} replace />;
 
   const dialog = (
     <>
@@ -133,6 +143,16 @@ export function EnvironmentsPage() {
           onCreated={(env) => {
             setCreating(false);
             open(env.name);
+          }}
+        />
+      ) : null}
+      {enabling ? (
+        <EnableDialog
+          onClose={() => setEnabling(false)}
+          onEnabled={() => {
+            setEnabling(false);
+            // The line is named: its first stage next, as any stage is made.
+            setCreating({ purpose: 'stage' });
           }}
         />
       ) : null}
@@ -176,7 +196,7 @@ export function EnvironmentsPage() {
                 <Route className="h-4 w-4" /> {t('lanes.newTitle')}
               </Button>
             ) : null}
-            <Button onClick={() => setCreating({})} disabled={!environments.data}>
+            <Button onClick={() => (environments.data?.enabled ? setCreating({}) : setEnabling(true))} disabled={!environments.data}>
               <Plus className="h-4 w-4" /> {t('environments.new.title')}
             </Button>
           </>
@@ -201,8 +221,8 @@ export function EnvironmentsPage() {
           title={t('environments.emptyTitle')}
           description={t('environments.offHint')}
           action={
-            <Button onClick={() => setCreating({})}>
-              <Plus className="h-4 w-4" /> {t('environments.new.title')}
+            <Button onClick={() => setEnabling(true)}>
+              <Plus className="h-4 w-4" /> {t('environments.enable.start')}
             </Button>
           }
         />
@@ -302,6 +322,51 @@ function LanesBoard({
 }
 
 /** A lane's name and colour; a new service lane, or deleting an empty one. */
+/**
+ * ADR 0048: switching environments on. The workspace's configuration so far is one service line;
+ * it is named here, and its git repository ("default" until now) takes the name. Its first stage
+ * is the next dialog.
+ */
+function EnableDialog({ onClose, onEnabled }: { onClose: () => void; onEnabled: () => void }) {
+  const { t } = useTranslation();
+  const enable = useEnableEnvironments();
+  const [name, setName] = useState('');
+  const trimmed = name.trim();
+  const save = () => enable.mutate(trimmed, { onSuccess: onEnabled, onError: (err) => toastApiError(err, t) });
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('environments.enable.title')}</DialogTitle>
+          <DialogDescription>{t('environments.enable.hint')}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-1.5">
+          <Label htmlFor="line-name">{t('environments.enable.name')}</Label>
+          <Input
+            id="line-name"
+            value={name}
+            maxLength={64}
+            placeholder={t('environments.enable.namePlaceholder')}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && trimmed && !enable.isPending && save()}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t('environments.enable.repository', { name: trimmed ? laneRepoName(trimmed) : '…' })}
+          </p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t('actions.cancel')}
+          </Button>
+          <Button disabled={!trimmed || enable.isPending} onClick={save}>
+            {enable.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {t('environments.enable.next')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function LaneDialog({ lane, onClose, onCreated }: { lane: Lane | null; onClose: () => void; onCreated: (lane: Lane) => void }) {
   const { t } = useTranslation();
   const m = useLaneMutations();

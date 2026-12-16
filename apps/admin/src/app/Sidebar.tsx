@@ -64,7 +64,8 @@ export function Sidebar({
           // An app's pages are not listed under it: its own sub-navigation and the palette list them.
           detail: item.detail ?? undefined,
         }))
-      : NAV.filter((item) => !item.superAdmin && (!item.perm || can(me, item.perm))).map((item) => ({
+      : // Environments is listed by the server once the workspace has stages; never on first paint.
+        NAV.filter((item) => !item.superAdmin && item.to !== '/environments' && (!item.perm || can(me, item.perm))).map((item) => ({
           to: item.to,
           label: t(item.labelKey),
           icon: item.icon,

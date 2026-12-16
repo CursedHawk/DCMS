@@ -64,3 +64,34 @@ The user's decisions (2026-12-16):
   once could adopt a site's repository of the same name.
 - **Deploy requests open on a service lane's branches stay in the old repository** when the
   conversion moves those branches; they need opening again.
+
+## E1 as built: switching environments on, and the Workspace menu
+
+- `POST /api/admin/environments/enable {name}` (CLI `environments.enable`), for a workspace running
+  production alone: names the main lane and renames its repository from `default` to the name's
+  slug (refused when the workspace has a repository of that name), audited as
+  `environments.enabled`. The first stage is then created as any stage is.
+- The console's "Set up environments" (the empty state and the header button while production
+  runs alone) asks for the service line's name, showing the repository name it will get, then opens
+  the new-stage dialog.
+- **Menu.** Solutions moved from Extend to the Workspace group; Environments joins it once the
+  workspace has stages (`/environments`). Before that, Environments is the Settings section where
+  they are switched on. Each address redirects to the other when it is the wrong one for the
+  workspace, so links stored in jobs and notifications keep working. Environment changes refresh
+  the menu.
+
+### E1 deviations from the plan
+
+- **No `EnvironmentsEnabledAt` column.** "Enabled" stays "has stages besides production", which the
+  request routing already means by `HasEnvironments`; the enable step is what makes the first
+  stage, so the two agree. A workspace that deletes every stage is production-only again: the
+  Settings section and the enable step come back, and its repository keeps its name.
+- **Two calls, not one job:** naming (one Forgejo rename) is a request; the first stage is the
+  existing create, which already runs as a job.
+- **Stored link paths still say `/settings/environments`**; the redirect sends them on.
+
+### Fixed in E1
+
+- The lane conversion deleted moved branches through Forgejo's API, which can answer 404 for a
+  branch pushed moments earlier (Forgejo's branch table catches up asynchronously), leaving it in
+  the old repository. Branches are now deleted by `git push :branch`.

@@ -231,6 +231,21 @@ public sealed class ConfigRepoGit(GitCli git, string remoteUrl, string? cacheRoo
         throw new InvalidOperationException($"git push {branch} failed ({run.ExitCode}): {git.Redact(run.Stderr)}");
     }
 
+    /// <summary>
+    /// Deletes <paramref name="branch"/> from the remote by git, not Forgejo's API: a branch pushed
+    /// moments ago may not be in Forgejo's branch table yet, and the API then answers 404. A branch
+    /// already gone is no error.
+    /// </summary>
+    public async Task DeleteBranchAsync(string branch, CancellationToken ct)
+    {
+        var dir = await DirAsync(ct);
+        var run = await TimedAsync("push", () => git.RunRawAsync(dir, null, ct, "push", "--quiet", "origin", $":refs/heads/{branch}"));
+        if (run.ExitCode != 0 && !run.Stderr.Contains("remote ref does not exist"))
+        {
+            throw new InvalidOperationException($"git push :{branch} failed ({run.ExitCode}): {git.Redact(run.Stderr)}");
+        }
+    }
+
     /// <summary>The branch a package's bundle carries its commit on (ADR 0045 S4).</summary>
     public const string BundleBranch = "dcms-package";
 

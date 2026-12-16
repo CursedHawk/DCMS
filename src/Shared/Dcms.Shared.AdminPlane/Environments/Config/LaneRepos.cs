@@ -84,6 +84,7 @@ public sealed class LaneRepoConversion(
             var name = LaneRepos.Slug(lane.Name);
             var repo = await EnsureFreeAsync(tenant, lane, name, own, ct);
             await using var git = repository.Open(repo.FullName);
+            await using var from = repository.Open(source);
             await git.FetchAsync(repository.UrlFor(source), "from", ct);
             var held = await git.ListRefsAsync("from", ct);
             foreach (var e in own)
@@ -94,7 +95,8 @@ public sealed class LaneRepoConversion(
                 {
                     throw new InvalidOperationException($"{repo.FullName}: {e.BranchName} moved while it was being copied.");
                 }
-                await repository.DeleteBranchAsync(source, e.BranchName, ct);
+                await repository.ProtectAsync(source, e.BranchName, ct, on: false);
+                await from.DeleteBranchAsync(e.BranchName, ct);
             }
         }
 

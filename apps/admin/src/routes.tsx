@@ -210,6 +210,7 @@ const assistantChatRoute = createRoute({
 const notificationsRoute = child('/notifications', NotificationsPage);
 const jobsRoute = child('/jobs', JobsPage);
 const solutionsRoute = child('/solutions', SolutionsPage);
+const environmentsRoute = child('/environments', EnvironmentsPage);
 const solutionRoute = child('/solutions/$solutionId', SolutionPage);
 /** The page solutions replaced (ADR 0045 part 2): its address, and `?solution=`, still lead there. */
 const deploymentsRoute = createRoute({
@@ -355,6 +356,7 @@ export const routeTree = rootRoute.addChildren([
     jobsRoute,
     deploymentsRoute,
     solutionsRoute,
+    environmentsRoute,
     solutionRoute,
     inviteRoute,
     settingsRoute.addChildren([

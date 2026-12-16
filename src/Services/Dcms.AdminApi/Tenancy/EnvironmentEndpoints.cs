@@ -405,6 +405,45 @@ public static class EnvironmentEndpoints
         }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneCreated, "lane")
           .Cli("environments.lanes.create", "Adds a lane (a service's own stages) to the workspace; add its stages with environments.create.", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0048: switching environments on names the workspace's service line, and its repository
+        // ("default" until now) takes the name. The first stage is created next, as any other.
+        app.MapPost("/api/admin/environments/enable", async (
+            EnableRequest body, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments, CurrentUser me,
+            IPermissionResolver permissions, IAuditRecorder audit, Dcms.AdminApi.Environments.Config.ConfigRepository repos, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            if (LaneName(body.Name) is not { } name) return Results.BadRequest(new { error = "A service line's name is 1-64 characters." });
+            environments.Evict(tenantId);
+            if ((await environments.ListAsync(tenantId, ct)).Count > 1)
+            {
+                return Results.Conflict(new { error = "This workspace has environments already; rename its lane instead." });
+            }
+            using var rls = RlsScope.Tenant(tenantId);
+            var workspace = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId.ToString(), ct);
+            var lane = await db.EnvironmentLanes.IgnoreTenantFilter().FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Id == tenantId, ct);
+            if (lane is null)
+            {
+                lane = new EnvironmentLane { Id = tenantId, TenantId = tenantId, Order = 0 };
+                db.EnvironmentLanes.Add(lane);
+            }
+            lane.RepoFullName ??= workspace.ConfigRepoFullName;
+            try
+            {
+                await repos.RenameLaneAsync(workspace, lane, Dcms.AdminApi.Environments.Config.LaneRepos.Slug(name), ct);
+            }
+            catch (Dcms.AdminApi.Environments.EnvironmentMigrationException ex) when (ex.Key == "environments.errors.laneRepoTaken")
+            {
+                return Results.Conflict(new { error = $"The workspace already has a repository named {ex.Detail}; pick another name." });
+            }
+            lane.Name = name;
+            lane.RepoFullName = workspace.ConfigRepoFullName; // the main lane's is the workspace's
+            audit.Declared?.For("lane", lane.Id, name).With("repository", lane.RepoFullName);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { lane = LaneView(lane), repository = lane.RepoFullName });
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentsEnabled, "lane")
+          .Cli("environments.enable", "Switches environments on: names the workspace's service line (its repository takes the name); then add its first stage with environments.create.", CliRisk.Safe, crossEnvironment: true);
+
         app.MapPatch("/api/admin/environments/lanes/{id:guid}", async (
             Guid id, LaneRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
             IAuditRecorder audit, Dcms.AdminApi.Environments.Config.ConfigRepository repos, CancellationToken ct) =>
@@ -908,6 +947,8 @@ public static class EnvironmentEndpoints
         string? Name, bool? Empty, Guid? From, List<string>? Copy, bool? Feature, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
         bool? Service, Guid? Lane = null, int? Position = null);
     private sealed record LaneRequest(string? Name, string? Color, int? Order);
+
+    private sealed record EnableRequest(string? Name);
     private sealed record UpdateEnvironmentRequest(
         string? Name, int? Order, List<Guid>? PromotesFrom, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
         string? BranchSources = null, string? AutoDeployFrom = null, int? RequiredApprovals = null);

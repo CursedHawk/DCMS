@@ -183,10 +183,10 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         await forgejo.DeleteBranchAsync(org, repo, branch, ct);
     }
 
-    public Task ProtectAsync(string fullName, string branch, CancellationToken ct)
+    public Task ProtectAsync(string fullName, string branch, CancellationToken ct, bool on = true)
     {
         var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
-        return forgejo.ProtectBranchAsync(org, repo, branch, on: true, ct);
+        return forgejo.ProtectBranchAsync(org, repo, branch, on, ct);
     }
 
     /// <summary>

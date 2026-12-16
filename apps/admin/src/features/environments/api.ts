@@ -93,8 +93,28 @@ function useEnvironmentMutation<TInput, TResult = unknown>(fn: (input: TInput) =
       void qc.invalidateQueries({ queryKey: ['environments'] });
       void qc.invalidateQueries({ queryKey: ['solutions'] });
       void qc.invalidateQueries({ queryKey: ['me-tenants'] });
+      // Environments joins the Workspace menu once there are stages (ADR 0048).
+      void qc.invalidateQueries({ queryKey: ['navigation'] });
     },
   });
+}
+
+/** ADR 0048: environments switched on, the workspace's service line named (its repository renamed to match). */
+export const useEnableEnvironments = () =>
+  useEnvironmentMutation((name: string) => api.post<{ lane: Lane; repository: string | null }>('/admin/environments/enable', { name }));
+
+/** The repository name a service line gets, as the server makes it (LaneRepos.Slug). */
+export function laneRepoName(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/, '');
+  return slug || 'lane';
 }
 
 /** A new environment: a copy of `from`'s configuration (production when absent), and of the `copy` data scopes too. */

@@ -149,6 +149,8 @@ export const ROUTE_GUARDS: Readonly<Record<string, RouteGuard>> = {
   '/sites/$siteId': { perm: Perm.SiteEdit },
   // Reading what a solution has and deploying it; committing and settings are checked on the page and by the server.
   '/solutions': { perm: Perm.EnvironmentsPromote },
+  // ADR 0048: Environments, once the workspace has stages (a Settings section before).
+  '/environments': { perm: Perm.EnvironmentsManage },
   '/solutions/$solutionId': { perm: Perm.EnvironmentsPromote },
   /*
    * The same permission the model proxy already requires. A member who cannot reach

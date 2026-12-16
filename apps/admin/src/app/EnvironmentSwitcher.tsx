@@ -101,7 +101,7 @@ export function EnvironmentSwitcher() {
           );
         })}
         <div className="mt-1 flex flex-col border-t pt-1">
-          <button type="button" onClick={() => go('/settings/environments')} className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent">
+          <button type="button" onClick={() => go('/environments')} className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent">
             <Route className="h-4 w-4" aria-hidden />
             {t('lanes.manage')}
           </button>

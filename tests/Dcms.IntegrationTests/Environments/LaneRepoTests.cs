@@ -155,4 +155,44 @@ public sealed class LaneRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         git.GetProperty("lanes").EnumerateArray().Select(l => l.GetProperty("repository").GetString())
             .Should().BeEquivalentTo([renamed.Tenant.ConfigRepoFullName, renamed.Lanes.Single(l => l.Id == hr).RepoFullName]);
     }
+
+    [DockerFact]
+    public async Task Enabling_environments_names_the_line_and_its_repository_and_lists_environments_in_the_menu()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(host);
+        var slug = "laneon-" + Guid.NewGuid().ToString("N")[..8];
+        var owner = Guid.NewGuid();
+        var tenantId = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, roles: "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct), ct)).GetProperty("tenantId").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<EnvironmentMigrator>()
+                .ConvertAsync(tenantId, scope.ServiceProvider.GetRequiredService<ConfigRepository>(), ct)).Should().BeTrue();
+        }
+        async Task<List<string?>> Menu() =>
+            [.. (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/navigation", owner, slug), ct), ct))
+                .GetProperty("items").EnumerateArray().Select(i => i.GetProperty("to").GetString())];
+        (await Menu()).Should().Contain("/solutions").And.NotContain("/environments");
+
+        var enabled = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/enable", owner, slug, new { name = "Website" }), ct), ct);
+        enabled.GetProperty("repository").GetString().Should().EndWith("/website");
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            using var rls = RlsScope.Tenant(tenantId);
+            db.Tenants.AsNoTracking().First(t => t.Id == tenantId.ToString()).ConfigRepoFullName.Should().EndWith("/website");
+            db.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking().First(l => l.Id == tenantId).Name.Should().Be("Website");
+        }
+
+        // Its first stage, as any other; then Environments is in the menu, and enabling again is refused.
+        var stage = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, slug, new { name = "development", empty = true }), ct), ct))
+            .GetProperty("id").GetGuid();
+        stage.Should().NotBeEmpty();
+        await EnvironmentTarget.OpenAsync(host.Services, slug);
+        (await Menu()).Should().Contain("/environments");
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/enable", owner, slug, new { name = "Again" }), ct))
+            .StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+    }
 }

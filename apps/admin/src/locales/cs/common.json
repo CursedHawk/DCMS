@@ -43,7 +43,8 @@
     "installed": "Nainstalované",
     "knowledge": "Znalosti AI",
     "aiUsage": "Využití AI",
-    "solutions": "Řešení"
+    "solutions": "Řešení",
+    "environments": "Prostředí"
   },
   "palette": {
     "pages": "Stránky",
@@ -2783,6 +2784,15 @@
     "noPageHint": "Tato stránka do aplikace nepatří, nebo k ní nemáte přístup."
   },
   "environments": {
+    "enable": {
+      "start": "Nastavit prostředí",
+      "title": "Pojmenujte servisní linku",
+      "hint": "Vše, co pracovní prostor dnes má, je jedna servisní linka končící produkcí. Pojmenujte ji; její git repozitář dostane stejný název. Hned potom přidáte její první fázi, například vývoj.",
+      "name": "Servisní linka",
+      "namePlaceholder": "Web",
+      "repository": "Její git repozitář: {{name}}",
+      "next": "Pokračovat"
+    },
     "title": "Prostředí",
     "description": "Vývoj, test, staging a produkce v jednom pracovním prostoru: každé prostředí má vlastní konfiguraci a obsah a všechna sdílejí jeho členy a knihovnu médií. Konfigurace se mezi nimi přenáší schválenými nasazeními.",
     "switch": "Prostředí: {{name}}. Přepnout prostředí",
