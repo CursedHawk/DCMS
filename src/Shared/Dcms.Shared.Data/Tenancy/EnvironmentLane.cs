@@ -21,6 +21,16 @@ public sealed class EnvironmentLane : TenantEntity
     /// <summary>Position among the workspace's lanes, the main lane first.</summary>
     public int Order { get; set; }
 
+    /// <summary>
+    /// The lane's own configuration repository (ADR 0048): <c>org/{repo}</c>, its environments one
+    /// branch each. Null until made; until then the lane's branches are in the workspace's
+    /// (<see cref="Tenant.ConfigRepoFullName"/>), as before lanes had repositories.
+    /// </summary>
+    public string? RepoFullName { get; set; }
+
+    /// <summary>Forgejo's id for it, which a rename does not change.</summary>
+    public long? RepoId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>The colours a lane may have, in the order new lanes take them.</summary>

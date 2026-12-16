@@ -86,6 +86,11 @@ public sealed class EnvironmentApplyJob(
         var (target, source) = payload.Branch is { Length: > 0 } || payload.Version is { Length: > 0 }
             ? await BranchPairAsync(context, payload.Branch, payload.Version, payload.Solution, payload.Package is not null)
             : await SolutionPairAsync(await environments.JobPairAsync(context, payload.Source), payload.Solution, context.Cancellation);
+        // ADR 0048: each lane has its own repository; a deployment never crosses from one to another.
+        if (payload.Package is null && payload.Branch is not { Length: > 0 } && payload.Version is not { Length: > 0 } && source.Lane != target.Lane)
+        {
+            throw new JobFailedException("environments.errors.crossLane", source.Name);
+        }
         var applied = await EnvironmentLock.RunAsync(db, target.Id, context.Cancellation, async () =>
         {
             // A package with nothing to change here (UpTo empty) is only recorded.
@@ -311,10 +316,15 @@ public sealed class ConfigValidatePushJob(
         // pipeline, its preview branches previewed (part 2).
         string? configRepo;
         Solution? solution;
+        Guid? lane;
         using (Dcms.Shared.Data.Rls.RlsScope.Tenant(context.TenantId!.Value))
         {
             configRepo = await db.Tenants.AsNoTracking().Where(t => t.Id == context.TenantId!.Value.ToString())
                 .Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(context.Cancellation);
+            // ADR 0048: a lane's own repository holds that lane's environments, and deploys only among them.
+            lane = await db.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking()
+                .Where(l => l.TenantId == context.TenantId!.Value && l.RepoFullName == payload.Repo).Select(l => (Guid?)l.Id).FirstOrDefaultAsync(context.Cancellation);
+            if (lane is not null) configRepo = payload.Repo;
             solution = configRepo == payload.Repo ? null : await db.Solutions.IgnoreTenantFilter().AsNoTracking()
                 .FirstOrDefaultAsync(s => s.TenantId == context.TenantId!.Value && s.RepoFullName == payload.Repo, context.Cancellation);
         }
@@ -338,7 +348,7 @@ public sealed class ConfigValidatePushJob(
             return new { deleted = payload.Branch, previewRemoved = await previews.RemoveAsync(context.TenantId!.Value, payload.Branch, context.Cancellation) };
         }
         var problems = await validator.ValidateAsync(payload.Repo, payload.Sha, context.Cancellation);
-        var outcomes = problems.Count == 0 ? await AutoDeployAsync(payload, context) : [];
+        var outcomes = problems.Count == 0 ? await AutoDeployAsync(payload, context, lane: lane) : [];
         return new { valid = problems.Count == 0, problems, deployed = outcomes };
     }
 
@@ -352,13 +362,14 @@ public sealed class ConfigValidatePushJob(
     /// needs deciding.
     /// </summary>
     /// <param name="solution">ADR 0045: a solution's push, deployed among the environments it is installed in, along its pipeline there.</param>
-    private async Task<List<string>> AutoDeployAsync(ConfigValidatePushPayload payload, IJobContext context, Solution? solution = null)
+    /// <param name="lane">ADR 0048: pushed to that lane's own repository (null: the workspace's single one, not yet split).</param>
+    private async Task<List<string>> AutoDeployAsync(ConfigValidatePushPayload payload, IJobContext context, Solution? solution = null, Guid? lane = null)
     {
         var ct = context.Cancellation;
         var tenantId = context.TenantId!.Value;
-        await previews.EnsureAsync(tenantId, payload.Branch, ct, solution);
+        await previews.EnsureAsync(tenantId, payload.Branch, ct, solution, lane: lane);
         environments.Evict(tenantId);
-        var all = (await environments.ListAsync(tenantId, ct)).Where(e => e.HeadCommit is not null).ToList();
+        var all = (await environments.ListAsync(tenantId, ct)).Where(e => e.HeadCommit is not null && (lane is null || e.Lane == lane)).ToList();
         if (solution is not null)
         {
             var views = new List<TenantEnvironment>();
@@ -389,7 +400,7 @@ public sealed class ConfigValidatePushJob(
         string? email;
         if (owner is not null)
         {
-            if (!target.PromotesFrom.Contains(owner.Id)) return "not a source";
+            if (!target.PromotesFrom.Contains(owner.Id) || owner.Lane != target.Lane) return "not a source";
             // The branch only the platform writes: its head is what was pushed, its author who committed.
             source = new TenantEnvironment
             {

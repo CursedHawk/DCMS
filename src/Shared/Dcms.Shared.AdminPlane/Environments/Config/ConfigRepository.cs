@@ -1,6 +1,9 @@
 using Dcms.AdminApi.Git;
 using Dcms.AdminApi.Sites.Git;
 using Dcms.Shared.Data.Tenancy;
+using Dcms.Shared.Data;
+using Dcms.Shared.Data.Rls;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Dcms.AdminApi.Environments.Config;
@@ -13,7 +16,6 @@ namespace Dcms.AdminApi.Environments.Config;
 /// </summary>
 public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites, IOptions<ForgejoOptions> options, TenancyDbContext db)
 {
-    public const string RepoName = "configuration";
 
     private readonly ForgejoOptions _opts = options.Value;
 
@@ -23,32 +25,121 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
     public (string Name, string Email) Bot => (_opts.CommitterName, _opts.CommitterEmail);
 
     /// <summary>
-    /// Makes the repository when the workspace has none (empty: the first commit is the
-    /// conversion's), records it on the tenant, and locks every environment's branch to the bot.
-    /// Idempotent.
+    /// Makes the workspace's main-lane repository when it has none (empty: the first commit is the
+    /// conversion's) -- <c>default</c> for a new workspace (ADR 0048) -- records it on the tenant and
+    /// its main lane, and locks every environment's branch to the bot. Idempotent.
     /// </summary>
     public async Task<string> EnsureAsync(Tenant tenant, IEnumerable<TenantEnvironment> environments, CancellationToken ct)
     {
         if (!Enabled) throw new InvalidOperationException("Git is not configured here (no Forgejo token).");
         var org = sites.OrgFor(tenant.Identifier);
         await forgejo.EnsureOrgAsync(org, ct);
-        var repo = await forgejo.GetRepoAsync(org, RepoName, ct)
-                   ?? await forgejo.CreateRepoAsync(org, RepoName, TenantEnvironment.Production, ct, autoInit: false);
+        var tenantId = Guid.Parse(tenant.Id);
+        using var rls = RlsScope.Tenant(tenantId);
+        var lanes = await db.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking().Where(l => l.TenantId == tenantId).ToListAsync(ct);
+        var all = environments.ToList();
+        // Always "default" at first: a name no code repository takes, so an existing repository found
+        // by it is this one from an earlier try. A workspace with stages has it renamed after its main
+        // lane by LaneRepoConversion, which checks the name is free.
+        var name = tenant.ConfigRepoFullName is { } held ? LaneRepos.ShortName(held) : LaneRepos.Default;
+        var repo = await forgejo.GetRepoAsync(org, name, ct)
+                   ?? (tenant.ConfigRepoFullName is null ? null : await forgejo.RenamedToAsync(org, name, ct))
+                   ?? await forgejo.CreateRepoAsync(org, name, TenantEnvironment.Production, ct, autoInit: false);
+        await ProtectAndHookAsync(org, repo, all, ct);
+        await RecordAsync(tenant, lanes.FirstOrDefault(l => l.Id == tenantId), repo, ct);
+        // A new workspace starts with its lanes' repositories in place: nothing to convert.
+        if (tenant.LaneReposAt is null && lanes.Count <= 1 && all.Count <= 1 && await db.Tenants.FindAsync([tenant.Id], ct) is { } fresh)
+        {
+            fresh.LaneReposAt = tenant.LaneReposAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+        return repo.FullName;
+    }
+
+    /// <summary>
+    /// The repository of <paramref name="lane"/> (ADR 0048), made as <paramref name="name"/> when it
+    /// has none, with <paramref name="environments"/>' branches locked to the bot. Refused when the
+    /// workspace already has another repository of that name.
+    /// </summary>
+    public async Task<ForgejoClient.RepoInfo> EnsureLaneAsync(
+        Tenant tenant, EnvironmentLane lane, string name, IEnumerable<TenantEnvironment> environments, CancellationToken ct)
+    {
+        if (!Enabled) throw new InvalidOperationException("Git is not configured here (no Forgejo token).");
+        var org = sites.OrgFor(tenant.Identifier);
+        await forgejo.EnsureOrgAsync(org, ct);
+        var repo = lane.RepoFullName is { } held
+            ? await forgejo.GetRepoAsync(org, LaneRepos.ShortName(held), ct) ?? await forgejo.RenamedToAsync(org, LaneRepos.ShortName(held), ct)
+            : null;
+        if (repo is null)
+        {
+            if (await forgejo.GetRepoAsync(org, name, ct) is not null)
+            {
+                throw new EnvironmentMigrationException("environments.errors.laneRepoTaken", name);
+            }
+            repo = await forgejo.CreateRepoAsync(org, name, TenantEnvironment.Production, ct, autoInit: false);
+        }
+        await ProtectAndHookAsync(org, repo, environments, ct);
+        await RecordAsync(tenant, lane, repo, ct);
+        return repo;
+    }
+
+    /// <summary>Renames <paramref name="lane"/>'s repository to follow the lane (ADR 0048); Forgejo redirects the old address.</summary>
+    public async Task RenameLaneAsync(Tenant tenant, EnvironmentLane lane, string name, CancellationToken ct)
+    {
+        if (!Enabled || lane.RepoFullName is not { } held || LaneRepos.ShortName(held) == name) return;
+        var org = sites.OrgFor(tenant.Identifier);
+        if (await forgejo.GetRepoAsync(org, name, ct) is not null)
+        {
+            throw new EnvironmentMigrationException("environments.errors.laneRepoTaken", name);
+        }
+        await forgejo.RenameRepoAsync(org, LaneRepos.ShortName(held), name, ct);
+        var repo = await forgejo.GetRepoAsync(org, name, ct) ?? throw new InvalidOperationException($"{org}/{name} is not there after its rename.");
+        await RecordAsync(tenant, lane, repo, ct);
+    }
+
+    /// <summary>Deletes the repository of a lane that has gone (its environments with it).</summary>
+    public async Task DeleteLaneAsync(string fullName, CancellationToken ct)
+    {
+        if (!Enabled) return;
+        var org = fullName[..fullName.IndexOf('/')];
+        if (await forgejo.GetRepoAsync(org, LaneRepos.ShortName(fullName), ct) is not null)
+        {
+            await forgejo.DeleteRepoAsync(org, LaneRepos.ShortName(fullName), ct);
+        }
+    }
+
+    private async Task ProtectAndHookAsync(string org, ForgejoClient.RepoInfo repo, IEnumerable<TenantEnvironment> environments, CancellationToken ct)
+    {
         foreach (var environment in environments)
         {
-            await forgejo.ProtectBranchAsync(org, RepoName, environment.BranchName, on: true, ct);
+            await forgejo.ProtectBranchAsync(org, repo.Name, environment.BranchName, on: true, ct);
         }
         // GC4.1: every push is checked (config.validate-push), and a deleted branch takes its
         // preview with it; best effort, as for sites.
         try { await sites.EnsureWebhookAsync(repo.FullName, ct, deletes: true); } catch (HttpRequestException) { }
-        if (tenant.ConfigRepoFullName != repo.FullName || tenant.ConfigRepoId != repo.Id)
+    }
+
+    /// <summary>The lane's repository on its row; the main lane's on the tenant too.</summary>
+    private async Task RecordAsync(Tenant tenant, EnvironmentLane? lane, ForgejoClient.RepoInfo repo, CancellationToken ct)
+    {
+        var tenantId = Guid.Parse(tenant.Id);
+        using var rls = RlsScope.Tenant(tenantId);
+        if (lane is not null && (lane.RepoFullName != repo.FullName || lane.RepoId != repo.Id))
+        {
+            var row = await db.EnvironmentLanes.IgnoreTenantFilter().FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Id == lane.Id, ct);
+            if (row is not null)
+            {
+                row.RepoFullName = lane.RepoFullName = repo.FullName;
+                row.RepoId = lane.RepoId = repo.Id;
+            }
+        }
+        if ((lane is null || lane.Id == tenantId) && (tenant.ConfigRepoFullName != repo.FullName || tenant.ConfigRepoId != repo.Id))
         {
             var row = await db.Tenants.FindAsync([tenant.Id], ct) ?? throw new InvalidOperationException("No such tenant.");
             row.ConfigRepoFullName = tenant.ConfigRepoFullName = repo.FullName;
             row.ConfigRepoId = tenant.ConfigRepoId = repo.Id;
-            await db.SaveChangesAsync(ct);
         }
-        return repo.FullName;
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

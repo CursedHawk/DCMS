@@ -39,7 +39,11 @@ public sealed class Tenant : ITenantInfo
     /// <summary>The workspace's feature overrides (ADR 0043) as jsonb, <c>{ "key": value }</c>; absent keys are the platform's defaults.</summary>
     public string? FeaturesJson { get; set; }
 
-    /// <summary>The workspace's configuration repository in Forgejo (<c>org/configuration</c>, ADR 0044); null until made.</summary>
+    /// <summary>
+    /// The workspace's configuration repository in Forgejo (ADR 0044): since ADR 0048 its main lane's
+    /// (<c>org/default</c> while it runs production alone, then the lane's name), kept in step with
+    /// that lane's <see cref="EnvironmentLane.RepoFullName"/>; null until made.
+    /// </summary>
     public string? ConfigRepoFullName { get; set; }
 
     /// <summary>Forgejo's id for it, which a rename does not change.</summary>
@@ -53,6 +57,9 @@ public sealed class Tenant : ITenantInfo
 
     /// <summary>When each site and functions app's per-environment repositories became one, shared by every environment (ADR 0044 GC3.5).</summary>
     public DateTimeOffset? CodeReposUnifiedAt { get; set; }
+
+    /// <summary>When each lane got a repository of its own and the main lane's took its name (ADR 0048).</summary>
+    public DateTimeOffset? LaneReposAt { get; set; }
 
     /// <summary>
     /// ADR 0044 GC4.5: configuration branches (globs, comma-separated) that each get a preview

@@ -262,6 +262,13 @@ namespace Dcms.Shared.Data.Migrations
                     b.Property<int>("Order")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RepoFullName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("RepoId")
+                        .HasColumnType("bigint");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -946,6 +953,9 @@ namespace Dcms.Shared.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("LaneReposAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("LimitsJson")
                         .HasColumnType("jsonb")

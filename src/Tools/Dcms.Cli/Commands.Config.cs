@@ -69,18 +69,26 @@ internal sealed partial class Commands
                 return 0;
             });
 
-        var into = new Argument<string?>("directory") { Description = "Where to clone it (default: <workspace>-configuration).", Arity = ArgumentArity.ZeroOrOne };
+        var into = new Argument<string?>("directory") { Description = "Where to clone it (default: <workspace>-<repository>).", Arity = ArgumentArity.ZeroOrOne };
         var ssh = new Option<bool>("--ssh") { Description = "Clone over SSH, with your own key." };
-        Add(group, new Command("clone", "Clone the workspace's configuration repository, or a solution's.") { into, ssh, SolutionOption, WorkspaceOption }, async (r, ct) =>
+        var lane = new Option<string?>("--lane") { Description = "The service line whose repository to clone (default: the main one)." };
+        Add(group, new Command("clone", "Clone a service line's configuration repository (each has its own), or a solution's.") { into, ssh, lane, SolutionOption, WorkspaceOption }, async (r, ct) =>
         {
             var (tenant, _) = Scope(r);
             var plan = await api.CallInAsync("/api/admin/environments/git/convert", tenant, null, null, null, ct);
-            var url = Api.Str(plan?[r.GetValue(ssh) ? "sshUrl" : "cloneUrl"])
+            var key = r.GetValue(ssh) ? "sshUrl" : "cloneUrl";
+            var lanes = plan?["lanes"]?.AsArray() ?? [];
+            var chosen = r.GetValue(lane) is { } named
+                ? lanes.FirstOrDefault(l => string.Equals(Api.Str(l?["name"]), named, StringComparison.OrdinalIgnoreCase))
+                  ?? throw new CliException($"The workspace has no service line named {named}: {string.Join(", ", lanes.Select(l => Api.Str(l?["name"])))}.")
+                : lanes.FirstOrDefault(l => l?["main"]?.GetValue<bool>() == true);
+            var url = Api.Str(chosen?[key]) ?? Api.Str(plan?[key])
                       ?? throw new CliException("This workspace's configuration is not in git yet.");
+            var repoName = (Api.Str(chosen?["repository"]) ?? Api.Str(plan?["repository"]) ?? "configuration").Split('/')[^1];
             var solution = await SolutionAsync(r, tenant, null, ct);
             // A solution's repository sits beside the configuration repository, in the workspace's org.
             if (solution is not null && Api.Str(plan?["repository"]) is { } config && Api.Str(solution["repository"]) is { } repo) url = url.Replace(config, repo);
-            var dir = r.GetValue(into) ?? $"{tenant}-{Api.Str(solution?["uniqueName"]) ?? "configuration"}";
+            var dir = r.GetValue(into) ?? $"{tenant}-{Api.Str(solution?["uniqueName"]) ?? repoName}";
             using var git = Process.Start(new ProcessStartInfo("git", ["clone", url, dir]) { UseShellExecute = false })!;
             await git.WaitForExitAsync(ct);
             if (git.ExitCode == 0) stdout.WriteLine($"Cloned into {dir}. Environment branches take only the platform's pushes: work on a branch of your own.");

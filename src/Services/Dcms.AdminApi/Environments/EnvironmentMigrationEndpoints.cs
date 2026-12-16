@@ -249,6 +249,8 @@ public static class EnvironmentMigrationEndpoints
         var source = target.PromotesFrom.Contains(sourceId)
             ? await environments.GetAsync(target.TenantId, sourceId, ct)
             : null;
+        // ADR 0048: only from its own lane, whose repository it shares.
+        if (source is not null && source.Lane != target.Lane) source = null;
         return (target, source is null ? null : await migrator.SolutionViewAsync(source, solution, ct));
     }
 

@@ -147,7 +147,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             envs = await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
         }
         tenant.GitConfigAt.Should().NotBeNull();
-        tenant.ConfigRepoFullName.Should().EndWith("/configuration");
+        tenant.ConfigRepoFullName.Should().EndWith("/default");
         envs.Should().OnlyContain(e => e.HeadCommit != null && e.Branch == e.Name);
 
         var repository = check.ServiceProvider.GetRequiredService<ConfigRepository>();
@@ -851,7 +851,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
             await reconciler.ReconcileUserAsync(tenantId, editor, editorEmail, ct);
         }
 
-        var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
+        var repo = $"tenant-{slug}/{LaneRepos.Default}";
         async Task<string?> Access(string login)
         {
             var collaborators = await _forgejo!.GetJsonAsync($"/api/v1/repos/{repo}/collaborators");
@@ -937,7 +937,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, $"{slug}/development", new { name = "Reviewers", permissions = new[] { "content:read" } }), ct))
             .IsSuccessStatusCode.Should().BeTrue();
         var cut = await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", owner, $"{slug}/development", new { name = "Reviewers" }), ct), ct);
-        var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
+        var repo = $"tenant-{slug}/{LaneRepos.Default}";
         string mine = "", bad;
         using (var scope = host.Services.CreateScope())
         {
@@ -1082,7 +1082,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
         (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/environments/git/preview-branches", owner, slug, new { patterns = "feature/*" }), ct))
             .IsSuccessStatusCode.Should().BeTrue();
-        var repo = $"tenant-{slug}/{ConfigRepository.RepoName}";
+        var repo = $"tenant-{slug}/{LaneRepos.Default}";
         var before = (await Env(devId)).HeadCommit!;
 
         async Task<JsonElement> Pushed(string sha)

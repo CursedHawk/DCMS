@@ -799,7 +799,9 @@ public static class SiteEndpoints
                 {
                     configTenant = await tenancy.Tenants.IgnoreQueryFilters().AsNoTracking()
                         .Where(t => t.ConfigRepoFullName == repoFull).Select(t => t.Id).FirstOrDefaultAsync(ct)
-                        // A solution's repository (ADR 0045) is checked the same way.
+                        // A lane's own repository (ADR 0048), and a solution's (ADR 0045), are checked the same way.
+                        ?? (await tenancy.EnvironmentLanes.IgnoreQueryFilters().AsNoTracking()
+                            .Where(l => l.RepoFullName == repoFull).Select(l => (Guid?)l.TenantId).FirstOrDefaultAsync(ct))?.ToString()
                         ?? (await tenancy.Solutions.IgnoreQueryFilters().AsNoTracking()
                             .Where(s => s.RepoFullName == repoFull).Select(s => (Guid?)s.TenantId).FirstOrDefaultAsync(ct))?.ToString();
                 }

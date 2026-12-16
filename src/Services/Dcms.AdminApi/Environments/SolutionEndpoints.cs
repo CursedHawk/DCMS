@@ -29,7 +29,7 @@ public static class SolutionEndpoints
 
         app.MapGet("/api/admin/solutions", async (
             ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentStore environments,
-            TenancyDbContext db, CancellationToken ct) =>
+            TenancyDbContext db, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
             var held = me.IsSuperAdmin ? null : await permissions.GetPermissionsAsync(tenant.TenantId!.Value, me.RequireUserId(), ct);
             if (held is not null && !held.Contains(PlatformPermissions.EnvironmentsManage) && !held.Contains(PlatformPermissions.EnvironmentsPromote))
@@ -54,6 +54,8 @@ public static class SolutionEndpoints
                 using var rls = environment.Scope();
                 installs.AddRange(await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking().Where(s => s.EnvironmentId == environment.Id).ToListAsync(ct));
             }
+            // ADR 0048: Main is held in the current environment's lane's own repository.
+            if (configRepo is not null) configRepo = await migrator.LaneRepoNameAsync(current, ct);
             var main = Solution.Main(current.TenantId, configRepo);
             main.PreviewBranches = mainPreviews;
             return Results.Ok(new

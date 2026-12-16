@@ -42,7 +42,18 @@ function WorkspaceGit() {
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader title={t('environments.git.workspaceTitle')} description={t('environments.git.workspaceHint')} />
-      {s.cloneUrl ? <p className="font-mono text-xs [overflow-wrap:anywhere]">git clone {s.cloneUrl}</p> : null}
+      {s.lanes && s.lanes.length > 1 ? (
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
+          {s.lanes.map((lane) => (
+            <div key={lane.id} className="contents">
+              <dt className="text-muted-foreground">{lane.name}</dt>
+              <dd className="font-mono [overflow-wrap:anywhere]">{lane.cloneUrl ? `git clone ${lane.cloneUrl}` : lane.repository}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : s.cloneUrl ? (
+        <p className="font-mono text-xs [overflow-wrap:anywhere]">git clone {s.cloneUrl}</p>
+      ) : null}
       <PatternForm
         label={t('environments.git.previewBranches')}
         hint={t('environments.git.previewHint')}

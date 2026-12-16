@@ -95,6 +95,9 @@ public sealed class TenantDeleter(
         // Solutions' repositories (ADR 0045), read before their rows go: the org is kept while it owns one.
         var solutionRepos = await tenancy.Solutions.IgnoreTenantFilter().Where(s => s.TenantId == tenantId && s.RepoFullName != null)
             .Select(s => s.RepoFullName!).ToListAsync(ct);
+        // Each lane's own configuration repository too (ADR 0048).
+        solutionRepos.AddRange(await tenancy.EnvironmentLanes.IgnoreTenantFilter().Where(l => l.TenantId == tenantId && l.RepoFullName != null)
+            .Select(l => l.RepoFullName!).ToListAsync(ct));
 
         // The intent, written and confirmed before a single row is destroyed. This is the one
         // place on the platform that refuses to act unless it can record first: everything
@@ -190,7 +193,7 @@ public sealed class TenantDeleter(
         }
 
         // Forgejo keeps an org that still owns a repository: the configuration repository (ADR 0044) goes first.
-        foreach (var repo in solutionRepos.Prepend(tenant.ConfigRepoFullName).OfType<string>())
+        foreach (var repo in solutionRepos.Prepend(tenant.ConfigRepoFullName).OfType<string>().Distinct(StringComparer.Ordinal))
         {
             try { await git.DeleteRepoAsync(repo, ct); } catch { /* best effort, as above */ }
         }

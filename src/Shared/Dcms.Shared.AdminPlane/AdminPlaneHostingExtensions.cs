@@ -249,6 +249,7 @@ public static class AdminPlaneHostingExtensions
         });
         builder.Services.AddScoped<Dcms.AdminApi.Sites.Git.SiteGitService>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.ConfigRepository>();
+        builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.LaneRepoConversion>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.CodeRepoUnifier>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.CodeBranchHomes>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.ConfigPushValidator>();

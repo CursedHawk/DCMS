@@ -53,3 +53,4 @@ as their implementation phase lands.
 - [0045](0045-solutions.md) — solutions: a repository per solution, one owner per item, publisher prefixes, versions as tagged packages, import and upgrade as deployments, a platform catalogue; every git write is a background job
 - [0046](0046-environment-lanes.md) — environment lanes: services get stages of their own, deployments stay within a lane, links pair stages across lanes; the console always shows lane, stage and which solution new items join
 - [0047](0047-plugin-versions.md) — plugin versions side by side: versions declared per plugin project and released once per platform, older majors kept running per app until their support ends, then upgraded automatically or switched off with data kept
+- [0048](0048-lane-repositories.md) — service lines own their repositories (`default` until environments are switched on), an explicit enable step, environment exports, and an import that checks compatibility before it writes

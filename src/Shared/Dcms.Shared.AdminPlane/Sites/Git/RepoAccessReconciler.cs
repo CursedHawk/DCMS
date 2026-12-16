@@ -50,16 +50,30 @@ public sealed class RepoAccessReconciler(
             }
             Dcms.Shared.Data.Tenancy.Tenant? workspace;
             List<Dcms.Shared.Data.Tenancy.TenantEnvironment> environments;
-            List<string> configRepos;
+            var configRepos = new List<(string Repo, List<Dcms.Shared.Data.Tenancy.TenantEnvironment> Environments)>();
             using (RlsScope.Tenant(tenantId))
             {
                 workspace = await tenancy.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId.ToString(), ct);
                 environments = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == tenantId).ToListAsync(ct);
-                // Solutions' repositories (ADR 0045) are reached as the configuration repository is.
-                configRepos = await tenancy.Solutions.IgnoreTenantFilter().AsNoTracking()
-                    .Where(s => s.TenantId == tenantId && s.RepoFullName != null).Select(s => s.RepoFullName!).ToListAsync(ct);
+                // ADR 0048: each lane's repository holds that lane's environments; one with none yet
+                // keeps them in the workspace's. Solutions' (ADR 0045) hold any environment's.
+                var lanes = await tenancy.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking()
+                    .Where(l => l.TenantId == tenantId && l.RepoFullName != null).ToListAsync(ct);
+                foreach (var lane in lanes.Where(l => l.RepoFullName != workspace?.ConfigRepoFullName))
+                {
+                    configRepos.Add((lane.RepoFullName!, environments.Where(e => e.Lane == lane.Id).ToList()));
+                }
+                if (workspace?.ConfigRepoFullName is { } main)
+                {
+                    var own = lanes.Where(l => l.RepoFullName != main).Select(l => l.Id).ToHashSet();
+                    configRepos.Insert(0, (main, environments.Where(e => !own.Contains(e.Lane)).ToList()));
+                }
+                foreach (var solution in await tenancy.Solutions.IgnoreTenantFilter().AsNoTracking()
+                             .Where(s => s.TenantId == tenantId && s.RepoFullName != null).Select(s => s.RepoFullName!).ToListAsync(ct))
+                {
+                    configRepos.Add((solution, environments));
+                }
             }
-            if (workspace?.ConfigRepoFullName is { } main) configRepos.Insert(0, main);
             if (repos.Count == 0 && configRepos.Count == 0) return;
 
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
@@ -79,9 +93,9 @@ public sealed class RepoAccessReconciler(
             }
             // Each repository on its own: one Forgejo failure must not leave access the user was just
             // denied on every repository after it. The configuration repository first.
-            foreach (var config in configRepos)
+            foreach (var (config, holds) in configRepos)
             {
-                await Each(config, () => ApplyConfigRepoAsync(tenantId, userId, config, environments, username, isSuperAdmin, held, ct));
+                await Each(config, () => ApplyConfigRepoAsync(tenantId, userId, config, holds, username, isSuperAdmin, held, ct));
             }
             foreach (var repo in repos)
             {

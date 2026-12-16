@@ -64,11 +64,14 @@ public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<C
         }
         var disagreeing = 0;
         var rehomed = 0;
+        var laneRepos = 0;
         foreach (var tenantId in tenants)
         {
             try
             {
                 using var scope = services.CreateScope();
+                // ADR 0048: a repository per lane (a no-op once the workspace has them).
+                if (await scope.ServiceProvider.GetRequiredService<LaneRepoConversion>().ConvertAsync(tenantId, context.Cancellation)) laneRepos++;
                 // Hooks made before they heard branch deletions (a no-op once they do).
                 List<string> repos;
                 using (RlsScope.Platform())
@@ -78,6 +81,8 @@ public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<C
                     var id = tenantId.ToString();
                     repos = [.. await tenancy.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => t.Id == id && t.ConfigRepoFullName != null)
                             .Select(t => t.ConfigRepoFullName!).ToListAsync(context.Cancellation),
+                        .. await tenancy.EnvironmentLanes.IgnoreQueryFilters().AsNoTracking().Where(l => l.TenantId == tenantId && l.RepoFullName != null)
+                            .Select(l => l.RepoFullName!).ToListAsync(context.Cancellation),
                         .. await tenancy.Solutions.IgnoreQueryFilters().AsNoTracking().Where(s => s.TenantId == tenantId && s.RepoFullName != null)
                             .Select(s => s.RepoFullName!).ToListAsync(context.Cancellation)];
                 }
@@ -95,6 +100,6 @@ public sealed class ConfigPointerReconciler(IServiceProvider services, ILogger<C
                 logger.LogError(ex, "Could not check the configuration branches of workspace {Tenant}.", tenantId);
             }
         }
-        return new { tenants = tenants.Count, disagreeing, conversionsQueued = queued, rehomed };
+        return new { tenants = tenants.Count, disagreeing, conversionsQueued = queued, rehomed, laneRepos };
     }
 }

@@ -291,6 +291,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Ignore(x => x.IsMain);
             e.Property(x => x.Name).HasMaxLength(64).IsRequired();
             e.Property(x => x.Color).HasMaxLength(16).IsRequired();
+            e.Property(x => x.RepoFullName).HasMaxLength(200);
             e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
         });

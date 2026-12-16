@@ -270,13 +270,40 @@ public sealed partial class EnvironmentMigrator
     private async Task<ConfigRepoGit> OpenGitAsync(TenantEnvironment environment, CancellationToken ct) =>
         repository.Open(await RepoNameAsync(environment, ct));
 
-    private async Task<string> ConfigRepoNameAsync(Guid tenantId, CancellationToken ct)
+    /// <summary>
+    /// A service lane's repository, made with its first stage (ADR 0048), named after the lane. A
+    /// workspace not converted yet keeps every lane in its one repository until it is.
+    /// </summary>
+    private async Task EnsureLaneRepoAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        if (environment.Lane == environment.TenantId || environment.Solution is { IsMain: false }) return;
+        EnvironmentLane? lane;
+        Tenant? tenant;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
+        {
+            var id = environment.Lane;
+            lane = await db.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking()
+                .FirstOrDefaultAsync(l => l.TenantId == environment.TenantId && l.Id == id, ct);
+            tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == environment.TenantId.ToString(), ct);
+        }
+        if (lane is null || lane.RepoFullName is not null || tenant?.LaneReposAt is null) return;
+        await repository.EnsureLaneAsync(tenant, lane, LaneRepos.Slug(lane.Name), [], ct);
+    }
+
+    /// <summary>
+    /// The configuration repository of <paramref name="environment"/>'s lane (ADR 0048); the
+    /// workspace's for a lane that has none yet (its branches are still there, as before lanes had repositories).
+    /// </summary>
+    public async Task<string> LaneRepoNameAsync(TenantEnvironment environment, CancellationToken ct)
     {
         string? fullName;
-        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
         {
-            fullName = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString())
-                .Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(ct);
+            var lane = environment.Lane;
+            fullName = await db.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking()
+                           .Where(l => l.TenantId == environment.TenantId && l.Id == lane).Select(l => l.RepoFullName).FirstOrDefaultAsync(ct)
+                       ?? await db.Tenants.AsNoTracking().Where(t => t.Id == environment.TenantId.ToString())
+                           .Select(t => t.ConfigRepoFullName).FirstOrDefaultAsync(ct);
         }
         return fullName ?? throw new EnvironmentMigrationException("environments.errors.cannotConvert", "no configuration repository");
     }
@@ -797,10 +824,14 @@ public sealed partial class EnvironmentMigrator
     public async Task StartEmptyAsync(TenantEnvironment environment, TenantEnvironment source, CancellationToken ct)
     {
         if (!InGit(source) || InGit(environment)) return;
+        await EnsureLaneRepoAsync(environment, ct);
         await using var git = await OpenGitAsync(environment, ct);
         var branch = environment.Branch ?? environment.Name;
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        await CarryMetaAsync(git, source.HeadCommit!, files, ct);
+        // The source may be another lane's, in another repository (ADR 0048).
+        var shared = await RepoNameAsync(source, ct) == await RepoNameAsync(environment, ct);
+        await using var from = shared ? null : await OpenGitAsync(source, ct);
+        await CarryMetaAsync(from ?? git, source.HeadCommit!, files, ct);
         var sha = await git.CommitAsync(files, [], $"{environment.Name}, empty", repository.Bot, repository.Bot, ct);
         await repository.ProtectAsync(await RepoNameAsync(environment, ct), branch, ct);
         if (!await git.PushAsync(branch, sha, await git.ResolveAsync(branch, ct), ct))
@@ -823,15 +854,22 @@ public sealed partial class EnvironmentMigrator
     private async Task GitBranchCopyAsync(TenantEnvironment target, TenantEnvironment source,
         Dictionary<string, Dictionary<string, JsonElement>> items, CancellationToken ct)
     {
+        await EnsureLaneRepoAsync(target, ct);
         await using var git = await OpenGitAsync(target, ct);
         var branch = target.Branch ?? target.Name;
-        var read = await ReadCommitAsync(git, source.HeadCommit!, target.TenantId, ct);
+        // A stage of another lane copies from another repository (ADR 0048): the same files, as a
+        // root commit naming where they came from; history is shared only within a lane.
+        var shared = await RepoNameAsync(source, ct) == await RepoNameAsync(target, ct);
+        await using var from = shared ? null : await OpenGitAsync(source, ct);
+        var read = await ReadCommitAsync(from ?? git, source.HeadCommit!, target.TenantId, ct);
         var labels = read.Items.SelectMany(k => k.Value.Values.Where(i => i.Label is not null).Select(i => ((k.Key, i.Key), i.Label!)))
             .ToDictionary(x => x.Item1, x => x.Item2);
         var files = (await TreeAsync(target.TenantId, ct)).Encode(Items(items, labels), read.Layout);
-        await CarryMetaAsync(git, source.HeadCommit!, files, ct);
+        await CarryMetaAsync(from ?? git, source.HeadCommit!, files, ct);
         if (target.Solution is { IsMain: false }) files[ManifestPath] = (await ManifestAsync(target, items, ct)).Encode();
-        var sha = await git.CommitAsync(files, [source.HeadCommit!], $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct);
+        var sha = shared
+            ? await git.CommitAsync(files, [source.HeadCommit!], $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct)
+            : await git.CommitAsync(files, [], $"{target.Name}, copied from {source.Name} ({source.HeadCommit![..12]})", repository.Bot, repository.Bot, ct);
         // Locked before it exists (a rule needs no branch): who may push the repository's other
         // branches never gets a moment on this one.
         await repository.ProtectAsync(await RepoNameAsync(target, ct), branch, ct);
@@ -845,7 +883,7 @@ public sealed partial class EnvironmentMigrator
         row.Branch = target.Branch = branch;
         row.HeadCommit = target.HeadCommit = sha;
         if (row is TenantEnvironment own) own.CodeBranch ??= $"env/{target.Name}";
-        if (target.ForkedFrom == source.Id) row.ForkCommit = target.ForkCommit = source.HeadCommit;
+        if (target.ForkedFrom == source.Id && shared) row.ForkCommit = target.ForkCommit = source.HeadCommit;
     }
 
     /// <summary>
@@ -869,9 +907,17 @@ public sealed partial class EnvironmentMigrator
         // ADR 0045: every solution's branch in each environment too, repository by repository.
         var views = new List<TenantEnvironment>(environments);
         foreach (var e in environments) views.AddRange((await SolutionViewsAsync(e, ct)).Where(InGit));
-        foreach (var repo in views.GroupBy(v => v.Solution?.Id))
+        // Solutions have a repository each, and so (ADR 0048) has each lane.
+        var byRepo = new Dictionary<string, List<TenantEnvironment>>(StringComparer.Ordinal);
+        foreach (var v in views)
         {
-            await ReconcileRepoAsync([.. repo], problems, ct);
+            var name = await RepoNameAsync(v, ct);
+            if (!byRepo.TryGetValue(name, out var list)) byRepo[name] = list = [];
+            list.Add(v);
+        }
+        foreach (var repo in byRepo.Values)
+        {
+            await ReconcileRepoAsync(repo, problems, ct);
         }
         return problems;
     }

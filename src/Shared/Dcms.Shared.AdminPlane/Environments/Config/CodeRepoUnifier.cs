@@ -222,7 +222,7 @@ public sealed partial class CodeRepoUnifier(
         foreach (var candidate in new[] { wanted, wanted + (group.IsSite ? "-site" : "-fn") })
         {
             if (candidate == name) return canonical;
-            if (candidate == ConfigRepository.RepoName || await forgejo.GetRepoAsync(org, candidate, ct) is not null) continue;
+            if (candidate is LaneRepos.Legacy or LaneRepos.Default || await forgejo.GetRepoAsync(org, candidate, ct) is not null) continue;
             await forgejo.RenameRepoAsync(org, name, candidate, ct);
             return $"{org}/{candidate}";
         }

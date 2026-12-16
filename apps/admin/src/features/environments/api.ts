@@ -877,6 +877,8 @@ export interface GitSettings {
   contentInGit: string | null;
   cloneUrl: string | null;
   sshUrl: string | null;
+  /** ADR 0048: each service line's own repository (absent from older servers). */
+  lanes?: { id: string; name: string; main: boolean; repository: string | null; cloneUrl: string | null }[];
 }
 export interface Mirror {
   name: string;

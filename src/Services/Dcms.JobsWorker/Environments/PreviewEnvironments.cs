@@ -40,7 +40,9 @@ public sealed class PreviewEnvironments(
     /// The branch's preview environment, made now if it has none and its patterns want one, or
     /// <paramref name="from"/> is given (a change started with a preview, forked from there).
     /// </summary>
-    public async Task<TenantEnvironment?> EnsureAsync(Guid tenantId, string branch, CancellationToken ct, Solution? solution = null, TenantEnvironment? from = null)
+    /// <param name="lane">ADR 0048: pushed to that lane's own repository, so previewed from one of its stages.</param>
+    public async Task<TenantEnvironment?> EnsureAsync(Guid tenantId, string branch, CancellationToken ct, Solution? solution = null, TenantEnvironment? from = null,
+        Guid? lane = null)
     {
         if (PreviewNames.IsPreviewBranch(branch) || !BranchPatterns.IsBranchName(branch)) return null;
         if (solution is { IsMain: true }) solution = null;
@@ -60,7 +62,7 @@ public sealed class PreviewEnvironments(
         }
         // An environment's own branch is no change of anyone's.
         var holding = new List<TenantEnvironment>();
-        foreach (var e in all.Where(e => e.HeadCommit is not null))
+        foreach (var e in all.Where(e => e.HeadCommit is not null && (lane is null || e.Lane == lane)))
         {
             if (solution is null) holding.Add(e);
             else holding.AddRange((await migrator.SolutionViewsAsync(e, ct)).Where(v => v.Solution!.Id == solution.Id && v.HeadCommit is not null));

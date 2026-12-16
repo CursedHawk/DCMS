@@ -407,7 +407,7 @@ public static class EnvironmentEndpoints
 
         app.MapPatch("/api/admin/environments/lanes/{id:guid}", async (
             Guid id, LaneRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
-            IAuditRecorder audit, CancellationToken ct) =>
+            IAuditRecorder audit, Dcms.AdminApi.Environments.Config.ConfigRepository repos, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
             if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
@@ -418,6 +418,20 @@ public static class EnvironmentEndpoints
             {
                 if (LaneName(body.Name) is not { } name) return Results.BadRequest(new { error = "A lane's name is 1-64 characters." });
                 if (lanes.Any(l => l.Id != id && l.Name == name)) return Results.Conflict(new { error = "The workspace already has a lane of that name." });
+                // ADR 0048: its repository follows (Forgejo redirects the old address); the main
+                // lane's keeps "default" until environments are switched on.
+                if (lane.RepoFullName is { } repo && Dcms.AdminApi.Environments.Config.LaneRepos.ShortName(repo) != Dcms.AdminApi.Environments.Config.LaneRepos.Default
+                    && await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId.ToString(), ct) is { } workspace)
+                {
+                    try
+                    {
+                        await repos.RenameLaneAsync(workspace, lane, Dcms.AdminApi.Environments.Config.LaneRepos.Slug(name), ct);
+                    }
+                    catch (Dcms.AdminApi.Environments.EnvironmentMigrationException ex) when (ex.Key == "environments.errors.laneRepoTaken")
+                    {
+                        return Results.Conflict(new { error = $"The workspace already has a repository named {ex.Detail}; pick another name." });
+                    }
+                }
                 lane.Name = name;
             }
             if (body.Color is { } color)
@@ -435,7 +449,7 @@ public static class EnvironmentEndpoints
 
         app.MapDelete("/api/admin/environments/lanes/{id:guid}", async (
             Guid id, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments, CurrentUser me,
-            IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+            IPermissionResolver permissions, IAuditRecorder audit, Dcms.AdminApi.Environments.Config.ConfigRepository repos, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
             if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
@@ -453,6 +467,8 @@ public static class EnvironmentEndpoints
             audit.Declared?.For("lane", lane.Id, lane.Name);
             db.EnvironmentLanes.Remove(lane);
             await db.SaveChangesAsync(ct);
+            // Its repository held only its own environments' branches (ADR 0048), all gone now.
+            if (lane.RepoFullName is { } repo) await repos.DeleteLaneAsync(repo, ct);
             return Results.NoContent();
         }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneDeleted, "lane")
           .Cli("environments.lanes.delete", "Deletes an empty lane.", CliRisk.Safe, crossEnvironment: true);
@@ -516,7 +532,14 @@ public static class EnvironmentEndpoints
             var urls = row.ConfigRepoFullName is { } full && git.Enabled ? git.CloneUrls(full) : default;
             var plan = await migrator.PlanConversionAsync(tenantId, ct);
             var blockers = repository.Enabled ? plan.Blockers : [.. plan.Blockers, "git is not configured on this platform"];
-            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, contentInGit = row.ContentInGit, cloneUrl = urls.Http, sshUrl = urls.Ssh, blockers, environments = plan.Environments });
+            // ADR 0048: each lane's own repository; one not split off yet still shares the workspace's.
+            var lanes = (await LanesAsync(db, tenantId, ct)).Select(l =>
+            {
+                var repo = l.RepoFullName ?? row.ConfigRepoFullName;
+                var lane = repo is not null && git.Enabled ? git.CloneUrls(repo) : default;
+                return new { id = l.Id, name = l.Name, main = l.IsMain, repository = repo, cloneUrl = lane.Http, sshUrl = lane.Ssh };
+            }).ToList();
+            return Results.Ok(new { convertedAt = row.GitConfigAt, repository = row.ConfigRepoFullName, previewBranches = row.PreviewBranches, contentInGit = row.ContentInGit, cloneUrl = urls.Http, sshUrl = urls.Ssh, blockers, environments = plan.Environments, lanes });
         }).RequireAuthorization().PermissionExempt(ProductionGate)
           .Cli("environments.git-convert-plan", "Whether the workspace's configuration can move into git, and each environment's branch and what it still offers.", CliRisk.Read, crossEnvironment: true);
 

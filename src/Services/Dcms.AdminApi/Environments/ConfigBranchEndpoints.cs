@@ -62,6 +62,7 @@ public static class ConfigBranchEndpoints
             {
                 source = body.Branch is { Length: > 0 } branch ? await migrator.BranchSourceAsync(target, branch, ct)
                     : target.PromotesFrom.Contains(body.From ?? Guid.Empty) && await environments.GetAsync(target.TenantId, body.From!.Value, ct) is { } from
+                      && from.Lane == target.Lane
                         ? await migrator.SolutionViewAsync(from, body.Solution, ct) : null;
             }
             catch (EnvironmentMigrationException ex)

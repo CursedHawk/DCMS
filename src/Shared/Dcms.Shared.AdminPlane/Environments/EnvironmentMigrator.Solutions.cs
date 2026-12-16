@@ -186,7 +186,7 @@ public sealed partial class EnvironmentMigrator
     public async Task<string> RepoNameAsync(TenantEnvironment environment, CancellationToken ct) =>
         environment.Solution is { IsMain: false } s
             ? s.RepoFullName ?? throw new EnvironmentMigrationException("environments.errors.notInGit", s.UniqueName)
-            : await ConfigRepoNameAsync(environment.TenantId, ct);
+            : await LaneRepoNameAsync(environment, ct);
 
     /// <summary><paramref name="environment"/> as it holds <paramref name="solutionId"/>; the environment itself for main (null).</summary>
     public async Task<TenantEnvironment> SolutionViewAsync(TenantEnvironment environment, Guid? solutionId, CancellationToken ct)
@@ -260,7 +260,7 @@ public sealed partial class EnvironmentMigrator
     /// <summary>Refuses a name a new solution cannot have: malformed, reserved, or the workspace's already.</summary>
     public async Task CheckSolutionNameAsync(TenantEnvironment environment, string uniqueName, CancellationToken ct)
     {
-        if (!SolutionName.IsMatch(uniqueName) || uniqueName is Solution.MainName or ConfigRepository.RepoName)
+        if (!SolutionName.IsMatch(uniqueName) || uniqueName is Solution.MainName or LaneRepos.Legacy or LaneRepos.Default)
         {
             throw new EnvironmentMigrationException("environments.errors.badSolutionName", uniqueName);
         }
