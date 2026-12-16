@@ -281,9 +281,10 @@ function AppHeader({
   const pinned = instance.version || manifest?.version;
   const behind =
     !!manifest && !!instance.version && compareVersions(instance.version, manifest.version) < 0;
-  const disabledForUpgrade = usePluginInstances(manages).data?.find(
-    (i) => i.id === instance.id,
-  )?.disabledForUpgrade;
+  const own = usePluginInstances(manages).data?.find((i) => i.id === instance.id);
+  const disabledForUpgrade = own?.disabledForUpgrade;
+  const ends = own?.supportEndsAt ? new Date(own.supportEndsAt) : null;
+  const endingSoon = !!ends && !disabledForUpgrade && ends.getTime() - Date.now() < 30 * 86_400_000;
 
   const toggle = useMutation({
     mutationFn: (enabled: boolean) =>
@@ -326,6 +327,14 @@ function AppHeader({
           <code className="font-mono text-xs">/{instance.slug}</code>
           {disabledForUpgrade ? (
             <span className="text-destructive">{t('plugins.disabledForUpgrade')}</span>
+          ) : null}
+          {endingSoon && ends ? (
+            <span className="text-warning-foreground">
+              {t('plugins.supportEnding', {
+                date: ends.toLocaleDateString(),
+                version: manifest?.version,
+              })}
+            </span>
           ) : null}
         </span>
       }

@@ -174,6 +174,7 @@ app.UseAuthorization();
 app.MapDcmsDefaultEndpoints();
 app.MapPlatformAuthzEndpoints();
 app.MapPlatformSettingsEndpoints();
+app.MapPluginReleaseEndpoints();
 app.MapPlatformOverviewEndpoints();
 app.MapPlatformStoreEndpoints();
 app.MapPlatformPurgeEndpoints();

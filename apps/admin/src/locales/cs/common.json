@@ -282,7 +282,8 @@
     "upgradeSettings": "Nastavení po aktualizaci",
     "upgradeRun": "Aktualizovat",
     "upgradeDone": "Aktualizováno na {{version}}.",
-    "disabledForUpgrade": "Vypnuto: její verze už není podporována. Aktualizujte ji a znovu se zapne."
+    "disabledForUpgrade": "Vypnuto: její verze už není podporována. Aktualizujte ji a znovu se zapne.",
+    "supportEnding": "Podpora této verze končí {{date}}: do té doby aktualizujte na {{version}}."
   },
   "content": {
     "title": "Obsah",
@@ -1603,6 +1604,22 @@
       "member_role_changed": {
         "title": "Změna přístupu člena",
         "body": "Uživateli {{email}} byla změněna role v tomto pracovním prostoru ({{change}})."
+      },
+      "plugin_version_available": {
+        "title": "Pro {{app}} je k dispozici aktualizace",
+        "body": "Vyšel {{plugin}} {{version}}. {{app}} běží na {{from}}; otevřete ji a uvidíte, co aktualizace změní."
+      },
+      "plugin_version_support-ending": {
+        "title": "{{app}}: podpora končí {{date}}",
+        "body": "{{plugin}} {{from}} je podporován do {{date}}. Aktualizujte {{app}} do té doby, jinak se aktualizuje sama; pokud to nepůjde, vypne se."
+      },
+      "plugin_version_upgraded": {
+        "title": "{{app}} aktualizována na {{version}}",
+        "body": "Podpora {{plugin}} {{from}} skončila, a proto byla {{app}} aktualizována na {{version}}."
+      },
+      "plugin_version_disabled": {
+        "title": "{{app}} vypnuta",
+        "body": "Podpora {{plugin}} {{from}} skončila a {{app}} se nepodařilo aktualizovat automaticky. Data zůstávají: otevřete ji a aktualizujte, tím se znovu zapne."
       }
     }
   },
@@ -1806,6 +1823,9 @@
       },
       "pluginUpgrade": {
         "title": "Aktualizace {{app}} na {{to}}"
+      },
+      "pluginSupport": {
+        "title": "Kontrola podpory verzí pluginů"
       }
     },
     "stages": {

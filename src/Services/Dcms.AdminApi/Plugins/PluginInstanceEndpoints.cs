@@ -29,7 +29,9 @@ public static class PluginInstanceEndpoints
             .RequireAuthorization()
             .Cli("plugins.catalog", "Every plugin this platform offers, with its settings schema and permissions.", CliRisk.Read);
 
-        app.MapGet("/api/admin/plugins/instances", async (CmsDbContext db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+        app.MapGet("/api/admin/plugins/instances", async (
+            CmsDbContext db, Dcms.Shared.Data.Platform.PlatformDbContext platform, PluginRegistry registry,
+            System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
         {
             // An agent reads an app's settings only where its AI tools are on, as the assistant does (dcms.plugins@1).
             var agent = user.IsAgent();
@@ -53,7 +55,19 @@ public static class PluginInstanceEndpoints
                     config = agent && !p.AiToolsEnabled ? null : p.ConfigJson,
                 })
                 .ToListAsync(ct);
-            return Results.Ok(instances);
+            // ADR 0047: an app on an older major is supported until its major's newest release is.
+            var olderMajors = instances
+                .Where(i => registry.Find(i.pluginId) is { } m && !string.IsNullOrEmpty(i.pluginVersion)
+                            && PluginVersions.Major(i.pluginVersion) < PluginVersions.Major(m.Version))
+                .Select(i => i.pluginId).Distinct().ToList();
+            var releases = olderMajors.Count == 0 ? [] : await platform.PluginReleases.AsNoTracking()
+                .Where(r => olderMajors.Contains(r.PluginId)).ToListAsync(ct);
+            return Results.Ok(instances.Select(i => new
+            {
+                i.id, i.pluginId, i.slug, i.name, i.description, i.enabled, i.aiToolsEnabled, i.pluginVersion, i.disabledForUpgrade, i.config,
+                supportEndsAt = releases.Where(r => r.PluginId == i.pluginId && !string.IsNullOrEmpty(i.pluginVersion) && r.Major == PluginVersions.Major(i.pluginVersion))
+                    .OrderByDescending(r => r.Minor).ThenByDescending(r => r.Patch).FirstOrDefault()?.SupportEnds,
+            }));
         }).RequirePermission(PlatformPermissions.PluginsManage)
           .Cli("plugins.list", "The plugin instances (apps) installed in this workspace, enabled or not.", CliRisk.Read);
 

@@ -32,6 +32,7 @@ const CertificatesPage = page(
 );
 const RateLimitsPage = page(() => import('./features/ratelimits/RateLimitsPage'), 'RateLimitsPage');
 const SettingsPage = page(() => import('./features/settings/SettingsPage'), 'SettingsPage');
+const PluginReleasesPage = page(() => import('./features/plugins/PluginReleasesPage'), 'PluginReleasesPage');
 const JobsPage = page(() => import('./features/jobs/JobsPage'), 'JobsPage');
 const NotificationsPage = page(
   () => import('./features/notifications/NotificationsPage'),
@@ -105,6 +106,7 @@ export const routeTree = rootRoute.addChildren([
     child('/access', AccessPage),
     child('/certificates', CertificatesPage),
     child('/rate-limits', RateLimitsPage),
+    child('/plugin-versions', PluginReleasesPage),
     child('/settings', SettingsPage),
     // Reached from the bell rather than the sidebar: it is per-operator, not an area of the
     // platform, and every nav item here names a permission this one would have to invent.

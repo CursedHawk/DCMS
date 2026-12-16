@@ -125,6 +125,7 @@ const PAGES = [
   '/certificates',
   '/rate-limits',
   '/settings',
+  '/plugin-versions',
   '/notifications',
 ];
 

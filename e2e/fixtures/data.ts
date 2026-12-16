@@ -447,6 +447,18 @@ export const PLATFORM_TENANT_FEATURES = [
 ];
 
 /** Platform settings as platform-api lists them (ADR 0043): one overridden, one at its default. */
+/** Plugin versions the platform released (ADR 0047): a current major and an older one ending. */
+export const PLATFORM_PLUGIN_RELEASES = [
+  {
+    pluginId: 'forms', version: '2.0.0', major: 2, source: 'builtin', publishedAt: '2026-12-01T00:00:00Z',
+    previousSupportDays: 90, supportEndsAt: null, supportEndsOverride: null, overriddenBy: null, overriddenAt: null,
+  },
+  {
+    pluginId: 'forms', version: '1.4.0', major: 1, source: 'builtin', publishedAt: '2026-06-01T00:00:00Z',
+    previousSupportDays: 90, supportEndsAt: '2027-03-01T00:00:00Z', supportEndsOverride: null, overriddenBy: null, overriddenAt: null,
+  },
+];
+
 export const PLATFORM_SETTINGS = [
   {
     key: 'tenants.deletionGraceDays', group: 'Workspaces', title: 'Deletion grace period',

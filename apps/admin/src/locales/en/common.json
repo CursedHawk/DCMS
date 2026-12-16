@@ -280,7 +280,8 @@
     "upgradeSettings": "Its settings after the update",
     "upgradeRun": "Update",
     "upgradeDone": "Updated to {{version}}.",
-    "disabledForUpgrade": "Switched off: its version is no longer supported. Update it to switch it back on."
+    "disabledForUpgrade": "Switched off: its version is no longer supported. Update it to switch it back on.",
+    "supportEnding": "Support for this version ends {{date}}: update to {{version}} before then."
   },
   "content": {
     "title": "Content",
@@ -1572,6 +1573,22 @@
       "member_role_changed": {
         "title": "Member access changed",
         "body": "{{email}} was {{change}} a role in this workspace."
+      },
+      "plugin_version_available": {
+        "title": "Update available for {{app}}",
+        "body": "{{plugin}} {{version}} is out. {{app}} runs {{from}}; open it to see what updating changes."
+      },
+      "plugin_version_support-ending": {
+        "title": "{{app}}: support ends {{date}}",
+        "body": "{{plugin}} {{from}} is supported until {{date}}. Update {{app}} before then, or it is updated for you; if that cannot be done, it is switched off."
+      },
+      "plugin_version_upgraded": {
+        "title": "{{app}} updated to {{version}}",
+        "body": "Support for {{plugin}} {{from}} ended, so {{app}} was updated to {{version}}."
+      },
+      "plugin_version_disabled": {
+        "title": "{{app}} switched off",
+        "body": "Support for {{plugin}} {{from}} ended and {{app}} could not be updated on its own. Its data is kept: open it and update it to switch it back on."
       }
     }
   },
@@ -1773,6 +1790,9 @@
       },
       "pluginUpgrade": {
         "title": "Upgrade of {{app}} to {{to}}"
+      },
+      "pluginSupport": {
+        "title": "Plugin version support check"
       }
     },
     "stages": {

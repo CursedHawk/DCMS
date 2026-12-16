@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -19,6 +20,8 @@ public class PluginAvailabilityTests(ContentFlowFixture fixture)
     public async Task A_denied_plugin_stops_and_comes_back_with_its_data()
     {
         var ct = TestContext.Current.CancellationToken;
+        // The settings are read at start with a 5s limit; a slow container start leaves the defaults, and the pass waits for them.
+        await fixture.Admin.Services.GetRequiredService<Dcms.Shared.Messaging.Platform.PlatformSettingsRefresher>().ReloadAsync(ct);
         var admin = fixture.Admin.CreateClient();
         var slug = "avail-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();

@@ -1,6 +1,6 @@
 # ADR 0047: Plugin versions side by side
 
-**Status:** accepted (2026-12-16) · PV0–PV2 built 2026-12-16, PV3–PV4 planned (epic #759) ·
+**Status:** accepted (2026-12-16) · PV0–PV3 built 2026-12-16, PV4 planned (epic #759) ·
 amends ADR 0016 (contract majors), ADR 0043 (plugins taken away), ADR 0045 (solution requirements)
 
 ## Context
@@ -117,12 +117,29 @@ current build whatever it is pinned to.
 - **Console**: the app header shows the app's own version and, when it is behind, "Update to x",
   which opens the plan (decisions, problems, the new settings) and follows the job.
 
-### Lifecycle (PV3), safeguards (PV4), planned
+### Support lifecycle (PV3, built)
 
-An hourly support sweep with the 30/7/1-day notices, email, auto-upgrade and the
-switch-off; release dates and overrides in the platform console; update badges and banners in
-admin; `id@>=x` solution requirements; a migration guard refusing to drop what a supported old
-version reads; ApiCompat on the SDK and every `.Api`.
+- **When a major's support ends**: its newest release's date -- set when a newer major is
+  released (`PreviousSupportDays` after it), or the date an operator chose instead in the
+  platform console (Plugin versions; `PUT /api/platform/plugins/releases/{id}/{version}/support`,
+  null resets, audited as `plugin.release.support-changed`).
+- **The sweep** (`plugins.support`, hourly in jobs-worker) walks every app behind the version the
+  platform runs:
+  - on an older minor of the current major: the unattended `plugins.upgrade` job moves it forward
+    (it already runs the current build);
+  - on an older major: `plugin.version.available` once per version; `plugin.version.support-ending`
+    at 30, 7 and 1 days before the end (once each); after it, the unattended upgrade.
+- **Unattended upgrade**: done -> `plugin.version.upgraded`; refused (a decision to make, settings
+  that do not fit) or failed -> the app is switched off (`DisabledForUpgrade`), data kept, and
+  `plugin.version.disabled`.
+- **Notices** reach the members holding `plugins:manage` in the app's environment, and the same
+  news goes to them by email, only when the notification is new (its dedupe key).
+- **Console**: the app header warns when support ends within 30 days, and says why an app is off.
+
+### Safeguards (PV4, planned)
+
+`id@>=x` solution requirements; a migration guard refusing to drop what a supported old version
+reads; ApiCompat on the SDK and every `.Api`; a CI job loading every supported old release.
 
 ## Consequences
 
@@ -134,6 +151,15 @@ version reads; ApiCompat on the SDK and every `.Api`.
   version reads the old shape.
 
 ## Deviations from the plan
+
+PV3:
+- **Minor and patch moves happen in the hourly sweep**, not during the deploy.
+- **The platform console does not count the apps pinned to each version**: platform-api's role has
+  no grant on the `plugins` schema (by design); tenants' consoles say it per app.
+- **No operator summary of failed upgrades**: each one is audited (`plugin.instance.upgrade-failed`,
+  in the platform audit log) and the tenant is told.
+- **No "update available" badge in the Marketplace or app lists**; the app header carries it, and the
+  notification links there.
 
 PV2:
 - **No advisory lock, no single transaction around data steps.** The job ledger already runs one

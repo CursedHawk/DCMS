@@ -84,6 +84,8 @@ export interface PluginInstance {
   pluginVersion?: string;
   /** Switched off because its version's support ended and the upgrade could not run on its own. */
   disabledForUpgrade?: boolean;
+  /** When an app on an older major stops being supported: updated for it then, or switched off. */
+  supportEndsAt?: string | null;
 }
 
 export function usePluginCatalog() {

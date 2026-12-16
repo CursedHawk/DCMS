@@ -81,6 +81,18 @@ public sealed class NotificationPublisher(
         }
     }
 
+    /// <summary>The addresses of the members a notification reaches, for a producer that also mails it.</summary>
+    public async Task<IReadOnlyList<string>> RecipientEmailsAsync(NotificationRequest request, CancellationToken ct = default)
+    {
+        using var rls = RlsScope.Tenant(request.TenantId);
+        var users = await ResolveRecipientsAsync(request, ct);
+        return await tenancy.Memberships.AsNoTracking().IgnoreTenantFilter()
+            .Where(m => m.TenantId == request.TenantId && users.Contains(m.UserId) && m.Email != "")
+            .Select(m => m.Email)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
     private async Task<int> RaiseCoreAsync(NotificationRequest request, CancellationToken ct)
     {
         /*

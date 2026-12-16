@@ -438,6 +438,8 @@ export function platformApi(options: { permissions?: string[]; isSuperAdmin?: bo
     .on('GET', '/api/platform/tenants/:id/features', data.PLATFORM_TENANT_FEATURES)
     .on('PUT', '/api/platform/tenants/:id/features', { appsSwitchedOff: 1, appsSwitchedOn: 1 })
     .on('GET', '/api/platform/settings', data.PLATFORM_SETTINGS)
+    .on('GET', '/api/platform/plugins/releases', data.PLATFORM_PLUGIN_RELEASES)
+    .on('PUT', '/api/platform/plugins/releases/:id/:version/support', {})
     .on('PUT', '/api/platform/settings', {})
     .on('PUT', '/api/platform/tenants/:id/limits', {})
     .on('POST', '/api/platform/tenants/:id/usage/recalculate', {})

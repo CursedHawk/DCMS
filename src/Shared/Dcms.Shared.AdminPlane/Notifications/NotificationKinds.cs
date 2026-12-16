@@ -39,6 +39,12 @@ public static class NotificationKinds
     public const string DomainVerified = "domain.verified";
     public const string PluginInstanceChanged = "plugin.instance.changed";
 
+    // Plugin versions (ADR 0047): raised by the hourly support sweep and the upgrade job.
+    public const string PluginVersionAvailable = "plugin.version.available";
+    public const string PluginVersionSupportEnding = "plugin.version.support-ending";
+    public const string PluginVersionUpgraded = "plugin.version.upgraded";
+    public const string PluginVersionDisabled = "plugin.version.disabled";
+
     // Engagement / integrations
     public const string FormSubmitted = "form.submitted";
     public const string ChatConversationStarted = "chat.conversation.started";
