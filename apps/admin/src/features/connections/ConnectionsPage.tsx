@@ -35,6 +35,7 @@ import { useAutoSlug } from '../../lib/slug';
 import { CONNECTIONS_KEY, type ApiConnection } from './api';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
+import { OwnerChip } from '../../components/OwnerChip';
 
 /**
  * External API connections (Mode D backlog #124). DCMS calls the API with the key, on a
@@ -92,6 +93,7 @@ export function ConnectionsPage() {
                   <Plug className="h-4 w-4 text-muted-foreground" />
                   <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{c.name}</span>
                   <code className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{c.slug}</code>
+                  <OwnerChip kind="api-connections" itemKey={c.slug} />
                   {c.lastError ? (
                     <Badge tone="warning">
                       <AlertTriangle className="h-3 w-3" /> {t('connections.failing')}

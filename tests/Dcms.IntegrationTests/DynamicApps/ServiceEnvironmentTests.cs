@@ -40,11 +40,13 @@ public sealed class ServiceEnvironmentTests(ContentFlowFixture fixture)
             return await res.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
         var sales = await CreateAsync(new { name = "sales", service = true, copy = new[] { "dynamic-apps-records" } });
-        sales.GetProperty("purpose").GetString().Should().Be("service");
         var development = await CreateAsync(new { name = "development" });
         var (salesId, devId) = (sales.GetProperty("id").GetGuid(), development.GetProperty("id").GetGuid());
         var tenantId = (await (await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Get, "/api/admin/environments", app.Owner, app.Tenant), ct))
             .Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("workspaceId").GetGuid();
+        // ADR 0046: a service is the one stage of a lane of its own.
+        sales.GetProperty("purpose").GetString().Should().Be("stage");
+        sales.GetProperty("laneId").GetGuid().Should().NotBe(tenantId);
 
         // Both copies are jobs on this fixture's lanes.
         for (var i = 0; i < 150; i++)

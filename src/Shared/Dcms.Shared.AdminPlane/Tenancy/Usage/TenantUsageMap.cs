@@ -47,6 +47,7 @@ public static class TenantUsageMap
             [("tenancy", "environment_variables")] = new("workspace", "settings"),
             [("tenancy", "config_bindings")] = new("workspace", "settings"),
             [("tenancy", "environments")] = new("workspace", "settings"),
+            [("tenancy", "environment_lanes")] = new("workspace", "settings"),
             [("tenancy", "publishers")] = new("workspace", "settings"),
             [("tenancy", "solutions")] = new("workspace", "settings"),
             [("tenancy", "solution_versions")] = new("workspace", "settings"),

@@ -114,7 +114,7 @@
     "selectRow": "Select row",
     "selectAll": "Select all",
     "clearSelection": "Clear selection",
-    "slugPrefix": "This solution's new items start with {{prefix}}-.",
+    "slugPrefix": "New items here join {{solution}}; its keys start with {{prefix}}-.",
     "slugAddPrefix": "Add {{prefix}}-"
   },
   "theme": {
@@ -2718,7 +2718,7 @@
     },
     "useWrites": "Changes data",
     "switchTo": "Switch to {{name}}",
-    "managedTitle": "Managed by deployments",
+    "managedTitle": "Deploy-only here",
     "managedFrom": "This environment takes this from {{names}}: changes made here are refused. Make them there and deploy them here.",
     "managedNoSource": "This environment takes this from deployments only: changes made here are refused.",
     "exceptions": "Exceptions: one item owned otherwise",
@@ -2824,7 +2824,7 @@
     "purposes": {
       "stage": "Stage",
       "feature": "Feature",
-      "service": "Service",
+      "service": "New service lane",
       "production": "Production"
     },
     "tabs": {
@@ -2863,12 +2863,12 @@
       "title": "New environment",
       "step": "Step {{step}} of {{count}}",
       "purpose": "What it is for",
-      "stageHint": "A step of the pipeline, like development or test. It goes at the front and deploys into the first stage.",
+      "stageHint": "A step of a lane, like development or test: you choose the lane and where in it it goes.",
       "featureHint": "A branch for one piece of work. It sits beside the environment it branches from and merges back into it.",
-      "serviceHint": "Something the others use, like billing or a shared catalogue. Nothing deploys into or out of it.",
+      "serviceHint": "The first stage of a lane of its own, for something the others use, like billing or a shared catalogue. Others use it through links; add more stages to it later.",
       "whereStage": "It goes in front of {{name}} and deploys into it.",
       "whereFeature": "It branches from {{name}} and merges back into it.",
-      "whereService": "It sits outside the pipeline; other environments use it through links.",
+      "whereService": "It starts a lane of its own, named after it; other environments use it through links.",
       "nameHint": "Lowercase letters, digits and dashes.",
       "nameTaken": "The workspace already has an environment of that name.",
       "branchOf": "Branch of",
@@ -3672,7 +3672,69 @@
           "title": "Catalogue",
           "body": "Solutions the platform offers to every workspace, with an upgrade badge when a newer version is out."
         }
+      },
+      "lanes": {
+        "title": "Lanes: where you are working",
+        "body": "Environments are grouped into lanes. The main lane is your workspace's own: development, staging, production. A service the others use, like HR or billing, can have a lane of its own with its own stages.",
+        "points": [
+          "The strip under the top bar always says which lane and stage you are in, and which solution what you make here joins.",
+          "Changes are deployed only within a lane, from one stage to the next; the last stage is live.",
+          "A link from one lane to another pairs stages: development uses the service's development stage, production its live one.",
+          "Temporary environments (features and previews) hang under the stage they branched from and merge back into it."
+        ]
       }
     }
+  },
+  "lanes": {
+    "lane": "{{name}} lane",
+    "main": "Main",
+    "live": "live",
+    "temporary": "temporary",
+    "manage": "Manage lanes and environments",
+    "workingIn": "Where you are working",
+    "stageOf": "{{name}}, stage {{index}} of {{count}}",
+    "temporaryOf": "{{name}}, temporary, merges into {{stage}}",
+    "liveNote": "Live: changes here reach visitors",
+    "newItemsJoin": "New items join",
+    "newItemsJoinPick": "Solution for what you make here: {{name}}. Change",
+    "newItemsHint": "Apps, roles, sites and other items you make in {{name}} belong to:",
+    "newItemsSet": "New items join {{name}}",
+    "installHere": "Install a solution here…",
+    "boardHint": "Each lane is a line of stages that changes travel along, left to right, ending in its live stage. The main lane is the workspace's own; a service has a lane of its own. Temporary environments hang under the stage they branched from.",
+    "stages_one": "{{count}} stage",
+    "stages_other": "{{count}} stages",
+    "addStage": "Add stage",
+    "addTemporary": "Branch a temporary environment from {{name}}",
+    "edit": "Edit lane",
+    "noStages": "No stages yet: add the first.",
+    "editTitle": "Edit the {{name}} lane",
+    "editHint": "A lane's name and colour show wherever you switch environments.",
+    "newTitle": "New service lane",
+    "newHint": "A lane for a service other environments use, like billing or a shared catalogue. Its stages are yours to add, and its last one is live.",
+    "name": "Lane name",
+    "namePlaceholder": "HR service",
+    "color": "Colour",
+    "create": "Create lane",
+    "delete": "Delete lane",
+    "receivesHint": "Deployments into this environment come only from the ones ticked, all in its own lane.",
+    "colors": {
+      "harbor": "Harbor blue",
+      "lagoon": "Lagoon teal",
+      "ochre": "Ochre",
+      "heath": "Heath purple",
+      "fern": "Fern green",
+      "slate": "Slate"
+    },
+    "new": {
+      "lane": "Lane",
+      "position": "Position",
+      "before": "Before {{name}}",
+      "afterLive": "After {{name}}, as the new live stage",
+      "first": "First stage"
+    },
+    "owner": "In {{name}}",
+    "ownerHint": "This item belongs to the {{name}} solution here: it is committed and deployed with it.",
+    "workingEnvironment": "Working environment (switches the console)",
+    "workingEnvironmentHint": "Choosing another environment moves the whole console there, as the switch in the top bar does."
   }
 }

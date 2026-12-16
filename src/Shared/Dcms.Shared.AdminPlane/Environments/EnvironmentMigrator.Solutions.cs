@@ -45,6 +45,16 @@ public sealed partial class EnvironmentMigrator
         return new Owners(await (tracked ? query : query.AsNoTracking()).ToListAsync(ct));
     }
 
+    /// <summary>
+    /// Which solution owns each item here (ADR 0046: the console's owner chips), brought up to date
+    /// first as reading the changes does, so an item made since joins the preferred solution.
+    /// </summary>
+    public async Task<IReadOnlyList<SolutionComponent>> OwnersSyncedAsync(TenantEnvironment environment, CancellationToken ct)
+    {
+        await SyncOwnersAsync(environment, ct);
+        return (await OwnersAsync(environment, ct)).Rows;
+    }
+
     /// <summary>Whether <paramref name="environment"/>'s solution holds an item, by its key or (renamed) its row.</summary>
     private static Func<string, string, Guid?, bool> Owns(TenantEnvironment environment, Owners owners, bool orMain)
     {

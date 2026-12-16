@@ -52,6 +52,7 @@ export function AppFrame({
   sidebar,
   topbar,
   banner,
+  context,
   children,
   navLabel = 'Navigation',
   menuLabel = 'Open navigation',
@@ -63,6 +64,8 @@ export function AppFrame({
   topbar: (context: { menuButton: React.ReactNode }) => React.ReactNode;
   /** Full-width strip above the top bar. The platform console's environment band. */
   banner?: React.ReactNode;
+  /** A slim strip under the top bar: where in the workspace you are working (admin's lanes, ADR 0046). */
+  context?: React.ReactNode;
   children: React.ReactNode;
   navLabel?: string;
   menuLabel?: string;
@@ -114,6 +117,7 @@ export function AppFrame({
       <div className="flex min-w-0 flex-1 flex-col">
         {banner}
         {topbar({ menuButton })}
+        {context}
         {/* Positioned, so what is absolutely positioned inside a page (Radix's hidden form inputs
             beside each checkbox and select) is laid out within this scroller rather than against
             the document, which it otherwise stretched past the page's end. */}

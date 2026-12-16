@@ -41,6 +41,7 @@ import {
   type Environment,
   type PackageSource,
   type Solution,
+  joinedBy,
   useCatalog,
   usePublishers,
   useSolutionMutations,
@@ -114,7 +115,7 @@ export function SolutionsPage() {
       ) : (
         <TourTarget id="solutions.cards" className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           {solutions.data.solutions.map((s) => (
-            <SolutionCard key={s.id} solution={s} environments={inOrder(all)} here={here} preferred={solutions.data.preferred === s.id} />
+            <SolutionCard key={s.id} solution={s} environments={inOrder(all)} here={here} preferred={joinedBy(solutions.data)?.id === s.id} />
           ))}
           {solutions.data.solutions.length === 1 && canManage ? (
             <Card className="border-dashed">
@@ -164,7 +165,7 @@ function SolutionCard({ solution, environments, here, preferred }: {
           </div>
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
             {publisher ? <Badge tone="outline">{publisher.prefix}-</Badge> : null}
-            {preferred || (solution.isMain && !preferred && false) ? <Badge tone="secondary">{t('solutions.preferred')}</Badge> : null}
+            {preferred ? <Badge tone="secondary">{t('solutions.preferred')}</Badge> : null}
           </div>
         </div>
         {solution.description ? <p className="line-clamp-2 text-sm text-muted-foreground">{solution.description}</p> : null}
@@ -173,7 +174,12 @@ function SolutionCard({ solution, environments, here, preferred }: {
             const install = solution.isMain ? (e.headCommit ? { version: null, headCommit: e.headCommit, managed: false } : null) : solution.installs.find((x) => x.environmentId === e.id);
             return (
               <li key={e.id} className="flex items-center gap-1.5">
-                {i > 0 ? <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden /> : null}
+                {i === 0 ? null : environments[i - 1].laneId === e.laneId ? (
+                  <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden />
+                ) : (
+                  // Another lane: nothing deploys across.
+                  <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                )}
                 <span
                   className={cn(
                     'inline-flex max-w-[11rem] items-center gap-1 rounded-md border px-2 py-0.5 text-xs',

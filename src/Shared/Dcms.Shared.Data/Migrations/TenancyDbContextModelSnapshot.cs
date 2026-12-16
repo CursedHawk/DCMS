@@ -240,6 +240,39 @@ namespace Dcms.Shared.Data.Migrations
                     b.ToTable("environment_baselines", "tenancy");
                 });
 
+            modelBuilder.Entity("Dcms.Shared.Data.Tenancy.EnvironmentLane", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("environment_lanes", "tenancy");
+                });
+
             modelBuilder.Entity("Dcms.Shared.Data.Tenancy.EnvironmentLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -978,6 +1011,9 @@ namespace Dcms.Shared.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<Guid?>("LaneId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("LinkReferencesJson")
                         .HasColumnType("jsonb");
 
@@ -1019,6 +1055,8 @@ namespace Dcms.Shared.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LaneId");
 
                     b.HasIndex("TenantId", "Branch")
                         .IsUnique()
@@ -1162,6 +1200,14 @@ namespace Dcms.Shared.Data.Migrations
                         .HasForeignKey("ViewId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Dcms.Shared.Data.Tenancy.TenantEnvironment", b =>
+                {
+                    b.HasOne("Dcms.Shared.Data.Tenancy.EnvironmentLane", null)
+                        .WithMany()
+                        .HasForeignKey("LaneId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Dcms.Shared.Data.Tenancy.TenantRolePermission", b =>

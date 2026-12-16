@@ -11,7 +11,7 @@ vi.mock('../../lib/api', () => ({
 }));
 
 const production = {
-  id: 'p', name: 'production', order: 0, purpose: 'stage', isProduction: true, promotesFrom: [], forkedFrom: null,
+  id: 'p', name: 'production', order: 0, purpose: 'stage', isProduction: true, laneId: 'p', promotesFrom: [], forkedFrom: null,
   mergesOwnChangesOnly: false, deleteWhenMerged: false, isMember: true, ready: true, setup: null,
   branch: 'production', headCommit: 'abc', branchSources: 'feature/*', autoDeployFrom: null, requiredApprovals: 2,
 } as Environment;

@@ -381,7 +381,7 @@ test('the (i) beside the title says what solutions are, guides through them and 
   await info.click();
 
   const guide = page.getByRole('dialog', { name: 'What is a solution?' });
-  await expect(guide.getByText('1 of 10')).toBeVisible();
+  await expect(guide.getByText('1 of 11')).toBeVisible();
   await guide.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByRole('dialog', { name: 'Main and your own solutions' })).toBeVisible();
   await page.keyboard.press('ArrowRight');
@@ -390,7 +390,7 @@ test('the (i) beside the title says what solutions are, guides through them and 
   // Any chapter is one click away.
   await pipeline.getByRole('button', { name: "You're ready" }).click();
   const ready = page.getByRole('dialog', { name: "You're ready" });
-  await expect(ready.getByText('10 of 10')).toBeVisible();
+  await expect(ready.getByText('11 of 11')).toBeVisible();
 
   await ready.getByRole('button', { name: 'Show me around this page' }).click();
   const tour = page.getByRole('dialog', { name: 'Page tour' });

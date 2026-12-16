@@ -29,6 +29,7 @@ import { CommandPalette } from './CommandPalette';
 import { StorageNotice } from './StorageNotice';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { WorkingContext } from './WorkingContext';
 
 export function AppShell() {
   const { t } = useTranslation();
@@ -93,6 +94,7 @@ export function AppShell() {
                 navLabel={t('nav.sections')}
                 menuLabel={t('nav.openMenu')}
                 banner={<PlatformNoticeBand notice={notice.data} />}
+                context={<WorkingContext />}
                 drawerOpen={drawerOpen}
                 onDrawerOpenChange={setDrawerOpen}
                 sidebar={({ inDrawer }) => (

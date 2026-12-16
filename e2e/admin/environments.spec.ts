@@ -31,7 +31,7 @@ test('a workspace with production alone adds its first environment from settings
   await dialog.getByRole('button', { name: 'Next' }).click();
   await dialog.getByRole('button', { name: 'Create development' }).click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments').map((c) => c.body))
-    .toEqual([{ name: 'development', from: TENANT.tenantId }]);
+    .toEqual([{ name: 'development', from: TENANT.tenantId, lane: TENANT.tenantId, position: 0 }]);
 });
 
 test('the pipeline lists environments in order and adds one', async ({ page, api }) => {
@@ -39,8 +39,8 @@ test('the pipeline lists environments in order and adds one', async ({ page, api
   api.on('POST', '/api/admin/environments', ({ body }) => ({ ...ENABLED.environments[0], name: (body as { name: string }).name }));
   await page.goto('/settings/environments');
 
-  // The pipeline, in the order configuration travels it.
-  const tiles = page.getByRole('list', { name: 'Pipeline' }).getByRole('button');
+  // The main lane, in the order configuration travels it.
+  const tiles = page.getByRole('list', { name: 'Main lane' }).getByRole('button', { name: /^(production|development)/ });
   await expect(tiles.nth(0)).toContainText('development');
   await expect(tiles.nth(1)).toContainText('production');
   await expect(tiles.nth(1)).toContainText('Takes deployments from development');
@@ -88,7 +88,7 @@ test('a duplicate copies the data ticked, and warns about personal data', async 
   await expect(dialog.getByText(/Personal data copied here is held twice/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Create staging' }).click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments').map((c) => c.body))
-    .toEqual([{ name: 'staging', from: TENANT.tenantId, copy: ['dynamic-apps-records', 'form-submissions'] }]);
+    .toEqual([{ name: 'staging', from: TENANT.tenantId, copy: ['dynamic-apps-records', 'form-submissions'], lane: TENANT.tenantId, position: 0 }]);
 });
 
 test('a feature environment branches from the one chosen and can go once merged', async ({ page, api }) => {
@@ -213,7 +213,7 @@ test('a screen this environment leaves to deployments says where to change it', 
     { id: 'r2', name: 'Auditors', isSystem: false, permissions: ['audit:read'], memberCount: 0 },
   ]);
   await page.goto('/settings/roles');
-  await expect(page.getByText('Managed by deployments')).toBeVisible();
+  await expect(page.getByText('Deploy-only here')).toBeVisible();
   await expect(page.getByText(/takes this from development/)).toBeVisible();
 
   // What would be refused is not offered; production's own role still is.
@@ -231,7 +231,7 @@ test('content this environment takes from deployments is not edited here', async
   await page.goto('/content');
   await page.getByRole('button', { name: 'New item' }).first().click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Managed by deployments')).toBeVisible();
+  await expect(dialog.getByText('Deploy-only here')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Save and publish' })).toBeDisabled();
 });

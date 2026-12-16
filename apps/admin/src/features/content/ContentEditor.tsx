@@ -32,6 +32,7 @@ import { ContentFieldInput } from './ContentFieldInput';
 import { useContentItem, useTagVocabularies } from './api';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
+import { OwnerChip } from '../../components/OwnerChip';
 
 /**
  * Present a tenant-defined field as a plugin field, so admin-defined and built-in
@@ -261,7 +262,12 @@ export function ContentEditor({
           <CenteredSpinner />
         ) : (
           <DialogBody className="space-y-4">
-            {itemKey ? <ManagedNotice kind="content" itemKey={itemKey} /> : null}
+            {itemKey ? (
+              <div className="flex flex-col items-start gap-2">
+                <OwnerChip kind="content" itemKey={itemKey} />
+                <ManagedNotice kind="content" itemKey={itemKey} />
+              </div>
+            ) : null}
             {contentType.fields
               // The custom values are edited field by field below, never as raw JSON.
               .filter((f) => f.name !== valuesField)

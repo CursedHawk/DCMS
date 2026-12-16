@@ -32,6 +32,7 @@ import {
 import { api } from '../../lib/api';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
+import { OwnerChip } from '../../components/OwnerChip';
 interface SiteSummary {
   id: string;
   name: string;
@@ -142,8 +143,9 @@ export function SitesPage() {
                     <PanelsTopLeft className="h-5 w-5" />
                   </div>
                   <p className="font-medium [overflow-wrap:anywhere]">{s.name}</p>
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <Badge tone="secondary">{s.renderMode}</Badge>
+                    <OwnerChip kind="sites" itemKey={s.environmentKey} />
                     <Badge tone={s.activeBuildId ? 'success' : 'warning'}>
                       {s.activeBuildId ? t('content.published') : t('content.draft')}
                     </Badge>

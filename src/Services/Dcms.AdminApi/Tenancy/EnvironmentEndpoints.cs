@@ -55,6 +55,7 @@ public static class EnvironmentEndpoints
                 enabled = all.Count > 1,
                 workspaceId = tenantId,
                 environments = all.Select(e => View(e, opens.Contains(e.Id))),
+                lanes = await LanesAsync(db, tenantId, ct),
             });
         }).RequireAuthorization().AllowNonMemberTenant(
             "A workspace member with no role in the environment named, or in production, lists the environments to find one they "
@@ -88,6 +89,7 @@ public static class EnvironmentEndpoints
                 order = e.Order,
                 purpose = e.Purpose.ToString().ToLowerInvariant(),
                 isProduction = e.IsProduction,
+                laneId = e.Lane,
                 ready = e.IsReady,
                 forkedFrom = all.FirstOrDefault(f => f.Id == e.ForkedFrom)?.Name,
                 promotesFrom = all.Where(f => e.PromotesFrom.Contains(f.Id)).Select(f => f.Name),
@@ -168,24 +170,59 @@ public static class EnvironmentEndpoints
                 return Results.BadRequest(new { error = "A feature environment starts as a copy of what it branches from." });
             }
 
-            // A stage goes in front of the pipeline; a feature beside what it branched from.
-            // A service (billing, a shared catalogue) is outside the pipeline: the others use it
-            // through links, and nothing deploys into or out of it unless set up so.
+            // ADR 0046: a stage goes into a lane at a position (the front by default); a feature beside
+            // what it branched from, in its lane. "service" (before lanes) makes a lane of its own with
+            // this as its one stage: the others use it through links.
             var service = body.Service == true;
             if (service && feature)
             {
                 return Results.BadRequest(new { error = "An environment is a feature or a service, not both." });
             }
-            var upstream = feature ? source : all.MinBy(e => e.Order)!;
+            if (feature && body.Lane is { } askedLane && askedLane != source.Lane)
+            {
+                return Results.BadRequest(new { error = "A feature environment is in the lane of what it branches from." });
+            }
+            var lanes = await LanesAsync(db, tenantId, ct);
+            EnvironmentLane? newLane = null;
+            Guid lane;
+            if (feature) lane = source.Lane;
+            else if (service)
+            {
+                if (lanes.Any(l => l.Name == name)) return Results.Conflict(new { error = "The workspace already has a lane of that name." });
+                newLane = new EnvironmentLane
+                {
+                    Id = Guid.NewGuid(), TenantId = tenantId, Name = name, Order = lanes.Max(l => l.Order) + 1,
+                    Color = NextColor(lanes.Select(l => l.Color)),
+                };
+                lane = newLane.Id;
+            }
+            else
+            {
+                lane = body.Lane ?? tenantId;
+                if (lanes.All(l => l.Id != lane)) return Results.BadRequest(new { error = "There is no lane of that id." });
+            }
+            var stages = EnvironmentLanes.StagesOf(all, lane);
+            var position = feature ? 0 : body.Position ?? 0;
+            // Production stays the main lane's last stage; a service lane may take a new live stage.
+            var last = lane == tenantId ? stages.Count - 1 : stages.Count;
+            if (!feature && (position < 0 || position > last))
+            {
+                return Results.BadRequest(new { error = lane == tenantId
+                    ? "A stage goes before production: its position is from 0 to the number of stages before it."
+                    : $"The position is from 0 to {stages.Count}." });
+            }
+            var previous = !feature && position > 0 ? stages[position - 1] : null;
+            var next = !feature && position < stages.Count ? stages[position] : null;
             var created = new TenantEnvironment
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, Name = name,
-                Order = service ? all.Max(e => e.Order) + 1 : upstream.Order - 1,
-                Purpose = feature ? EnvironmentPurpose.Feature : service ? EnvironmentPurpose.Service : EnvironmentPurpose.Stage,
+                Order = feature ? source.Order : 0,
+                LaneId = lane == tenantId ? null : lane,
+                Purpose = feature ? EnvironmentPurpose.Feature : EnvironmentPurpose.Stage,
                 ForkedFrom = feature ? source.Id : null,
                 // A feature takes what its source does after the branch, so a clash on merging is
-                // settled by bringing the source's work in first.
-                PromotesFrom = feature ? [source.Id] : [],
+                // settled by bringing the source's work in first; a stage takes from the one before it.
+                PromotesFrom = feature ? [source.Id] : previous is null ? [] : [previous.Id],
                 MergesOwnChangesOnly = body.MergesOwnChangesOnly ?? feature,
                 DeleteWhenMerged = feature && body.DeleteWhenMerged == true,
                 // A copy is closed until it is complete; an empty one is ready now. In a workspace in
@@ -195,11 +232,28 @@ public static class EnvironmentEndpoints
             audit.Declared?.For("environment", created.Id, name).With("from", source.Name).With("copy", scopes);
             using (RlsScope.Tenant(tenantId))
             {
+                if (newLane is not null) db.EnvironmentLanes.Add(newLane);
                 db.Environments.Add(created);
-                if (!service)
+                if (feature)
                 {
-                    var tracked = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.TenantId == tenantId && e.Id == upstream.Id, ct);
+                    // What it branched from takes it back: that is the merge.
+                    var tracked = await db.Environments.IgnoreTenantFilter().FirstAsync(e => e.TenantId == tenantId && e.Id == source.Id, ct);
                     tracked.PromotesFrom = [.. tracked.PromotesFrom, created.Id];
+                }
+                else
+                {
+                    // The next stage takes from the new one in place of the one before it; the lane is renumbered, live = 0.
+                    var ids = stages.Select(e => e.Id).ToList();
+                    var tracked = await db.Environments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId && ids.Contains(e.Id)).ToListAsync(ct);
+                    if (next is not null && tracked.First(e => e.Id == next.Id) is { } after)
+                    {
+                        after.PromotesFrom = previous is not null && after.PromotesFrom.Contains(previous.Id)
+                            ? [.. after.PromotesFrom.Select(p => p == previous.Id ? created.Id : p)]
+                            : [.. after.PromotesFrom, created.Id];
+                    }
+                    var ordered = stages.Select(s => tracked.First(e => e.Id == s.Id)).ToList();
+                    ordered.Insert(position, created);
+                    for (var i = 0; i < ordered.Count; i++) ordered[i].Order = i - (ordered.Count - 1);
                 }
                 await db.SaveChangesAsync(ct);
             }
@@ -265,6 +319,11 @@ public static class EnvironmentEndpoints
                 {
                     return Results.BadRequest(new { error = "An environment can only be deployed into from another environment of this workspace." });
                 }
+                // ADR 0046: only from its own lane; what was set across lanes before stays until changed.
+                if (EnvironmentLanes.OutsideLane(all, target, sources.Except(target.PromotesFrom)) is not null)
+                {
+                    return Results.BadRequest(new { error = EnvironmentLanes.CrossLaneRefusal });
+                }
                 target.PromotesFrom = sources.Distinct().ToList();
             }
             // ADR 0044 GC4.3/4.4: "" clears a pattern; approvals between 0 and 10.
@@ -305,6 +364,85 @@ public static class EnvironmentEndpoints
         }).RequireAuthorization().PermissionExempt(ProductionGate)
           .AuditExempt("TenantDeleter.DeleteEnvironmentAsync records environment.deleted itself, with the manifest of what went.")
           .Cli("environments.delete", "Deletes an environment and everything in it, for good.", CliRisk.Dangerous, crossEnvironment: true);
+
+        // ADR 0046: lanes. A service lane is made with a first stage (POST /api/admin/environments,
+        // service: true) or empty here, and filled with stages; the main lane is the workspace's own.
+        app.MapPost("/api/admin/environments/lanes", async (
+            LaneRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var lanes = await LanesAsync(db, tenantId, ct);
+            if (LaneName(body.Name) is not { } name) return Results.BadRequest(new { error = "A lane's name is 1-64 characters." });
+            if (lanes.Any(l => l.Name == name)) return Results.Conflict(new { error = "The workspace already has a lane of that name." });
+            if (body.Color is { } color && !EnvironmentLane.Colors.Contains(color)) return Results.BadRequest(new { error = BadColor });
+            var lane = new EnvironmentLane
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, Name = name, Order = lanes.Max(l => l.Order) + 1,
+                Color = body.Color ?? NextColor(lanes.Select(l => l.Color)),
+            };
+            audit.Declared?.For("lane", lane.Id, name).With("color", lane.Color);
+            using (RlsScope.Tenant(tenantId))
+            {
+                db.EnvironmentLanes.Add(lane);
+                await db.SaveChangesAsync(ct);
+            }
+            return Results.Created($"/api/admin/environments/lanes/{lane.Id}", LaneView(lane));
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneCreated, "lane")
+          .Cli("environments.lanes.create", "Adds a lane (a service's own stages) to the workspace; add its stages with environments.create.", CliRisk.Safe, crossEnvironment: true);
+
+        app.MapPatch("/api/admin/environments/lanes/{id:guid}", async (
+            Guid id, LaneRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me, IPermissionResolver permissions,
+            IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            using var rls = RlsScope.Tenant(tenantId);
+            var lanes = await db.EnvironmentLanes.IgnoreTenantFilter().Where(l => l.TenantId == tenantId).ToListAsync(ct);
+            if (lanes.FirstOrDefault(l => l.Id == id) is not { } lane) return Results.NotFound();
+            if (body.Name is not null)
+            {
+                if (LaneName(body.Name) is not { } name) return Results.BadRequest(new { error = "A lane's name is 1-64 characters." });
+                if (lanes.Any(l => l.Id != id && l.Name == name)) return Results.Conflict(new { error = "The workspace already has a lane of that name." });
+                lane.Name = name;
+            }
+            if (body.Color is { } color)
+            {
+                if (!EnvironmentLane.Colors.Contains(color)) return Results.BadRequest(new { error = BadColor });
+                lane.Color = color;
+            }
+            // The main lane stays first.
+            if (body.Order is { } order && !lane.IsMain) lane.Order = Math.Max(1, order);
+            audit.Declared?.For("lane", lane.Id, lane.Name).With("name", lane.Name).With("color", lane.Color).With("order", lane.Order);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(LaneView(lane));
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneUpdated, "lane")
+          .Cli("environments.lanes.update", "Renames, recolours or reorders a lane.", CliRisk.Safe, crossEnvironment: true);
+
+        app.MapDelete("/api/admin/environments/lanes/{id:guid}", async (
+            Guid id, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments, CurrentUser me,
+            IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            if (id == tenantId) return Results.Conflict(new { error = "The main lane is the workspace's own; it is not deleted." });
+            using var rls = RlsScope.Tenant(tenantId);
+            if (await db.EnvironmentLanes.IgnoreTenantFilter().FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Id == id, ct) is not { } lane)
+            {
+                return Results.NotFound();
+            }
+            environments.Evict(tenantId);
+            if ((await environments.ListAsync(tenantId, ct)).Any(e => e.LaneId == id))
+            {
+                return Results.Conflict(new { error = "The lane still has environments: delete them first." });
+            }
+            audit.Declared?.For("lane", lane.Id, lane.Name);
+            db.EnvironmentLanes.Remove(lane);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneDeleted, "lane")
+          .Cli("environments.lanes.delete", "Deletes an empty lane.", CliRisk.Safe, crossEnvironment: true);
 
         // ADR 0044 GC4.5: which configuration branches get a preview environment of their own.
         app.MapPut("/api/admin/environments/git/preview-branches", async (
@@ -637,6 +775,28 @@ public static class EnvironmentEndpoints
         return app;
     }
 
+    /// <summary>The workspace's lanes, the main lane first (ADR 0046).</summary>
+    private static async Task<List<EnvironmentLane>> LanesAsync(TenancyDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        // rls: request tenant -- lanes are the workspace's, named by tenant.
+        using var rls = RlsScope.Tenant(tenantId);
+        return await db.EnvironmentLanes.IgnoreTenantFilter().AsNoTracking().Where(l => l.TenantId == tenantId)
+            .OrderBy(l => l.Order).ThenBy(l => l.Name).ToListAsync(ct);
+    }
+
+    private const string BadColor = "The colour is one of harbor, lagoon, ochre, heath, fern, slate.";
+
+    private static string? LaneName(string? name) => name?.Trim() is { Length: >= 1 and <= 64 } n ? n : null;
+
+    private static object LaneView(EnvironmentLane l) => new { id = l.Id, name = l.Name, color = l.Color, order = l.Order, isMain = l.IsMain };
+
+    /// <summary>The first colour no lane has yet, else the one fewest have.</summary>
+    private static string NextColor(IEnumerable<string> taken)
+    {
+        var counts = taken.GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
+        return EnvironmentLane.Colors.OrderBy(c => counts.GetValueOrDefault(c)).ThenBy(c => Array.IndexOf(EnvironmentLane.Colors, c)).First();
+    }
+
     private static object View(TenantEnvironment e, bool isMember) => new
     {
         id = e.Id,
@@ -644,6 +804,7 @@ public static class EnvironmentEndpoints
         order = e.Order,
         purpose = e.Purpose.ToString().ToLowerInvariant(),
         isProduction = e.IsProduction,
+        laneId = e.Lane,
         promotesFrom = e.PromotesFrom,
         forkedFrom = e.ForkedFrom,
         ready = e.IsReady,
@@ -709,7 +870,8 @@ public static class EnvironmentEndpoints
     /// <param name="Service">A service environment: outside the pipeline, used by the others through links.</param>
     private sealed record CreateEnvironmentRequest(
         string? Name, bool? Empty, Guid? From, List<string>? Copy, bool? Feature, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
-        bool? Service);
+        bool? Service, Guid? Lane = null, int? Position = null);
+    private sealed record LaneRequest(string? Name, string? Color, int? Order);
     private sealed record UpdateEnvironmentRequest(
         string? Name, int? Order, List<Guid>? PromotesFrom, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
         string? BranchSources = null, string? AutoDeployFrom = null, int? RequiredApprovals = null);

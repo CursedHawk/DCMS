@@ -22,6 +22,7 @@ import { usePluginCatalog, usePluginInstances } from './api';
 import { InstallPluginDialog } from './InstallPluginDialog';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
+import { OwnerChip } from '../../components/OwnerChip';
 
 export function PluginsPage() {
   const { t } = useTranslation();
@@ -117,6 +118,7 @@ export function PluginsPage() {
                         >
                           {inst.name}
                         </Link>
+                        <OwnerChip kind="plugins" itemKey={inst.slug} />
                         <Badge tone={inst.enabled ? 'success' : 'secondary'}>
                           {inst.enabled ? t('plugins.enabled') : t('plugins.disabled')}
                         </Badge>

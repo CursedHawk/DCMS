@@ -114,7 +114,7 @@
     "selectRow": "Vybrat řádek",
     "selectAll": "Vybrat vše",
     "clearSelection": "Zrušit výběr",
-    "slugPrefix": "Nové položky tohoto řešení začínají {{prefix}}-.",
+    "slugPrefix": "Nové položky tady patří do {{solution}}; jeho klíče začínají {{prefix}}-.",
     "slugAddPrefix": "Přidat {{prefix}}-"
   },
   "theme": {
@@ -2771,7 +2771,7 @@
     },
     "useWrites": "Mění data",
     "switchTo": "Přepnout na {{name}}",
-    "managedTitle": "Spravováno nasazeními",
+    "managedTitle": "Tady jen nasazováním",
     "managedFrom": "Toto prostředí to přebírá z {{names}}: změny provedené zde se odmítnou. Proveďte je tam a nasaďte je sem.",
     "managedNoSource": "Toto prostředí to přebírá jen z nasazení: změny provedené zde se odmítnou.",
     "exceptions": "Výjimky: položka vlastněná jinak",
@@ -2877,7 +2877,7 @@
     "purposes": {
       "stage": "Fáze",
       "feature": "Funkce",
-      "service": "Služba",
+      "service": "Nová linka služby",
       "production": "Produkce"
     },
     "tabs": {
@@ -2917,12 +2917,12 @@
       "title": "Nové prostředí",
       "step": "Krok {{step}} z {{count}}",
       "purpose": "K čemu slouží",
-      "stageHint": "Krok pipeline, jako vývoj nebo test. Zařadí se na začátek a nasazuje do první fáze.",
+      "stageHint": "Krok linky, třeba vývoj nebo test: vyberete linku a místo v ní.",
       "featureHint": "Větev pro jednu práci. Stojí vedle prostředí, ze kterého vychází, a slučuje se zpět do něj.",
-      "serviceHint": "Něco, co ostatní používají, jako fakturace nebo sdílený katalog. Nic se do něj ani z něj nenasazuje.",
+      "serviceHint": "První fáze vlastní linky pro něco, co používají ostatní, třeba fakturaci nebo sdílený katalog. Ostatní ji používají přes propojení; další fáze přidáte později.",
       "whereStage": "Zařadí se před {{name}} a nasazuje do něj.",
       "whereFeature": "Vychází z {{name}} a slučuje se zpět do něj.",
-      "whereService": "Stojí mimo pipeline; ostatní prostředí ho používají přes propojení.",
+      "whereService": "Založí vlastní linku pojmenovanou po něm; ostatní prostředí ho používají přes propojení.",
       "nameHint": "Malá písmena, číslice a pomlčky.",
       "nameTaken": "Pracovní prostor už prostředí s tímto názvem má.",
       "branchOf": "Větev z",
@@ -3756,7 +3756,70 @@
           "title": "Katalog",
           "body": "Řešení, která platforma nabízí všem pracovním prostorům, s upozorněním na novější verzi."
         }
+      },
+      "lanes": {
+        "title": "Linky: kde pracujete",
+        "body": "Prostředí jsou seskupená do linek. Hlavní linka patří vašemu workspace: vývoj, staging, produkce. Služba, kterou používají ostatní, třeba HR nebo fakturace, může mít vlastní linku s vlastními fázemi.",
+        "points": [
+          "Pruh pod horní lištou vždy ukazuje, ve které lince a fázi jste a do kterého řešení patří to, co tady vytvoříte.",
+          "Změny se nasazují jen v rámci linky, z jedné fáze do další; poslední fáze je živá.",
+          "Propojení z jedné linky do druhé páruje fáze: vývoj používá vývojovou fázi služby, produkce její živou.",
+          "Dočasná prostředí (funkce a náhledy) visí pod fází, ze které vznikla, a slučují se zpět do ní."
+        ]
       }
     }
+  },
+  "lanes": {
+    "lane": "Linka {{name}}",
+    "main": "Main",
+    "live": "živé",
+    "temporary": "dočasné",
+    "manage": "Spravovat linky a prostředí",
+    "workingIn": "Kde pracujete",
+    "stageOf": "{{name}}, fáze {{index}} z {{count}}",
+    "temporaryOf": "{{name}}, dočasné, slučuje se do {{stage}}",
+    "liveNote": "Živé: změny tady uvidí návštěvníci",
+    "newItemsJoin": "Nové položky patří do",
+    "newItemsJoinPick": "Řešení pro to, co tady vytvoříte: {{name}}. Změnit",
+    "newItemsHint": "Aplikace, role, weby a další položky, které vytvoříte v {{name}}, patří do:",
+    "newItemsSet": "Nové položky patří do {{name}}",
+    "installHere": "Nainstalovat řešení sem…",
+    "boardHint": "Každá linka je řada fází, kterými změny putují zleva doprava až do živé fáze. Hlavní linka patří workspace; služba má vlastní linku. Dočasná prostředí visí pod fází, ze které vznikla.",
+    "stages_one": "{{count}} fáze",
+    "stages_few": "{{count}} fáze",
+    "stages_other": "{{count}} fází",
+    "addStage": "Přidat fázi",
+    "addTemporary": "Odbočit dočasné prostředí z {{name}}",
+    "edit": "Upravit linku",
+    "noStages": "Zatím žádné fáze: přidejte první.",
+    "editTitle": "Upravit linku {{name}}",
+    "editHint": "Název a barva linky se ukazují všude, kde přepínáte prostředí.",
+    "newTitle": "Nová linka služby",
+    "newHint": "Linka pro službu, kterou používají ostatní prostředí, třeba fakturace nebo sdílený katalog. Fáze přidáte sami; poslední je živá.",
+    "name": "Název linky",
+    "namePlaceholder": "HR služba",
+    "color": "Barva",
+    "create": "Vytvořit linku",
+    "delete": "Smazat linku",
+    "receivesHint": "Nasazení do tohoto prostředí přicházejí jen ze zaškrtnutých, všechna z jeho vlastní linky.",
+    "colors": {
+      "harbor": "Přístavní modrá",
+      "lagoon": "Lagunová tyrkysová",
+      "ochre": "Okrová",
+      "heath": "Vřesová fialová",
+      "fern": "Kapradinová zelená",
+      "slate": "Břidlicová"
+    },
+    "new": {
+      "lane": "Linka",
+      "position": "Pozice",
+      "before": "Před {{name}}",
+      "afterLive": "Za {{name}}, jako nová živá fáze",
+      "first": "První fáze"
+    },
+    "owner": "V {{name}}",
+    "ownerHint": "Tato položka tady patří do řešení {{name}}: commituje a nasazuje se s ním.",
+    "workingEnvironment": "Pracovní prostředí (přepne celou konzoli)",
+    "workingEnvironmentHint": "Výběr jiného prostředí přepne celou konzoli, stejně jako přepínač v horní liště."
   }
 }

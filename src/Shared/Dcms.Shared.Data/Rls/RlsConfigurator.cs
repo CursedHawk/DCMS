@@ -59,6 +59,8 @@ public static class RlsConfigurator
         ("tenancy", "solution_components"),
         // The tenant's environments themselves (ADR 0028): a tenant table, not an environment one.
         ("tenancy", "environments"),
+        // Their lanes (ADR 0046): the workspace's.
+        ("tenancy", "environment_lanes"),
         // Desktop agents' tokens (ADR 0032): workspace-wide like memberships.
         ("tenancy", "agent_tokens"),
         ("plugins", "plugin_instances"),

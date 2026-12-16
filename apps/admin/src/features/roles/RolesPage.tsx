@@ -27,6 +27,7 @@ import { type Role, usePermissionCatalog, useRoles } from '../rbac/api';
 import { PermissionMatrix } from './PermissionMatrix';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
+import { OwnerChip } from '../../components/OwnerChip';
 
 export function RolesPage() {
   const { t } = useTranslation();
@@ -88,6 +89,7 @@ export function RolesPage() {
       cell: (r) => (
         <span className="font-medium">
           {r.name}
+          <OwnerChip kind="roles" itemKey={r.name} />
           {r.isSystem ? (
             <Badge tone="secondary" className="ml-2">
               {t('roles.system')}

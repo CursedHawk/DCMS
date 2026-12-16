@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, Circle, Layers, Link2, Loader2, Lock, LockOpen, Plus, Server, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, Circle, Layers, Link2, Loader2, Lock, LockOpen, Pencil, Plus, Route, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -12,7 +12,18 @@ import {
   CardContent,
   CenteredSpinner,
   Checkbox,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
+  LANE_COLORS,
+  LaneStationMark,
+  laneStyle,
+  laneVars,
   Input,
   Label,
   LoadFailed,
@@ -36,8 +47,21 @@ import { LinksPanel } from './LinksPanel';
 import { LocksPanel } from './LocksPanel';
 import { GitPanel } from './GitPanel';
 import { VariablesPanel } from './VariablesPanel';
-import { ENVIRONMENT_NAME, NewEnvironmentDialog } from './NewEnvironmentDialog';
-import { lockState, useDeleteEnvironment, useEnvironments, useLinks, usePolicies, useUpdateEnvironment, type Environment, type SetupStep } from './api';
+import { ENVIRONMENT_NAME, NewEnvironmentDialog, type Purpose } from './NewEnvironmentDialog';
+import {
+  lockState,
+  useDeleteEnvironment,
+  useEnvironments,
+  useLaneMutations,
+  useLinks,
+  usePolicies,
+  useUpdateEnvironment,
+  type Environment,
+  type Environments,
+  type Lane,
+  type SetupStep,
+} from './api';
+import { lanesOf } from './lanes';
 
 // Typed as plain strings: the router's route union is built from routes.tsx, which imports this page.
 const SOLUTIONS: string = '/solutions';
@@ -88,7 +112,9 @@ export function EnvironmentsPage() {
   const environments = useEnvironments();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { env?: string };
-  const [creating, setCreating] = useState(false);
+  // The new-environment dialog, with what is decided already (a lane's "Add stage", a station's "Add temporary").
+  const [creating, setCreating] = useState<false | { purpose?: Purpose; lane?: string; from?: string }>(false);
+  const [editingLane, setEditingLane] = useState<Lane | null | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const list = environments.data?.environments ?? [];
   useReadyToasts(list);
@@ -97,16 +123,32 @@ export function EnvironmentsPage() {
   const open = (name: string | undefined) => void navigate({ to: SELF, search: (name ? { env: name } : {}) as never });
   const selected = search.env ? list.find((e) => e.name === search.env) : undefined;
 
-  const dialog = creating ? (
-    <NewEnvironmentDialog
-      all={list}
-      onClose={() => setCreating(false)}
-      onCreated={(env) => {
-        setCreating(false);
-        open(env.name);
-      }}
-    />
-  ) : null;
+  const dialog = (
+    <>
+      {creating && environments.data ? (
+        <NewEnvironmentDialog
+          data={environments.data}
+          initial={creating}
+          onClose={() => setCreating(false)}
+          onCreated={(env) => {
+            setCreating(false);
+            open(env.name);
+          }}
+        />
+      ) : null}
+      {editingLane !== undefined ? (
+        <LaneDialog
+          lane={editingLane}
+          onClose={() => setEditingLane(undefined)}
+          onCreated={(lane) => {
+            setEditingLane(undefined);
+            // A new lane gets its first stage straight away.
+            setCreating({ purpose: 'stage', lane: lane.id });
+          }}
+        />
+      ) : null}
+    </>
+  );
 
   if (selected) {
     return (
@@ -129,7 +171,12 @@ export function EnvironmentsPage() {
                 {t('solutions.title')}
               </Button>
             ) : null}
-            <Button onClick={() => setCreating(true)} disabled={!environments.data}>
+            {environments.data?.enabled ? (
+              <Button variant="outline" onClick={() => setEditingLane(null)}>
+                <Route className="h-4 w-4" /> {t('lanes.newTitle')}
+              </Button>
+            ) : null}
+            <Button onClick={() => setCreating({})} disabled={!environments.data}>
               <Plus className="h-4 w-4" /> {t('environments.new.title')}
             </Button>
           </>
@@ -154,76 +201,170 @@ export function EnvironmentsPage() {
           title={t('environments.emptyTitle')}
           description={t('environments.offHint')}
           action={
-            <Button onClick={() => setCreating(true)}>
+            <Button onClick={() => setCreating({})}>
               <Plus className="h-4 w-4" /> {t('environments.new.title')}
             </Button>
           }
         />
       ) : null}
-      {environments.data?.enabled ? <Overview all={list} onOpen={open} /> : null}
+      {environments.data?.enabled ? (
+        <LanesBoard
+          data={environments.data}
+          onOpen={open}
+          onAddStage={(lane) => setCreating({ purpose: 'stage', lane })}
+          onAddTemporary={(from) => setCreating({ purpose: 'feature', from })}
+          onEditLane={setEditingLane}
+        />
+      ) : null}
       {dialog}
     </Page>
   );
 }
 
 /**
- * The pipeline left to right, as configuration travels it; each stage's features beneath it, and
- * the services, which sit outside it, apart.
+ * The lanes board (ADR 0046): each lane a line of stages left to right, as configuration travels it,
+ * ending in its live stage; each stage's temporary environments beneath it. The main lane first.
  */
-function Overview({ all, onOpen }: { all: Environment[]; onOpen: (name: string) => void }) {
+function LanesBoard({
+  data,
+  onOpen,
+  onAddStage,
+  onAddTemporary,
+  onEditLane,
+}: {
+  data: Environments;
+  onOpen: (name: string) => void;
+  onAddStage: (lane: string) => void;
+  onAddTemporary: (from: string) => void;
+  onEditLane: (lane: Lane) => void;
+}) {
   const { t } = useTranslation();
-  const stages = all.filter((e) => e.purpose === 'stage').sort((a, b) => a.order - b.order);
-  const features = all.filter((e) => e.purpose === 'feature');
-  const services = all.filter((e) => e.purpose === 'service');
-
+  const all = data.environments;
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-3">
-        <SectionHeader title={t('environments.pipeline')} description={t('environments.pipelineHint')} />
-        <ol aria-label={t('environments.pipeline')} className="flex flex-col gap-2 lg:flex-row lg:items-stretch">
-          {stages.map((stage, i) => (
-            <li key={stage.id} className="flex flex-col gap-2 lg:flex-1 lg:flex-row lg:items-center">
-              <div className="min-w-0 flex-1 self-stretch">
-                <EnvironmentTile env={stage} all={all} onOpen={onOpen} />
-              </div>
-              {i < stages.length - 1 ? (
-                <span aria-hidden className="flex justify-center text-muted-foreground">
-                  <ArrowDown className="h-4 w-4 lg:hidden" />
-                  <ArrowRight className="hidden h-4 w-4 lg:block" />
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {features.length > 0 ? (
-        <section className="flex flex-col gap-3">
-          <SectionHeader title={t('environments.features')} description={t('environments.featuresHint')} />
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((f) => (
-              <EnvironmentTile key={f.id} env={f} all={all} onOpen={onOpen} />
-            ))}
+    <div className="flex flex-col gap-6">
+      <p className="text-sm text-muted-foreground">{t('lanes.boardHint')}</p>
+      {lanesOf(data).map(({ lane, stages, temporary }) => (
+        <section
+          key={lane.id}
+          aria-label={t('lanes.lane', { name: lane.name })}
+          style={laneStyle(lane.color)}
+          className={cn(laneVars, 'flex flex-col gap-3 border-l-4 border-l-[color:var(--lane)] pl-4')}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold">{t('lanes.lane', { name: lane.name })}</h2>
+            <span className="text-sm text-muted-foreground">{t('lanes.stages', { count: stages.length })}</span>
+            <span className="ml-auto flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => onAddStage(lane.id)}>
+                <Plus className="h-4 w-4" /> {t('lanes.addStage')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => onEditLane(lane)}>
+                <Pencil className="h-4 w-4" /> {t('lanes.edit')}
+              </Button>
+            </span>
           </div>
-        </section>
-      ) : null}
-
-      {services.length > 0 ? (
-        <section className="flex flex-col gap-3">
-          <SectionHeader title={t('environments.services')} description={t('environments.servicesHint')} />
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {services.map((s) => (
-              <EnvironmentTile key={s.id} env={s} all={all} onOpen={onOpen} />
+          {stages.length === 0 ? <p className="text-sm text-muted-foreground">{t('lanes.noStages')}</p> : null}
+          <ol aria-label={t('lanes.lane', { name: lane.name })} className="flex flex-col gap-2 lg:flex-row lg:items-start">
+            {stages.map((stage, i) => (
+              <li key={stage.id} className="flex flex-col gap-2 lg:flex-1 lg:flex-row lg:items-start">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <EnvironmentTile env={stage} all={all} onOpen={onOpen} live={i === stages.length - 1} />
+                  {(temporary.get(stage.id) ?? []).map((f) => (
+                    <div key={f.id} className="flex items-stretch gap-2 pl-3">
+                      <span aria-hidden className="mt-5 w-3 shrink-0 border-t-2 border-dashed border-[color:var(--lane)]" />
+                      <div className="min-w-0 flex-1">
+                        <EnvironmentTile env={f} all={all} onOpen={onOpen} />
+                      </div>
+                    </div>
+                  ))}
+                  {stage.ready !== false ? (
+                    <button
+                      type="button"
+                      onClick={() => onAddTemporary(stage.id)}
+                      className="self-start pl-3 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                      {t('lanes.addTemporary', { name: stage.name })}
+                    </button>
+                  ) : null}
+                </div>
+                {i < stages.length - 1 ? (
+                  <span aria-hidden className="flex justify-center text-[color:var(--lane)] lg:mt-6">
+                    <ArrowDown className="h-4 w-4 lg:hidden" />
+                    <ArrowRight className="hidden h-4 w-4 lg:block" />
+                  </span>
+                ) : null}
+              </li>
             ))}
-          </div>
+          </ol>
         </section>
-      ) : null}
+      ))}
     </div>
   );
 }
 
+/** A lane's name and colour; a new service lane, or deleting an empty one. */
+function LaneDialog({ lane, onClose, onCreated }: { lane: Lane | null; onClose: () => void; onCreated: (lane: Lane) => void }) {
+  const { t } = useTranslation();
+  const m = useLaneMutations();
+  const [name, setName] = useState(lane?.name ?? '');
+  const [color, setColor] = useState<string | undefined>(lane?.color);
+  const onError = (err: unknown) => toastApiError(err, t);
+  const save = () =>
+    lane
+      ? m.update.mutate({ id: lane.id, name: name.trim(), color }, { onSuccess: onClose, onError })
+      : m.create.mutate({ name: name.trim(), color }, { onSuccess: (created) => onCreated(created), onError });
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{lane ? t('lanes.editTitle', { name: lane.name }) : t('lanes.newTitle')}</DialogTitle>
+          <DialogDescription>{lane ? t('lanes.editHint') : t('lanes.newHint')}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="lane-name">{t('lanes.name')}</Label>
+            <Input id="lane-name" value={name} maxLength={64} placeholder={t('lanes.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-medium">{t('lanes.color')}</legend>
+            <div className="flex flex-wrap gap-2">
+              {Object.keys(LANE_COLORS).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={color === c}
+                  aria-label={t(`lanes.colors.${c}`)}
+                  onClick={() => setColor(c)}
+                  style={laneStyle(c)}
+                  className={cn(
+                    laneVars,
+                    'h-8 w-8 rounded-full border-2 border-background bg-[color:var(--lane)] ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    color === c && 'ring-2 ring-[color:var(--lane)] ring-offset-2',
+                  )}
+                />
+              ))}
+            </div>
+          </fieldset>
+        </DialogBody>
+        <DialogFooter>
+          {lane && !lane.isMain ? (
+            <Button variant="ghost" className="mr-auto text-destructive-text" onClick={() => m.remove.mutate(lane.id, { onSuccess: onClose, onError })}>
+              <Trash2 className="h-4 w-4" /> {t('lanes.delete')}
+            </Button>
+          ) : null}
+          <Button variant="outline" onClick={onClose}>
+            {t('actions.cancel')}
+          </Button>
+          <Button disabled={!name.trim() || m.create.isPending || m.update.isPending} onClick={save}>
+            {lane ? t('actions.save') : t('lanes.create')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** One environment as the overview shows it: what it is, how locked, what it uses -- and the way in. */
-function EnvironmentTile({ env, all, onOpen }: { env: Environment; all: Environment[]; onOpen: (name: string) => void }) {
+function EnvironmentTile({ env, all, onOpen, live }: { env: Environment; all: Environment[]; onOpen: (name: string) => void; live?: boolean }) {
   const { t } = useTranslation();
   const policies = usePolicies(env.id);
   const links = useLinks(env.id);
@@ -236,18 +377,17 @@ function EnvironmentTile({ env, all, onOpen }: { env: Environment; all: Environm
       className={cn(
         'group flex h-full w-full items-start gap-3 rounded-lg border bg-card p-3 text-left',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring can-hover:hover:border-primary/50',
-        env.isProduction && 'border-primary/40',
+        live && 'border-[color:var(--lane)]/50',
       )}
     >
+      <LaneStationMark className="mt-1" live={live} temporary={env.purpose === 'feature'} pending={env.ready === false} />
       <span className="min-w-0 flex-1 space-y-1.5">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{env.name}</span>
-          <PurposeBadge env={env} />
+          <PurposeBadge env={env} live={live} />
         </span>
         <span className="block text-xs text-muted-foreground">
-          {env.purpose === 'service'
-            ? t('environments.tile.outside')
-            : env.purpose === 'feature'
+          {env.purpose === 'feature'
               ? t('environments.tile.branchOf', { name: all.find((e) => e.id === env.forkedFrom)?.name ?? '?' })
               : sources.length > 0
               ? t('environments.tile.takesFrom', { names: sources.join(', ') })
@@ -278,17 +418,11 @@ function EnvironmentTile({ env, all, onOpen }: { env: Environment; all: Environm
   );
 }
 
-function PurposeBadge({ env }: { env: Environment }) {
+function PurposeBadge({ env, live }: { env: Environment; live?: boolean }) {
   const { t } = useTranslation();
-  if (env.isProduction) return <Badge tone="destructive">{t('environments.root')}</Badge>;
-  if (env.purpose === 'feature') return <Badge tone="outline">{t('environments.purposes.feature')}</Badge>;
-  if (env.purpose === 'service') {
-    return (
-      <Badge tone="outline">
-        <Server className="h-3 w-3" aria-hidden /> {t('environments.purposes.service')}
-      </Badge>
-    );
-  }
+  if (env.isProduction) return <Badge tone="outline">{t('environments.root')}</Badge>;
+  if (env.purpose === 'feature') return <Badge tone="outline">{t('lanes.temporary')}</Badge>;
+  if (live) return <Badge tone="outline">{t('lanes.live')}</Badge>;
   return null;
 }
 
@@ -298,15 +432,12 @@ function EnvironmentDetail({ env, all, onDeleted }: { env: Environment; all: Env
   const [tab, setTab] = useTabParam('tab', TABS, 'overview');
   const deploysInto = all.filter((e) => e.promotesFrom.includes(env.id)).map((e) => e.name);
   const takesFrom = all.filter((e) => env.promotesFrom.includes(e.id)).map((e) => e.name);
-  const summary =
-    env.purpose === 'service'
-      ? t('environments.detail.service')
-      : [
-          takesFrom.length > 0 ? t('environments.tile.takesFrom', { names: takesFrom.join(', ') }) : null,
-          deploysInto.length > 0 ? t('environments.detail.deploysInto', { names: deploysInto.join(', ') }) : null,
-        ]
-          .filter(Boolean)
-          .join('. ');
+  const summary = [
+    takesFrom.length > 0 ? t('environments.tile.takesFrom', { names: takesFrom.join(', ') }) : null,
+    deploysInto.length > 0 ? t('environments.detail.deploysInto', { names: deploysInto.join(', ') }) : null,
+  ]
+    .filter(Boolean)
+    .join('. ');
 
   return (
     <Page>
@@ -359,9 +490,12 @@ function OverviewTab({ env, all, onDeleted }: { env: Environment; all: Environme
   const remove = useDeleteEnvironment();
   const [name, setName] = useState(env.name);
   const onError = (err: unknown) => toastApiError(err, t);
-  const stages = all.filter((e) => e.purpose === 'stage').sort((a, b) => a.order - b.order);
+  // Deployments stay within a lane (ADR 0046): its stages and their temporary environments.
+  const stages = all.filter((e) => e.purpose !== 'feature' && e.laneId === env.laneId).sort((a, b) => a.order - b.order);
   const at = stages.findIndex((e) => e.id === env.id);
-  const others = all.filter((e) => e.id !== env.id);
+  const others = all.filter((e) => e.id !== env.id && (e.laneId === env.laneId || env.promotesFrom.includes(e.id)));
+  // Production stays the main lane's last stage.
+  const fixedLast = (other: Environment) => other.isProduction || env.isProduction;
 
   // Swapping orders with a neighbour: the server keeps no positions of its own.
   const swap = (other: Environment) => {
@@ -407,9 +541,8 @@ function OverviewTab({ env, all, onDeleted }: { env: Environment; all: Environme
         </form>
       </section>
 
-      {env.purpose !== 'service' ? (
-        <section className="flex flex-col gap-3">
-          <SectionHeader title={t('environments.receivesFrom')} description={t('environments.detail.receivesHint')} />
+      <section className="flex flex-col gap-3">
+          <SectionHeader title={t('environments.receivesFrom')} description={t('lanes.receivesHint')} />
           <Card>
             <CardContent className="grid grid-cols-1 gap-2 pt-6 sm:grid-cols-2">
               {others.map((other) => {
@@ -426,16 +559,15 @@ function OverviewTab({ env, all, onDeleted }: { env: Environment; all: Environme
           {env.purpose === 'stage' && stages.length > 1 ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">{t('environments.detail.position', { at: at + 1, count: stages.length })}</span>
-              <Button variant="outline" size="sm" disabled={at <= 0} onClick={() => swap(stages[at - 1])}>
+              <Button variant="outline" size="sm" disabled={at <= 0 || fixedLast(stages[at - 1])} onClick={() => swap(stages[at - 1])}>
                 <ArrowUp className="h-4 w-4" /> {t('environments.moveUp')}
               </Button>
-              <Button variant="outline" size="sm" disabled={at < 0 || at >= stages.length - 1} onClick={() => swap(stages[at + 1])}>
+              <Button variant="outline" size="sm" disabled={at < 0 || at >= stages.length - 1 || fixedLast(stages[at + 1])} onClick={() => swap(stages[at + 1])}>
                 <ArrowDown className="h-4 w-4" /> {t('environments.moveDown')}
               </Button>
             </div>
           ) : null}
         </section>
-      ) : null}
 
       {env.purpose === 'feature' ? (
         <section className="flex flex-col gap-3">

@@ -9,8 +9,11 @@ export interface Environment {
   id: string;
   name: string;
   order: number;
+  /** `service`: before lanes (ADR 0046); converted at deploy into a stage of a lane of its own. */
   purpose: 'stage' | 'feature' | 'service';
   isProduction: boolean;
+  /** Its lane (ADR 0046): the main lane's id is the workspace's. */
+  laneId: string;
   /** The environments allowed to deploy configuration into this one. */
   promotesFrom: string[];
   /** What a feature environment branched from, and merges back into. */
@@ -51,6 +54,18 @@ export interface Environments {
   enabled: boolean;
   workspaceId: string;
   environments: Environment[];
+  /** The lanes, the main lane first (ADR 0046). */
+  lanes: Lane[];
+}
+
+/** A lane of environments (ADR 0046): the stages one thing goes live through. */
+export interface Lane {
+  id: string;
+  name: string;
+  /** A token of @dcms/ui's LANE_COLORS. */
+  color: string;
+  order: number;
+  isMain: boolean;
 }
 
 /**
@@ -93,9 +108,22 @@ export const useAddEnvironment = () =>
     service?: boolean;
     /** Without the source's configuration: apps, roles and sites are set up by hand or deployed in. */
     empty?: boolean;
+    /** The lane a stage goes into (main when absent), and where in it: 0 is the front. */
+    lane?: string;
+    position?: number;
   }) =>
     api.post<Environment>('/admin/environments', body),
   );
+
+export function useLaneMutations() {
+  return {
+    create: useEnvironmentMutation((body: { name: string; color?: string }) => api.post<Lane>('/admin/environments/lanes', body)),
+    update: useEnvironmentMutation(({ id, ...body }: { id: string; name?: string; color?: string; order?: number }) =>
+      api.patch<Lane>(`/admin/environments/lanes/${id}`, body),
+    ),
+    remove: useEnvironmentMutation((id: string) => api.del(`/admin/environments/lanes/${id}`)),
+  };
+}
 
 /** What duplicating can copy besides configuration (ADR 0028). */
 export interface CopyScope {
@@ -330,12 +358,21 @@ export interface Publisher {
 export const usePublishers = (enabled = true) =>
   useQuery({ queryKey: ['environments', 'publishers'], enabled, queryFn: () => api.get<Publisher[]>('/admin/publishers') });
 
-/** The prefix new keys here start with: the preferred solution's publisher's; null when none. */
-export function usePreferredPrefix(enabled = true): string | null {
+/**
+ * The solution new items made here join (ADR 0045/0046): the preferred one when it is installed
+ * here, else Main -- the same fallback the server makes.
+ */
+export function joinedBy(data: { preferred: string | null; solutions: Solution[] } | undefined): Solution | undefined {
+  const list = data?.solutions ?? [];
+  return list.find((s) => s.id === data?.preferred && (s.isMain || s.installedHere)) ?? list.find((s) => s.isMain);
+}
+
+/** The solution new keys here join, and the prefix they start with (its publisher's); null prefix when none. */
+export function usePreferredPrefix(enabled = true): { solution: Solution | undefined; prefix: string | null } {
   const solutions = useSolutions(enabled);
-  const preferred = solutions.data?.solutions.find((s) => s.id === solutions.data?.preferred);
+  const preferred = joinedBy(solutions.data);
   const publishers = usePublishers(enabled && !!preferred?.publisherId);
-  return publishers.data?.find((p) => p.id === preferred?.publisherId)?.prefix ?? null;
+  return { solution: preferred, prefix: publishers.data?.find((p) => p.id === preferred?.publisherId)?.prefix ?? null };
 }
 
 export function usePublisherMutations() {
@@ -361,6 +398,20 @@ export const useSolutions = (enabled = true) =>
     queryKey: ['environments', 'solutions'],
     enabled,
     queryFn: () => api.get<{ preferred: string | null; solutions: Solution[] }>('/admin/solutions'),
+  });
+
+/** Which solution owns what here (ADR 0046); an item not listed is main's. */
+export interface SolutionOwners {
+  preferred: string | null;
+  items: { kind: string; key: string; itemId: string | null; solutionId: string }[];
+}
+
+export const useSolutionOwners = (enabled = true) =>
+  useQuery({
+    queryKey: ['environments', 'solutions', 'owners'],
+    enabled,
+    staleTime: 30_000,
+    queryFn: () => api.get<SolutionOwners>('/admin/solutions/owners'),
   });
 
 export const useSolutionItems = (solution: string | null) =>

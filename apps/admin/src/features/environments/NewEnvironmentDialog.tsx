@@ -14,44 +14,62 @@ import {
   DialogTitle,
   Input,
   Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Switch,
   toastApiError,
 } from '@dcms/ui';
 import { ChoiceList } from './ChoiceList';
-import { useAddEnvironment, useCopyScopes, type Environment } from './api';
+import { useAddEnvironment, useCopyScopes, type Environment, type Environments } from './api';
+import { lanesOf } from './lanes';
 
 export const ENVIRONMENT_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 
-type Purpose = 'stage' | 'feature' | 'service';
+export type Purpose = 'stage' | 'feature' | 'service';
 const EMPTY = 'empty';
 
 /**
- * A new environment in three steps, each one decision: what it is for (which says where it sits),
- * its name and what it starts as, and what data comes with it. The configuration of the one it
- * copies always comes; data is ticked.
+ * A new environment in three steps, each one decision: what it is for (a stage of a lane, a
+ * temporary branch, or the first stage of a new service lane -- ADR 0046) and where it goes, its
+ * name and what it starts as, and what data comes with it. The configuration of the one it copies
+ * always comes; data is ticked.
  */
 export function NewEnvironmentDialog({
-  all,
+  data,
   onClose,
   onCreated,
+  initial,
 }: {
-  all: Environment[];
+  data: Environments;
   onClose: () => void;
   onCreated: (env: Environment) => void;
+  /** Opened from a lane or a station: what is already decided. */
+  initial?: { purpose?: Purpose; lane?: string; from?: string };
 }) {
+  const all = data.environments;
+  const lanes = lanesOf(data);
   const { t } = useTranslation();
   const add = useAddEnvironment();
   const scopes = useCopyScopes();
   // Only what is ready can be copied: one still being set up has nothing complete to give.
   const usable = all.filter((e) => e.ready !== false);
   const production = usable.find((e) => e.isProduction);
-  const firstStage = [...usable].filter((e) => e.purpose === 'stage').sort((a, b) => a.order - b.order)[0];
+  // The main lane's front stage (development, most often).
+  const firstStage = lanes[0]?.stages.find((e) => e.ready !== false);
   const branchable = usable.filter((e) => e.purpose !== 'service');
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [purpose, setPurpose] = useState<Purpose | null>(null);
+  const [step, setStep] = useState<1 | 2 | 3>(initial?.purpose ? 2 : 1);
+  const [purpose, setPurpose] = useState<Purpose | null>(initial?.purpose ?? null);
   const [name, setName] = useState('');
-  const [from, setFrom] = useState<string>(production?.id ?? '');
+  const [from, setFrom] = useState<string>(initial?.from ?? production?.id ?? '');
+  const [lane, setLane] = useState<string>(initial?.lane ?? data.workspaceId);
+  const [position, setPosition] = useState(0);
+  const laneView = lanes.find((l) => l.lane.id === lane) ?? lanes[0];
+  // Production stays the main lane's last stage; a service lane may get a new live stage after its last.
+  const positions = laneView ? laneView.stages.length + (laneView.lane.isMain ? 0 : 1) : 1;
   const [deleteWhenMerged, setDeleteWhenMerged] = useState(true);
   const [copy, setCopy] = useState<string[]>([]);
 
@@ -68,15 +86,14 @@ export function NewEnvironmentDialog({
         ...(empty ? { empty: true } : { from, copy: copy.length > 0 ? copy : undefined }),
         ...(purpose === 'feature' ? { feature: true, deleteWhenMerged } : {}),
         ...(purpose === 'service' ? { service: true } : {}),
+        ...(purpose === 'stage' ? { lane, position } : {}),
       },
       { onSuccess: (env) => onCreated(env as Environment), onError: (err) => toastApiError(err, t) },
     );
 
   const where =
     purpose === 'stage'
-      ? firstStage
-        ? t('environments.new.whereStage', { name: firstStage.name })
-        : ''
+      ? ''
       : purpose === 'feature'
         ? t('environments.new.whereFeature', { name: source?.name ?? '' })
         : t('environments.new.whereService');
@@ -120,6 +137,46 @@ export function NewEnvironmentDialog({
                   {nameTaken ? t('environments.new.nameTaken') : t('environments.new.nameHint')}
                 </p>
               </div>
+              {purpose === 'stage' && laneView ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {lanes.length > 1 ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="new-env-lane">{t('lanes.new.lane')}</Label>
+                      <Select value={lane} onValueChange={(v) => (setLane(v), setPosition(0))}>
+                        <SelectTrigger id="new-env-lane">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {lanes.map((l) => (
+                            <SelectItem key={l.lane.id} value={l.lane.id}>
+                              {t('lanes.lane', { name: l.lane.name })}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="new-env-position">{t('lanes.new.position')}</Label>
+                    <Select value={String(position)} onValueChange={(v) => setPosition(Number(v))}>
+                      <SelectTrigger id="new-env-position">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from({ length: positions }, (_, i) => (
+                          <SelectItem key={i} value={String(i)}>
+                            {i < laneView.stages.length
+                              ? t('lanes.new.before', { name: laneView.stages[i].name })
+                              : laneView.stages.length > 0
+                                ? t('lanes.new.afterLive', { name: laneView.stages[laneView.stages.length - 1].name })
+                                : t('lanes.new.first')}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              ) : null}
               <div className="space-y-1.5">
                 <Label>{purpose === 'feature' ? t('environments.new.branchOf') : t('environments.new.startFrom')}</Label>
                 <ChoiceList<string>

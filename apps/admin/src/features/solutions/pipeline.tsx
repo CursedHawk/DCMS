@@ -21,7 +21,7 @@ export function PipelineTab({ solution, environments, canManage }: { solution: S
       {stages.length > 0 ? <Previews solution={solution} canManage={canManage} /> : null}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {stages.map((s) => (
-          <StageCard key={s.environment.id} solution={solution} stage={s} others={stages.filter((o) => o.environment.id !== s.environment.id)} canManage={canManage} />
+          <StageCard key={s.environment.id} solution={solution} stage={s} others={stages.filter((o) => o.environment.id !== s.environment.id && (o.environment.laneId === s.environment.laneId || s.promotesFrom.includes(o.environment.id)))} canManage={canManage} />
         ))}
       </div>
     </div>

@@ -6,3 +6,4 @@ export * from './LoadFailed';
 export * from './Meter';
 export * from './StatCard';
 export * from './UsageBreakdown';
+export * from './LaneTrack';

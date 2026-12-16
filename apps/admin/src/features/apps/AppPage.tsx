@@ -43,6 +43,7 @@ import { humanize } from '../content/collectionView';
 import { DataSetView } from '../plugins/DataSetView';
 import { useDataSets, type DataSet } from '../plugins/dataApi';
 import { SchemaSettings } from './SchemaSettings';
+import { OwnerChip } from '../../components/OwnerChip';
 import {
   parseInstanceConfig,
   usePluginCatalog,
@@ -256,6 +257,7 @@ function AppHeader({
             <Icon className="h-5 w-5" aria-hidden />
           </span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{instance.name}</span>
+          <OwnerChip kind="plugins" itemKey={instance.slug} />
         </span>
       }
       description={

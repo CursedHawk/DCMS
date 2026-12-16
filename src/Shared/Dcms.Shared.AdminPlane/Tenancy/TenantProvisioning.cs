@@ -58,6 +58,8 @@ public sealed class TenantProvisioning(
         // Owner: every platform and plugin permission. Member: a read-only starter set.
         // Its production environment (ADR 0028), whose id is the tenant's.
         db.Environments.Add(new TenantEnvironment { Id = tenantId, TenantId = tenantId, Name = TenantEnvironment.Production });
+        // Its main lane (ADR 0046), whose id is the tenant's as production's is.
+        db.EnvironmentLanes.Add(new EnvironmentLane { Id = tenantId, TenantId = tenantId, Name = "Main", Color = EnvironmentLane.Colors[0] });
 
         var ownerRole = NewRole(tenantId, OwnerRole, OwnerPermissionBackfill.OwnerPermissions(plugins, []));
         var memberRole = NewRole(tenantId, MemberRoleName,

@@ -4,8 +4,14 @@ import type { Environment, Solution } from '../environments/api';
 export const solutionPath = (s: Pick<Solution, 'id' | 'isMain'>) => `/solutions/${s.isMain ? 'main' : s.id}`;
 
 /** The environments in pipeline order, production last: how every strip on these pages reads. */
-export const inOrder = (all: Environment[]) =>
-  [...all].filter((e) => e.purpose !== 'feature').sort((a, b) => Number(a.isProduction) - Number(b.isProduction) || a.order - b.order);
+export const inOrder = (all: Environment[]) => {
+  // Lane by lane (ADR 0046), the main lane (production's) first; each front to live.
+  const main = all.find((e) => e.isProduction)?.laneId;
+  const lane = (e: Environment) => (e.laneId === main || !e.laneId ? '' : e.laneId);
+  return [...all]
+    .filter((e) => e.purpose !== 'feature')
+    .sort((a, b) => lane(a).localeCompare(lane(b)) || Number(a.isProduction) - Number(b.isProduction) || a.order - b.order);
+};
 
 /** One stage as the pipeline tab edits it: Main's is the environment's own, a solution's its install there. */
 export interface Stage {

@@ -11,6 +11,7 @@ import {
   Package,
   PackageOpen,
   Rocket,
+  Route,
   Tag,
   type LucideIcon,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ const STEPS: { key: string; icon: LucideIcon; tab?: string }[] = [
   { key: 'what', icon: Boxes },
   { key: 'main', icon: Package },
   { key: 'pipeline', icon: GitBranch, tab: 'pipeline' },
+  { key: 'lanes', icon: Route },
   { key: 'commit', icon: GitCommitHorizontal, tab: 'changes' },
   { key: 'deploy', icon: Rocket, tab: 'deploy' },
   { key: 'versions', icon: Tag, tab: 'versions' },

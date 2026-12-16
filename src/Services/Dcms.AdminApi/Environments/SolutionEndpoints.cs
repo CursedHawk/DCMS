@@ -65,6 +65,27 @@ public static class SolutionEndpoints
         }).RequireAuthorization()
           .Cli("solutions.list", "The workspace's solutions (main first) and the environments each is installed in.", CliRisk.Read, crossEnvironment: true);
 
+        // ADR 0046: which solution owns each item in this environment; an item no solution names is main's.
+        app.MapGet("/api/admin/solutions/owners", async (
+            ITenantContext tenant, CurrentUser me, IPermissionResolver permissions, EnvironmentStore environments,
+            EnvironmentMigrator migrator, CancellationToken ct) =>
+        {
+            var held = me.IsSuperAdmin ? null : await permissions.GetPermissionsAsync(tenant.TenantId!.Value, me.RequireUserId(), ct);
+            if (held is not null && !held.Contains(PlatformPermissions.EnvironmentsManage) && !held.Contains(PlatformPermissions.EnvironmentsPromote))
+            {
+                return Results.Forbid();
+            }
+            var current = (await environments.CurrentAsync(tenant, ct))!;
+            var rows = await migrator.OwnersSyncedAsync(current, ct);
+            return Results.Ok(new
+            {
+                preferred = current.PreferredSolutionId,
+                items = rows.Where(r => r.SolutionId != current.TenantId)
+                    .Select(r => new { kind = r.Kind, key = r.Key, itemId = r.ItemId, solutionId = r.SolutionId }),
+            });
+        }).RequireAuthorization()
+          .Cli("solutions.owners", "Which solution owns each item in this environment (items not listed are main's).", CliRisk.Read);
+
         // ADR 0045 part 2: what writes a repository is a job; the route refuses what it can now and answers with the job.
         app.MapPost("/api/admin/solutions", async (
             CreateRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CurrentUser me,
@@ -317,10 +338,15 @@ public static class SolutionEndpoints
             if (install is null) return Results.NotFound();
             if (body.PromotesFrom is { } sources)
             {
-                var ids = (await environments.ListAsync(current.TenantId, ct)).Select(e => e.Id).ToHashSet();
+                var all = await environments.ListAsync(current.TenantId, ct);
+                var ids = all.Select(e => e.Id).ToHashSet();
                 if (sources.Any(s => s == current.Id || !ids.Contains(s)))
                 {
                     return Results.BadRequest(new { error = "An environment can only be deployed into from another environment of this workspace." });
+                }
+                if (EnvironmentLanes.OutsideLane(all, current, sources.Except(install.PromotesFrom)) is not null)
+                {
+                    return Results.BadRequest(new { error = EnvironmentLanes.CrossLaneRefusal });
                 }
                 install.PromotesFrom = sources.Distinct().ToList();
             }

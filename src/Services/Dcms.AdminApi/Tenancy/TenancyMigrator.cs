@@ -118,6 +118,8 @@ public static class DcmsMigrationRunner
         // every migration, because it re-keys every schema's rows; before the reporting views,
         // because dropping the old columns drops the view that read them.
         await EnvironmentConversion.ApplyAsync(scoped.GetRequiredService<TenancyDbContext>(), logger, ct);
+        // ADR 0046: every environment in a lane; services become lanes of their own.
+        await EnvironmentLaneConversion.ApplyAsync(scoped.GetRequiredService<TenancyDbContext>(), logger, ct);
 
         // Defense-in-depth: apply the RLS backstop once tables exist.
         if (configuration.GetValue("Tenancy:ApplyRls", true))

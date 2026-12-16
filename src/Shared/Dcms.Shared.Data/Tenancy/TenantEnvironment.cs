@@ -15,8 +15,14 @@ public sealed class TenantEnvironment : TenantEntity, IConfigBranchState
     /// <summary>Unique within the tenant; what <c>X-Dcms-Environment</c> names.</summary>
     public string Name { get; set; } = Production;
 
-    /// <summary>Position in the pipeline, lowest first.</summary>
+    /// <summary>Position in its lane, lowest first: the lane's live stage has the highest (ADR 0046).</summary>
     public int Order { get; set; }
+
+    /// <summary>The lane it is a stage of (ADR 0046); null: the main lane, whose id is the tenant id.</summary>
+    public Guid? LaneId { get; set; }
+
+    /// <summary>Its lane's id: <see cref="LaneId"/>, or the main lane's.</summary>
+    public Guid Lane => LaneId ?? TenantId;
 
     public EnvironmentPurpose Purpose { get; set; } = EnvironmentPurpose.Stage;
 
@@ -124,6 +130,9 @@ public enum EnvironmentPurpose
     Stage,
     /// <summary>Branched from another environment to build one feature, and merged back.</summary>
     Feature,
-    /// <summary>A supporting service the other environments use; outside the pipeline.</summary>
+    /// <summary>
+    /// Legacy (before ADR 0046): a service outside the pipeline. Converted at deploy into a stage of a
+    /// lane of its own and never written again; kept so a row an older instance writes still loads.
+    /// </summary>
     Service,
 }

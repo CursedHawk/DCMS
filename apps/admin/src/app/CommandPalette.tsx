@@ -2,14 +2,15 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Command } from 'cmdk';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, GitBranch, Layers, Loader, PanelsTopLeft, Plug, Settings, UserCog, type LucideIcon } from 'lucide-react';
+import { Bell, GitBranch, Loader, PanelsTopLeft, Plug, Settings, UserCog, type LucideIcon } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { Dialog, DialogContent, usePermissions } from '@dcms/ui';
+import { cn, Dialog, DialogContent, LaneStationMark, laneStyle, laneVars, usePermissions } from '@dcms/ui';
 import { api } from '../lib/api';
 import { Perm, can, type MyPermissions } from '../lib/permissions';
 import { usePluginInstances } from '../features/plugins/api';
 import { getCurrentEnvironment, getCurrentTenantSlug, switchEnvironment } from '../tenants';
 import { useEnvironments, useSolutions } from '../features/environments/api';
+import { lanesOf } from '../features/environments/lanes';
 import { NAV, navGroup } from './nav';
 import { iconByName, navLabel, useNavigation, type NavResponseItem } from './navApi';
 import { SETTINGS_SECTIONS } from './routeGuards';
@@ -154,8 +155,16 @@ export function CommandPalette({
   const environments = useEnvironments();
   const solutions = useSolutions(open && !!environments.data?.enabled && can(me, Perm.EnvironmentsPromote));
   const currentEnvironment = getCurrentEnvironment() ?? 'production';
+  // Lane by lane, front to live, each stage's temporary environments after it (ADR 0046).
   const switchable = open && environments.data?.enabled
-    ? environments.data.environments.filter((e) => e.name !== currentEnvironment && e.ready !== false && (e.isMember || me?.isSuperAdmin))
+    ? lanesOf(environments.data)
+        .flatMap(({ lane, stages, temporary }) =>
+          stages.flatMap((s, i) => [
+            { env: s, lane, live: i === stages.length - 1, temporary: false },
+            ...(temporary.get(s.id) ?? []).map((env) => ({ env, lane, live: false, temporary: true })),
+          ]),
+        )
+        .filter(({ env: e }) => e.name !== currentEnvironment && e.ready !== false && (e.isMember || me?.isSuperAdmin))
     : [];
 
   const items = paletteItems(me, nav.data?.items, t, i18n.language, {
@@ -244,19 +253,22 @@ export function CommandPalette({
             ) : null}
             {switchable.length > 0 ? (
               <Command.Group heading={t('environments.title')} className={heading}>
-                {switchable.map((e) => (
+                {switchable.map(({ env: e, lane, live, temporary }) => (
                   <Command.Item
                     key={`environment:${e.id}`}
                     value={`environment:${e.id}`}
-                    keywords={[t('environments.switchTo', { name: e.name }), e.name]}
+                    keywords={[t('environments.switchTo', { name: e.name }), e.name, lane.name]}
                     onSelect={() => {
                       onOpenChange(false);
                       switchEnvironment(e.name);
                     }}
                     className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
                   >
-                    <Layers className="h-4 w-4 shrink-0" aria-hidden />
+                    <span style={laneStyle(lane.color)} className={cn(laneVars, 'flex w-4 shrink-0 justify-center')}>
+                      <LaneStationMark live={live} temporary={temporary} size="sm" />
+                    </span>
                     <span className="min-w-0 truncate">{t('environments.switchTo', { name: e.name })}</span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('lanes.lane', { name: lane.name })}</span>
                   </Command.Item>
                 ))}
               </Command.Group>

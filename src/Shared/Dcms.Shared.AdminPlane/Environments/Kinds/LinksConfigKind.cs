@@ -16,6 +16,10 @@ namespace Dcms.AdminApi.Environments.Kinds;
 /// own (<see cref="TenantEnvironment.LinkReferences"/>), else the environment of that name -- so
 /// the same link points at development's service from development and production's from production.
 /// A link that would point an environment at itself is no link there, and is left out.
+///
+/// <para>ADR 0046: a link into another lane of more than one stage, to the stage paired with this one,
+/// is named <c>@{that lane's live stage}</c>; each environment resolves it to its own paired stage, so
+/// development's link to hr-dev and production's to hr-live are the same configuration.</para>
 /// </summary>
 // rls: EnvironmentMigrator calls every kind inside RlsScope.Environment, the environment it works
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
@@ -33,13 +37,38 @@ public sealed class LinksConfigKind(
 
     private sealed record Value(string Access, List<string> Grants);
 
+    /// <summary>Marks a reference resolved by stage pairing (ADR 0046).</summary>
+    public const string PairedPrefix = "@";
+
+    /// <summary><c>@{live stage}</c>: the stage of that one's lane paired with <paramref name="consumer"/>.</summary>
+    private async Task<TenantEnvironment?> PairedAsync(Guid tenantId, TenantEnvironment consumer, string reference, CancellationToken ct)
+    {
+        if (!reference.StartsWith(PairedPrefix, StringComparison.Ordinal)) return null;
+        var all = await environments.ListAsync(tenantId, ct);
+        return all.FirstOrDefault(e => e.Name == reference[PairedPrefix.Length..]) is { } live
+            ? EnvironmentLanes.Paired(all, consumer, live.Lane)
+            : null;
+    }
+
     public async Task<IReadOnlyList<EnvironmentConfigItem>> ExportAsync(Guid tenantId, CancellationToken ct)
     {
         var here = RlsScope.EnvironmentFor(tenantId) ?? tenantId;
         var all = await environments.ListAsync(tenantId, ct);
         var names = all.ToDictionary(e => e.Id, e => e.Name);
         // A target bound to a reference here is named by it (the first, when several are).
-        foreach (var (reference, target) in (all.FirstOrDefault(e => e.Id == here)?.LinkReferences() ?? [])
+        var self = all.FirstOrDefault(e => e.Id == here);
+        if (self is not null)
+        {
+            foreach (var lane in all.Select(e => e.Lane).Where(l => l != self.Lane).Distinct())
+            {
+                if (EnvironmentLanes.StagesOf(all, lane) is { Count: > 1 } stages
+                    && EnvironmentLanes.Paired(all, self, lane) is { } paired)
+                {
+                    names[paired.Id] = PairedPrefix + stages[^1].Name;
+                }
+            }
+        }
+        foreach (var (reference, target) in (self?.LinkReferences() ?? [])
                      .OrderByDescending(r => r.Key, StringComparer.Ordinal))
         {
             if (names.ContainsKey(target)) names[target] = reference;
@@ -65,6 +94,7 @@ public sealed class LinksConfigKind(
         var consumer = await environments.GetAsync(tenantId, here, ct)
                        ?? throw new EnvironmentConfigException("this environment is gone");
         var target = (consumer.LinkReferences().TryGetValue(environment, out var bound) ? await environments.GetAsync(tenantId, bound, ct) : null)
+                     ?? await PairedAsync(tenantId, consumer, environment, ct)
                      ?? await environments.FindAsync(tenantId, environment, ct)
                      ?? throw new EnvironmentConfigException($"the link reference '{environment}' is bound to no environment here");
         if (target.Id == here) return;

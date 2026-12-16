@@ -32,7 +32,7 @@ export function SlugField({
   prefixed?: boolean;
 }) {
   const { t } = useTranslation();
-  const prefix = usePreferredPrefix(!!prefixed);
+  const { solution, prefix } = usePreferredPrefix(!!prefixed);
   const bare = !!prefix && !disabled && !value.trim().toLowerCase().startsWith(`${prefix}-`);
   const input = useRef<HTMLInputElement>(null);
   const refused = !!taken && taken === value.trim();
@@ -56,7 +56,7 @@ export function SlugField({
       />
       {bare ? (
         <p className="text-xs text-muted-foreground">
-          {t('common.slugPrefix', { prefix })}{' '}
+          {t('common.slugPrefix', { prefix, solution: solution?.displayName ?? '' })}{' '}
           <button type="button" className="underline" onClick={() => onChange(`${prefix}-${value.trim()}`)}>
             {t('common.slugAddPrefix', { prefix })}
           </button>

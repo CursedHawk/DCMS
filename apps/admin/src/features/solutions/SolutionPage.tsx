@@ -20,6 +20,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SelectGroup,
+  SelectLabel,
   Tabs,
   TabsContent,
   TabsList,
@@ -49,6 +51,7 @@ import {
 import { Branches, Requests } from './branches';
 import { ItemsTab } from './items';
 import { inOrder, stagesOf } from './model';
+import { lanesOf } from '../environments/lanes';
 import { PipelineTab } from './pipeline';
 import { HistoryRow, MigrationHeading, PendingFrom, Unpublished } from './review';
 import { SettingsTab } from './settings';
@@ -232,21 +235,31 @@ function SolutionView({ solution, others, all, preferred }: { solution: Solution
 /** Whose view the page shows: switching moves the whole console to that environment, as the top bar's switch does. */
 function EnvironmentPicker({ all, solution, current }: { all: Environment[]; solution: Solution; current: string }) {
   const { t } = useTranslation();
+  const environments = useEnvironments();
   const open = all.filter((e) => e.ready && e.isMember);
   if (open.length < 2) return null;
   const installed = (e: Environment) => solution.isMain || solution.installs.some((i) => i.environmentId === e.id);
   return (
     <Select value={current} onValueChange={(name) => switchEnvironment(name, window.location.pathname + window.location.search)}>
-      <SelectTrigger className="w-full sm:w-56" aria-label={t('solutions.viewIn')}>
+      <SelectTrigger className="w-full sm:w-64" aria-label={t('lanes.workingEnvironment')} title={t('lanes.workingEnvironmentHint')}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {open.map((e) => (
-          <SelectItem key={e.id} value={e.name}>
-            {e.name}
-            {installed(e) ? '' : ` · ${t('solutions.notInstalledShort')}`}
-          </SelectItem>
-        ))}
+        {/* Lane by lane (ADR 0046): the same environment as the top bar's switch, which this moves too. */}
+        {lanesOf(environments.data).map(({ lane, stages, temporary }) => {
+          const rows = stages.flatMap((s) => [s, ...(temporary.get(s.id) ?? [])]).filter((e) => open.some((o) => o.id === e.id));
+          return rows.length === 0 ? null : (
+            <SelectGroup key={lane.id}>
+              <SelectLabel>{t('lanes.lane', { name: lane.name })}</SelectLabel>
+              {rows.map((e) => (
+                <SelectItem key={e.id} value={e.name}>
+                  {e.name}
+                  {installed(e) ? '' : ` (${t('solutions.notInstalledShort')})`}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          );
+        })}
       </SelectContent>
     </Select>
   );

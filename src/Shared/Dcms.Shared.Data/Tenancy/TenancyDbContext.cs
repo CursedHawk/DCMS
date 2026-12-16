@@ -46,6 +46,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
     public DbSet<ConfigBinding> ConfigBindings => Set<ConfigBinding>();
     public DbSet<EnvironmentLink> EnvironmentLinks => Set<EnvironmentLink>();
     public DbSet<TenantEnvironment> Environments => Set<TenantEnvironment>();
+    public DbSet<EnvironmentLane> EnvironmentLanes => Set<EnvironmentLane>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -269,6 +270,9 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Ignore(x => x.IsReady);
             e.Ignore(x => x.BranchName);
             e.Ignore(x => x.Solution);
+            e.Ignore(x => x.Lane);
+            // A lane with environments in it is not deleted (ADR 0046).
+            e.HasOne<EnvironmentLane>().WithMany().HasForeignKey(x => x.LaneId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.SetupJson).HasColumnType("jsonb");
             e.Property(x => x.LinkReferencesJson).HasColumnType("jsonb");
             e.Property(x => x.Branch).HasMaxLength(200);
@@ -276,6 +280,17 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.Property(x => x.HeadCommit).HasMaxLength(64);
             e.Property(x => x.ForkCommit).HasMaxLength(64);
             e.HasIndex(x => new { x.TenantId, x.Branch }).IsUnique().HasFilter("\"Branch\" IS NOT NULL");
+            e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<EnvironmentLane>(e =>
+        {
+            e.ToTable("environment_lanes");
+            e.HasKey(x => x.Id);
+            e.Ignore(x => x.IsMain);
+            e.Property(x => x.Name).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Color).HasMaxLength(16).IsRequired();
             e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, x => x.TenantId == CurrentTenantId);
         });

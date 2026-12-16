@@ -158,6 +158,7 @@ public sealed class TenantDeleter(
             ("tenancy.Invitations", () => tenancy.Invitations.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.Usage", () => tenancy.Usage.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.Environments", () => tenancy.Environments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("tenancy.EnvironmentLanes", () => tenancy.EnvironmentLanes.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.Tenants", () => tenancy.Tenants.Where(t => t.Id == key).ExecuteDeleteAsync(ct)));
         // Resolution is cached for 30 s (TenantStore). Without this the deleted tenant keeps
         // resolving here -- and a new tenant created under the same slug meanwhile resolves to

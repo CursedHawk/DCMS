@@ -1,18 +1,18 @@
-import { Check, ChevronsUpDown, GitCommitHorizontal, Layers } from 'lucide-react';
+import { ChevronsUpDown, GitCommitHorizontal, Route } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
-import { Button, cn, Popover, PopoverContent, PopoverTrigger } from '@dcms/ui';
-import { useEnvironments } from '../features/environments/api';
+import { Button, cn, LaneStationMark, laneStyle, laneVars, Popover, PopoverContent, PopoverTrigger } from '@dcms/ui';
+import { type Environment, useEnvironments } from '../features/environments/api';
+import { lanesOf, placeOf } from '../features/environments/lanes';
 import { useMyPermissions } from '../lib/permissions';
 import { getCurrentEnvironment, switchEnvironment } from '../tenants';
 
-const isProduction = (name: string | null | undefined) => name === 'production';
-
 /**
- * Which environment of the workspace this console is working in (ADR 0028), and one click to
- * another. Production is drawn in the destructive tone so nobody edits it thinking they are in
- * development. Absent while the workspace has production alone.
+ * Which environment of the workspace this console is working in, and one click to another (ADR 0028,
+ * lanes ADR 0046). The trigger names the environment on its lane's colour; the list is grouped by
+ * lane, each a line of stations front to live, temporary environments under the stage they branched
+ * from. Absent while the workspace has production alone.
  */
 export function EnvironmentSwitcher() {
   const { t } = useTranslation();
@@ -35,10 +35,12 @@ export function EnvironmentSwitcher() {
   }, [environments.data, me.data, current]);
 
   if (!environments.data?.enabled || !active) return null;
-  const tone = (name: string | null | undefined) =>
-    isProduction(name)
-      ? 'border-destructive/40 bg-destructive/10 text-destructive-text hover:bg-destructive/15'
-      : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15';
+  const place = placeOf(environments.data, current);
+  const visible = (e: Environment) => e.isMember || !!me.data?.isSuperAdmin;
+  const go = (to: string) => {
+    setOpen(false);
+    void navigate({ to });
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -46,50 +48,64 @@ export function EnvironmentSwitcher() {
         <Button
           variant="outline"
           size="sm"
-          className={cn('min-w-0 shrink gap-1.5', tone(active.name))}
+          style={laneStyle(place?.view.lane.color)}
+          className={cn(laneVars, 'min-w-0 shrink gap-1.5 border-[color:var(--lane)]/50 bg-[color:var(--lane)]/10 hover:bg-[color:var(--lane)]/15')}
           aria-label={t('environments.switch', { name: active.name })}
         >
-          <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <LaneStationMark current live={place?.live} temporary={place?.temporary} size="sm" />
           <span className="truncate">{active.name}</span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-56 p-1.5">
-        <p className="px-2 py-1 text-xs font-medium text-muted-foreground">{t('environments.title')}</p>
-        {list.filter((env) => env.isMember || me.data?.isSuperAdmin).map((env) => (
-          <button
-            key={env.id}
-            type="button"
-            // Not until its copy is complete: whatever changed there now, the copy would write over.
-            disabled={env.ready === false}
-            title={env.ready === false ? t('environments.settingUp') : undefined}
-            onClick={() => {
-              setOpen(false);
-              if (env.name !== current) switchEnvironment(env.name);
-            }}
-            className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                aria-hidden
-                className={cn('h-2 w-2 shrink-0 rounded-full', env.isProduction ? 'bg-destructive' : 'bg-primary')}
-              />
-              <span className="truncate">{env.name}</span>
-            </span>
-            {env.name === current ? <Check className="h-4 w-4 text-primary" /> : null}
-            {env.ready === false ? <span className="shrink-0 text-xs text-muted-foreground">{t('environments.settingUp')}</span> : null}
+      <PopoverContent align="start" className="max-h-[70vh] w-72 overflow-y-auto p-1.5">
+        {lanesOf(environments.data).map(({ lane, stages, temporary }) => {
+          const rows = stages.flatMap((stage, i) => [
+            { env: stage, temporary: false, live: i === stages.length - 1, last: i === stages.length - 1 },
+            ...(temporary.get(stage.id) ?? []).map((env) => ({ env, temporary: true, live: false, last: false })),
+          ]).filter((r) => visible(r.env));
+          if (rows.length === 0) return null;
+          return (
+            <section key={lane.id} style={laneStyle(lane.color)} className={cn(laneVars, 'py-1')} aria-label={t('lanes.lane', { name: lane.name })}>
+              <p className="px-2 pb-0.5 text-xs font-medium text-muted-foreground">{t('lanes.lane', { name: lane.name })}</p>
+              <ul>
+                {rows.map(({ env, temporary: isTemporary, live }, i) => (
+                  <li key={env.id}>
+                    <button
+                      type="button"
+                      // Not until its copy is complete: whatever changed there now, the copy would write over.
+                      disabled={env.ready === false}
+                      onClick={() => {
+                        setOpen(false);
+                        if (env.name !== current) switchEnvironment(env.name);
+                      }}
+                      aria-current={env.name === current ? 'location' : undefined}
+                      className="flex w-full items-stretch gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {/* The lane's line runs down through its stations; temporary ones hang off it. */}
+                      <span aria-hidden className="relative flex w-4 shrink-0 justify-center">
+                        <span className={cn('absolute inset-y-0 w-0.5 bg-[color:var(--lane)]', i === 0 && 'top-1/2', i === rows.length - 1 && 'bottom-1/2')} />
+                        {isTemporary ? <span className="absolute left-1/2 top-1/2 w-2 border-t-2 border-dashed border-[color:var(--lane)]" /> : null}
+                      </span>
+                      <span className={cn('flex min-w-0 flex-1 items-center gap-2 py-1.5', isTemporary && 'pl-2')}>
+                        <LaneStationMark current={env.name === current} live={live} pending={env.ready === false} temporary={isTemporary} />
+                        <span className={cn('truncate', env.name === current && 'font-medium')}>{env.name}</span>
+                        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                          {env.ready === false ? t('environments.settingUp') : live ? t('lanes.live') : isTemporary ? t('lanes.temporary') : null}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+        <div className="mt-1 flex flex-col border-t pt-1">
+          <button type="button" onClick={() => go('/settings/environments')} className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent">
+            <Route className="h-4 w-4" aria-hidden />
+            {t('lanes.manage')}
           </button>
-        ))}
-        <div className="mt-1 border-t pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              const to: string = '/solutions';
-              void navigate({ to });
-            }}
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
-          >
+          <button type="button" onClick={() => go('/solutions')} className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent">
             <GitCommitHorizontal className="h-4 w-4" aria-hidden />
             {t('solutions.title')}
           </button>

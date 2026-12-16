@@ -66,7 +66,9 @@ public sealed class PreviewEnvironments(
             else holding.AddRange((await migrator.SolutionViewsAsync(e, ct)).Where(v => v.Solution!.Id == solution.Id && v.HeadCommit is not null));
         }
         if (holding.Any(e => e.BranchName == branch)) return null;
-        var source = from ?? all.Where(e => e.Purpose == EnvironmentPurpose.Stage && holding.Any(h => h.Id == e.Id)).MinBy(e => e.Order)
+        // The front stage of the main lane holding it, else of another lane (ADR 0046).
+        var source = from ?? all.Where(e => e.Purpose == EnvironmentPurpose.Stage && holding.Any(h => h.Id == e.Id))
+                         .OrderBy(e => e.LaneId is null ? 0 : 1).ThenBy(e => e.Order).FirstOrDefault()
                      ?? all.SingleOrDefault(e => e.IsProduction && holding.Any(h => h.Id == e.Id));
         if (source is null) return null;
         string? identifier;
@@ -82,7 +84,7 @@ public sealed class PreviewEnvironments(
         var created = new TenantEnvironment
         {
             Id = Guid.NewGuid(), TenantId = tenantId, Name = NameOf(key), Order = source.Order,
-            Purpose = EnvironmentPurpose.Feature, ForkedFrom = source.Id, PromotesFrom = [],
+            Purpose = EnvironmentPurpose.Feature, ForkedFrom = source.Id, PromotesFrom = [], LaneId = source.LaneId,
             Branch = PreviewNames.BranchOf(solution, branch),
             // Main follows the branch only in main's preview; in a solution's, only that solution does.
             BranchSources = solution is null ? branch : null, AutoDeployFrom = solution is null ? branch : null,
