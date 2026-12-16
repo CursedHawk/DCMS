@@ -108,6 +108,10 @@ public sealed class LaneRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         before.Tenant.ConfigRepoFullName.Should().EndWith("/default");
         before.Tenant.LaneReposAt.Should().BeNull();
 
+        // The owner has a git account: a lane's new repository opens to them at once (not at the hourly sweep).
+        var login = $"own{slug[^8..]}";
+        await _forgejo!.CreateUserAsync(login, $"{owner:N}@dcms.test");
+
         // The split: the main lane's repository takes its name, HR's branches move, commits unchanged.
         async Task<bool> Split()
         {
@@ -131,6 +135,8 @@ public sealed class LaneRepoTests(AdminApiFixture fixture) : IAsyncLifetime
             (await main.ResolveAsync(live.BranchName, ct)).Should().BeNull("HR's branch left the main lane's repository");
             (await main.ResolveAsync(development.BranchName, ct)).Should().Be(development.HeadCommit);
         }
+        (await _forgejo.GetJsonAsync($"/api/v1/repos/{hrRepo}/collaborators")).EnumerateArray()
+            .Select(c => c.GetProperty("login").GetString()).Should().Contain(login, "the owner may commit, so they may clone the new lane's repository");
         (await Split()).Should().BeFalse("it runs once");
 
         // A new HR stage copied from production (another lane, another repository) starts its own history.

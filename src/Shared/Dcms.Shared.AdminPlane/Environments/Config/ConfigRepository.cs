@@ -4,6 +4,7 @@ using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Data;
 using Dcms.Shared.Data.Rls;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Dcms.AdminApi.Environments.Config;
@@ -14,7 +15,8 @@ namespace Dcms.AdminApi.Environments.Config;
 /// change an environment through the console, its commits and its deployments, never by pushing
 /// past their checks.
 /// </summary>
-public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites, IOptions<ForgejoOptions> options, TenancyDbContext db)
+public sealed class ConfigRepository(
+    ForgejoClient forgejo, SiteGitService sites, IOptions<ForgejoOptions> options, TenancyDbContext db, IServiceProvider services)
 {
 
     private readonly ForgejoOptions _opts = options.Value;
@@ -70,6 +72,7 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         var repo = lane.RepoFullName is { } held
             ? await forgejo.GetRepoAsync(org, LaneRepos.ShortName(held), ct) ?? await forgejo.RenamedToAsync(org, LaneRepos.ShortName(held), ct)
             : null;
+        var made = repo is null;
         if (repo is null)
         {
             if (await forgejo.GetRepoAsync(org, name, ct) is not null)
@@ -80,6 +83,9 @@ public sealed class ConfigRepository(ForgejoClient forgejo, SiteGitService sites
         }
         await ProtectAndHookAsync(org, repo, environments, ct);
         await RecordAsync(tenant, lane, repo, ct);
+        // A new lane repository opens to the workspace's people now, not at the next hourly sweep.
+        // Resolved late: the reconciler is not needed on every path that uses this class.
+        if (made) await services.GetRequiredService<RepoAccessReconciler>().ReconcileMembersAsync(Guid.Parse(tenant.Id), ct);
         return repo;
     }
 

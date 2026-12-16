@@ -126,6 +126,22 @@ public sealed class RepoAccessReconciler(
         }
     }
 
+    /// <summary>Every member of the workspace reconciled: a repository was just made (a conversion, a lane's own, ADR 0048).</summary>
+    public async Task ReconcileMembersAsync(Guid tenantId, CancellationToken ct)
+    {
+        List<(Guid UserId, string Email)> members;
+        using (RlsScope.Tenant(tenantId))
+        {
+            // A job has no tenant of its own: the filter would leave nobody (RLS still scopes it).
+            members = (await tenancy.Memberships.IgnoreTenantFilter().AsNoTracking().Where(m => m.TenantId == tenantId)
+                .Select(m => new { m.UserId, m.Email }).ToListAsync(ct)).Select(m => (m.UserId, m.Email)).ToList();
+        }
+        foreach (var (userId, email) in members)
+        {
+            await ReconcileUserAsync(tenantId, userId, email, ct);
+        }
+    }
+
     /// <summary>Reconcile the user's access to a single site's repo (self-heal on git open).</summary>
     public async Task ReconcileUserSiteAsync(
         Guid tenantId, Guid userId, string email, Site site, CancellationToken ct, bool isSuperAdmin = false)

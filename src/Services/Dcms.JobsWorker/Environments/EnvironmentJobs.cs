@@ -220,17 +220,7 @@ public sealed class EnvironmentGitConvertJob(
             audit.Record(AuditActions.EnvironmentsConverted).InTenant(tenantId).With("environments", all.Count);
             await audit.FlushAsync(context.Cancellation);
             // GC4.2: the new configuration repository opens to who works with environments.
-            List<(Guid UserId, string Email)> members;
-            using (Dcms.Shared.Data.Rls.RlsScope.Tenant(tenantId))
-            {
-                // A job has no tenant of its own: the filter would leave nobody (RLS still scopes it).
-                members = (await db.Memberships.IgnoreTenantFilter().AsNoTracking().Where(m => m.TenantId == tenantId)
-                    .Select(m => new { m.UserId, m.Email }).ToListAsync(context.Cancellation)).Select(m => (m.UserId, m.Email)).ToList();
-            }
-            foreach (var (userId, email) in members)
-            {
-                await repoAccess.ReconcileUserAsync(tenantId, userId, email, context.Cancellation);
-            }
+            await repoAccess.ReconcileMembersAsync(tenantId, context.Cancellation);
         }
         var installed = await InstallAsync(tenantId, payload.Solutions ?? [], context.Cancellation);
         return new { converted, installed };
