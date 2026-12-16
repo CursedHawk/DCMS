@@ -1,0 +1,138 @@
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: .ctor(Dcms.PluginSdk.Abstractions.PluginInstanceContext, System.String, System.String, System.Nullable<System.Guid>, System.Boolean, System.Func<System.String, System.String>, System.IServiceProvider)
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: Dcms.PluginSdk.Abstractions.PluginInstanceContext Instance { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: Dcms.Plugins.WebSockets.Api.ChannelAccessRequest <Clone>$()
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.ChannelAccessRequest)
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Boolean Publish { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Func<System.String, System.String> Query { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.IServiceProvider Services { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Nullable<System.Guid> UserId { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.String Channel { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.String Key { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.ChannelAccessRequest :: System.Void Deconstruct(Dcms.PluginSdk.Abstractions.PluginInstanceContext&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Boolean&, System.Func<System.String, System.String>&, System.IServiceProvider&)
+class Dcms.Plugins.WebSockets.Api.ChannelConfig
+class Dcms.Plugins.WebSockets.Api.ChannelConfig :: static System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition> Read(System.Text.Json.JsonElement)
+class Dcms.Plugins.WebSockets.Api.ChannelConfig :: static System.Text.RegularExpressions.Regex NamePattern()
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: .ctor(System.String, System.String = …, System.Boolean = …, System.String = …, System.String = …, System.Boolean = …, System.Nullable<System.Text.Json.JsonElement> = …)
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: Dcms.Plugins.WebSockets.Api.ChannelDefinition <Clone>$()
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.ChannelDefinition)
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Boolean Keyed { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Boolean RaiseEvent { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Nullable<System.Text.Json.JsonElement> Schema { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.String Description { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.String Name { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.String Publish { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.String Subscribe { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.ChannelDefinition :: System.Void Deconstruct(System.String&, System.String&, System.Boolean&, System.String&, System.String&, System.Boolean&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.WebSockets.Api.ChannelList
+class Dcms.Plugins.WebSockets.Api.ChannelList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition>)
+class Dcms.Plugins.WebSockets.Api.ChannelList :: Dcms.Plugins.WebSockets.Api.ChannelList <Clone>$()
+class Dcms.Plugins.WebSockets.Api.ChannelList :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.ChannelList)
+class Dcms.Plugins.WebSockets.Api.ChannelList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.ChannelList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition> Channels { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelList :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.ChannelList :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.ChannelList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition>&)
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery :: .ctor()
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery :: Dcms.Plugins.WebSockets.Api.ChannelListQuery <Clone>$()
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.ChannelListQuery)
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.ChannelListQuery :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.ChannelMessage
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: .ctor(System.String, System.Text.Json.JsonElement, System.String = …)
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: Dcms.Plugins.WebSockets.Api.ChannelMessage <Clone>$()
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.ChannelMessage)
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.String Channel { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.String Key { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.Text.Json.JsonElement Payload { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelMessage :: System.Void Deconstruct(System.String&, System.Text.Json.JsonElement&, System.String&)
+class Dcms.Plugins.WebSockets.Api.ChannelRef
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: .ctor(System.String)
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: Dcms.Plugins.WebSockets.Api.ChannelRef <Clone>$()
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.ChannelRef)
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: System.String Name { get; init; }
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.ChannelRef :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.WebSockets.Api.DirectMessage
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: .ctor(System.Guid, System.String, System.Text.Json.JsonElement)
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: Dcms.Plugins.WebSockets.Api.DirectMessage <Clone>$()
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.DirectMessage)
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.Guid To { get; init; }
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.String Channel { get; init; }
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.Text.Json.JsonElement Payload { get; init; }
+class Dcms.Plugins.WebSockets.Api.DirectMessage :: System.Void Deconstruct(System.Guid&, System.String&, System.Text.Json.JsonElement&)
+class Dcms.Plugins.WebSockets.Api.PublishAccess
+class Dcms.Plugins.WebSockets.Api.PublishAccess :: static System.String[] All
+class Dcms.Plugins.WebSockets.Api.PublishAccess :: static const System.String None
+class Dcms.Plugins.WebSockets.Api.PublishAccess :: static const System.String Permission
+class Dcms.Plugins.WebSockets.Api.PublishAccess :: static const System.String Plugin
+class Dcms.Plugins.WebSockets.Api.PublishAccess :: static const System.String Subscribers
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess :: static System.String[] All
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess :: static const System.String Permission
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess :: static const System.String Plugin
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess :: static const System.String Public
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess :: static const System.String Self
+class Dcms.Plugins.WebSockets.Api.SubscribeAccess :: static const System.String SignedIn
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: .ctor(System.String, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition>, Dcms.Plugins.WebSockets.Api.ChannelAuthorizer = …)
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: Dcms.Plugins.WebSockets.Api.ChannelAuthorizer Authorize { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: Dcms.Plugins.WebSockets.Api.WebSocketChannelSet <Clone>$()
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.WebSocketChannelSet)
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition> Channels { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.String PluginId { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.WebSocketChannelSet :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.WebSockets.Api.ChannelDefinition>&, Dcms.Plugins.WebSockets.Api.ChannelAuthorizer&)
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: .ctor(System.Guid, System.Guid, System.String, System.String, System.String, System.Text.Json.JsonElement, System.Nullable<System.Guid>)
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived <Clone>$()
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Boolean Equals(Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived)
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Guid InstanceId { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Guid MessageId { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Int32 GetHashCode()
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Nullable<System.Guid> Sender { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.String Channel { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.String Instance { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.String Key { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.String ToString()
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Text.Json.JsonElement Payload { get; init; }
+class Dcms.Plugins.WebSockets.Api.WebSocketMessageReceived :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&, System.String&, System.Text.Json.JsonElement&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.WebSockets.Api.WebSocketsPermissions
+class Dcms.Plugins.WebSockets.Api.WebSocketsPermissions :: static const System.String Manage
+class Dcms.Plugins.WebSockets.Api.WebSocketsPermissions :: static const System.String Read
+class Dcms.Plugins.WebSockets.Api.WebSocketsPermissions :: static const System.String Send
+delegate Dcms.Plugins.WebSockets.Api.ChannelAuthorizer
+delegate Dcms.Plugins.WebSockets.Api.ChannelAuthorizer :: .ctor(System.Object, System.IntPtr)
+delegate Dcms.Plugins.WebSockets.Api.ChannelAuthorizer :: System.IAsyncResult BeginInvoke(Dcms.Plugins.WebSockets.Api.ChannelAccessRequest, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
+delegate Dcms.Plugins.WebSockets.Api.ChannelAuthorizer :: System.Threading.Tasks.Task<System.String> EndInvoke(System.IAsyncResult)
+delegate Dcms.Plugins.WebSockets.Api.ChannelAuthorizer :: System.Threading.Tasks.Task<System.String> Invoke(Dcms.Plugins.WebSockets.Api.ChannelAccessRequest, System.Threading.CancellationToken)
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannelAdmin
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannelAdmin :: System.Threading.Tasks.Task DeleteAsync(Dcms.Plugins.WebSockets.Api.ChannelRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannelAdmin :: System.Threading.Tasks.Task<Dcms.Plugins.WebSockets.Api.ChannelDefinition> PutAsync(Dcms.Plugins.WebSockets.Api.ChannelDefinition, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannelAdmin :: System.Threading.Tasks.Task<Dcms.Plugins.WebSockets.Api.ChannelList> ListAsync(Dcms.Plugins.WebSockets.Api.ChannelListQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannels
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannels :: System.Threading.Tasks.Task SendAsync(Dcms.Plugins.WebSockets.Api.ChannelMessage, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.WebSockets.Api.IWebSocketChannels :: System.Threading.Tasks.Task SendToUserAsync(Dcms.Plugins.WebSockets.Api.DirectMessage, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.WebSockets.Api.IWebSocketPush
+interface Dcms.Plugins.WebSockets.Api.IWebSocketPush :: System.Threading.Tasks.Task SendAsync(System.String, System.Guid, System.Guid, System.String, Dcms.Plugins.WebSockets.Api.ChannelMessage, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.WebSockets.Api.IWebSocketPush :: System.Threading.Tasks.Task SendManyAsync(System.String, System.Guid, System.Guid, System.String, System.String, System.Collections.Generic.IReadOnlyCollection<System.String>, System.Text.Json.JsonElement, System.Threading.CancellationToken) [abstract]

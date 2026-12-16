@@ -1,0 +1,90 @@
+class Dcms.Plugins.Forms.Api.FormSubmitted
+class Dcms.Plugins.Forms.Api.FormSubmitted :: .ctor(System.Guid, System.Guid, System.String, System.Nullable<System.Guid>)
+class Dcms.Plugins.Forms.Api.FormSubmitted :: Dcms.Plugins.Forms.Api.FormSubmitted <Clone>$()
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Boolean Equals(Dcms.Plugins.Forms.Api.FormSubmitted)
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Guid InstanceId { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Guid SubmissionId { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Nullable<System.Guid> VisitorId { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.String FormName { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.String ToString()
+class Dcms.Plugins.Forms.Api.FormSubmitted :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.Forms.Api.FormSubmitting
+class Dcms.Plugins.Forms.Api.FormSubmitting :: .ctor(System.Guid, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>, System.Nullable<System.Guid>)
+class Dcms.Plugins.Forms.Api.FormSubmitting :: Dcms.Plugins.Forms.Api.FormSubmitting <Clone>$()
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Boolean Equals(Dcms.Plugins.Forms.Api.FormSubmitting)
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement> Data { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Guid InstanceId { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Nullable<System.Guid> VisitorId { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.String FormName { get; init; }
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.String ToString()
+class Dcms.Plugins.Forms.Api.FormSubmitting :: System.Void Deconstruct(System.Guid&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.Forms.Api.FormsPermissions
+class Dcms.Plugins.Forms.Api.FormsPermissions :: static const System.String SubmissionsRead
+class Dcms.Plugins.Forms.Api.FormsPermissions :: static const System.String SubmissionsWrite
+class Dcms.Plugins.Forms.Api.SubmissionHandled
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: .ctor(System.Guid, System.Boolean = …)
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: Dcms.Plugins.Forms.Api.SubmissionHandled <Clone>$()
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.Boolean Equals(Dcms.Plugins.Forms.Api.SubmissionHandled)
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.Boolean Handled { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.Guid SubmissionId { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.String ToString()
+class Dcms.Plugins.Forms.Api.SubmissionHandled :: System.Void Deconstruct(System.Guid&, System.Boolean&)
+class Dcms.Plugins.Forms.Api.SubmissionPage
+class Dcms.Plugins.Forms.Api.SubmissionPage :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Forms.Api.SubmissionSummary>, System.Int32, System.Int32, System.Int64)
+class Dcms.Plugins.Forms.Api.SubmissionPage :: Dcms.Plugins.Forms.Api.SubmissionPage <Clone>$()
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Boolean Equals(Dcms.Plugins.Forms.Api.SubmissionPage)
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Forms.Api.SubmissionSummary> Items { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Int32 Page { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Int32 PageSize { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Int64 TotalCount { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.String ToString()
+class Dcms.Plugins.Forms.Api.SubmissionPage :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Forms.Api.SubmissionSummary>&, System.Int32&, System.Int32&, System.Int64&)
+class Dcms.Plugins.Forms.Api.SubmissionQuery
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: .ctor(System.String = …, System.Int32 = …, System.Int32 = …)
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: Dcms.Plugins.Forms.Api.SubmissionQuery <Clone>$()
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.Boolean Equals(Dcms.Plugins.Forms.Api.SubmissionQuery)
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.Int32 Page { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.Int32 PageSize { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.String FormName { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.String ToString()
+class Dcms.Plugins.Forms.Api.SubmissionQuery :: System.Void Deconstruct(System.String&, System.Int32&, System.Int32&)
+class Dcms.Plugins.Forms.Api.SubmissionRef
+class Dcms.Plugins.Forms.Api.SubmissionRef :: .ctor(System.Guid)
+class Dcms.Plugins.Forms.Api.SubmissionRef :: Dcms.Plugins.Forms.Api.SubmissionRef <Clone>$()
+class Dcms.Plugins.Forms.Api.SubmissionRef :: System.Boolean Equals(Dcms.Plugins.Forms.Api.SubmissionRef)
+class Dcms.Plugins.Forms.Api.SubmissionRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.SubmissionRef :: System.Guid SubmissionId { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.SubmissionRef :: System.String ToString()
+class Dcms.Plugins.Forms.Api.SubmissionRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.Forms.Api.SubmissionSummary
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: .ctor(System.Guid, System.Guid, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>, System.Nullable<System.Guid>, System.DateTimeOffset, System.Boolean)
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: Dcms.Plugins.Forms.Api.SubmissionSummary <Clone>$()
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Boolean Equals(Dcms.Plugins.Forms.Api.SubmissionSummary)
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Boolean Handled { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement> Data { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.DateTimeOffset SubmittedAt { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Guid Id { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Guid InstanceId { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Int32 GetHashCode()
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Nullable<System.Guid> VisitorId { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.String FormName { get; init; }
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.String ToString()
+class Dcms.Plugins.Forms.Api.SubmissionSummary :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>&, System.Nullable<System.Guid>&, System.DateTimeOffset&, System.Boolean&)
+interface Dcms.Plugins.Forms.Api.IFormInbox
+interface Dcms.Plugins.Forms.Api.IFormInbox :: System.Threading.Tasks.Task DeleteAsync(Dcms.Plugins.Forms.Api.SubmissionRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Forms.Api.IFormInbox :: System.Threading.Tasks.Task MarkHandledAsync(Dcms.Plugins.Forms.Api.SubmissionHandled, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Forms.Api.IFormSubmissions
+interface Dcms.Plugins.Forms.Api.IFormSubmissions :: System.Threading.Tasks.Task<Dcms.Plugins.Forms.Api.SubmissionPage> ListAsync(Dcms.Plugins.Forms.Api.SubmissionQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Forms.Api.IFormSubmissions :: System.Threading.Tasks.Task<Dcms.Plugins.Forms.Api.SubmissionSummary> GetAsync(Dcms.Plugins.Forms.Api.SubmissionRef, System.Threading.CancellationToken) [abstract]

@@ -1,0 +1,28 @@
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: .ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: Dcms.Plugins.Branding.Api.PrivateBrandingItems <Clone>$()
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: System.Boolean Equals(Dcms.Plugins.Branding.Api.PrivateBrandingItems)
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Items { get; init; }
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: System.Int32 GetHashCode()
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: System.String ToString()
+class Dcms.Plugins.Branding.Api.PrivateBrandingItems :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>&)
+class Dcms.Plugins.Branding.Api.PublicBranding
+class Dcms.Plugins.Branding.Api.PublicBranding :: .ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+class Dcms.Plugins.Branding.Api.PublicBranding :: Dcms.Plugins.Branding.Api.PublicBranding <Clone>$()
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.Boolean Equals(Dcms.Plugins.Branding.Api.PublicBranding)
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Items { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.Int32 GetHashCode()
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String FaviconUrl { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String LogoDarkUrl { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String LogoUrl { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String Name { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String PrimaryColor { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String SecondaryColor { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String Tagline { get; init; }
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.String ToString()
+class Dcms.Plugins.Branding.Api.PublicBranding :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.String&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>&)
+interface Dcms.Plugins.Branding.Api.IBranding
+interface Dcms.Plugins.Branding.Api.IBranding :: System.Threading.Tasks.Task<Dcms.Plugins.Branding.Api.PrivateBrandingItems> GetPrivateItemsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Branding.Api.IBranding :: System.Threading.Tasks.Task<Dcms.Plugins.Branding.Api.PublicBranding> GetAsync(System.Threading.CancellationToken) [abstract]

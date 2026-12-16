@@ -1,0 +1,36 @@
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: .ctor(System.String, System.String, System.Nullable<System.Guid>)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: Dcms.Plugins.VideoGallery.Api.GalleryVideo <Clone>$()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.Boolean Equals(Dcms.Plugins.VideoGallery.Api.GalleryVideo)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.Int32 GetHashCode()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.Nullable<System.Guid> Source { get; init; }
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.String Description { get; init; }
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.String Title { get; init; }
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.String ToString()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideo :: System.Void Deconstruct(System.String&, System.String&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished <Clone>$()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Boolean Equals(Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.String ToString()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished <Clone>$()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Boolean Equals(Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.String ToString()
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.VideoGallery.Api.GalleryVideoUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.VideoGallery.Api.IGalleryVideos
+interface Dcms.Plugins.VideoGallery.Api.IGalleryVideos :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.VideoGallery.Api.GalleryVideo>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VideoGallery.Api.IGalleryVideos :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.VideoGallery.Api.GalleryVideo>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

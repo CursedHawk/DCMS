@@ -1,0 +1,38 @@
+class Dcms.Plugins.Roster.Api.RosterMember
+class Dcms.Plugins.Roster.Api.RosterMember :: .ctor(System.String, System.String, System.String, System.Nullable<System.Guid>, System.Nullable<System.Text.Json.JsonElement>)
+class Dcms.Plugins.Roster.Api.RosterMember :: Dcms.Plugins.Roster.Api.RosterMember <Clone>$()
+class Dcms.Plugins.Roster.Api.RosterMember :: System.Boolean Equals(Dcms.Plugins.Roster.Api.RosterMember)
+class Dcms.Plugins.Roster.Api.RosterMember :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Roster.Api.RosterMember :: System.Int32 GetHashCode()
+class Dcms.Plugins.Roster.Api.RosterMember :: System.Nullable<System.Guid> Photo { get; init; }
+class Dcms.Plugins.Roster.Api.RosterMember :: System.Nullable<System.Text.Json.JsonElement> Custom { get; init; }
+class Dcms.Plugins.Roster.Api.RosterMember :: System.String Bio { get; init; }
+class Dcms.Plugins.Roster.Api.RosterMember :: System.String Name { get; init; }
+class Dcms.Plugins.Roster.Api.RosterMember :: System.String Role { get; init; }
+class Dcms.Plugins.Roster.Api.RosterMember :: System.String ToString()
+class Dcms.Plugins.Roster.Api.RosterMember :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.Roster.Api.RosterMemberPublished
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: Dcms.Plugins.Roster.Api.RosterMemberPublished <Clone>$()
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Boolean Equals(Dcms.Plugins.Roster.Api.RosterMemberPublished)
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.String ToString()
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Roster.Api.RosterMemberPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: Dcms.Plugins.Roster.Api.RosterMemberUnpublished <Clone>$()
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Boolean Equals(Dcms.Plugins.Roster.Api.RosterMemberUnpublished)
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.String ToString()
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Roster.Api.RosterMemberUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Roster.Api.IRosterMembers
+interface Dcms.Plugins.Roster.Api.IRosterMembers :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Roster.Api.RosterMember>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Roster.Api.IRosterMembers :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Roster.Api.RosterMember>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

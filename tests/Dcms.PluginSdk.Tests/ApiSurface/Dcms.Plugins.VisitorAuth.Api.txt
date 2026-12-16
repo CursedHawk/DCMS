@@ -1,0 +1,159 @@
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: .ctor(System.String, System.String, Dcms.Plugins.VisitorAuth.Api.AttributeType = …, Dcms.Plugins.VisitorAuth.Api.AttributeVisibility = …, System.Boolean = …, System.Collections.Generic.IReadOnlyList<System.String> = …)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: Dcms.Plugins.VisitorAuth.Api.AttributeDefinition <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: Dcms.Plugins.VisitorAuth.Api.AttributeType Type { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: Dcms.Plugins.VisitorAuth.Api.AttributeVisibility Visibility { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.AttributeDefinition)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.Boolean VisitorEditable { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.Collections.Generic.IReadOnlyList<System.String> Options { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.String Key { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.String Label { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinition :: System.Void Deconstruct(System.String&, System.String&, Dcms.Plugins.VisitorAuth.Api.AttributeType&, Dcms.Plugins.VisitorAuth.Api.AttributeVisibility&, System.Boolean&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.VisitorAuth.Api.AttributeDefinition>)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.VisitorAuth.Api.AttributeDefinition> Definitions { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.VisitorAuth.Api.AttributeDefinition>&)
+class Dcms.Plugins.VisitorAuth.Api.CamelCaseEnumConverter<T>
+class Dcms.Plugins.VisitorAuth.Api.CamelCaseEnumConverter<T> :: .ctor()
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: .ctor(Dcms.Plugins.VisitorAuth.Api.VisitorProfile)
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: Dcms.Plugins.VisitorAuth.Api.CurrentVisitor <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: Dcms.Plugins.VisitorAuth.Api.VisitorProfile Visitor { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.CurrentVisitor)
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.CurrentVisitor :: System.Void Deconstruct(Dcms.Plugins.VisitorAuth.Api.VisitorProfile&)
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: .ctor(System.Guid, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>)
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile)
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement> Attributes { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.Guid Id { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.String DisplayName { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile :: System.Void Deconstruct(System.Guid&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>&)
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: .ctor(System.Guid, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>)
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes)
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement> Attributes { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.Guid VisitorId { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes :: System.Void Deconstruct(System.Guid&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: .ctor(System.Guid, System.String, System.String, System.Boolean, System.DateTimeOffset)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.Boolean EmailVerified { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.DateTimeOffset CreatedAt { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.Guid Id { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.String DisplayName { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.String Email { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.Boolean&, System.DateTimeOffset&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo>, System.Int64)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo> Items { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.Int64 Total { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.VisitorAuth.Api.VisitorAccountInfo>&, System.Int64&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorIdentityExtensions
+class Dcms.Plugins.VisitorAuth.Api.VisitorIdentityExtensions :: static System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.VisitorProfile> CurrentVisitorAsync(Dcms.PluginSdk.Abstractions.Contracts.IPluginContracts, System.Threading.CancellationToken)
+class Dcms.Plugins.VisitorAuth.Api.VisitorPermissions
+class Dcms.Plugins.VisitorAuth.Api.VisitorPermissions :: static const System.String Manage
+class Dcms.Plugins.VisitorAuth.Api.VisitorPermissions :: static const System.String Read
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: .ctor(System.Guid, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>, System.DateTimeOffset)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: Dcms.Plugins.VisitorAuth.Api.VisitorProfile <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorProfile)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement> Attributes { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.DateTimeOffset CreatedAt { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.Guid Id { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.String DisplayName { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.String Email { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfile :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>&, System.DateTimeOffset&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: .ctor(System.Guid, System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.Collections.Generic.IReadOnlyList<System.String> ChangedKeys { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.Guid VisitorId { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorProfileUpdated :: System.Void Deconstruct(System.Guid&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: .ctor(System.Guid)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: Dcms.Plugins.VisitorAuth.Api.VisitorRef <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorRef)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: System.Guid VisitorId { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: .ctor(System.Guid)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: Dcms.Plugins.VisitorAuth.Api.VisitorRegistered <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorRegistered)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: System.Guid VisitorId { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorRegistered :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: .ctor(System.String = …, System.Int32 = …, System.Int32 = …)
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: Dcms.Plugins.VisitorAuth.Api.VisitorSearch <Clone>$()
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.Boolean Equals(Dcms.Plugins.VisitorAuth.Api.VisitorSearch)
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.Int32 GetHashCode()
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.Int32 Page { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.Int32 PageSize { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.String Search { get; init; }
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.String ToString()
+class Dcms.Plugins.VisitorAuth.Api.VisitorSearch :: System.Void Deconstruct(System.String&, System.Int32&, System.Int32&)
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType :: System.Int32 value__
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType :: static const Dcms.Plugins.VisitorAuth.Api.AttributeType Boolean
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType :: static const Dcms.Plugins.VisitorAuth.Api.AttributeType Date
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType :: static const Dcms.Plugins.VisitorAuth.Api.AttributeType Number
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType :: static const Dcms.Plugins.VisitorAuth.Api.AttributeType Select
+enum Dcms.Plugins.VisitorAuth.Api.AttributeType :: static const Dcms.Plugins.VisitorAuth.Api.AttributeType Text
+enum Dcms.Plugins.VisitorAuth.Api.AttributeVisibility
+enum Dcms.Plugins.VisitorAuth.Api.AttributeVisibility :: System.Int32 value__
+enum Dcms.Plugins.VisitorAuth.Api.AttributeVisibility :: static const Dcms.Plugins.VisitorAuth.Api.AttributeVisibility Plugins
+enum Dcms.Plugins.VisitorAuth.Api.AttributeVisibility :: static const Dcms.Plugins.VisitorAuth.Api.AttributeVisibility Private
+enum Dcms.Plugins.VisitorAuth.Api.AttributeVisibility :: static const Dcms.Plugins.VisitorAuth.Api.AttributeVisibility Public
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorAccounts
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorAccounts :: System.Threading.Tasks.Task DeleteAsync(Dcms.Plugins.VisitorAuth.Api.VisitorRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorAccounts :: System.Threading.Tasks.Task MarkEmailVerifiedAsync(Dcms.Plugins.VisitorAuth.Api.VisitorRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorAccounts :: System.Threading.Tasks.Task SignOutEverywhereAsync(Dcms.Plugins.VisitorAuth.Api.VisitorRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorAccounts :: System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.VisitorAccountPage> FindAsync(Dcms.Plugins.VisitorAuth.Api.VisitorSearch, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorIdentity
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorIdentity :: System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.CurrentVisitor> GetCurrentAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorProfiles
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorProfiles :: System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.AttributeDefinitionList> ListAttributeDefinitionsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorProfiles :: System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.PublicVisitorProfile> GetPublicAsync(Dcms.Plugins.VisitorAuth.Api.VisitorRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorProfiles :: System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.VisitorProfile> GetAsync(Dcms.Plugins.VisitorAuth.Api.VisitorRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VisitorAuth.Api.IVisitorProfiles :: System.Threading.Tasks.Task<Dcms.Plugins.VisitorAuth.Api.VisitorProfile> SetAttributesAsync(Dcms.Plugins.VisitorAuth.Api.SetVisitorAttributes, System.Threading.CancellationToken) [abstract]

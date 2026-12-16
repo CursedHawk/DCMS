@@ -1,0 +1,93 @@
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: .ctor(System.Guid, System.String)
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: Dcms.Plugins.LiveChat.Api.ChatConversationStarted <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ChatConversationStarted)
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.Guid ConversationId { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.String VisitorName { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatConversationStarted :: System.Void Deconstruct(System.Guid&, System.String&)
+class Dcms.Plugins.LiveChat.Api.ChatLine
+class Dcms.Plugins.LiveChat.Api.ChatLine :: .ctor(System.Guid, System.String, System.String, System.DateTimeOffset)
+class Dcms.Plugins.LiveChat.Api.ChatLine :: Dcms.Plugins.LiveChat.Api.ChatLine <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ChatLine)
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.DateTimeOffset SentAt { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.Guid Id { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.String Body { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.String Sender { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ChatLine :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.DateTimeOffset&)
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: .ctor(System.Guid, System.Guid, System.String)
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: Dcms.Plugins.LiveChat.Api.ChatMessageReceived <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ChatMessageReceived)
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.Guid ConversationId { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.Guid MessageId { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.String Sender { get; init; }
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ChatMessageReceived :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&)
+class Dcms.Plugins.LiveChat.Api.ChatPermissions
+class Dcms.Plugins.LiveChat.Api.ChatPermissions :: static const System.String Manage
+class Dcms.Plugins.LiveChat.Api.ChatPermissions :: static const System.String Read
+class Dcms.Plugins.LiveChat.Api.ConversationList
+class Dcms.Plugins.LiveChat.Api.ConversationList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.LiveChat.Api.ConversationSummary>)
+class Dcms.Plugins.LiveChat.Api.ConversationList :: Dcms.Plugins.LiveChat.Api.ConversationList <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ConversationList :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ConversationList)
+class Dcms.Plugins.LiveChat.Api.ConversationList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ConversationList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.LiveChat.Api.ConversationSummary> Items { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationList :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ConversationList :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ConversationList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.LiveChat.Api.ConversationSummary>&)
+class Dcms.Plugins.LiveChat.Api.ConversationMessages
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: .ctor(System.Guid, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.LiveChat.Api.ChatLine>)
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: Dcms.Plugins.LiveChat.Api.ConversationMessages <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ConversationMessages)
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.LiveChat.Api.ChatLine> Messages { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.Guid ConversationId { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ConversationMessages :: System.Void Deconstruct(System.Guid&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.LiveChat.Api.ChatLine>&)
+class Dcms.Plugins.LiveChat.Api.ConversationQuery
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: .ctor(System.String = …, System.Int32 = …)
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: Dcms.Plugins.LiveChat.Api.ConversationQuery <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ConversationQuery)
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.Int32 Limit { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.String Status { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ConversationQuery :: System.Void Deconstruct(System.String&, System.Int32&)
+class Dcms.Plugins.LiveChat.Api.ConversationRef
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: .ctor(System.Guid)
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: Dcms.Plugins.LiveChat.Api.ConversationRef <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ConversationRef)
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: System.Guid ConversationId { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ConversationRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.LiveChat.Api.ConversationSummary
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: .ctor(System.Guid, System.String, System.String, System.DateTimeOffset, System.DateTimeOffset)
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: Dcms.Plugins.LiveChat.Api.ConversationSummary <Clone>$()
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.Boolean Equals(Dcms.Plugins.LiveChat.Api.ConversationSummary)
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.DateTimeOffset CreatedAt { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.DateTimeOffset LastMessageAt { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.Guid Id { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.Int32 GetHashCode()
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.String Status { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.String ToString()
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.String VisitorName { get; init; }
+class Dcms.Plugins.LiveChat.Api.ConversationSummary :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.DateTimeOffset&, System.DateTimeOffset&)
+interface Dcms.Plugins.LiveChat.Api.ILiveChat
+interface Dcms.Plugins.LiveChat.Api.ILiveChat :: System.Threading.Tasks.Task<Dcms.Plugins.LiveChat.Api.ConversationList> ListAsync(Dcms.Plugins.LiveChat.Api.ConversationQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.LiveChat.Api.ILiveChat :: System.Threading.Tasks.Task<Dcms.Plugins.LiveChat.Api.ConversationMessages> GetMessagesAsync(Dcms.Plugins.LiveChat.Api.ConversationRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.LiveChat.Api.ILiveChatModeration
+interface Dcms.Plugins.LiveChat.Api.ILiveChatModeration :: System.Threading.Tasks.Task CloseAsync(Dcms.Plugins.LiveChat.Api.ConversationRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.LiveChat.Api.ILiveChatModeration :: System.Threading.Tasks.Task DeleteAsync(Dcms.Plugins.LiveChat.Api.ConversationRef, System.Threading.CancellationToken) [abstract]

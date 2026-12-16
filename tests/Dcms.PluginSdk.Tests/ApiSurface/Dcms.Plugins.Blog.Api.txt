@@ -1,0 +1,38 @@
+class Dcms.Plugins.Blog.Api.BlogPost
+class Dcms.Plugins.Blog.Api.BlogPost :: .ctor(System.String, System.String, System.String, System.Nullable<System.Guid>, System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.Blog.Api.BlogPost :: Dcms.Plugins.Blog.Api.BlogPost <Clone>$()
+class Dcms.Plugins.Blog.Api.BlogPost :: System.Boolean Equals(Dcms.Plugins.Blog.Api.BlogPost)
+class Dcms.Plugins.Blog.Api.BlogPost :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Blog.Api.BlogPost :: System.Collections.Generic.IReadOnlyList<System.String> Tags { get; init; }
+class Dcms.Plugins.Blog.Api.BlogPost :: System.Int32 GetHashCode()
+class Dcms.Plugins.Blog.Api.BlogPost :: System.Nullable<System.Guid> CoverImage { get; init; }
+class Dcms.Plugins.Blog.Api.BlogPost :: System.String Body { get; init; }
+class Dcms.Plugins.Blog.Api.BlogPost :: System.String Excerpt { get; init; }
+class Dcms.Plugins.Blog.Api.BlogPost :: System.String Title { get; init; }
+class Dcms.Plugins.Blog.Api.BlogPost :: System.String ToString()
+class Dcms.Plugins.Blog.Api.BlogPost :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.Blog.Api.BlogPostPublished
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: Dcms.Plugins.Blog.Api.BlogPostPublished <Clone>$()
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Boolean Equals(Dcms.Plugins.Blog.Api.BlogPostPublished)
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.String ToString()
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Blog.Api.BlogPostPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: Dcms.Plugins.Blog.Api.BlogPostUnpublished <Clone>$()
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Boolean Equals(Dcms.Plugins.Blog.Api.BlogPostUnpublished)
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.String ToString()
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Blog.Api.BlogPostUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Blog.Api.IBlogPosts
+interface Dcms.Plugins.Blog.Api.IBlogPosts :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Blog.Api.BlogPost>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Blog.Api.IBlogPosts :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Blog.Api.BlogPost>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

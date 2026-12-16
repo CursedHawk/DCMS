@@ -1,0 +1,840 @@
+class Dcms.Plugins.DynamicApps.Api.AppEvent
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: Dcms.Plugins.DynamicApps.Api.AppEvent <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: Dcms.Plugins.DynamicApps.Api.AppEventEntity Entity { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.AppEvent)
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Collections.Generic.IReadOnlyList<System.String> ChangedFields { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.DateTimeOffset OccurredAt { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Guid CorrelationId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Guid EventId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Guid SourceInstanceId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Guid TenantId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Int32 Depth { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Int32 EventVersion { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Int32 Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Nullable<System.Guid> CausationId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.String EventName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.String SourcePlugin { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: System.Text.Json.Nodes.JsonObject Payload { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String FlowEventPrefix
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String RelationCreated
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String RelationDeleted
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String RevisionPublished
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String RowCreated
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String RowDeleted
+class Dcms.Plugins.DynamicApps.Api.AppEvent :: static const System.String RowUpdated
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: .ctor(System.String, Dcms.Plugins.DynamicApps.Api.AppEvent)
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: Dcms.Plugins.DynamicApps.Api.AppEvent Event { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: Dcms.Plugins.DynamicApps.Api.AppEventDelivery <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.AppEventDelivery)
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: System.String App { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.AppEventDelivery :: System.Void Deconstruct(System.String&, Dcms.Plugins.DynamicApps.Api.AppEvent&)
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: .ctor(System.String, System.Nullable<System.Guid>)
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: Dcms.Plugins.DynamicApps.Api.AppEventEntity <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.AppEventEntity)
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.Nullable<System.Guid> Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.String Type { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppEventEntity :: System.Void Deconstruct(System.String&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.DynamicApps.Api.AppModel
+class Dcms.Plugins.DynamicApps.Api.AppModel :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.TableDef>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef>)
+class Dcms.Plugins.DynamicApps.Api.AppModel :: Dcms.Plugins.DynamicApps.Api.AppModel <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.AppModel)
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef> ChoiceSets { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef> Relationships { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.TableDef> Tables { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.AppModel :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.TableDef>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef>&)
+class Dcms.Plugins.DynamicApps.Api.AutomationCause
+class Dcms.Plugins.DynamicApps.Api.AutomationCause :: Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause Current { get; }
+class Dcms.Plugins.DynamicApps.Api.AutomationCause :: static System.IDisposable Enter(Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause)
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: .ctor(System.Guid, System.Guid, System.Int32)
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause)
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Guid CausationId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Guid CorrelationId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Int32 Depth { get; init; }
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.AutomationCause+Cause :: System.Void Deconstruct(System.Guid&, System.Guid&, System.Int32&)
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.String, System.String, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.TableSummary>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>)
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: Dcms.Plugins.DynamicApps.Api.ConfigSummary <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Published { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.ConfigSummary)
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue> Issues { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.TableSummary> Tables { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Collections.Generic.IReadOnlyList<System.String> ChoiceSets { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Collections.Generic.IReadOnlyList<System.String> Relationships { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Collections.Generic.IReadOnlyList<System.String> Views { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.String Hash { get; init; }
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.ConfigSummary :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.TableSummary>&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>&)
+class Dcms.Plugins.DynamicApps.Api.DiffRequest
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: .ctor(System.Int32, System.Int32)
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: Dcms.Plugins.DynamicApps.Api.DiffRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.DiffRequest)
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.Int32 From { get; init; }
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.Int32 To { get; init; }
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.DiffRequest :: System.Void Deconstruct(System.Int32&, System.Int32&)
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String DataDelete
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String DataImport
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String DataRead
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String DataWrite
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String ModelRead
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String ModelWrite
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String PluginId
+class Dcms.Plugins.DynamicApps.Api.DynamicAppsPermissions :: static const System.String Publish
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: Dcms.Plugins.DynamicApps.Api.Model.AppConfig <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: Dcms.Plugins.DynamicApps.Api.Model.AppSettings Settings { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.AppConfig)
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef> ChoiceSets { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.FlowDef> Flows { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef> Relationships { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.TableDef> Tables { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ViewDef> Views { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.Int32 SchemaVersion { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.AppConfig :: static const System.Int32 CurrentSchemaVersion
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: Dcms.Plugins.DynamicApps.Api.Model.AppSettings <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.AppSettings)
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppSettings :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.AppState
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.String)
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: Dcms.Plugins.DynamicApps.Api.Model.AppState <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Draft { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Published { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.AppState)
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: System.String Hash { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.AppState :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: .ctor(System.String, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation>, System.String = …)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation> Operations { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.String ExpectedHash { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation>&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Draft { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange> Changes { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue> Issues { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>&)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: .ctor(System.Collections.Generic.IReadOnlyList<System.Guid>)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: System.Collections.Generic.IReadOnlyList<System.Guid> Ids { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkDeleteRequest :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<System.Guid>&)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: .ctor(System.Int32)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: Dcms.Plugins.DynamicApps.Api.Model.BulkResult <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.BulkResult)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: System.Int32 Affected { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkResult :: System.Void Deconstruct(System.Int32&)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: .ctor(System.Collections.Generic.IReadOnlyList<System.Guid>, System.Text.Json.Nodes.JsonObject)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.Collections.Generic.IReadOnlyList<System.Guid> Ids { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.Text.Json.Nodes.JsonObject Values { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.BulkUpdateRequest :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<System.Guid>&, System.Text.Json.Nodes.JsonObject&)
+class Dcms.Plugins.DynamicApps.Api.Model.CamelCaseEnumConverter<T>
+class Dcms.Plugins.DynamicApps.Api.Model.CamelCaseEnumConverter<T> :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation)
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.String Op { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.String Target { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.String Type { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChangeOperation :: System.Text.Json.Nodes.JsonObject Value { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption)
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.String Color { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.String Label { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption :: System.String Value { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef)
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ChoiceOption> Options { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ChoiceSetDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: Dcms.Plugins.DynamicApps.Api.Model.ConfigChange <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Boolean Destructive { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ConfigChange)
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Nullable<System.Guid> ResourceId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.String Op { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.String Path { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.String ResourceType { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Text.Json.Nodes.JsonNode After { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigChange :: System.Text.Json.Nodes.JsonNode Before { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity, System.String, System.String, System.String)
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity Severity { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue)
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.String Code { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.String Message { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.String Path { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity&, System.String&, System.String&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: .ctor(System.String = …)
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.CreateDraftRequest :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: .ctor(System.String)
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: System.String ExpectedHash { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: Dcms.Plugins.DynamicApps.Api.Model.FieldDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: Dcms.Plugins.DynamicApps.Api.Model.FieldType Type { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Deprecated { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.FieldDef)
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Filterable { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean HiddenFromPublic { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean ReadOnly { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Required { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Searchable { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Sortable { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Boolean Unique { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Nullable<System.Decimal> Maximum { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Nullable<System.Decimal> Minimum { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Nullable<System.Guid> ChoiceSetId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Nullable<System.Int32> MaxLength { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.String CopyFrom { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.FieldDef :: System.Text.Json.Nodes.JsonNode Default { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: Dcms.Plugins.DynamicApps.Api.Model.FlowDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger Trigger { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.Boolean Enabled { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.FlowDef)
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.FlowStep> Steps { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.String Condition { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: Dcms.Plugins.DynamicApps.Api.Model.FlowStep <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.FlowStep)
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.String Action { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.String Condition { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.String Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowStep :: System.Text.Json.Nodes.JsonObject Input { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger)
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Collections.Generic.IReadOnlyList<System.Guid> ChangedFields { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Nullable<System.Guid> RelationshipId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Nullable<System.Guid> TableId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.Nullable<System.Int32> EveryMinutes { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.String Event { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.FlowTrigger :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: .ctor(System.Int32, System.String, System.String)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: Dcms.Plugins.DynamicApps.Api.Model.ImportError <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ImportError)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.Int32 Row { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.String Field { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.String Message { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportError :: System.Void Deconstruct(System.Int32&, System.String&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: .ctor(System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject> = …, System.String = …, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> = …, System.String = …)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: Dcms.Plugins.DynamicApps.Api.Model.ImportRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ImportRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Columns { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject> Rows { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.String Csv { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.String CsvFile { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportRequest :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject>&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: .ctor(System.Int32, System.Int32, System.Boolean, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ImportError>, System.Int32)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: Dcms.Plugins.DynamicApps.Api.Model.ImportResult <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Boolean DryRun { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ImportResult)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ImportError> Errors { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Int32 Created { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Int32 ErrorCount { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Int32 Rows { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ImportResult :: System.Void Deconstruct(System.Int32&, System.Int32&, System.Boolean&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ImportError>&, System.Int32&)
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: Dcms.Plugins.DynamicApps.Api.Model.IndexDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.IndexDef)
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.Boolean Unique { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.Collections.Generic.IReadOnlyList<System.Guid> FieldIds { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.IndexDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: .ctor(System.Guid)
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: Dcms.Plugins.DynamicApps.Api.Model.LinkRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.LinkRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: System.Guid TargetId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.LinkRequest :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: Dcms.Plugins.DynamicApps.Api.Model.PublicAccess <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: Dcms.Plugins.DynamicApps.Api.Model.PublicRead Read { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Boolean Create { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Boolean DeleteOwn { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.PublicAccess)
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Boolean UpdateOwn { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RowRule> Rules { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.PublicAccess :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: .ctor(System.Boolean, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>)
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: Dcms.Plugins.DynamicApps.Api.Model.PublishResult <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.PublishResult)
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.Boolean Published { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue> Issues { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.PublishResult :: System.Void Deconstruct(System.Boolean&, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>&)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: Dcms.Plugins.DynamicApps.Api.Model.RecordFilter <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: Dcms.Plugins.DynamicApps.Api.Model.RecordFilter Not { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RecordFilter)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RecordFilter> And { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RecordFilter> Or { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.String Field { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.String Op { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordFilter :: System.Text.Json.Nodes.JsonNode Value { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: .ctor(System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject>, System.Int32, System.Int32, System.Int32, System.Boolean = …)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: Dcms.Plugins.DynamicApps.Api.Model.RecordPage <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RecordPage)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Boolean TotalCapped { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject> Items { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Int32 Page { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Int32 PageSize { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Int32 Total { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordPage :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject>&, System.Int32&, System.Int32&, System.Int32&, System.Boolean&)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: Dcms.Plugins.DynamicApps.Api.Model.RecordFilter Filter { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: Dcms.Plugins.DynamicApps.Api.Model.RecordQuery <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RecordQuery)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RecordSort> Sort { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Collections.Generic.IReadOnlyList<System.String> Expand { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Collections.Generic.IReadOnlyList<System.String> Select { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Int32 Page { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.Int32 PageSize { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.String Search { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordQuery :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: .ctor(System.String, Dcms.Plugins.DynamicApps.Api.Model.SortDirection = …)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: Dcms.Plugins.DynamicApps.Api.Model.RecordSort <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: Dcms.Plugins.DynamicApps.Api.Model.SortDirection Direction { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RecordSort)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: System.String Field { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RecordSort :: System.Void Deconstruct(System.String&, Dcms.Plugins.DynamicApps.Api.Model.SortDirection&)
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior OnDelete { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind Kind { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef)
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Boolean Required { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Guid SourceTableId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Guid TargetTableId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.String CopyFrom { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.String InverseApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange>)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo From { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo To { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange> Changes { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange>&)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, Dcms.Plugins.DynamicApps.Api.Model.AppConfig)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: Dcms.Plugins.DynamicApps.Api.Model.AppConfig Config { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionDocument :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, Dcms.Plugins.DynamicApps.Api.Model.AppConfig&)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.DateTimeOffset CreatedAt { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.DateTimeOffset UpdatedAt { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Int32 Number { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Nullable<System.DateTimeOffset> PublishedAt { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Nullable<System.DateTimeOffset> ValidatedAt { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Nullable<System.Guid> BasePublishedId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Nullable<System.Guid> ParentId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Nullable<System.Guid> SourceAiRunId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.Nullable<System.Guid> SourceConversationId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String CreatedBy { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String Hash { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String PublishedBy { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String Source { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String Status { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo>, System.Int32)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: Dcms.Plugins.DynamicApps.Api.Model.RevisionPage <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RevisionPage)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo> Items { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.Int32 Total { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPage :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo>&, System.Int32&)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Draft { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Published { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Boolean CanPublish { get; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Boolean HasDestructiveChanges { get; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange> Changes { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue> Issues { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigChange>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>&)
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: .ctor(System.Int32, System.String = …, System.String = …)
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest)
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.Int32 ToRevision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.String ExpectedPublishedHash { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest :: System.Void Deconstruct(System.Int32&, System.String&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: Dcms.Plugins.DynamicApps.Api.Model.RowRule <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Boolean Delete { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.RowRule)
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Boolean Read { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Boolean Update { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Collections.Generic.IReadOnlyList<System.String> Path { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.String Field { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.String Matches { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.RowRule :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: Dcms.Plugins.DynamicApps.Api.Model.PublicAccess Public { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: Dcms.Plugins.DynamicApps.Api.Model.TableDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Boolean Enabled { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.TableDef)
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Boolean System { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.FieldDef> Fields { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.IndexDef> Indexes { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.Nullable<System.Guid> PrimaryFieldId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.String Description { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.String PluralName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.TableDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>)
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: Dcms.Plugins.DynamicApps.Api.Model.ValidationResult <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ValidationResult)
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.Boolean Valid { get; }
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue> Issues { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ValidationResult :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.RevisionInfo&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ConfigIssue>&)
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: Dcms.Plugins.DynamicApps.Api.Model.ViewDef <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ViewDef)
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Boolean IsDefault { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ViewSort> Sort { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Collections.Generic.IReadOnlyList<System.Guid> Columns { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Guid TableId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewDef :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: .ctor()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: Dcms.Plugins.DynamicApps.Api.Model.ViewSort <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: System.Boolean Descending { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.Model.ViewSort)
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: System.Guid FieldId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.Model.ViewSort :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordCreate
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: .ctor(System.String, System.Text.Json.Nodes.JsonObject)
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: Dcms.Plugins.DynamicApps.Api.RecordCreate <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordCreate)
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.Text.Json.Nodes.JsonObject Values { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordCreate :: System.Void Deconstruct(System.String&, System.Text.Json.Nodes.JsonObject&)
+class Dcms.Plugins.DynamicApps.Api.RecordLink
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: .ctor(System.String, System.Guid, System.String, System.Guid)
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: Dcms.Plugins.DynamicApps.Api.RecordLink <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordLink)
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.Guid TargetId { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.String Relationship { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordLink :: System.Void Deconstruct(System.String&, System.Guid&, System.String&, System.Guid&)
+class Dcms.Plugins.DynamicApps.Api.RecordRequest
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: .ctor(System.String, System.Guid, System.Collections.Generic.IReadOnlyList<System.String> = …)
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: Dcms.Plugins.DynamicApps.Api.RecordRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordRequest)
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.Collections.Generic.IReadOnlyList<System.String> Expand { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordRequest :: System.Void Deconstruct(System.String&, System.Guid&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: .ctor(System.String, System.Guid, System.Text.Json.Nodes.JsonObject)
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: Dcms.Plugins.DynamicApps.Api.RecordUpdate <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordUpdate)
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.Guid Id { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.Text.Json.Nodes.JsonObject Values { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordUpdate :: System.Void Deconstruct(System.String&, System.Guid&, System.Text.Json.Nodes.JsonObject&)
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: .ctor(System.String, System.Collections.Generic.IReadOnlyList<System.Guid>)
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: Dcms.Plugins.DynamicApps.Api.RecordsDelete <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordsDelete)
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.Collections.Generic.IReadOnlyList<System.Guid> Ids { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordsDelete :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&)
+class Dcms.Plugins.DynamicApps.Api.RecordsImport
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: .ctor(System.String, System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject> = …, System.String = …, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> = …, System.String = …)
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: Dcms.Plugins.DynamicApps.Api.RecordsImport <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordsImport)
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Columns { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject> Rows { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.String Csv { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.String CsvFile { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordsImport :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject>&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: .ctor(System.String, System.Collections.Generic.IReadOnlyList<System.Guid>, System.Text.Json.Nodes.JsonObject)
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: Dcms.Plugins.DynamicApps.Api.RecordsUpdate <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RecordsUpdate)
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.Collections.Generic.IReadOnlyList<System.Guid> Ids { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.Text.Json.Nodes.JsonObject Values { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RecordsUpdate :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&, System.Text.Json.Nodes.JsonObject&)
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: .ctor(System.Int32)
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: Dcms.Plugins.DynamicApps.Api.RevisionRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.RevisionRequest)
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: System.Int32 Number { get; init; }
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.RevisionRequest :: System.Void Deconstruct(System.Int32&)
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: .ctor(System.String = …)
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: Dcms.Plugins.DynamicApps.Api.SummaryRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.SummaryRequest)
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: System.String Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.SummaryRequest :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.DynamicApps.Api.TableDetail
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: .ctor(Dcms.Plugins.DynamicApps.Api.Model.TableDef, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ViewDef>)
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: Dcms.Plugins.DynamicApps.Api.Model.TableDef Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: Dcms.Plugins.DynamicApps.Api.TableDetail <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.TableDetail)
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef> Relationships { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ViewDef> Views { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.TableDetail :: System.Void Deconstruct(Dcms.Plugins.DynamicApps.Api.Model.TableDef&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.RelationshipDef>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.DynamicApps.Api.Model.ViewDef>&)
+class Dcms.Plugins.DynamicApps.Api.TableQuery
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: .ctor(System.String, Dcms.Plugins.DynamicApps.Api.Model.RecordQuery = …)
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: Dcms.Plugins.DynamicApps.Api.Model.RecordQuery Query { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: Dcms.Plugins.DynamicApps.Api.TableQuery <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.TableQuery)
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.TableQuery :: System.Void Deconstruct(System.String&, Dcms.Plugins.DynamicApps.Api.Model.RecordQuery&)
+class Dcms.Plugins.DynamicApps.Api.TableRequest
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: .ctor(System.String, System.String = …)
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: Dcms.Plugins.DynamicApps.Api.TableRequest <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.TableRequest)
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.String Revision { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.String Table { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.TableRequest :: System.Void Deconstruct(System.String&, System.String&)
+class Dcms.Plugins.DynamicApps.Api.TableSummary
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: .ctor(System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: Dcms.Plugins.DynamicApps.Api.TableSummary <Clone>$()
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.Boolean Equals(Dcms.Plugins.DynamicApps.Api.TableSummary)
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.Collections.Generic.IReadOnlyList<System.String> Fields { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.Int32 GetHashCode()
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.String ApiName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.String DisplayName { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.String PrimaryField { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.String Public { get; init; }
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.String ToString()
+class Dcms.Plugins.DynamicApps.Api.TableSummary :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&)
+enum Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior
+enum Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior :: System.Int32 value__
+enum Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior :: static const Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior Cascade
+enum Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior :: static const Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior Restrict
+enum Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior :: static const Dcms.Plugins.DynamicApps.Api.Model.DeleteBehavior SetNull
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: System.Int32 value__
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Boolean
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Choice
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Date
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType DateTime
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Decimal
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Email
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Integer
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Json
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType LongText
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Media
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType MultiChoice
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Text
+enum Dcms.Plugins.DynamicApps.Api.Model.FieldType :: static const Dcms.Plugins.DynamicApps.Api.Model.FieldType Url
+enum Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity
+enum Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity :: System.Int32 value__
+enum Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity :: static const Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity Error
+enum Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity :: static const Dcms.Plugins.DynamicApps.Api.Model.IssueSeverity Warning
+enum Dcms.Plugins.DynamicApps.Api.Model.PublicRead
+enum Dcms.Plugins.DynamicApps.Api.Model.PublicRead :: System.Int32 value__
+enum Dcms.Plugins.DynamicApps.Api.Model.PublicRead :: static const Dcms.Plugins.DynamicApps.Api.Model.PublicRead All
+enum Dcms.Plugins.DynamicApps.Api.Model.PublicRead :: static const Dcms.Plugins.DynamicApps.Api.Model.PublicRead None
+enum Dcms.Plugins.DynamicApps.Api.Model.PublicRead :: static const Dcms.Plugins.DynamicApps.Api.Model.PublicRead Own
+enum Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind
+enum Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind :: System.Int32 value__
+enum Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind :: static const Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind ManyToMany
+enum Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind :: static const Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind ManyToOne
+enum Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind :: static const Dcms.Plugins.DynamicApps.Api.Model.RelationshipKind OneToOne
+enum Dcms.Plugins.DynamicApps.Api.Model.SortDirection
+enum Dcms.Plugins.DynamicApps.Api.Model.SortDirection :: System.Int32 value__
+enum Dcms.Plugins.DynamicApps.Api.Model.SortDirection :: static const Dcms.Plugins.DynamicApps.Api.Model.SortDirection Asc
+enum Dcms.Plugins.DynamicApps.Api.Model.SortDirection :: static const Dcms.Plugins.DynamicApps.Api.Model.SortDirection Desc
+interface Dcms.Plugins.DynamicApps.Api.IAppEventSink
+interface Dcms.Plugins.DynamicApps.Api.IAppEventSink :: System.Threading.Tasks.Task<System.Int32> DeliverAsync(Dcms.Plugins.DynamicApps.Api.AppEventDelivery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.AppModel> ModelAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.BulkResult> BulkDeleteAsync(Dcms.Plugins.DynamicApps.Api.RecordsDelete, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.BulkResult> BulkUpdateAsync(Dcms.Plugins.DynamicApps.Api.RecordsUpdate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.RecordPage> QueryAsync(Dcms.Plugins.DynamicApps.Api.TableQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<System.Boolean> DeleteAsync(Dcms.Plugins.DynamicApps.Api.RecordRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<System.Boolean> LinkAsync(Dcms.Plugins.DynamicApps.Api.RecordLink, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<System.Boolean> UnlinkAsync(Dcms.Plugins.DynamicApps.Api.RecordLink, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> CreateAsync(Dcms.Plugins.DynamicApps.Api.RecordCreate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> GetAsync(Dcms.Plugins.DynamicApps.Api.RecordRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsAutomation :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> UpdateAsync(Dcms.Plugins.DynamicApps.Api.RecordUpdate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task DiscardDraftAsync(Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.ConfigSummary> GetSummaryAsync(Dcms.Plugins.DynamicApps.Api.SummaryRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesResult> ApplyChangeSetAsync(Dcms.Plugins.DynamicApps.Api.Model.ApplyChangesRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.PublishResult> PublishDraftAsync(Dcms.Plugins.DynamicApps.Api.Model.ExpectedHashRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.PublishResult> RollbackAsync(Dcms.Plugins.DynamicApps.Api.Model.RollbackRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.RevisionDiff> DiffRevisionsAsync(Dcms.Plugins.DynamicApps.Api.DiffRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.RevisionPage> ListRevisionsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.RevisionPreview> PreviewDraftAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.ValidationResult> ValidateDraftAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.TableDetail> GetTableAsync(Dcms.Plugins.DynamicApps.Api.TableRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsConfig :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> GetPublicApiAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task DeleteRecordAsync(Dcms.Plugins.DynamicApps.Api.RecordRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task LinkRecordsAsync(Dcms.Plugins.DynamicApps.Api.RecordLink, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task UnlinkRecordsAsync(Dcms.Plugins.DynamicApps.Api.RecordLink, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.BulkResult> BulkDeleteRecordsAsync(Dcms.Plugins.DynamicApps.Api.RecordsDelete, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.BulkResult> BulkUpdateRecordsAsync(Dcms.Plugins.DynamicApps.Api.RecordsUpdate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.ImportResult> ImportRecordsAsync(Dcms.Plugins.DynamicApps.Api.RecordsImport, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.ImportResult> ValidateImportAsync(Dcms.Plugins.DynamicApps.Api.RecordsImport, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<Dcms.Plugins.DynamicApps.Api.Model.RecordPage> QueryRecordsAsync(Dcms.Plugins.DynamicApps.Api.TableQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> CreateRecordAsync(Dcms.Plugins.DynamicApps.Api.RecordCreate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> GetRecordAsync(Dcms.Plugins.DynamicApps.Api.RecordRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.DynamicApps.Api.IDynamicAppsRecords :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonObject> UpdateRecordAsync(Dcms.Plugins.DynamicApps.Api.RecordUpdate, System.Threading.CancellationToken) [abstract]

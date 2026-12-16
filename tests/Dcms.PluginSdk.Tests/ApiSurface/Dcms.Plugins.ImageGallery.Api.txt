@@ -1,0 +1,36 @@
+class Dcms.Plugins.ImageGallery.Api.Gallery
+class Dcms.Plugins.ImageGallery.Api.Gallery :: .ctor(System.String, System.String, System.Nullable<System.Text.Json.JsonElement>)
+class Dcms.Plugins.ImageGallery.Api.Gallery :: Dcms.Plugins.ImageGallery.Api.Gallery <Clone>$()
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.Boolean Equals(Dcms.Plugins.ImageGallery.Api.Gallery)
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.Int32 GetHashCode()
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.Nullable<System.Text.Json.JsonElement> Images { get; init; }
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.String Description { get; init; }
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.String Title { get; init; }
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.String ToString()
+class Dcms.Plugins.ImageGallery.Api.Gallery :: System.Void Deconstruct(System.String&, System.String&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: Dcms.Plugins.ImageGallery.Api.GalleryPublished <Clone>$()
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Boolean Equals(Dcms.Plugins.ImageGallery.Api.GalleryPublished)
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.String ToString()
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.ImageGallery.Api.GalleryPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: Dcms.Plugins.ImageGallery.Api.GalleryUnpublished <Clone>$()
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Boolean Equals(Dcms.Plugins.ImageGallery.Api.GalleryUnpublished)
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.String ToString()
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.ImageGallery.Api.GalleryUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.ImageGallery.Api.IImageGalleries
+interface Dcms.Plugins.ImageGallery.Api.IImageGalleries :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.ImageGallery.Api.Gallery>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.ImageGallery.Api.IImageGalleries :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.ImageGallery.Api.Gallery>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

@@ -77,4 +77,13 @@ public sealed class PluginUpgradePlanTests
         PluginUpgrades.For(agent, plan, aiToolsEnabled: true).Config.Should().NotBeNull();
         PluginUpgrades.For(new System.Security.Claims.ClaimsPrincipal(), plan, aiToolsEnabled: false).Config.Should().NotBeNull();
     }
+
+    [Fact]
+    public void A_package_names_a_plugin_alone_or_with_the_oldest_version_it_needs()
+    {
+        var entry = Dcms.AdminApi.Environments.Config.SolutionManifest.RequiredPlugin("forms", "2.1.0");
+        entry.Should().Be("forms@>=2.1.0");
+        Dcms.AdminApi.Environments.Config.SolutionManifest.ParsePlugin(entry).Should().Be(("forms", "2.1.0"));
+        Dcms.AdminApi.Environments.Config.SolutionManifest.ParsePlugin("blog").Should().Be(("blog", (string?)null));
+    }
 }

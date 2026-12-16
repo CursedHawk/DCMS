@@ -1,0 +1,246 @@
+class Dcms.Plugins.Functions.Api.CodeBuild
+class Dcms.Plugins.Functions.Api.CodeBuild :: .ctor(System.Int32, System.String, System.String, System.String)
+class Dcms.Plugins.Functions.Api.CodeBuild :: Dcms.Plugins.Functions.Api.CodeBuild <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeBuild)
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.Int32 Number { get; init; }
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.String Commit { get; init; }
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.String Error { get; init; }
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.String Status { get; init; }
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeBuild :: System.Void Deconstruct(System.Int32&, System.String&, System.String&, System.String&)
+class Dcms.Plugins.Functions.Api.CodeCheck
+class Dcms.Plugins.Functions.Api.CodeCheck :: .ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeProblem>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.Functions.Api.CodeCheck :: Dcms.Plugins.Functions.Api.CodeCheck <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeCheck)
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Boolean Ok { get; init; }
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeProblem> Problems { get; init; }
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Collections.Generic.IReadOnlyList<System.String> Functions { get; init; }
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Collections.Generic.IReadOnlyList<System.String> Permissions { get; init; }
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeCheck :: System.Void Deconstruct(System.Boolean&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeProblem>&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.Functions.Api.CodeDeploy
+class Dcms.Plugins.Functions.Api.CodeDeploy :: .ctor(System.Nullable<System.Int32> = …)
+class Dcms.Plugins.Functions.Api.CodeDeploy :: Dcms.Plugins.Functions.Api.CodeDeploy <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeDeploy :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeDeploy)
+class Dcms.Plugins.Functions.Api.CodeDeploy :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeDeploy :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeDeploy :: System.Nullable<System.Int32> Number { get; init; }
+class Dcms.Plugins.Functions.Api.CodeDeploy :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeDeploy :: System.Void Deconstruct(System.Nullable<System.Int32>&)
+class Dcms.Plugins.Functions.Api.CodeDeployed
+class Dcms.Plugins.Functions.Api.CodeDeployed :: .ctor(System.Int32, System.String)
+class Dcms.Plugins.Functions.Api.CodeDeployed :: Dcms.Plugins.Functions.Api.CodeDeployed <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeDeployed)
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.Int32 Number { get; init; }
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.String Status { get; init; }
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeDeployed :: System.Void Deconstruct(System.Int32&, System.String&)
+class Dcms.Plugins.Functions.Api.CodeFiles
+class Dcms.Plugins.Functions.Api.CodeFiles :: .ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+class Dcms.Plugins.Functions.Api.CodeFiles :: Dcms.Plugins.Functions.Api.CodeFiles <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeFiles :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeFiles)
+class Dcms.Plugins.Functions.Api.CodeFiles :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeFiles :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Files { get; init; }
+class Dcms.Plugins.Functions.Api.CodeFiles :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeFiles :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeFiles :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>&)
+class Dcms.Plugins.Functions.Api.CodeFunction
+class Dcms.Plugins.Functions.Api.CodeFunction :: .ctor(System.String, System.String, System.Text.Json.Nodes.JsonNode, System.Collections.Generic.IReadOnlyList<System.String>, System.Text.Json.Nodes.JsonNode)
+class Dcms.Plugins.Functions.Api.CodeFunction :: Dcms.Plugins.Functions.Api.CodeFunction <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeFunction)
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Collections.Generic.IReadOnlyList<System.String> Http { get; init; }
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.String Description { get; init; }
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.String Name { get; init; }
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Text.Json.Nodes.JsonNode Triggers { get; init; }
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Text.Json.Nodes.JsonNode Uses { get; init; }
+class Dcms.Plugins.Functions.Api.CodeFunction :: System.Void Deconstruct(System.String&, System.String&, System.Text.Json.Nodes.JsonNode&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Text.Json.Nodes.JsonNode&)
+class Dcms.Plugins.Functions.Api.CodeOverview
+class Dcms.Plugins.Functions.Api.CodeOverview :: .ctor(System.Nullable<System.Int32>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeFunction>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeBuild>)
+class Dcms.Plugins.Functions.Api.CodeOverview :: Dcms.Plugins.Functions.Api.CodeOverview <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeOverview)
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeBuild> Builds { get; init; }
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeFunction> Functions { get; init; }
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Nullable<System.Int32> Live { get; init; }
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeOverview :: System.Void Deconstruct(System.Nullable<System.Int32>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeFunction>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Functions.Api.CodeBuild>&)
+class Dcms.Plugins.Functions.Api.CodeProblem
+class Dcms.Plugins.Functions.Api.CodeProblem :: .ctor(System.String, System.String = …, System.Nullable<System.Int32> = …)
+class Dcms.Plugins.Functions.Api.CodeProblem :: Dcms.Plugins.Functions.Api.CodeProblem <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeProblem)
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.Nullable<System.Int32> Line { get; init; }
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.String File { get; init; }
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.String Message { get; init; }
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeProblem :: System.Void Deconstruct(System.String&, System.String&, System.Nullable<System.Int32>&)
+class Dcms.Plugins.Functions.Api.CodeRef
+class Dcms.Plugins.Functions.Api.CodeRef :: .ctor(System.String = …)
+class Dcms.Plugins.Functions.Api.CodeRef :: Dcms.Plugins.Functions.Api.CodeRef <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeRef :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeRef)
+class Dcms.Plugins.Functions.Api.CodeRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeRef :: System.String Branch { get; init; }
+class Dcms.Plugins.Functions.Api.CodeRef :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeRef :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.Functions.Api.CodeSdk
+class Dcms.Plugins.Functions.Api.CodeSdk :: .ctor(System.String, System.String = …)
+class Dcms.Plugins.Functions.Api.CodeSdk :: Dcms.Plugins.Functions.Api.CodeSdk <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeSdk)
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.String CSharp { get; init; }
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.String Typings { get; init; }
+class Dcms.Plugins.Functions.Api.CodeSdk :: System.Void Deconstruct(System.String&, System.String&)
+class Dcms.Plugins.Functions.Api.CodeShipped
+class Dcms.Plugins.Functions.Api.CodeShipped :: .ctor(System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.Functions.Api.CodeShipped :: Dcms.Plugins.Functions.Api.CodeShipped <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeShipped)
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Boolean Merged { get; init; }
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Boolean UpToDate { get; init; }
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Collections.Generic.IReadOnlyList<System.String> Conflicts { get; init; }
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.String Sha { get; init; }
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeShipped :: System.Void Deconstruct(System.Boolean&, System.Boolean&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.Functions.Api.CodeTest
+class Dcms.Plugins.Functions.Api.CodeTest :: .ctor(System.String, System.Text.Json.Nodes.JsonNode = …, System.String = …)
+class Dcms.Plugins.Functions.Api.CodeTest :: Dcms.Plugins.Functions.Api.CodeTest <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeTest :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeTest)
+class Dcms.Plugins.Functions.Api.CodeTest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeTest :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeTest :: System.String Branch { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTest :: System.String Function { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTest :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeTest :: System.Text.Json.Nodes.JsonNode Input { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTest :: System.Void Deconstruct(System.String&, System.Text.Json.Nodes.JsonNode&, System.String&)
+class Dcms.Plugins.Functions.Api.CodeTestResult
+class Dcms.Plugins.Functions.Api.CodeTestResult :: .ctor(System.String, System.Text.Json.Nodes.JsonNode, System.String, System.String)
+class Dcms.Plugins.Functions.Api.CodeTestResult :: Dcms.Plugins.Functions.Api.CodeTestResult <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeTestResult)
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.String Error { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.String Logs { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.String Status { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.Text.Json.Nodes.JsonNode Result { get; init; }
+class Dcms.Plugins.Functions.Api.CodeTestResult :: System.Void Deconstruct(System.String&, System.Text.Json.Nodes.JsonNode&, System.String&, System.String&)
+class Dcms.Plugins.Functions.Api.CodeWrite
+class Dcms.Plugins.Functions.Api.CodeWrite :: .ctor(System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> = …, System.Collections.Generic.IReadOnlyList<System.String> = …, System.String = …)
+class Dcms.Plugins.Functions.Api.CodeWrite :: Dcms.Plugins.Functions.Api.CodeWrite <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeWrite)
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Put { get; init; }
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.Collections.Generic.IReadOnlyList<System.String> Delete { get; init; }
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.String Branch { get; init; }
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.String Message { get; init; }
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeWrite :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>&, System.Collections.Generic.IReadOnlyList<System.String>&, System.String&)
+class Dcms.Plugins.Functions.Api.CodeWritten
+class Dcms.Plugins.Functions.Api.CodeWritten :: .ctor(System.String, System.String)
+class Dcms.Plugins.Functions.Api.CodeWritten :: Dcms.Plugins.Functions.Api.CodeWritten <Clone>$()
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.Boolean Equals(Dcms.Plugins.Functions.Api.CodeWritten)
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.String Branch { get; init; }
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.String Sha { get; init; }
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.String ToString()
+class Dcms.Plugins.Functions.Api.CodeWritten :: System.Void Deconstruct(System.String&, System.String&)
+class Dcms.Plugins.Functions.Api.FunctionsPermissions
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Deploy
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Edit
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Egress
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Keys
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Logs
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String PluginId
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Read
+class Dcms.Plugins.Functions.Api.FunctionsPermissions :: static const System.String Secrets
+class Dcms.Plugins.Functions.Api.KeyRef
+class Dcms.Plugins.Functions.Api.KeyRef :: .ctor(System.Guid)
+class Dcms.Plugins.Functions.Api.KeyRef :: Dcms.Plugins.Functions.Api.KeyRef <Clone>$()
+class Dcms.Plugins.Functions.Api.KeyRef :: System.Boolean Equals(Dcms.Plugins.Functions.Api.KeyRef)
+class Dcms.Plugins.Functions.Api.KeyRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.KeyRef :: System.Guid KeyId { get; init; }
+class Dcms.Plugins.Functions.Api.KeyRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.KeyRef :: System.String ToString()
+class Dcms.Plugins.Functions.Api.KeyRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.Functions.Api.NameList
+class Dcms.Plugins.Functions.Api.NameList :: .ctor(System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.Functions.Api.NameList :: Dcms.Plugins.Functions.Api.NameList <Clone>$()
+class Dcms.Plugins.Functions.Api.NameList :: System.Boolean Equals(Dcms.Plugins.Functions.Api.NameList)
+class Dcms.Plugins.Functions.Api.NameList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.NameList :: System.Collections.Generic.IReadOnlyList<System.String> Names { get; init; }
+class Dcms.Plugins.Functions.Api.NameList :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.NameList :: System.String ToString()
+class Dcms.Plugins.Functions.Api.NameList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.Functions.Api.RunQuery
+class Dcms.Plugins.Functions.Api.RunQuery :: .ctor(System.String = …, System.String = …, System.Int32 = …)
+class Dcms.Plugins.Functions.Api.RunQuery :: Dcms.Plugins.Functions.Api.RunQuery <Clone>$()
+class Dcms.Plugins.Functions.Api.RunQuery :: System.Boolean Equals(Dcms.Plugins.Functions.Api.RunQuery)
+class Dcms.Plugins.Functions.Api.RunQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.RunQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.RunQuery :: System.Int32 Page { get; init; }
+class Dcms.Plugins.Functions.Api.RunQuery :: System.String Function { get; init; }
+class Dcms.Plugins.Functions.Api.RunQuery :: System.String Status { get; init; }
+class Dcms.Plugins.Functions.Api.RunQuery :: System.String ToString()
+class Dcms.Plugins.Functions.Api.RunQuery :: System.Void Deconstruct(System.String&, System.String&, System.Int32&)
+class Dcms.Plugins.Functions.Api.RunRef
+class Dcms.Plugins.Functions.Api.RunRef :: .ctor(System.Guid)
+class Dcms.Plugins.Functions.Api.RunRef :: Dcms.Plugins.Functions.Api.RunRef <Clone>$()
+class Dcms.Plugins.Functions.Api.RunRef :: System.Boolean Equals(Dcms.Plugins.Functions.Api.RunRef)
+class Dcms.Plugins.Functions.Api.RunRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.RunRef :: System.Guid RunId { get; init; }
+class Dcms.Plugins.Functions.Api.RunRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.RunRef :: System.String ToString()
+class Dcms.Plugins.Functions.Api.RunRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.Functions.Api.SecretRef
+class Dcms.Plugins.Functions.Api.SecretRef :: .ctor(System.String)
+class Dcms.Plugins.Functions.Api.SecretRef :: Dcms.Plugins.Functions.Api.SecretRef <Clone>$()
+class Dcms.Plugins.Functions.Api.SecretRef :: System.Boolean Equals(Dcms.Plugins.Functions.Api.SecretRef)
+class Dcms.Plugins.Functions.Api.SecretRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.SecretRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.SecretRef :: System.String Name { get; init; }
+class Dcms.Plugins.Functions.Api.SecretRef :: System.String ToString()
+class Dcms.Plugins.Functions.Api.SecretRef :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.Functions.Api.SecretWrite
+class Dcms.Plugins.Functions.Api.SecretWrite :: .ctor(System.String, System.String)
+class Dcms.Plugins.Functions.Api.SecretWrite :: Dcms.Plugins.Functions.Api.SecretWrite <Clone>$()
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.Boolean Equals(Dcms.Plugins.Functions.Api.SecretWrite)
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.Int32 GetHashCode()
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.String Name { get; init; }
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.String ToString()
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.String Value { get; init; }
+class Dcms.Plugins.Functions.Api.SecretWrite :: System.Void Deconstruct(System.String&, System.String&)
+interface Dcms.Plugins.Functions.Api.IFunctionsCode
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeCheck> CheckAsync(Dcms.Plugins.Functions.Api.CodeRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeDeployed> DeployAsync(Dcms.Plugins.Functions.Api.CodeDeploy, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeFiles> ReadFilesAsync(Dcms.Plugins.Functions.Api.CodeRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeOverview> OverviewAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeSdk> SdkAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeShipped> ShipAsync(Dcms.Plugins.Functions.Api.CodeRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeTestResult> TestAsync(Dcms.Plugins.Functions.Api.CodeTest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsCode :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.CodeWritten> WriteFilesAsync(Dcms.Plugins.Functions.Api.CodeWrite, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task DeleteSecretAsync(Dcms.Plugins.Functions.Api.SecretRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task RevokeKeyAsync(Dcms.Plugins.Functions.Api.KeyRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task SetSecretAsync(Dcms.Plugins.Functions.Api.SecretWrite, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task<Dcms.Plugins.Functions.Api.NameList> ListSecretsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonNode> GetRunAsync(Dcms.Plugins.Functions.Api.RunRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonNode> ListKeysAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Functions.Api.IFunctionsOps :: System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonNode> ListRunsAsync(Dcms.Plugins.Functions.Api.RunQuery, System.Threading.CancellationToken) [abstract]

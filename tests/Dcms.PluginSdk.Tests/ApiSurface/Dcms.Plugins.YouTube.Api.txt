@@ -1,0 +1,82 @@
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: .ctor(System.String, System.String, System.String, System.String, System.String)
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: Dcms.Plugins.YouTube.Api.YouTubeSourcePreview <Clone>$()
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.Boolean Equals(Dcms.Plugins.YouTube.Api.YouTubeSourcePreview)
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.Int32 GetHashCode()
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.String ChannelId { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.String ChannelTitle { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.String PlaylistId { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.String PlaylistTitle { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.String Problem { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.String ToString()
+class Dcms.Plugins.YouTube.Api.YouTubeSourcePreview :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.String&, System.String&)
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: .ctor(System.String = …, System.String = …)
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: Dcms.Plugins.YouTube.Api.YouTubeSourceQuery <Clone>$()
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.Boolean Equals(Dcms.Plugins.YouTube.Api.YouTubeSourceQuery)
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.String Channel { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.String Playlist { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.String ToString()
+class Dcms.Plugins.YouTube.Api.YouTubeSourceQuery :: System.Void Deconstruct(System.String&, System.String&)
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: .ctor(System.Int32, System.Int32, System.Int32)
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: Dcms.Plugins.YouTube.Api.YouTubeSyncResult <Clone>$()
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Boolean Equals(Dcms.Plugins.YouTube.Api.YouTubeSyncResult)
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Int32 Created { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Int32 Removed { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Int32 Updated { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.String ToString()
+class Dcms.Plugins.YouTube.Api.YouTubeSyncResult :: System.Void Deconstruct(System.Int32&, System.Int32&, System.Int32&)
+class Dcms.Plugins.YouTube.Api.YouTubeVideo
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: .ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.Int64>, System.Nullable<System.Int64>, System.String, System.String)
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: Dcms.Plugins.YouTube.Api.YouTubeVideo <Clone>$()
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Boolean Equals(Dcms.Plugins.YouTube.Api.YouTubeVideo)
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Int32 GetHashCode()
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Nullable<System.Int32> DurationSeconds { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Nullable<System.Int64> LikeCount { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Nullable<System.Int64> ViewCount { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String ChannelTitle { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String Description { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String EmbedUrl { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String Kind { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String PublishedAt { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String Thumbnail { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String Title { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String ToString()
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String Url { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.String VideoId { get; init; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideo :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.String&, System.String&, System.String&, System.String&, System.Nullable<System.Int32>&, System.Nullable<System.Int64>&, System.Nullable<System.Int64>&, System.String&, System.String&)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: Dcms.Plugins.YouTube.Api.YouTubeVideoPublished <Clone>$()
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Boolean Equals(Dcms.Plugins.YouTube.Api.YouTubeVideoPublished)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.String ToString()
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideoPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished <Clone>$()
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Boolean Equals(Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.String ToString()
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.YouTube.Api.YouTubeVideoUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.YouTube.Api.IYouTubeSyncing
+interface Dcms.Plugins.YouTube.Api.IYouTubeSyncing :: System.Threading.Tasks.Task<Dcms.Plugins.YouTube.Api.YouTubeSourcePreview> ResolveAsync(Dcms.Plugins.YouTube.Api.YouTubeSourceQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.YouTube.Api.IYouTubeSyncing :: System.Threading.Tasks.Task<Dcms.Plugins.YouTube.Api.YouTubeSyncResult> SyncNowAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.YouTube.Api.IYouTubeVideos
+interface Dcms.Plugins.YouTube.Api.IYouTubeVideos :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.YouTube.Api.YouTubeVideo>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.YouTube.Api.IYouTubeVideos :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.YouTube.Api.YouTubeVideo>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

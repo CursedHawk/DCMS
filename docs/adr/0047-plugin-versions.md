@@ -1,6 +1,6 @@
 # ADR 0047: Plugin versions side by side
 
-**Status:** accepted (2026-12-16) · PV0–PV3 built 2026-12-16, PV4 planned (epic #759) ·
+**Status:** accepted (2026-12-16) · PV0–PV4 built 2026-12-16 (epic #759) ·
 amends ADR 0016 (contract majors), ADR 0043 (plugins taken away), ADR 0045 (solution requirements)
 
 ## Context
@@ -67,8 +67,8 @@ current build whatever it is pinned to.
 
 - **Which build** (`PluginVersionHost`): an app pinned to the current major runs the compiled-in
   build; one pinned to an older major runs the newest released build of that major. It is loaded
-  on first use: downloaded from the plugins bucket, checked against its recorded hash, unpacked
-  into a cache folder (`Plugins:VersionCache`) and loaded into its own `PluginVersionLoadContext`,
+  on first use: its package cached in an owner-only folder (`Plugins:VersionCache`), checked
+  against its recorded hash on every load, unpacked into a fresh owner-only folder and loaded into its own `PluginVersionLoadContext`,
   which takes the package's own assemblies and the host's copy of everything else.
 - **Its services** (`PluginVersionServices`): a container of its own in which every host
   registration is forwarded -- singletons to the host's root, the rest to the host scope in
@@ -136,10 +136,18 @@ current build whatever it is pinned to.
   news goes to them by email, only when the notification is new (its dedupe key).
 - **Console**: the app header warns when support ends within 30 days, and says why an app is off.
 
-### Safeguards (PV4, planned)
+### Safeguards (PV4, built)
 
-`id@>=x` solution requirements; a migration guard refusing to drop what a supported old version
-reads; ApiCompat on the SDK and every `.Api`; a CI job loading every supported old release.
+- **Packages name the plugin version they need**: a solution manifest's `requires.plugins` entry is
+  `id`, or `id@>=x.y.z` when its apps run past the first version; an import plan into a platform
+  running an older one is blocked (`pluginTooOld`).
+- **Migration guard**: a migration marked `[DropsPluginSchema("forms", "2.0.0")]` is refused by the
+  migrator (`PluginSchemaGuard`) while any app is pinned below 2.0.0 or a release below it is still
+  supported; the deploy fails before data is lost and says why.
+- **Binary surface**: `ApiSurfaceTests` (PluginSdk.Tests) holds `Dcms.PluginSdk.Abstractions` and every
+  `Dcms.Plugins.*.Api` to the surface recorded in `tests/Dcms.PluginSdk.Tests/ApiSurface/`: a removed or
+  changed member, or an interface member without a body, fails the build. Additions are recorded with
+  `DCMS_UPDATE_API_SURFACE=1 dotnet test tests/Dcms.PluginSdk.Tests --filter ApiSurfaceTests`.
 
 ## Consequences
 
@@ -151,6 +159,16 @@ reads; ApiCompat on the SDK and every `.Api`; a CI job loading every supported o
   version reads the old shape.
 
 ## Deviations from the plan
+
+PV4:
+- **A recorded surface instead of ApiCompat**: package validation needs a published baseline package
+  and a second compile; the snapshot test needs neither and checks the same breaks (plus interface
+  members without a body).
+- **`Dcms.Shared.*` is not held to a surface**: older builds reach it only through the SDK's
+  services; kept to "add, never change" by review.
+- **No CI job loading old releases**: releases live in each environment's own store, not in CI.
+- **No `pluginUpgradeRequired` blocker**: a deployment pins the target app to the source app's
+  version (PV2), so there is nothing to upgrade first.
 
 PV3:
 - **Minor and patch moves happen in the hourly sweep**, not during the deploy.

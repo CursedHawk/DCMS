@@ -1,0 +1,38 @@
+class Dcms.Plugins.Carousel.Api.CarouselSlide
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: .ctor(System.String, System.String, System.Nullable<System.Guid>, System.String, System.Nullable<System.Double>)
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: Dcms.Plugins.Carousel.Api.CarouselSlide <Clone>$()
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.Boolean Equals(Dcms.Plugins.Carousel.Api.CarouselSlide)
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.Int32 GetHashCode()
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.Nullable<System.Double> Order { get; init; }
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.Nullable<System.Guid> Image { get; init; }
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.String Caption { get; init; }
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.String LinkUrl { get; init; }
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.String Title { get; init; }
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.String ToString()
+class Dcms.Plugins.Carousel.Api.CarouselSlide :: System.Void Deconstruct(System.String&, System.String&, System.Nullable<System.Guid>&, System.String&, System.Nullable<System.Double>&)
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: Dcms.Plugins.Carousel.Api.CarouselSlidePublished <Clone>$()
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Boolean Equals(Dcms.Plugins.Carousel.Api.CarouselSlidePublished)
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.String ToString()
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Carousel.Api.CarouselSlidePublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished <Clone>$()
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Boolean Equals(Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished)
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.String ToString()
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Carousel.Api.CarouselSlideUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Carousel.Api.ICarouselSlides
+interface Dcms.Plugins.Carousel.Api.ICarouselSlides :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Carousel.Api.CarouselSlide>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Carousel.Api.ICarouselSlides :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Carousel.Api.CarouselSlide>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

@@ -21,6 +21,13 @@ public sealed record SolutionManifest(
 
     public sealed record RequiredSolution(Guid Id, string UniqueName);
 
+    /// <summary>A plugin requirement: <c>id</c>, or <c>id@&gt;=x.y.z</c> for the oldest version its apps may run (ADR 0047).</summary>
+    public static string RequiredPlugin(string id, string minVersion) => $"{id}@>={minVersion}";
+
+    /// <summary>The plugin and the oldest version a <see cref="Requirements.Plugins"/> entry accepts (null: any).</summary>
+    public static (string Id, string? MinVersion) ParsePlugin(string entry) =>
+        entry.Split("@>=", 2) is [var id, var min] ? (id, min) : (entry, null);
+
     public sealed record RequiredItem(string Kind, string Key, Guid? Solution);
 
     /// <summary>A <c>${{ vars.NAME }}</c> or <c>${{ secrets.NAME }}</c> its items use: a value every environment holding it must have.</summary>

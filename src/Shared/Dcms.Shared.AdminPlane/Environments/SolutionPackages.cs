@@ -553,7 +553,14 @@ public sealed class SolutionPackages(
         // A deployment into a gated environment waits for approvals: a package goes in before the gate and is deployed through it.
         if (Math.Max(target.RequiredApprovals, view?.RequiredApprovals ?? 0) > 0) blockers.Add(new("environments.errors.importGated", target.Name));
 
-        foreach (var plugin in m.Requires.Plugins.Where(p => catalog.Find(p) is null)) blockers.Add(new("environments.errors.unknownPlugin", plugin));
+        foreach (var (plugin, min) in m.Requires.Plugins.Select(SolutionManifest.ParsePlugin))
+        {
+            if (catalog.Find(plugin) is not { } manifest) blockers.Add(new("environments.errors.unknownPlugin", plugin));
+            else if (min is not null && (!PluginVersions.TryParse(min, out _) || PluginVersions.Compare(manifest.Version, min) < 0))
+            {
+                blockers.Add(new("environments.errors.pluginTooOld", $"{manifest.Name} {min}, this platform runs {manifest.Version}"));
+            }
+        }
         foreach (var required in m.Requires.Solutions)
         {
             var have = await SolutionOfAsync(target.TenantId, required.Id, ct);

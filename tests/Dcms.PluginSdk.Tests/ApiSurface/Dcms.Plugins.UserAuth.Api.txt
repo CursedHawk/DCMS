@@ -1,0 +1,611 @@
+class Dcms.Plugins.UserAuth.Api.AccessDecision
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: .ctor(System.Boolean)
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: Dcms.Plugins.UserAuth.Api.AccessDecision <Clone>$()
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: System.Boolean Allowed { get; init; }
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.AccessDecision)
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.AccessDecision :: System.Void Deconstruct(System.Boolean&)
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: .ctor(System.Guid, System.String)
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: Dcms.Plugins.UserAuth.Api.ApiAccessChange <Clone>$()
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.ApiAccessChange)
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.Guid InstanceId { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.String Access { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.ApiAccessChange :: System.Void Deconstruct(System.Guid&, System.String&)
+class Dcms.Plugins.UserAuth.Api.ApiAccessList
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.ApiAccessRule>)
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: Dcms.Plugins.UserAuth.Api.ApiAccessList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.ApiAccessList)
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.ApiAccessRule> Instances { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.ApiAccessList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.ApiAccessRule>&)
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: .ctor(System.Guid, System.String, System.String, System.String, System.String, System.String, System.String)
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: Dcms.Plugins.UserAuth.Api.ApiAccessRule <Clone>$()
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.ApiAccessRule)
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.Guid InstanceId { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String Access { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String Plugin { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String ReadPermission { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String Slug { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.String WritePermission { get; init; }
+class Dcms.Plugins.UserAuth.Api.ApiAccessRule :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.String&, System.String&, System.String&, System.String&)
+class Dcms.Plugins.UserAuth.Api.CurrentUser
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: .ctor(Dcms.Plugins.UserAuth.Api.SiteUser)
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: Dcms.Plugins.UserAuth.Api.CurrentUser <Clone>$()
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: Dcms.Plugins.UserAuth.Api.SiteUser User { get; init; }
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.CurrentUser)
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.CurrentUser :: System.Void Deconstruct(Dcms.Plugins.UserAuth.Api.SiteUser&)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: .ctor(System.Guid, System.String, System.String, System.Int32)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: Dcms.Plugins.UserAuth.Api.DirectoryGroup <Clone>$()
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.DirectoryGroup)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.Int32 Members { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.String Description { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.DirectoryGroup :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.Int32&)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.DirectoryGroup>)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: Dcms.Plugins.UserAuth.Api.DirectoryGroupList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.DirectoryGroupList)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.DirectoryGroup> Groups { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.DirectoryGroupList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.DirectoryGroup>&)
+class Dcms.Plugins.UserAuth.Api.DirectoryUser
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: .ctor(System.Guid, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.Guid>, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>)
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: Dcms.Plugins.UserAuth.Api.DirectoryUser <Clone>$()
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.DirectoryUser)
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Collections.Generic.IReadOnlyList<System.Guid> Groups { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.DateTimeOffset CreatedAt { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Nullable<System.DateTimeOffset> LastSignInAt { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.String DisplayName { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.String Email { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.String Status { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.DirectoryUser :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&, System.DateTimeOffset&, System.Nullable<System.DateTimeOffset>&)
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.DirectoryUser>, System.Int32)
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: Dcms.Plugins.UserAuth.Api.DirectoryUserPage <Clone>$()
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.DirectoryUserPage)
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.DirectoryUser> Items { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.Int32 Total { get; init; }
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.DirectoryUserPage :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.DirectoryUser>&, System.Int32&)
+class Dcms.Plugins.UserAuth.Api.GrantResult
+class Dcms.Plugins.UserAuth.Api.GrantResult :: .ctor(System.Guid)
+class Dcms.Plugins.UserAuth.Api.GrantResult :: Dcms.Plugins.UserAuth.Api.GrantResult <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GrantResult :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GrantResult)
+class Dcms.Plugins.UserAuth.Api.GrantResult :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GrantResult :: System.Guid GrantId { get; init; }
+class Dcms.Plugins.UserAuth.Api.GrantResult :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GrantResult :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GrantResult :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.UserAuth.Api.GroupMembership
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: .ctor(System.Guid, System.Guid)
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: Dcms.Plugins.UserAuth.Api.GroupMembership <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GroupMembership)
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.Guid GroupId { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.Guid UserId { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GroupMembership :: System.Void Deconstruct(System.Guid&, System.Guid&)
+class Dcms.Plugins.UserAuth.Api.GroupName
+class Dcms.Plugins.UserAuth.Api.GroupName :: .ctor(System.Guid, System.String)
+class Dcms.Plugins.UserAuth.Api.GroupName :: Dcms.Plugins.UserAuth.Api.GroupName <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GroupName)
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GroupName :: System.Void Deconstruct(System.Guid&, System.String&)
+class Dcms.Plugins.UserAuth.Api.GroupNameList
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.GroupName>)
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: Dcms.Plugins.UserAuth.Api.GroupNameList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GroupNameList)
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.GroupName> Groups { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GroupNameList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.GroupName>&)
+class Dcms.Plugins.UserAuth.Api.GroupRef
+class Dcms.Plugins.UserAuth.Api.GroupRef :: .ctor(System.Guid)
+class Dcms.Plugins.UserAuth.Api.GroupRef :: Dcms.Plugins.UserAuth.Api.GroupRef <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GroupRef :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GroupRef)
+class Dcms.Plugins.UserAuth.Api.GroupRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GroupRef :: System.Guid GroupId { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GroupRef :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GroupRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.UserAuth.Api.GroupUpdate
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: .ctor(System.Guid, System.String, System.String = …)
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: Dcms.Plugins.UserAuth.Api.GroupUpdate <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GroupUpdate)
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.Guid GroupId { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.String Description { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GroupUpdate :: System.Void Deconstruct(System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.UserAuth.Api.GroupWrite
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: .ctor(System.String, System.String = …)
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: Dcms.Plugins.UserAuth.Api.GroupWrite <Clone>$()
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.GroupWrite)
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.String Description { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.GroupWrite :: System.Void Deconstruct(System.String&, System.String&)
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: .ctor(System.Boolean)
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: Dcms.Plugins.UserAuth.Api.PasswordSignIn <Clone>$()
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: System.Boolean Enabled { get; init; }
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.PasswordSignIn)
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.PasswordSignIn :: System.Void Deconstruct(System.Boolean&)
+class Dcms.Plugins.UserAuth.Api.PeopleList
+class Dcms.Plugins.UserAuth.Api.PeopleList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.Person>)
+class Dcms.Plugins.UserAuth.Api.PeopleList :: Dcms.Plugins.UserAuth.Api.PeopleList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.PeopleList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.PeopleList)
+class Dcms.Plugins.UserAuth.Api.PeopleList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.PeopleList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.Person> Items { get; init; }
+class Dcms.Plugins.UserAuth.Api.PeopleList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.PeopleList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.PeopleList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.Person>&)
+class Dcms.Plugins.UserAuth.Api.PeopleSearch
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: .ctor(System.String = …, System.Collections.Generic.IReadOnlyList<System.Guid> = …)
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: Dcms.Plugins.UserAuth.Api.PeopleSearch <Clone>$()
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.PeopleSearch)
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.Collections.Generic.IReadOnlyList<System.Guid> Ids { get; init; }
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.String Search { get; init; }
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.PeopleSearch :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&)
+class Dcms.Plugins.UserAuth.Api.PermissionCheck
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: .ctor(System.String)
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: Dcms.Plugins.UserAuth.Api.PermissionCheck <Clone>$()
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.PermissionCheck)
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: System.String Permission { get; init; }
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.PermissionCheck :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.UserAuth.Api.PermissionList
+class Dcms.Plugins.UserAuth.Api.PermissionList :: .ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String> = …)
+class Dcms.Plugins.UserAuth.Api.PermissionList :: Dcms.Plugins.UserAuth.Api.PermissionList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.PermissionList)
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.Collections.Generic.IReadOnlyList<System.String> BypassRowAccess { get; init; }
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.Collections.Generic.IReadOnlyList<System.String> Permissions { get; init; }
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.PermissionList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.UserAuth.Api.Person
+class Dcms.Plugins.UserAuth.Api.Person :: .ctor(System.Guid, System.String, System.String)
+class Dcms.Plugins.UserAuth.Api.Person :: Dcms.Plugins.UserAuth.Api.Person <Clone>$()
+class Dcms.Plugins.UserAuth.Api.Person :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.Person)
+class Dcms.Plugins.UserAuth.Api.Person :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.Person :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.Person :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.Person :: System.String DisplayName { get; init; }
+class Dcms.Plugins.UserAuth.Api.Person :: System.String Email { get; init; }
+class Dcms.Plugins.UserAuth.Api.Person :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.Person :: System.Void Deconstruct(System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.UserAuth.Api.ProviderRef
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: .ctor(System.String)
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: Dcms.Plugins.UserAuth.Api.ProviderRef <Clone>$()
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.ProviderRef)
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: System.String Key { get; init; }
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.ProviderRef :: System.Void Deconstruct(System.String&)
+class Dcms.Plugins.UserAuth.Api.RealmState
+class Dcms.Plugins.UserAuth.Api.RealmState :: .ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean)
+class Dcms.Plugins.UserAuth.Api.RealmState :: Dcms.Plugins.UserAuth.Api.RealmState <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RealmState)
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Boolean PasswordEnabled { get; init; }
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Boolean Ready { get; init; }
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Collections.Generic.IReadOnlyList<System.String> Hosts { get; init; }
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.String Slug { get; init; }
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RealmState :: System.Void Deconstruct(System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Boolean&, System.Boolean&)
+class Dcms.Plugins.UserAuth.Api.RoleCreate
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: .ctor(System.String, System.String, System.String = …, System.Collections.Generic.IReadOnlyList<System.String> = …, System.Boolean = …)
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: Dcms.Plugins.UserAuth.Api.RoleCreate <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.Boolean BypassRowAccess { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RoleCreate)
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.Collections.Generic.IReadOnlyList<System.String> Permissions { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.String Description { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.String Key { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RoleCreate :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Boolean&)
+class Dcms.Plugins.UserAuth.Api.RoleGrant
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: .ctor(System.Guid, System.String, System.Guid)
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: Dcms.Plugins.UserAuth.Api.RoleGrant <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RoleGrant)
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.Guid RoleId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.Guid SubjectId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.String SubjectType { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RoleGrant :: System.Void Deconstruct(System.Guid&, System.String&, System.Guid&)
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: .ctor(System.Guid, System.String, System.Guid)
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: Dcms.Plugins.UserAuth.Api.RoleGrantInfo <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RoleGrantInfo)
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.Guid SubjectId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.String SubjectType { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RoleGrantInfo :: System.Void Deconstruct(System.Guid&, System.String&, System.Guid&)
+class Dcms.Plugins.UserAuth.Api.RoleRef
+class Dcms.Plugins.UserAuth.Api.RoleRef :: .ctor(System.Guid)
+class Dcms.Plugins.UserAuth.Api.RoleRef :: Dcms.Plugins.UserAuth.Api.RoleRef <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RoleRef :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RoleRef)
+class Dcms.Plugins.UserAuth.Api.RoleRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RoleRef :: System.Guid RoleId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RoleRef :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RoleRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.UserAuth.Api.RoleRevoke
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: .ctor(System.Guid, System.Guid)
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: Dcms.Plugins.UserAuth.Api.RoleRevoke <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RoleRevoke)
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.Guid GrantId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.Guid RoleId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RoleRevoke :: System.Void Deconstruct(System.Guid&, System.Guid&)
+class Dcms.Plugins.UserAuth.Api.RoleUpdate
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: .ctor(System.Guid, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Boolean> = …)
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: Dcms.Plugins.UserAuth.Api.RoleUpdate <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RoleUpdate)
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Collections.Generic.IReadOnlyList<System.String> Permissions { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Guid RoleId { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Nullable<System.Boolean> BypassRowAccess { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.String Description { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.String Key { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RoleUpdate :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Nullable<System.Boolean>&)
+class Dcms.Plugins.UserAuth.Api.RulesSaved
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: .ctor(System.Boolean, System.String = …)
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: Dcms.Plugins.UserAuth.Api.RulesSaved <Clone>$()
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.RulesSaved)
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.Boolean Live { get; init; }
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.String Note { get; init; }
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.RulesSaved :: System.Void Deconstruct(System.Boolean&, System.String&)
+class Dcms.Plugins.UserAuth.Api.SignInProvider
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: .ctor(System.String, System.String, System.String, System.Boolean, System.String, System.Boolean, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.Guid>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Guid>, System.String)
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: Dcms.Plugins.UserAuth.Api.SignInProvider <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Boolean Enabled { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SignInProvider)
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Boolean HasSecret { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Guid> GroupMappings { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Collections.Generic.IReadOnlyList<System.Guid> DefaultGroups { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Collections.Generic.IReadOnlyList<System.String> AllowedDomains { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String CallbackUrl { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String ClientId { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String DisplayName { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String EntraTenant { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String GroupClaim { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String HostedDomain { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String Issuer { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String Key { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String Kind { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String Provisioning { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SignInProvider :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Boolean&, System.String&, System.Boolean&, System.String&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<System.Guid>&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Guid>&, System.String&)
+class Dcms.Plugins.UserAuth.Api.SignInProviderList
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SignInProvider>)
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: Dcms.Plugins.UserAuth.Api.SignInProviderList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SignInProviderList)
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SignInProvider> Providers { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SignInProviderList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SignInProvider>&)
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: .ctor(System.String, System.String, System.String, System.Boolean = …, System.String = …, System.String = …, System.String = …, System.String = …, System.String = …, System.String = …, System.Collections.Generic.IReadOnlyList<System.String> = …, System.Collections.Generic.IReadOnlyList<System.Guid> = …, System.String = …, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Guid> = …)
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: Dcms.Plugins.UserAuth.Api.SignInProviderWrite <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Boolean Enabled { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SignInProviderWrite)
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Collections.Generic.IReadOnlyDictionary<System.String, System.Guid> GroupMappings { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Collections.Generic.IReadOnlyList<System.Guid> DefaultGroups { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Collections.Generic.IReadOnlyList<System.String> AllowedDomains { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String ClientId { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String ClientSecret { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String DisplayName { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String EntraTenant { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String GroupClaim { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String HostedDomain { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String Issuer { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String Key { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String Kind { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String Provisioning { get; init; }
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SignInProviderWrite :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Boolean&, System.String&, System.String&, System.String&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<System.Guid>&, System.String&, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Guid>&)
+class Dcms.Plugins.UserAuth.Api.SitePermission
+class Dcms.Plugins.UserAuth.Api.SitePermission :: static System.Boolean IsValid(System.String)
+class Dcms.Plugins.UserAuth.Api.SitePermission :: static System.String Of(System.String, System.String, System.String, System.String)
+class Dcms.Plugins.UserAuth.Api.SitePermission :: static const System.Int32 MaxLength
+class Dcms.Plugins.UserAuth.Api.SiteRole
+class Dcms.Plugins.UserAuth.Api.SiteRole :: .ctor(System.Guid, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.RoleGrantInfo>)
+class Dcms.Plugins.UserAuth.Api.SiteRole :: Dcms.Plugins.UserAuth.Api.SiteRole <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Boolean BypassRowAccess { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteRole)
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.RoleGrantInfo> Grants { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Collections.Generic.IReadOnlyList<System.String> Permissions { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.String Description { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.String Key { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteRole :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Boolean&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.RoleGrantInfo>&)
+class Dcms.Plugins.UserAuth.Api.SiteRoleList
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRole>)
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: Dcms.Plugins.UserAuth.Api.SiteRoleList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteRoleList)
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRole> Roles { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteRoleList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRole>&)
+class Dcms.Plugins.UserAuth.Api.SiteRule
+class Dcms.Plugins.UserAuth.Api.SiteRule :: .ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<System.Guid> = …)
+class Dcms.Plugins.UserAuth.Api.SiteRule :: Dcms.Plugins.UserAuth.Api.SiteRule <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteRule)
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.Collections.Generic.IReadOnlyList<System.Guid> Groups { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.String Access { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.String Prefix { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteRule :: System.Void Deconstruct(System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&)
+class Dcms.Plugins.UserAuth.Api.SiteRules
+class Dcms.Plugins.UserAuth.Api.SiteRules :: .ctor(System.Guid, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRule>)
+class Dcms.Plugins.UserAuth.Api.SiteRules :: Dcms.Plugins.UserAuth.Api.SiteRules <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteRules)
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Boolean Spa { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRule> Rules { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Collections.Generic.IReadOnlyList<System.String> Hosts { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Guid SiteId { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.String Name { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteRules :: System.Void Deconstruct(System.Guid&, System.String&, System.Boolean&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRule>&)
+class Dcms.Plugins.UserAuth.Api.SiteRulesList
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRules>)
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: Dcms.Plugins.UserAuth.Api.SiteRulesList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteRulesList)
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRules> Sites { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteRulesList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRules>&)
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: .ctor(System.Guid, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRule>)
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: Dcms.Plugins.UserAuth.Api.SiteRulesWrite <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteRulesWrite)
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRule> Rules { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.Guid SiteId { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteRulesWrite :: System.Void Deconstruct(System.Guid&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.SiteRule>&)
+class Dcms.Plugins.UserAuth.Api.SiteUser
+class Dcms.Plugins.UserAuth.Api.SiteUser :: .ctor(System.Guid, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.Guid>)
+class Dcms.Plugins.UserAuth.Api.SiteUser :: Dcms.Plugins.UserAuth.Api.SiteUser <Clone>$()
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.SiteUser)
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.Collections.Generic.IReadOnlyList<System.Guid> Groups { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.Guid Id { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.String DisplayName { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.String Email { get; init; }
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.SiteUser :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&)
+class Dcms.Plugins.UserAuth.Api.UserActivated
+class Dcms.Plugins.UserAuth.Api.UserActivated :: .ctor(System.Guid, System.String)
+class Dcms.Plugins.UserAuth.Api.UserActivated :: Dcms.Plugins.UserAuth.Api.UserActivated <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserActivated)
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.Guid UserId { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.String Email { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserActivated :: System.Void Deconstruct(System.Guid&, System.String&)
+class Dcms.Plugins.UserAuth.Api.UserAuthPermissions
+class Dcms.Plugins.UserAuth.Api.UserAuthPermissions :: static const System.String AccessManage
+class Dcms.Plugins.UserAuth.Api.UserAuthPermissions :: static const System.String PluginId
+class Dcms.Plugins.UserAuth.Api.UserAuthPermissions :: static const System.String ProvidersManage
+class Dcms.Plugins.UserAuth.Api.UserAuthPermissions :: static const System.String UsersManage
+class Dcms.Plugins.UserAuth.Api.UserAuthPermissions :: static const System.String UsersRead
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: .ctor(System.Guid, System.Boolean)
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: Dcms.Plugins.UserAuth.Api.UserEnabledChange <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.Boolean Enabled { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserEnabledChange)
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.Guid UserId { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserEnabledChange :: System.Void Deconstruct(System.Guid&, System.Boolean&)
+class Dcms.Plugins.UserAuth.Api.UserInvite
+class Dcms.Plugins.UserAuth.Api.UserInvite :: .ctor(System.String, System.String = …, System.Collections.Generic.IReadOnlyList<System.Guid> = …)
+class Dcms.Plugins.UserAuth.Api.UserInvite :: Dcms.Plugins.UserAuth.Api.UserInvite <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserInvite)
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.Collections.Generic.IReadOnlyList<System.Guid> Groups { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.String DisplayName { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.String Email { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserInvite :: System.Void Deconstruct(System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.Guid>&)
+class Dcms.Plugins.UserAuth.Api.UserInvited
+class Dcms.Plugins.UserAuth.Api.UserInvited :: .ctor(System.Guid, System.String)
+class Dcms.Plugins.UserAuth.Api.UserInvited :: Dcms.Plugins.UserAuth.Api.UserInvited <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserInvited)
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.Guid UserId { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.String Email { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserInvited :: System.Void Deconstruct(System.Guid&, System.String&)
+class Dcms.Plugins.UserAuth.Api.UserRef
+class Dcms.Plugins.UserAuth.Api.UserRef :: .ctor(System.Guid)
+class Dcms.Plugins.UserAuth.Api.UserRef :: Dcms.Plugins.UserAuth.Api.UserRef <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserRef :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserRef)
+class Dcms.Plugins.UserAuth.Api.UserRef :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserRef :: System.Guid UserId { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserRef :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserRef :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserRef :: System.Void Deconstruct(System.Guid&)
+class Dcms.Plugins.UserAuth.Api.UserResource
+class Dcms.Plugins.UserAuth.Api.UserResource :: .ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResourceAction>)
+class Dcms.Plugins.UserAuth.Api.UserResource :: Dcms.Plugins.UserAuth.Api.UserResource <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserResource)
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResourceAction> Actions { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.String Label { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.String Resource { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserResource :: System.Void Deconstruct(System.String&, System.String&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResourceAction>&)
+class Dcms.Plugins.UserAuth.Api.UserResourceAction
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: .ctor(System.String, System.String)
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: Dcms.Plugins.UserAuth.Api.UserResourceAction <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserResourceAction)
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.String Action { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.String Label { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserResourceAction :: System.Void Deconstruct(System.String&, System.String&)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: .ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResource>)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: Dcms.Plugins.UserAuth.Api.UserResourceCatalog <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserResourceCatalog)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResource> Resources { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.String Instance { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.String Label { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.String Plugin { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalog :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResource>&)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResourceCatalog>)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: Dcms.Plugins.UserAuth.Api.UserResourceCatalogList <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserResourceCatalogList)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResourceCatalog> Catalogs { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserResourceCatalogList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.UserAuth.Api.UserResourceCatalog>&)
+class Dcms.Plugins.UserAuth.Api.UserSearch
+class Dcms.Plugins.UserAuth.Api.UserSearch :: .ctor(System.String = …, System.Int32 = …, System.Int32 = …)
+class Dcms.Plugins.UserAuth.Api.UserSearch :: Dcms.Plugins.UserAuth.Api.UserSearch <Clone>$()
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.Boolean Equals(Dcms.Plugins.UserAuth.Api.UserSearch)
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.Int32 GetHashCode()
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.Int32 Page { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.Int32 PageSize { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.String Search { get; init; }
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.String ToString()
+class Dcms.Plugins.UserAuth.Api.UserSearch :: System.Void Deconstruct(System.String&, System.Int32&, System.Int32&)
+interface Dcms.Plugins.UserAuth.Api.IUserAccess
+interface Dcms.Plugins.UserAuth.Api.IUserAccess :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.AccessDecision> CheckAsync(Dcms.Plugins.UserAuth.Api.PermissionCheck, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserAccess :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.PermissionList> ListPermissionsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task AddToGroupAsync(Dcms.Plugins.UserAuth.Api.GroupMembership, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task DeleteGroupAsync(Dcms.Plugins.UserAuth.Api.GroupRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task DeleteUserAsync(Dcms.Plugins.UserAuth.Api.UserRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task RemoveFromGroupAsync(Dcms.Plugins.UserAuth.Api.GroupMembership, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task ResendInviteAsync(Dcms.Plugins.UserAuth.Api.UserRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task SignOutUserAsync(Dcms.Plugins.UserAuth.Api.UserRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryGroup> CreateGroupAsync(Dcms.Plugins.UserAuth.Api.GroupWrite, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryGroup> UpdateGroupAsync(Dcms.Plugins.UserAuth.Api.GroupUpdate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryGroupList> ListGroupsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryUser> GetUserAsync(Dcms.Plugins.UserAuth.Api.UserRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryUser> InviteAsync(Dcms.Plugins.UserAuth.Api.UserInvite, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryUser> SetEnabledAsync(Dcms.Plugins.UserAuth.Api.UserEnabledChange, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserDirectory :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.DirectoryUserPage> ListUsersAsync(Dcms.Plugins.UserAuth.Api.UserSearch, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserIdentity
+interface Dcms.Plugins.UserAuth.Api.IUserIdentity :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.CurrentUser> GetCurrentAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserPeople
+interface Dcms.Plugins.UserAuth.Api.IUserPeople :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.GroupNameList> ListGroupsAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserPeople :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.PeopleList> FindAsync(Dcms.Plugins.UserAuth.Api.PeopleSearch, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task RemoveProviderAsync(Dcms.Plugins.UserAuth.Api.ProviderRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task SetApiAccessAsync(Dcms.Plugins.UserAuth.Api.ApiAccessChange, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.ApiAccessList> ListApiAccessAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.RealmState> GetRealmAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.RealmState> SetPasswordSignInAsync(Dcms.Plugins.UserAuth.Api.PasswordSignIn, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.RulesSaved> SetSiteRulesAsync(Dcms.Plugins.UserAuth.Api.SiteRulesWrite, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.SignInProvider> SetProviderAsync(Dcms.Plugins.UserAuth.Api.SignInProviderWrite, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.SignInProviderList> ListProvidersAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRealm :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.SiteRulesList> ListSiteRulesAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserResources
+interface Dcms.Plugins.UserAuth.Api.IUserResources :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.UserResourceCatalog> ListAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task DeleteRoleAsync(Dcms.Plugins.UserAuth.Api.RoleRef, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task RevokeAsync(Dcms.Plugins.UserAuth.Api.RoleRevoke, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.GrantResult> GrantAsync(Dcms.Plugins.UserAuth.Api.RoleGrant, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.SiteRole> CreateRoleAsync(Dcms.Plugins.UserAuth.Api.RoleCreate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.SiteRole> UpdateRoleAsync(Dcms.Plugins.UserAuth.Api.RoleUpdate, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.SiteRoleList> ListRolesAsync(System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.UserAuth.Api.IUserRoles :: System.Threading.Tasks.Task<Dcms.Plugins.UserAuth.Api.UserResourceCatalogList> ListResourcesAsync(System.Threading.CancellationToken) [abstract]

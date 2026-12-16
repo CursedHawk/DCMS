@@ -1,0 +1,51 @@
+class Dcms.Plugins.Analytics.Api.AnalyticsPermissions
+class Dcms.Plugins.Analytics.Api.AnalyticsPermissions :: static const System.String Read
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: .ctor(System.DateTimeOffset, System.DateTimeOffset, System.Int64, System.Int64, System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Analytics.Api.PageCount>)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: Dcms.Plugins.Analytics.Api.AnalyticsSummary <Clone>$()
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Boolean Equals(Dcms.Plugins.Analytics.Api.AnalyticsSummary)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Analytics.Api.PageCount> TopPages { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.DateTimeOffset From { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.DateTimeOffset To { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Int32 GetHashCode()
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Int64 Events { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Int64 Pageviews { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Int64 Sessions { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Int64 Visitors { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.String ToString()
+class Dcms.Plugins.Analytics.Api.AnalyticsSummary :: System.Void Deconstruct(System.DateTimeOffset&, System.DateTimeOffset&, System.Int64&, System.Int64&, System.Int64&, System.Int64&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Analytics.Api.PageCount>&)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: .ctor(System.Int32 = …)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest <Clone>$()
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: System.Boolean Equals(Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: System.Int32 Days { get; init; }
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: System.Int32 GetHashCode()
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: System.String ToString()
+class Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest :: System.Void Deconstruct(System.Int32&)
+class Dcms.Plugins.Analytics.Api.PageCount
+class Dcms.Plugins.Analytics.Api.PageCount :: .ctor(System.String, System.Int64)
+class Dcms.Plugins.Analytics.Api.PageCount :: Dcms.Plugins.Analytics.Api.PageCount <Clone>$()
+class Dcms.Plugins.Analytics.Api.PageCount :: System.Boolean Equals(Dcms.Plugins.Analytics.Api.PageCount)
+class Dcms.Plugins.Analytics.Api.PageCount :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Analytics.Api.PageCount :: System.Int32 GetHashCode()
+class Dcms.Plugins.Analytics.Api.PageCount :: System.Int64 Count { get; init; }
+class Dcms.Plugins.Analytics.Api.PageCount :: System.String Path { get; init; }
+class Dcms.Plugins.Analytics.Api.PageCount :: System.String ToString()
+class Dcms.Plugins.Analytics.Api.PageCount :: System.Void Deconstruct(System.String&, System.Int64&)
+class Dcms.Plugins.Analytics.Api.TrackEvent
+class Dcms.Plugins.Analytics.Api.TrackEvent :: .ctor(System.String, System.String = …, System.String = …, System.Nullable<System.Text.Json.JsonElement> = …)
+class Dcms.Plugins.Analytics.Api.TrackEvent :: Dcms.Plugins.Analytics.Api.TrackEvent <Clone>$()
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.Boolean Equals(Dcms.Plugins.Analytics.Api.TrackEvent)
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.Int32 GetHashCode()
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.Nullable<System.Text.Json.JsonElement> Props { get; init; }
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.String Path { get; init; }
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.String SessionId { get; init; }
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.String ToString()
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.String Type { get; init; }
+class Dcms.Plugins.Analytics.Api.TrackEvent :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Text.Json.JsonElement>&)
+interface Dcms.Plugins.Analytics.Api.IAnalytics
+interface Dcms.Plugins.Analytics.Api.IAnalytics :: System.Threading.Tasks.Task TrackAsync(Dcms.Plugins.Analytics.Api.TrackEvent, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Analytics.Api.IAnalytics :: System.Threading.Tasks.Task<Dcms.Plugins.Analytics.Api.AnalyticsSummary> SummaryAsync(Dcms.Plugins.Analytics.Api.AnalyticsSummaryRequest, System.Threading.CancellationToken) [abstract]

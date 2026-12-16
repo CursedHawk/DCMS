@@ -1,0 +1,36 @@
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: .ctor(System.String, System.String, System.Nullable<System.Guid>)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: Dcms.Plugins.AudioLibrary.Api.AudioTrack <Clone>$()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.Boolean Equals(Dcms.Plugins.AudioLibrary.Api.AudioTrack)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.Int32 GetHashCode()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.Nullable<System.Guid> Source { get; init; }
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.String Artist { get; init; }
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.String Title { get; init; }
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.String ToString()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrack :: System.Void Deconstruct(System.String&, System.String&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished <Clone>$()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Boolean Equals(Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.String ToString()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished <Clone>$()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Boolean Equals(Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.String ToString()
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.AudioLibrary.Api.AudioTrackUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.AudioLibrary.Api.IAudioTracks
+interface Dcms.Plugins.AudioLibrary.Api.IAudioTracks :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.AudioLibrary.Api.AudioTrack>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.AudioLibrary.Api.IAudioTracks :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.AudioLibrary.Api.AudioTrack>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

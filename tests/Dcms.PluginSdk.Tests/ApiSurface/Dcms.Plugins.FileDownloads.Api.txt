@@ -1,0 +1,37 @@
+class Dcms.Plugins.FileDownloads.Api.DownloadFile
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: .ctor(System.String, System.String, System.Nullable<System.Guid>, System.String)
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: Dcms.Plugins.FileDownloads.Api.DownloadFile <Clone>$()
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.Boolean Equals(Dcms.Plugins.FileDownloads.Api.DownloadFile)
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.Int32 GetHashCode()
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.Nullable<System.Guid> Asset { get; init; }
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.String Category { get; init; }
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.String Description { get; init; }
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.String Title { get; init; }
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.String ToString()
+class Dcms.Plugins.FileDownloads.Api.DownloadFile :: System.Void Deconstruct(System.String&, System.String&, System.Nullable<System.Guid>&, System.String&)
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: Dcms.Plugins.FileDownloads.Api.DownloadFilePublished <Clone>$()
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Boolean Equals(Dcms.Plugins.FileDownloads.Api.DownloadFilePublished)
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.String ToString()
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.FileDownloads.Api.DownloadFilePublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished <Clone>$()
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Boolean Equals(Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished)
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.String ToString()
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.FileDownloads.Api.DownloadFileUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.FileDownloads.Api.IDownloadFiles
+interface Dcms.Plugins.FileDownloads.Api.IDownloadFiles :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.FileDownloads.Api.DownloadFile>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.FileDownloads.Api.IDownloadFiles :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.FileDownloads.Api.DownloadFile>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

@@ -602,6 +602,11 @@ sealed class FromOne : IPluginUpgrade
 The console shows an app behind the current version an "Update" with the plan; the end of a
 version's support upgrades it unattended, and switches it off when a step needs a decision.
 
+Two checks keep older builds working: `ApiSurfaceTests` fails when the SDK or a `.Api` assembly
+loses or changes a member (record additions with `DCMS_UPDATE_API_SURFACE=1`), and a migration that
+drops what an older version reads carries `[DropsPluginSchema("id", "x.y.z")]`, which the migrator
+refuses until no app is pinned below that version and no older one is supported.
+
 ## Fields the tenant defines
 
 A content type can carry fields the plugin does not know about — Roster's `member` is the

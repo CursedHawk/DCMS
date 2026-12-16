@@ -2896,7 +2896,8 @@
       "mediaMissing": "Obsah odkazuje na soubor médií ({{detail}}), který není v knihovně tohoto pracovního prostoru ani v balíčku.",
       "mediaRefused": "Knihovna odmítla soubor médií z balíčku: {{detail}}",
       "mediaOverQuota": "Soubory médií z balíčku se nevejdou do úložiště tohoto pracovního prostoru: uvolněte místo, nebo požádejte provozovatele platformy o víc.",
-      "contentNotInGit": "Jeho obsah zahrnuje {{detail}}, který tento pracovní prostor nedrží v gitu: přidejte {{detail}} do obsahu v gitu pracovního prostoru (Prostředí → Git) a pak importujte."
+      "contentNotInGit": "Jeho obsah zahrnuje {{detail}}, který tento pracovní prostor nedrží v gitu: přidejte {{detail}} do obsahu v gitu pracovního prostoru (Prostředí → Git) a pak importujte.",
+      "pluginTooOld": "Tento balíček potřebuje novější plugin, než jaký tato platforma provozuje ({{detail}}). Importujte ho, až platforma tuto verzi poběží."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

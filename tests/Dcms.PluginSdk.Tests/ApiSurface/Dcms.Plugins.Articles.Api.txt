@@ -1,0 +1,39 @@
+class Dcms.Plugins.Articles.Api.Article
+class Dcms.Plugins.Articles.Api.Article :: .ctor(System.String, System.String, System.String, System.Nullable<System.Guid>, System.Nullable<System.Guid>, System.Collections.Generic.IReadOnlyList<System.String>)
+class Dcms.Plugins.Articles.Api.Article :: Dcms.Plugins.Articles.Api.Article <Clone>$()
+class Dcms.Plugins.Articles.Api.Article :: System.Boolean Equals(Dcms.Plugins.Articles.Api.Article)
+class Dcms.Plugins.Articles.Api.Article :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Articles.Api.Article :: System.Collections.Generic.IReadOnlyList<System.String> Tags { get; init; }
+class Dcms.Plugins.Articles.Api.Article :: System.Int32 GetHashCode()
+class Dcms.Plugins.Articles.Api.Article :: System.Nullable<System.Guid> HeroImage { get; init; }
+class Dcms.Plugins.Articles.Api.Article :: System.Nullable<System.Guid> Related { get; init; }
+class Dcms.Plugins.Articles.Api.Article :: System.String Body { get; init; }
+class Dcms.Plugins.Articles.Api.Article :: System.String Summary { get; init; }
+class Dcms.Plugins.Articles.Api.Article :: System.String Title { get; init; }
+class Dcms.Plugins.Articles.Api.Article :: System.String ToString()
+class Dcms.Plugins.Articles.Api.Article :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Nullable<System.Guid>&, System.Collections.Generic.IReadOnlyList<System.String>&)
+class Dcms.Plugins.Articles.Api.ArticlePublished
+class Dcms.Plugins.Articles.Api.ArticlePublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Articles.Api.ArticlePublished :: Dcms.Plugins.Articles.Api.ArticlePublished <Clone>$()
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Boolean Equals(Dcms.Plugins.Articles.Api.ArticlePublished)
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.String ToString()
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Articles.Api.ArticlePublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Articles.Api.ArticleUnpublished
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: Dcms.Plugins.Articles.Api.ArticleUnpublished <Clone>$()
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Boolean Equals(Dcms.Plugins.Articles.Api.ArticleUnpublished)
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.String ToString()
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Articles.Api.ArticleUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Articles.Api.IArticles
+interface Dcms.Plugins.Articles.Api.IArticles :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Articles.Api.Article>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Articles.Api.IArticles :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Articles.Api.Article>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

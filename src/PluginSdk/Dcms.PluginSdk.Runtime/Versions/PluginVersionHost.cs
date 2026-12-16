@@ -83,6 +83,32 @@ public sealed class PluginVersionHost(
         ? dir
         : Path.Combine(Path.GetTempPath(), "dcms-plugin-versions");
 
+    /// <summary>
+    /// A directory only this process's user can use (0700): created so, or made so -- which fails,
+    /// and so refuses the load, when another user owns it.
+    /// </summary>
+    private string PrivateDirectory(string path)
+    {
+        PrivateDirectoryOf(CacheDirectory);
+        foreach (var dir in new[] { Path.GetDirectoryName(path)!, path }.Where(d => d.StartsWith(CacheDirectory, StringComparison.Ordinal)))
+        {
+            PrivateDirectoryOf(dir);
+        }
+        return path;
+    }
+
+    private static void PrivateDirectoryOf(string dir)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(dir);
+            return;
+        }
+        const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(dir, owner);
+        File.SetUnixFileMode(dir, owner);
+    }
+
     /// <summary>The current build of <paramref name="pluginId"/>.</summary>
     public PluginVersionRuntime Current(string pluginId) =>
         _current.GetOrAdd(pluginId, id => new PluginVersionRuntime(
@@ -155,30 +181,29 @@ public sealed class PluginVersionHost(
             .FirstOrDefault()
             ?? throw new PluginVersionUnavailableException(pluginId, $"{major}.x", "no release of it was recorded on this platform");
 
-        var folder = Path.Combine(CacheDirectory, pluginId, $"{release.Version}-{release.Sha256[..12]}");
-        if (!File.Exists(Path.Combine(folder, PluginPackages.ManifestFile)))
+        // Only the package is cached, and it is checked against its recorded hash on every load: the
+        // code that runs is unpacked from those checked bytes into a folder of this process's own.
+        var cache = PrivateDirectory(Path.Combine(CacheDirectory, pluginId));
+        var zip = Path.Combine(cache, $"{release.Version}-{release.Sha256[..12]}.zip");
+        var bytes = File.Exists(zip) ? await File.ReadAllBytesAsync(zip) : null;
+        if (bytes is null || PluginPackages.Sha256(bytes) != release.Sha256)
         {
             var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
             var bucket = scope.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value.PluginsBucket;
             await using var download = await storage.GetAsync(bucket, release.ObjectKey);
             using var buffer = new MemoryStream();
             await download.CopyToAsync(buffer);
-            var bytes = buffer.ToArray();
+            bytes = buffer.ToArray();
             if (PluginPackages.Sha256(bytes) != release.Sha256)
             {
                 throw new PluginVersionUnavailableException(pluginId, release.Version, "its package does not match the recorded hash");
             }
-            var staging = folder + ".part-" + Guid.NewGuid().ToString("N")[..8];
-            ZipFile.ExtractToDirectory(new MemoryStream(bytes), staging);
-            try
-            {
-                Directory.Move(staging, folder);
-            }
-            catch (IOException) when (Directory.Exists(folder))
-            {
-                Directory.Delete(staging, recursive: true); // another process got there first
-            }
+            var part = zip + ".part-" + Guid.NewGuid().ToString("N")[..8];
+            await File.WriteAllBytesAsync(part, bytes);
+            File.Move(part, zip, overwrite: true);
         }
+        var folder = PrivateDirectory(Path.Combine(CacheDirectory, "run", $"{pluginId}-{release.Version}-{Guid.NewGuid():N}"));
+        ZipFile.ExtractToDirectory(new MemoryStream(bytes), folder);
 
         var package = JsonSerializer.Deserialize<PluginPackages.PackageManifest>(
             await File.ReadAllTextAsync(Path.Combine(folder, PluginPackages.ManifestFile)))!;

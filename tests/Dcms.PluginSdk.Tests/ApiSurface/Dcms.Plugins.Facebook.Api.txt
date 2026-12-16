@@ -1,0 +1,43 @@
+class Dcms.Plugins.Facebook.Api.FacebookPost
+class Dcms.Plugins.Facebook.Api.FacebookPost :: .ctor(System.String, System.String, System.String, System.Nullable<System.Guid>, System.Nullable<System.Guid>, System.String, System.String, System.String, System.String, System.Nullable<System.Text.Json.JsonElement>)
+class Dcms.Plugins.Facebook.Api.FacebookPost :: Dcms.Plugins.Facebook.Api.FacebookPost <Clone>$()
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Boolean Equals(Dcms.Plugins.Facebook.Api.FacebookPost)
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Int32 GetHashCode()
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Nullable<System.Guid> Media { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Nullable<System.Guid> Thumbnail { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Nullable<System.Text.Json.JsonElement> Children { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String Caption { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String ExternalId { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String MediaType { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String MediaUrl { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String Permalink { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String PostedAt { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String ToString()
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.String Username { get; init; }
+class Dcms.Plugins.Facebook.Api.FacebookPost :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Nullable<System.Guid>&, System.String&, System.String&, System.String&, System.String&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: Dcms.Plugins.Facebook.Api.FacebookPostPublished <Clone>$()
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Boolean Equals(Dcms.Plugins.Facebook.Api.FacebookPostPublished)
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.String ToString()
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Facebook.Api.FacebookPostPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: Dcms.Plugins.Facebook.Api.FacebookPostUnpublished <Clone>$()
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Boolean Equals(Dcms.Plugins.Facebook.Api.FacebookPostUnpublished)
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.String ToString()
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Facebook.Api.FacebookPostUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Facebook.Api.IFacebookPosts
+interface Dcms.Plugins.Facebook.Api.IFacebookPosts :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Facebook.Api.FacebookPost>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Facebook.Api.IFacebookPosts :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Facebook.Api.FacebookPost>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

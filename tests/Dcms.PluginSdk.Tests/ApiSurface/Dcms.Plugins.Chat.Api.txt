@@ -1,0 +1,98 @@
+class Dcms.Plugins.Chat.Api.ChannelLine
+class Dcms.Plugins.Chat.Api.ChannelLine :: .ctor(System.Guid, System.String, System.String, System.String, System.DateTimeOffset, System.Nullable<System.Guid>, System.Int32)
+class Dcms.Plugins.Chat.Api.ChannelLine :: Dcms.Plugins.Chat.Api.ChannelLine <Clone>$()
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChannelLine)
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.DateTimeOffset CreatedAt { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Guid Id { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Int32 ReplyCount { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Nullable<System.Guid> ParentId { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.String Author { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.String AuthorKind { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.String Body { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChannelLine :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.String&, System.DateTimeOffset&, System.Nullable<System.Guid>&, System.Int32&)
+class Dcms.Plugins.Chat.Api.ChannelList
+class Dcms.Plugins.Chat.Api.ChannelList :: .ctor(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Chat.Api.ChannelSummary>)
+class Dcms.Plugins.Chat.Api.ChannelList :: Dcms.Plugins.Chat.Api.ChannelList <Clone>$()
+class Dcms.Plugins.Chat.Api.ChannelList :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChannelList)
+class Dcms.Plugins.Chat.Api.ChannelList :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChannelList :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Chat.Api.ChannelSummary> Items { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelList :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChannelList :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChannelList :: System.Void Deconstruct(System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Chat.Api.ChannelSummary>&)
+class Dcms.Plugins.Chat.Api.ChannelMessages
+class Dcms.Plugins.Chat.Api.ChannelMessages :: .ctor(System.Guid, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Chat.Api.ChannelLine>)
+class Dcms.Plugins.Chat.Api.ChannelMessages :: Dcms.Plugins.Chat.Api.ChannelMessages <Clone>$()
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChannelMessages)
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Chat.Api.ChannelLine> Messages { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.Guid ChannelId { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChannelMessages :: System.Void Deconstruct(System.Guid&, System.Collections.Generic.IReadOnlyList<Dcms.Plugins.Chat.Api.ChannelLine>&)
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: .ctor(System.Guid, System.Int32 = …)
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: Dcms.Plugins.Chat.Api.ChannelMessagesQuery <Clone>$()
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChannelMessagesQuery)
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.Guid ChannelId { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.Int32 Limit { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChannelMessagesQuery :: System.Void Deconstruct(System.Guid&, System.Int32&)
+class Dcms.Plugins.Chat.Api.ChannelQuery
+class Dcms.Plugins.Chat.Api.ChannelQuery :: .ctor(System.Boolean = …, System.Int32 = …)
+class Dcms.Plugins.Chat.Api.ChannelQuery :: Dcms.Plugins.Chat.Api.ChannelQuery <Clone>$()
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChannelQuery)
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.Boolean IncludeDirect { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.Int32 Limit { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChannelQuery :: System.Void Deconstruct(System.Boolean&, System.Int32&)
+class Dcms.Plugins.Chat.Api.ChannelSummary
+class Dcms.Plugins.Chat.Api.ChannelSummary :: .ctor(System.Guid, System.String, System.String, System.String, System.Boolean, System.DateTimeOffset)
+class Dcms.Plugins.Chat.Api.ChannelSummary :: Dcms.Plugins.Chat.Api.ChannelSummary <Clone>$()
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.Boolean AllowGuests { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChannelSummary)
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.DateTimeOffset LastMessageAt { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.Guid Id { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.String Kind { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.String Name { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.String Topic { get; init; }
+class Dcms.Plugins.Chat.Api.ChannelSummary :: System.Void Deconstruct(System.Guid&, System.String&, System.String&, System.String&, System.Boolean&, System.DateTimeOffset&)
+class Dcms.Plugins.Chat.Api.ChatMessagePosted
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: .ctor(System.Guid, System.Guid, System.Guid, System.String, System.Nullable<System.Guid>)
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: Dcms.Plugins.Chat.Api.ChatMessagePosted <Clone>$()
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChatMessagePosted)
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Guid AuthorId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Guid ChannelId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Guid MessageId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Nullable<System.Guid> ParentId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.String AuthorKind { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChatMessagePosted :: System.Void Deconstruct(System.Guid&, System.Guid&, System.Guid&, System.String&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.Chat.Api.ChatMessageReported
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: .ctor(System.Guid, System.Guid, System.Guid)
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: Dcms.Plugins.Chat.Api.ChatMessageReported <Clone>$()
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Boolean Equals(Dcms.Plugins.Chat.Api.ChatMessageReported)
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Guid ChannelId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Guid MessageId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Guid ReportId { get; init; }
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Int32 GetHashCode()
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.String ToString()
+class Dcms.Plugins.Chat.Api.ChatMessageReported :: System.Void Deconstruct(System.Guid&, System.Guid&, System.Guid&)
+class Dcms.Plugins.Chat.Api.ChatPermissions
+class Dcms.Plugins.Chat.Api.ChatPermissions :: static const System.String Manage
+class Dcms.Plugins.Chat.Api.ChatPermissions :: static const System.String Read
+interface Dcms.Plugins.Chat.Api.IChatChannels
+interface Dcms.Plugins.Chat.Api.IChatChannels :: System.Threading.Tasks.Task<Dcms.Plugins.Chat.Api.ChannelList> ListAsync(Dcms.Plugins.Chat.Api.ChannelQuery, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Chat.Api.IChatChannels :: System.Threading.Tasks.Task<Dcms.Plugins.Chat.Api.ChannelMessages> GetMessagesAsync(Dcms.Plugins.Chat.Api.ChannelMessagesQuery, System.Threading.CancellationToken) [abstract]

@@ -488,8 +488,15 @@ public sealed partial class EnvironmentMigrator
             version = await db.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
                 .Where(s => s.EnvironmentId == view.Id && s.SolutionId == solution.Id).Select(s => s.Version).FirstOrDefaultAsync(ct);
         }
+        // ADR 0047: "id", or "id@>=x.y.z" when its apps run a version past the first.
         var plugins = (items.GetValueOrDefault("plugins") ?? []).Values
-            .Select(v => v.TryGetProperty("PluginId", out var p) ? p.GetString() : null).OfType<string>();
+            .Select(v => (Id: v.TryGetProperty("PluginId", out var p) ? p.GetString() : null,
+                Version: v.TryGetProperty("Version", out var ver) ? ver.GetString() : null))
+            .Where(p => p.Id is not null)
+            .GroupBy(p => p.Id!)
+            .Select(g => g.Select(p => p.Version).OfType<string>().Where(v => PluginVersions.TryParse(v, out _))
+                .Order(Comparer<string>.Create(PluginVersions.Compare)).LastOrDefault() is { } min && !PluginVersions.IsInitial(min)
+                ? SolutionManifest.RequiredPlugin(g.Key, min) : g.Key);
         var links = (items.GetValueOrDefault("links") ?? []).Keys.Select(k => k.Split('/', 3)).Where(p => p.Length == 3)
             .Select(p => new SolutionManifest.LinkReference(p[1], p[0]));
         return new SolutionManifest(solution.PackageId, solution.UniqueName, solution.DisplayName, version,

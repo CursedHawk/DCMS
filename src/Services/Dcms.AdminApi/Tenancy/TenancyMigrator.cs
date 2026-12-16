@@ -71,40 +71,40 @@ public static class DcmsMigrationRunner
         ILogger logger,
         CancellationToken ct)
     {
-        await MigrateAsync(scoped.GetRequiredService<TenancyDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<CmsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<MediaDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<SitesDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<AiDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<SearchDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<AnalyticsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<VisitorsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<ChatDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<CommunityDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<FormsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<SocialDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<NotificationsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<JobsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<AppsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<FunctionsDbContext>(), ct);
-        await MigrateAsync(scoped.GetRequiredService<UserAuthDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<TenancyDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<CmsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<MediaDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<SitesDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<AiDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<SearchDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<AnalyticsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<VisitorsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<ChatDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<CommunityDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<FormsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<SocialDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<NotificationsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<JobsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<AppsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<FunctionsDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<UserAuthDbContext>(), ct);
 
         // The platform console's role -> permission grants. No tenant column, so it takes no
         // part in RLS; see PlatformDbContext for why that is correct rather than an omission.
-        await MigrateAsync(scoped.GetRequiredService<PlatformDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<PlatformDbContext>(), ct);
         await CrossSchemaGrants.ApplyAsync(scoped.GetRequiredService<PlatformDbContext>(), logger, ct);
 
         // The shared Data Protection key ring. admin-api does not use it — it is bearer-token
         // only — but it owns every schema on this database, and identity must not run DDL of
         // its own now that migrations are a job.
-        await MigrateAsync(scoped.GetRequiredService<DataProtectionDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<DataProtectionDbContext>(), ct);
 
         // The edge's certificates, ACME account and route overlay. No tenant column on any of
         // them -- see EdgeCertificate for why that is deliberate -- so they take no part in RLS.
-        await MigrateAsync(scoped.GetRequiredService<EdgeDbContext>(), ct);
+        await MigrateAsync(scoped, scoped.GetRequiredService<EdgeDbContext>(), ct);
 
         var audit = scoped.GetRequiredService<AuditDbContext>();
-        await MigrateAsync(audit, ct);
+        await MigrateAsync(scoped, audit, ct);
 
         // The partitioned table's DDL is hand-written in the migration; this adds what has to
         // be re-checked every startup rather than once: the month partitions ahead of now, and
@@ -178,10 +178,11 @@ public static class DcmsMigrationRunner
     /// column touches every row of its table, and on a database with real data that is minutes,
     /// not the 30 seconds an ordinary query gets (apps.records timed out on dev, 2026-10-28).
     /// </summary>
-    private static Task MigrateAsync(DbContext context, CancellationToken ct)
+    private static async Task MigrateAsync(IServiceProvider scoped, DbContext context, CancellationToken ct)
     {
+        await PluginSchemaGuard.CheckAsync(context, scoped, DateTimeOffset.UtcNow, ct);
         context.Database.SetCommandTimeout(MigrationCommandTimeout);
-        return context.Database.MigrateAsync(ct);
+        await context.Database.MigrateAsync(ct);
     }
 
     internal static readonly TimeSpan MigrationCommandTimeout = TimeSpan.FromMinutes(30);

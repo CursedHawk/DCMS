@@ -1,0 +1,42 @@
+class Dcms.Plugins.Events.Api.Event
+class Dcms.Plugins.Events.Api.Event :: .ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Text.Json.JsonElement>, System.Nullable<System.Text.Json.JsonElement>)
+class Dcms.Plugins.Events.Api.Event :: Dcms.Plugins.Events.Api.Event <Clone>$()
+class Dcms.Plugins.Events.Api.Event :: System.Boolean Equals(Dcms.Plugins.Events.Api.Event)
+class Dcms.Plugins.Events.Api.Event :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Events.Api.Event :: System.Collections.Generic.IReadOnlyList<System.String> Genres { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.Int32 GetHashCode()
+class Dcms.Plugins.Events.Api.Event :: System.Nullable<System.Text.Json.JsonElement> Performers { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.Nullable<System.Text.Json.JsonElement> Photos { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.String Attendees { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.String Date { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.String Description { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.String Location { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.String Title { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.String ToString()
+class Dcms.Plugins.Events.Api.Event :: System.String Venue { get; init; }
+class Dcms.Plugins.Events.Api.Event :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.String&, System.String&, System.String&, System.Collections.Generic.IReadOnlyList<System.String>&, System.Nullable<System.Text.Json.JsonElement>&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.Events.Api.EventPublished
+class Dcms.Plugins.Events.Api.EventPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Events.Api.EventPublished :: Dcms.Plugins.Events.Api.EventPublished <Clone>$()
+class Dcms.Plugins.Events.Api.EventPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Events.Api.EventPublished :: System.Boolean Equals(Dcms.Plugins.Events.Api.EventPublished)
+class Dcms.Plugins.Events.Api.EventPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Events.Api.EventPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Events.Api.EventPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Events.Api.EventPublished :: System.String ToString()
+class Dcms.Plugins.Events.Api.EventPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Events.Api.EventPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Events.Api.EventUnpublished
+class Dcms.Plugins.Events.Api.EventUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Events.Api.EventUnpublished :: Dcms.Plugins.Events.Api.EventUnpublished <Clone>$()
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Boolean Equals(Dcms.Plugins.Events.Api.EventUnpublished)
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.String ToString()
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Events.Api.EventUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Events.Api.IEvents
+interface Dcms.Plugins.Events.Api.IEvents :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Events.Api.Event>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Events.Api.IEvents :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Events.Api.Event>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

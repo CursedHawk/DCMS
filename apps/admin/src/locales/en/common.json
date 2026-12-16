@@ -2843,7 +2843,8 @@
       "mediaMissing": "Its content names a media file ({{detail}}) that is neither in this workspace's library nor in the package.",
       "mediaRefused": "The library refused a media file of the package: {{detail}}",
       "mediaOverQuota": "Its media files do not fit in this workspace's storage: free up space, or ask the platform operator for more.",
-      "contentNotInGit": "Its content includes {{detail}}, which this workspace keeps out of git: add {{detail}} to the workspace's content in git (Environments → Git), then import."
+      "contentNotInGit": "Its content includes {{detail}}, which this workspace keeps out of git: add {{detail}} to the workspace's content in git (Environments → Git), then import.",
+      "pluginTooOld": "This package needs a newer plugin than this platform runs ({{detail}}). Import it once the platform runs that version."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

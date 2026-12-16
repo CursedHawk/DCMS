@@ -1,0 +1,86 @@
+class Dcms.Plugins.Instagram.Api.InstagramPost
+class Dcms.Plugins.Instagram.Api.InstagramPost :: .ctor(System.String, System.String, System.String, System.Nullable<System.Guid>, System.Nullable<System.Guid>, System.String, System.String, System.String, System.String, System.Nullable<System.Text.Json.JsonElement>)
+class Dcms.Plugins.Instagram.Api.InstagramPost :: Dcms.Plugins.Instagram.Api.InstagramPost <Clone>$()
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Boolean Equals(Dcms.Plugins.Instagram.Api.InstagramPost)
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Int32 GetHashCode()
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Nullable<System.Guid> Media { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Nullable<System.Guid> Thumbnail { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Nullable<System.Text.Json.JsonElement> Children { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String Caption { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String ExternalId { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String MediaType { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String MediaUrl { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String Permalink { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String PostedAt { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String ToString()
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.String Username { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramPost :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Nullable<System.Guid>&, System.String&, System.String&, System.String&, System.String&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: Dcms.Plugins.Instagram.Api.InstagramPostPublished <Clone>$()
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Boolean Equals(Dcms.Plugins.Instagram.Api.InstagramPostPublished)
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.String ToString()
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Instagram.Api.InstagramPostPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: Dcms.Plugins.Instagram.Api.InstagramPostUnpublished <Clone>$()
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Boolean Equals(Dcms.Plugins.Instagram.Api.InstagramPostUnpublished)
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.String ToString()
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Instagram.Api.InstagramPostUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Instagram.Api.InstagramReel
+class Dcms.Plugins.Instagram.Api.InstagramReel :: .ctor(System.String, System.String, System.String, System.Nullable<System.Guid>, System.Nullable<System.Guid>, System.String, System.String, System.String, System.String, System.Nullable<System.Text.Json.JsonElement>)
+class Dcms.Plugins.Instagram.Api.InstagramReel :: Dcms.Plugins.Instagram.Api.InstagramReel <Clone>$()
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Boolean Equals(Dcms.Plugins.Instagram.Api.InstagramReel)
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Int32 GetHashCode()
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Nullable<System.Guid> Media { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Nullable<System.Guid> Thumbnail { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Nullable<System.Text.Json.JsonElement> Children { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String Caption { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String ExternalId { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String MediaType { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String MediaUrl { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String Permalink { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String PostedAt { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String ToString()
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.String Username { get; init; }
+class Dcms.Plugins.Instagram.Api.InstagramReel :: System.Void Deconstruct(System.String&, System.String&, System.String&, System.Nullable<System.Guid>&, System.Nullable<System.Guid>&, System.String&, System.String&, System.String&, System.String&, System.Nullable<System.Text.Json.JsonElement>&)
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: Dcms.Plugins.Instagram.Api.InstagramReelPublished <Clone>$()
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Boolean Equals(Dcms.Plugins.Instagram.Api.InstagramReelPublished)
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.String ToString()
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Instagram.Api.InstagramReelPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: Dcms.Plugins.Instagram.Api.InstagramReelUnpublished <Clone>$()
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Boolean Equals(Dcms.Plugins.Instagram.Api.InstagramReelUnpublished)
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.String ToString()
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.Instagram.Api.InstagramReelUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.Instagram.Api.IInstagramPosts
+interface Dcms.Plugins.Instagram.Api.IInstagramPosts :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Instagram.Api.InstagramPost>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Instagram.Api.IInstagramPosts :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Instagram.Api.InstagramPost>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Instagram.Api.IInstagramReels
+interface Dcms.Plugins.Instagram.Api.IInstagramReels :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.Instagram.Api.InstagramReel>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.Instagram.Api.IInstagramReels :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.Instagram.Api.InstagramReel>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]

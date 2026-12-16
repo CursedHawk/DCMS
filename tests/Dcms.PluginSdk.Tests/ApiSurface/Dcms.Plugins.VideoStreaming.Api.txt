@@ -1,0 +1,36 @@
+class Dcms.Plugins.VideoStreaming.Api.VideoStream
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: .ctor(System.String, System.Nullable<System.Guid>, System.Nullable<System.Guid>)
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: Dcms.Plugins.VideoStreaming.Api.VideoStream <Clone>$()
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.Boolean Equals(Dcms.Plugins.VideoStreaming.Api.VideoStream)
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.Int32 GetHashCode()
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.Nullable<System.Guid> Poster { get; init; }
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.Nullable<System.Guid> Source { get; init; }
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.String Title { get; init; }
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.String ToString()
+class Dcms.Plugins.VideoStreaming.Api.VideoStream :: System.Void Deconstruct(System.String&, System.Nullable<System.Guid>&, System.Nullable<System.Guid>&)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished <Clone>$()
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Boolean Equals(Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.String ToString()
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamPublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: .ctor(System.Guid, System.Guid, System.String, System.String)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished <Clone>$()
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Boolean Equals(Dcms.PluginSdk.Abstractions.Contracts.ContentChanged)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Boolean Equals(Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Boolean Equals(System.Object)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Boolean PrintMembers(System.Text.StringBuilder)
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Int32 GetHashCode()
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.String ToString()
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Type EqualityContract { get; }
+class Dcms.Plugins.VideoStreaming.Api.VideoStreamUnpublished :: System.Void Deconstruct(System.Guid&, System.Guid&, System.String&, System.String&)
+interface Dcms.Plugins.VideoStreaming.Api.IVideoStreams
+interface Dcms.Plugins.VideoStreaming.Api.IVideoStreams :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentEntry<Dcms.Plugins.VideoStreaming.Api.VideoStream>> GetAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentSlugRequest, System.Threading.CancellationToken) [abstract]
+interface Dcms.Plugins.VideoStreaming.Api.IVideoStreams :: System.Threading.Tasks.Task<Dcms.PluginSdk.Abstractions.Contracts.ContentPage<Dcms.Plugins.VideoStreaming.Api.VideoStream>> ListAsync(Dcms.PluginSdk.Abstractions.Contracts.ContentPageRequest, System.Threading.CancellationToken) [abstract]
