@@ -44,6 +44,7 @@ import {
   joinedBy,
   useCatalog,
   usePublishers,
+  useSolutionItems,
   useSolutionMutations,
   useSolutions,
   useEnvironments,
@@ -64,6 +65,7 @@ export function SolutionsPage() {
   const canManage = can(me, Perm.EnvironmentsManage);
   const solutions = useSolutions(!!environments.data?.enabled);
   const [creating, setCreating] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState<PackageSource | true | null>(null);
   const all = environments.data?.environments ?? [];
   const here = all.find((e) => e.name === (getCurrentEnvironment() ?? 'production'));
@@ -90,8 +92,15 @@ export function SolutionsPage() {
         info={<SolutionsGuide />}
         description={t('solutions.description')}
         actions={
-          environments.data?.enabled && canManage ? (
+          canManage && here && !environments.data?.enabled ? (
+            <Button variant="outline" onClick={() => setExporting(true)}>
+              <PackagePlus className="h-4 w-4" /> {t('solutions.export.start')}
+            </Button>
+          ) : environments.data?.enabled && canManage ? (
             <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setExporting(true)}>
+                <PackagePlus className="h-4 w-4" /> {t('solutions.export.start')}
+              </Button>
               <TourTarget id="solutions.import">
                 <Button variant="outline" onClick={() => setImporting(true)}>
                   <Upload className="h-4 w-4" /> {t('solutions.import')}
@@ -131,6 +140,7 @@ export function SolutionsPage() {
         </TourTarget>
       )}
       {creating ? <NewSolutionDialog onClose={() => setCreating(false)} /> : null}
+      {exporting && here ? <NewSolutionDialog exportFrom={here} mainId={all.find((e) => e.isProduction)?.id ?? here.id} onClose={() => setExporting(false)} /> : null}
       {environments.data?.enabled && canManage ? <Catalogue onInstall={(source) => setImporting(source)} /> : null}
       {importing && here ? (
         <ImportWizard here={here} all={all} initial={importing === true ? undefined : importing} onClose={() => setImporting(null)} />
@@ -206,30 +216,43 @@ function SolutionCard({ solution, environments, here, preferred }: {
 const NONE = '-';
 
 /** A new solution: its names and publisher; made by a job, then opened. */
-function NewSolutionDialog({ onClose }: { onClose: () => void }) {
+/**
+ * A new solution; with `exportFrom` (ADR 0048), filled with what that environment holds itself and
+ * given its first version straight away, ready to download or install in another workspace.
+ */
+function NewSolutionDialog({ onClose, exportFrom, mainId }: { onClose: () => void; exportFrom?: Environment; mainId?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const m = useSolutionMutations();
   const publishers = usePublishers();
+  const own = useSolutionItems(exportFrom ? (mainId ?? null) : null);
+  // Everything it holds itself unless someone unticks some.
+  const [left, setLeft] = useState<string[]>([]);
+  const [version, setVersion] = useState('1.0.0');
+  const items = (own.data ?? []).map((i) => `${i.kind}/${i.key}`);
+  const chosen = items.filter((i) => !left.includes(i));
   const [name, setName] = useState('');
   const [display, setDisplay] = useState('');
   const [description, setDescription] = useState('');
   const [publisher, setPublisher] = useState(NONE);
   const [job, setJob] = useState<{ jobId: string; id: string } | null>(null);
-  const valid = /^[a-z][a-z0-9-]{1,62}$/.test(name.trim()) && !['main', 'configuration'].includes(name.trim());
+  const valid =
+    /^[a-z][a-z0-9-]{1,62}$/.test(name.trim()) &&
+    !['main', 'configuration', 'default'].includes(name.trim()) &&
+    (!exportFrom || (chosen.length > 0 && /^\d+\.\d+\.\d+$/.test(version.trim())));
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t('solutions.new')}</DialogTitle>
-          <DialogDescription>{t('solutions.newHint')}</DialogDescription>
+          <DialogTitle>{exportFrom ? t('solutions.export.title', { environment: exportFrom.name }) : t('solutions.new')}</DialogTitle>
+          <DialogDescription>{exportFrom ? t('solutions.export.hint') : t('solutions.newHint')}</DialogDescription>
         </DialogHeader>
         {job ? (
           <DialogBody>
             <JobProgress
               jobId={job.jobId}
               onDone={(done) => {
-                if (done.status === 'Succeeded') void navigate({ to: `/solutions/${job.id}` as string });
+                if (done.status === 'Succeeded') void navigate({ to: `/solutions/${job.id}${exportFrom ? '?tab=versions' : ''}` as string });
               }}
             />
           </DialogBody>
@@ -239,6 +262,20 @@ function NewSolutionDialog({ onClose }: { onClose: () => void }) {
             className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
+              if (exportFrom) {
+                m.exportEnvironment.mutate(
+                  {
+                    uniqueName: name.trim(),
+                    displayName: display.trim() || undefined,
+                    publisherId: publisher === NONE ? null : publisher,
+                    environment: exportFrom.id,
+                    items: chosen.length === items.length ? undefined : chosen,
+                    version: version.trim(),
+                  },
+                  { onSuccess: setJob, onError: (err) => toastApiError(err, t) },
+                );
+                return;
+              }
               m.create.mutate(
                 {
                   uniqueName: name.trim(),
@@ -290,6 +327,36 @@ function NewSolutionDialog({ onClose }: { onClose: () => void }) {
                   </SelectContent>
                 </Select>
               </div>
+              {exportFrom ? (
+                <>
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="solution-version">{t('solutions.export.version')}</Label>
+                    <Input id="solution-version" className="w-32 font-mono" value={version} onChange={(e) => setVersion(e.target.value)} />
+                  </div>
+                  <fieldset className="flex flex-col gap-1.5">
+                    <legend className="mb-1 text-sm font-medium">{t('solutions.export.items', { count: chosen.length, total: items.length })}</legend>
+                    {own.isLoading ? <CenteredSpinner /> : null}
+                    {own.data && items.length === 0 ? <p className="text-sm text-muted-foreground">{t('solutions.export.nothing')}</p> : null}
+                    <div className="max-h-56 overflow-y-auto rounded-md border p-2">
+                      {(own.data ?? []).map((i) => {
+                        const id = `${i.kind}/${i.key}`;
+                        return (
+                          <label key={id} className="flex items-center gap-2 py-0.5 text-sm">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4"
+                              checked={!left.includes(id)}
+                              onChange={(e) => setLeft((was) => (e.target.checked ? was.filter((x) => x !== id) : [...was, id]))}
+                            />
+                            <Badge tone="outline">{t(`deployments.kinds.${i.kind}`, { defaultValue: i.kind })}</Badge>
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{i.label || i.key}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                </>
+              ) : null}
             </DialogBody>
           </form>
         )}
@@ -298,8 +365,8 @@ function NewSolutionDialog({ onClose }: { onClose: () => void }) {
             {t(job ? 'actions.close' : 'actions.cancel')}
           </Button>
           {job ? null : (
-            <Button type="submit" form="new-solution" disabled={!valid || m.create.isPending}>
-              {t('solutions.create')}
+            <Button type="submit" form="new-solution" disabled={!valid || m.create.isPending || m.exportEnvironment.isPending}>
+              {exportFrom ? t('solutions.export.submit') : t('solutions.create')}
             </Button>
           )}
         </DialogFooter>

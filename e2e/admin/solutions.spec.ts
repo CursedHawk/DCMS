@@ -435,3 +435,24 @@ test('a clash can be left out instead, and what is here outside any solution is 
   await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { choices: { decisions: unknown } }).choices.decisions))
     .toEqual([{ 'roles/Editors': 'skip', 'roles/hr-clerk': 'take' }]);
 });
+
+test('an environment is exported as a new solution with the items it holds itself', async ({ page, api }) => {
+  api.on('GET', '/api/admin/solutions/:id/items', [
+    { id: 'i1', kind: 'roles', key: 'hr-clerk', label: 'hr-clerk' },
+    { id: 'i2', kind: 'roles', key: 'auditor', label: 'auditor' },
+  ]);
+  api.on('POST', '/api/admin/solutions/export-environment', { jobId: 'j-export', id: 'new-solution' });
+  await page.goto('/solutions');
+
+  // ADR 0048: one step from what production holds to a package another workspace can install.
+  await page.getByRole('button', { name: 'Export environment' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Export production as a solution' })).toBeVisible();
+  await dialog.getByLabel('Display name').fill('HR');
+  await expect(dialog.getByText('Items (2 of 2)')).toBeVisible();
+  await dialog.getByRole('checkbox').nth(1).uncheck();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/export-environment').map((r) => r.body)).toEqual([{
+    uniqueName: 'hr', displayName: 'HR', publisherId: null, environment: TENANT.tenantId, items: ['roles/hr-clerk'], version: '1.0.0',
+  }]);
+});

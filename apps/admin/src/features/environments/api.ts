@@ -460,6 +460,15 @@ export const useSolutionVariables = (solution: string | null) =>
 
 export function useSolutionMutations() {
   return {
+    /** ADR 0048: what an environment holds itself (or the items named) as a new solution and its first version: a job. */
+    exportEnvironment: useEnvironmentMutation((body: {
+      uniqueName: string;
+      displayName?: string;
+      publisherId: string | null;
+      environment: string;
+      items?: string[];
+      version: string;
+    }) => api.post<{ jobId: string; id: string }>('/admin/solutions/export-environment', body)),
     update: useEnvironmentMutation(({ id, ...body }: {
       id: string;
       displayName?: string;

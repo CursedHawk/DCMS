@@ -1827,6 +1827,9 @@
       },
       "pluginSupport": {
         "title": "Kontrola podpory verzí pluginů"
+      },
+      "solutionsExportEnvironment": {
+        "title": "Export prostředí jako řešení"
       }
     },
     "stages": {
@@ -1856,7 +1859,10 @@
       "solutionDeploy": "Nasazování",
       "solutionDone": "Hotovo",
       "branching": "Vytváření větve",
-      "previewing": "Příprava náhledu"
+      "previewing": "Příprava náhledu",
+      "solutionCreate": "Vytváření řešení",
+      "solutionMove": "Přesouvání položek",
+      "solutionPackage": "Vytváření první verze"
     }
   },
   "marketplace": {
@@ -2914,7 +2920,8 @@
       "cannotSkip": "{{detail}} nelze vynechat: potřebuje ji jiná část balíčku.",
       "invalidItem": "Zde není platné: {{detail}}",
       "pluginDenied": "Tento pracovní prostor nesmí používat plugin aplikace {{detail}}.",
-      "pluginSettingsInvalid": "Nastavení aplikace neodpovídá zdejší verzi jejího pluginu: {{detail}}"
+      "pluginSettingsInvalid": "Nastavení aplikace neodpovídá zdejší verzi jejího pluginu: {{detail}}",
+      "nothingToExport": "{{detail}} nemá nic vlastního k exportu."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3833,6 +3840,15 @@
           "Dočasná prostředí (funkce a náhledy) visí pod fází, ze které vznikla, a slučují se zpět do ní."
         ]
       }
+    },
+    "export": {
+      "start": "Exportovat prostředí",
+      "title": "Exportovat {{environment}} jako řešení",
+      "hint": "Co toto prostředí obsahuje samo, se stane novým řešením s první verzí, připravenou ke stažení nebo instalaci do jiného pracovního prostoru či prostředí. Položky se do řešení přesunou i zde, takže jeho další verze bude všude, kde je nainstalováno, aktualizací.",
+      "version": "První verze",
+      "items": "Položky ({{count}} z {{total}})",
+      "nothing": "Toto prostředí nemá nic vlastního: vše už je v nějakém řešení.",
+      "submit": "Exportovat"
     }
   },
   "lanes": {

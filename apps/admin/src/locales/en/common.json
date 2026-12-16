@@ -1794,6 +1794,9 @@
       },
       "pluginSupport": {
         "title": "Plugin version support check"
+      },
+      "solutionsExportEnvironment": {
+        "title": "Exporting an environment as a solution"
       }
     },
     "stages": {
@@ -1823,7 +1826,10 @@
       "solutionDeploy": "Deploying",
       "solutionDone": "Done",
       "branching": "Making the branch",
-      "previewing": "Setting up its preview"
+      "previewing": "Setting up its preview",
+      "solutionCreate": "Making the solution",
+      "solutionMove": "Moving items into it",
+      "solutionPackage": "Making its first version"
     }
   },
   "marketplace": {
@@ -2861,7 +2867,8 @@
       "cannotSkip": "{{detail}} can't be left out: something else in the package needs it.",
       "invalidItem": "Not valid here: {{detail}}",
       "pluginDenied": "This workspace may not use the plugin of {{detail}}.",
-      "pluginSettingsInvalid": "An app's settings don't fit this platform's version of its plugin: {{detail}}"
+      "pluginSettingsInvalid": "An app's settings don't fit this platform's version of its plugin: {{detail}}",
+      "nothingToExport": "{{detail}} holds nothing of its own to export."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3749,6 +3756,15 @@
           "Temporary environments (features and previews) hang under the stage they branched from and merge back into it."
         ]
       }
+    },
+    "export": {
+      "start": "Export environment",
+      "title": "Export {{environment}} as a solution",
+      "hint": "What this environment holds itself becomes a new solution with its first version, ready to download or install in another workspace or environment. The items move into the solution here too, so its next version is an update wherever it is installed.",
+      "version": "First version",
+      "items": "Items ({{count}} of {{total}})",
+      "nothing": "This environment holds nothing of its own: everything here is in a solution already.",
+      "submit": "Export"
     }
   },
   "lanes": {

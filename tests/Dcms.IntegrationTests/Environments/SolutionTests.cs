@@ -668,6 +668,40 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task An_environment_is_exported_as_a_solution_and_installs_in_another_workspace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        await RoleAsync(client, from, from.Dev, "hr-clerk", ["content:read"], ct);
+        await RoleAsync(client, from, from.Dev, "hr-lead", ["media:read"], ct);
+
+        // ADR 0048: one step: the solution, its items moved in, committed and versioned.
+        var exported = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/export-environment", from.Owner, from.Prod,
+            new { uniqueName = "hr", displayName = "HR", environment = from.DevId, items = new[] { "roles/hr-clerk" } }), ct);
+        exported.StatusCode.Should().Be(HttpStatusCode.OK, await exported.Content.ReadAsStringAsync(ct));
+        var hr = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions", from.Owner, from.Dev), ct), ct))
+            .GetProperty("solutions").EnumerateArray().Single(s => s.GetProperty("uniqueName").GetString() == "hr").GetProperty("id").GetGuid();
+        var owners = await OwnersAsync(from.ProdId, from.DevId, ct);
+        owners["roles/hr-clerk"].Should().Be(hr);
+        owners.Should().NotContainKey("roles/hr-lead", "only the items named went into it");
+        var file = await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/solutions/{hr}/versions/1.0.0/package", from.Owner, from.Prod), ct);
+        file.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var (_, imported) = await ImportAsync(client, to, await file.Content.ReadAsByteArrayAsync(ct), new { }, ct);
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync(ct));
+        (await RolesAsync(client, to, to.Dev, ct)).Should().Contain("hr-clerk").And.NotContain("hr-lead");
+
+        // With no items named, everything the environment still holds itself goes; what solutions hold stays theirs.
+        var rest = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/export-environment", from.Owner, from.Prod,
+            new { uniqueName = "ops", environment = from.DevId }), ct);
+        rest.StatusCode.Should().Be(HttpStatusCode.OK, await rest.Content.ReadAsStringAsync(ct));
+        owners = await OwnersAsync(from.ProdId, from.DevId, ct);
+        owners["roles/hr-clerk"].Should().Be(hr);
+        owners["roles/hr-lead"].Should().NotBe(hr);
+    }
+
+    [DockerFact]
     public async Task A_package_imports_upgrades_and_uninstalls_in_another_workspace()
     {
         var ct = TestContext.Current.CancellationToken;

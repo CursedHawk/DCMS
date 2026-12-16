@@ -208,6 +208,47 @@ public sealed class SolutionVersionJob(
 }
 
 /// <summary>
+/// ADR 0048: what an environment holds itself, as a new solution and its first version, ready to
+/// download or publish: the steps a person would take one by one, as one job.
+/// </summary>
+public sealed class SolutionExportEnvironmentJob(
+    EnvironmentMigrator migrator, TenancyDbContext db, EnvironmentStore environments, SolutionPackages packages, IAuditRecorder audit)
+    : IJobHandler<SolutionExportEnvironmentPayload>
+{
+    public const string Kind = SolutionJobKinds.ExportEnvironment;
+
+    public async Task<object?> RunAsync(SolutionExportEnvironmentPayload payload, IJobContext context)
+    {
+        var ct = context.Cancellation;
+        var target = await environments.JobTargetAsync(context);
+        var (solution, version) = await EnvironmentLock.RunAsync(db, target.Id, ct, async () =>
+        {
+            var items = payload.Items ?? [.. (await migrator.ExportAsync(target, ct)).SelectMany(k => k.Value.Keys.Select(key => $"{k.Key}/{key}"))];
+            if (items.Count == 0) throw new JobFailedException("environments.errors.nothingToExport", target.Name);
+            await context.ReportAsync(0, items.Count + 2, "jobs.stages.solutionCreate");
+            var solution = await migrator.CreateSolutionAsync(target, payload.UniqueName, payload.DisplayName, null, ct, payload.Id, payload.PublisherId);
+            var done = 0;
+            foreach (var item in items)
+            {
+                var slash = item.IndexOf('/');
+                if (slash <= 0) throw new JobFailedException("environments.errors.noSuchItem", item);
+                await migrator.MoveAsync(target, item[..slash], item[(slash + 1)..], solution.Id, payload.Email, ct);
+                await context.ReportAsync(++done, items.Count + 2, "jobs.stages.solutionMove");
+            }
+            var view = await migrator.SolutionViewAsync(target, solution.Id, ct);
+            await migrator.CutAsync(view, $"Exported from {target.Name}", null, payload.By, payload.Email, ct);
+            view = await migrator.SolutionViewAsync(target, solution.Id, ct);
+            await context.ReportAsync(items.Count + 1, items.Count + 2, "jobs.stages.solutionPackage");
+            return (solution, await packages.MakeVersionAsync(view, payload.Version, payload.Notes, payload.By, ct));
+        });
+        environments.Evict(target.TenantId);
+        await audit.AuditAsync(AuditActions.SolutionCreated, target, "solution", solution.Id, solution.UniqueName, ct,
+            ("repository", solution.RepoFullName), ("exportedFrom", target.Name), ("version", version.Version));
+        return new { solutionId = solution.Id, name = solution.UniqueName, version = version.Version };
+    }
+}
+
+/// <summary>
 /// Imports a package into the job's environment and deploys it there: readied (solution, branch,
 /// code, values), then applied by the deployment job's own code, then recorded as a version with
 /// its file kept.

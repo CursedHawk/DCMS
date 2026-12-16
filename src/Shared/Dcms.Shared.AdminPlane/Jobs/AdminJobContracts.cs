@@ -73,6 +73,7 @@ namespace Dcms.AdminApi.Environments
         public const string Delete = "solutions.delete";
         public const string CatalogPublish = "solutions.catalog-publish";
         public const string StartChange = "solutions.start-change";
+        public const string ExportEnvironment = "solutions.export-environment";
         public const string Sweep = "solutions.sweep";
     }
 
@@ -91,6 +92,13 @@ namespace Dcms.AdminApi.Environments
 
     /// <summary>Tags the head of <paramref name="Solution"/> in the job's environment <c>v{Version}</c> and packages it.</summary>
     public sealed record SolutionVersionPayload(Guid Solution, string Version, string? Notes, Guid? By);
+
+    /// <summary>
+    /// ADR 0048: the job's environment exported as a new solution: made there, <paramref name="Items"/>
+    /// (null: everything the environment holds itself) moved into it, committed, and versioned.
+    /// </summary>
+    public sealed record SolutionExportEnvironmentPayload(
+        Guid Id, string UniqueName, string DisplayName, Guid? PublisherId, List<string>? Items, string Version, string? Notes, Guid? By, string? Email);
 
     /// <summary>Where a package comes from: an upload (<c>POST /api/admin/solutions/uploads</c>) or the platform catalogue.</summary>
     public sealed record PackageSource(Guid? UploadId = null, string? CatalogName = null, string? CatalogVersion = null);

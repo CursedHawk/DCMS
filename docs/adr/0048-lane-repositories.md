@@ -123,3 +123,24 @@ The user's decisions (2026-12-16):
 - **"Edited here" is the install's uncommitted change**, not a three-way merge against the installed
   version's tag; `keep` leaves this environment's value, which then shows as its own change.
 - **No publisher-prefix warning and no tenant-limit check** in the plan yet.
+
+## E3 as built: an environment exported as a solution
+
+- `POST /api/admin/solutions/export-environment` (CLI `solutions.export-environment`) queues the
+  `solutions.export-environment` job in the chosen environment: the solution made there, the items
+  named (none: everything the environment holds itself) moved into it, committed as "Exported from
+  {environment}", and its first version made and packaged. It ends on the solution's Versions tab,
+  where the package downloads or publishes to the catalogue.
+- In the console, Solutions → **Export environment** (also for a workspace running production
+  alone): the new-solution dialog in export mode, with the environment's own items ticked and the
+  first version.
+- **Re-exporting is a new version.** The items now belong to the solution in the source
+  environment, so the next export of them is that solution's next version (Versions → New
+  version), which installs elsewhere as an update.
+
+### E3 deviations from the plan
+
+- **The export dialog is the new-solution dialog in a mode**, not a separate wizard, and it exports
+  the console's current environment (switch environment to export another).
+- **Items of solutions installed there are not offered**; they stay those solutions' (the
+  package's manifest already names the solutions it needs).

@@ -115,6 +115,40 @@ public static class SolutionEndpoints
           .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
           .Cli("solutions.create", "Makes a solution, with its own repository, and installs it in this environment (a job).", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0048: what an environment holds itself becomes a new solution and its first version.
+        app.MapPost("/api/admin/solutions/export-environment", async (
+            ExportEnvironmentRequest body, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CurrentUser me,
+            IPermissionResolver permissions, TenancyDbContext db, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
+        {
+            if (!await EnvironmentEndpoints.CanManageAsync(tenant.TenantId!.Value, me, permissions, ct)) return Results.Forbid();
+            if (await TargetAsync(environments, tenant, body.Environment, ct) is not { } target) return Results.NotFound();
+            if (await NotReadyAsync(environments, target, ct)) return Results.Conflict(new { error = "environments.errors.notReady", detail = target.Name });
+            if (target.HeadCommit is null) return Results.Conflict(new { error = "environments.errors.notInGit" });
+            if (SolutionPackages.ParseVersion(body.Version?.Trim() is { Length: > 0 } v ? v : "1.0.0") is not { } version)
+            {
+                return Results.BadRequest(new { error = "A version is major.minor.patch." });
+            }
+            var name = body.UniqueName?.Trim().ToLowerInvariant() ?? "";
+            await migrator.CheckSolutionNameAsync(target, name, ct);
+            if (body.PublisherId is { } pid)
+            {
+                using var rls = RlsScope.Tenant(target.TenantId);
+                if (!await db.Publishers.IgnoreTenantFilter().AnyAsync(p => p.TenantId == target.TenantId && p.Id == pid, ct))
+                {
+                    return Results.BadRequest(new { error = "No such publisher here." });
+                }
+            }
+            var id = Guid.CreateVersion7();
+            var job = await QueueAsync(jobs, ledger, target, SolutionJobKinds.ExportEnvironment,
+                new SolutionExportEnvironmentPayload(id, name, body.DisplayName?.Trim() is { Length: > 0 } d ? d : name, body.PublisherId,
+                    body.Items is { Count: > 0 } items ? [.. items.Distinct(StringComparer.Ordinal)] : null, version.ToString(), body.Notes?.Trim(), me.UserId, me.Email),
+                PlatformPermissions.EnvironmentsManage, $"solutions.export-environment:{target.Id:N}:{name}", $"/solutions/{id}?tab=versions", ct);
+            return Results.Accepted($"/api/admin/jobs/{job.Id}", new { jobId = job.Id, id });
+        }).RequirePermission(PlatformPermissions.EnvironmentsManage)
+          .AuditExempt(EnvironmentMigrationEndpoints.JobAudits)
+          .Cli("solutions.export-environment", "Exports what an environment holds itself (or the items named) as a new solution and its first version, ready to download or install elsewhere (a job).",
+              CliRisk.Safe, crossEnvironment: true);
+
         app.MapPost("/api/admin/solutions/{id:guid}/install", async (
             Guid id, InstallRequest? body, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db,
             CurrentUser me, IPermissionResolver permissions, IJobQueue jobs, JobLedger ledger, CancellationToken ct) =>
@@ -632,6 +666,9 @@ public static class SolutionEndpoints
         new(environmentId, state.Branch, state.HeadCommit, state.PromotesFrom, state.RequiredApprovals, state.BranchSources, state.AutoDeployFrom, version, managed);
 
     private sealed record CreateRequest(string? UniqueName, string? DisplayName, string? Description, Guid? PublisherId);
+
+    private sealed record ExportEnvironmentRequest(
+        string? UniqueName, string? DisplayName, Guid? PublisherId, Guid? Environment, List<string>? Items, string? Version, string? Notes);
     private static async Task<IResult> ChangesAsync(Func<Task<List<ConfigChange>>> read)
     {
         try
