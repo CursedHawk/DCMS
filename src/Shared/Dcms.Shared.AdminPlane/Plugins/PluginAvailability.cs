@@ -37,6 +37,7 @@ public sealed class PluginAvailability(
             UPDATE plugins.plugin_instances p SET "Enabled" = true, "DisabledByPlatform" = false, "UpdatedAt" = now()
             FROM denied d
             WHERE p."TenantId" = d.tenant_id AND p."DisabledByPlatform" AND NOT jsonb_exists(d.list, p."PluginId")
+              AND NOT p."DisabledForUpgrade" -- an unsupported version comes back by its upgrade, not here (ADR 0047)
             RETURNING p."TenantId", p."EnvironmentId", p."Id", p."PluginId", true AS "Enabled"
         )
         SELECT * FROM off UNION ALL SELECT * FROM back

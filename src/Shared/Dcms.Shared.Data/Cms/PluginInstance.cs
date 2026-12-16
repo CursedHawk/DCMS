@@ -25,6 +25,13 @@ public sealed class PluginInstance : EnvironmentEntity
     public bool DisabledByPlatform { get; set; }
 
     /// <summary>
+    /// Switched off because its plugin version's support ended and the upgrade could not run on its
+    /// own (ADR 0047): it failed, or needs a person's decision. Its data stays; upgrading it switches
+    /// it back on. Not the platform's availability switch, which would turn it back on.
+    /// </summary>
+    public bool DisabledForUpgrade { get; set; }
+
+    /// <summary>
     /// Whether AI agents (the admin assistant) may use the contract operations this instance
     /// provides. Off by default: a tenant opts each plugin in, and a member's permissions still
     /// decide which of its operations they can reach.

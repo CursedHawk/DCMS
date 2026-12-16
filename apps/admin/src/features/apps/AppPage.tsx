@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  Button,
   Callout,
   CenteredSpinner,
   cn,
@@ -44,6 +45,7 @@ import { DataSetView } from '../plugins/DataSetView';
 import { useDataSets, type DataSet } from '../plugins/dataApi';
 import { SchemaSettings } from './SchemaSettings';
 import { OwnerChip } from '../../components/OwnerChip';
+import { UpgradeDialog, compareVersions } from './UpgradeDialog';
 import {
   parseInstanceConfig,
   usePluginCatalog,
@@ -93,13 +95,20 @@ export function AppPage({ slug, page, type }: { slug: string; page?: string; typ
   if (!plugin || !instance) {
     return (
       <Page>
-        <EmptyState icon={PackageX} title={t('pluginPage.notFound')} description={t('pluginPage.notFoundHint', { slug })} />
+        <EmptyState
+          icon={PackageX}
+          title={t('pluginPage.notFound')}
+          description={t('pluginPage.notFoundHint', { slug })}
+        />
       </Page>
     );
   }
 
   // Plugin permissions are held per instance: this app's own.
-  const allowed = plugin.screens.filter((s) => s.allowed && can(me.data, resolvePermission(plugin.pluginId, s.permission, instance.slug)));
+  const allowed = plugin.screens.filter(
+    (s) =>
+      s.allowed && can(me.data, resolvePermission(plugin.pluginId, s.permission, instance.slug)),
+  );
   const entry = (s: PluginUiInfo['screens'][number]): AppNavEntry => ({
     id: s.id,
     label: screenTitle(s, i18n.language),
@@ -107,21 +116,37 @@ export function AppPage({ slug, page, type }: { slug: string; page?: string; typ
   });
   const work: AppNavEntry[] = [
     // The instance's own screens first; a plugin-wide one (the Forms inbox) covers this app too.
-    ...allowed.filter((s) => s.section !== 'admin' && s.id !== 'settings' && s.scope === 'instance').map(entry),
-    ...allowed.filter((s) => s.section !== 'admin' && s.id !== 'settings' && s.scope === 'plugin').map(entry),
+    ...allowed
+      .filter((s) => s.section !== 'admin' && s.id !== 'settings' && s.scope === 'instance')
+      .map(entry),
+    ...allowed
+      .filter((s) => s.section !== 'admin' && s.id !== 'settings' && s.scope === 'plugin')
+      .map(entry),
     ...(can(me.data, Perm.ContentRead)
-      ? (manifest?.contentTypes ?? []).map((ct) => ({ id: `content/${ct.name}`, label: humanize(ct.name), icon: FileText }))
+      ? (manifest?.contentTypes ?? []).map((ct) => ({
+          id: `content/${ct.name}`,
+          label: humanize(ct.name),
+          icon: FileText,
+        }))
       : []),
   ];
   // Every plugin provides its settings screen; one built before that gets the console's form.
   const ownSettings = plugin.screens.some((s) => s.id === 'settings');
   const admin: AppNavEntry[] = [
     ...allowed.filter((s) => s.id === 'settings').map(entry),
-    ...(!ownSettings && manages ? [{ id: 'settings', label: t('pluginPage.tabs.settings'), icon: SettingsIcon }] : []),
+    ...(!ownSettings && manages
+      ? [{ id: 'settings', label: t('pluginPage.tabs.settings'), icon: SettingsIcon }]
+      : []),
     ...allowed.filter((s) => s.section === 'admin' && s.id !== 'settings').map(entry),
-    ...(manages && (sets.data?.length ?? 0) > 0 ? [{ id: 'data', label: t('pluginPage.tabs.data'), icon: Database }] : []),
-    ...(manages && manifest ? [{ id: 'integration', label: t('pluginPage.tabs.integration'), icon: ExternalLink }] : []),
-    ...(can(me.data, Perm.AuditRead) ? [{ id: 'activity', label: t('pluginPage.tabs.activity'), icon: History }] : []),
+    ...(manages && (sets.data?.length ?? 0) > 0
+      ? [{ id: 'data', label: t('pluginPage.tabs.data'), icon: Database }]
+      : []),
+    ...(manages && manifest
+      ? [{ id: 'integration', label: t('pluginPage.tabs.integration'), icon: ExternalLink }]
+      : []),
+    ...(can(me.data, Perm.AuditRead)
+      ? [{ id: 'activity', label: t('pluginPage.tabs.activity'), icon: History }]
+      : []),
   ];
 
   const current = page === 'content' && type ? `content/${type}` : page;
@@ -148,7 +173,9 @@ export function AppPage({ slug, page, type }: { slug: string; page?: string; typ
       <div className="mt-6 flex flex-col gap-4 lg:flex-row lg:gap-8">
         <SubNav label={instance.name} className="lg:sticky lg:top-6 lg:w-52 lg:self-start">
           {work.length > 0 ? <SubNavGroup>{work.map(link)}</SubNavGroup> : null}
-          {admin.length > 0 ? <SubNavGroup label={t('apps.admin')}>{admin.map(link)}</SubNavGroup> : null}
+          {admin.length > 0 ? (
+            <SubNavGroup label={t('apps.admin')}>{admin.map(link)}</SubNavGroup>
+          ) : null}
         </SubNav>
         <section className="min-w-0 flex-1" aria-label={open?.label}>
           {!instance.enabled ? (
@@ -158,7 +185,11 @@ export function AppPage({ slug, page, type }: { slug: string; page?: string; typ
             </Callout>
           ) : null}
           {!open ? (
-            <EmptyState icon={PackageX} title={t('apps.noPage')} description={t('apps.noPageHint')} />
+            <EmptyState
+              icon={PackageX}
+              title={t('apps.noPage')}
+              description={t('apps.noPageHint')}
+            />
           ) : !instance.enabled && work.includes(open) ? null : (
             <AppPageBody
               key={open.id}
@@ -192,9 +223,11 @@ function AppPageBody({
   sets: DataSet[];
 }) {
   const instance = plugin.instances.find((i) => i.slug === slug)!;
-  if (id === 'settings' && !plugin.screens.some((s) => s.id === 'settings')) return <SchemaSettings slug={slug} />;
+  if (id === 'settings' && !plugin.screens.some((s) => s.id === 'settings'))
+    return <SchemaSettings slug={slug} />;
   if (!manifest) return <PluginScreenView plugin={plugin} screenId={id} instance={instance} />;
-  if (id.startsWith('content/')) return <AppCollection slug={slug} manifest={manifest} type={type!} />;
+  if (id.startsWith('content/'))
+    return <AppCollection slug={slug} manifest={manifest} type={type!} />;
   // The console's own pages of every app, beside the plugin's screens (AdminScreen.Reserved on the server).
   switch (id) {
     case 'data':
@@ -209,7 +242,15 @@ function AppPageBody({
 }
 
 /** One of the app's content collections: the list Content shows for it. */
-function AppCollection({ slug, manifest, type }: { slug: string; manifest: PluginManifest; type: string }) {
+function AppCollection({
+  slug,
+  manifest,
+  type,
+}: {
+  slug: string;
+  manifest: PluginManifest;
+  type: string;
+}) {
   // The full instance carries the config a collection's custom fields are defined in.
   const instances = usePluginInstances();
   const instance = instances.data?.find((i) => i.slug === slug);
@@ -235,6 +276,14 @@ function AppHeader({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const Icon = iconByName(plugin.icon);
+  const [upgrading, setUpgrading] = useState(false);
+  // ADR 0047: the app's own version, behind the one the platform runs until it is updated.
+  const pinned = instance.version || manifest?.version;
+  const behind =
+    !!manifest && !!instance.version && compareVersions(instance.version, manifest.version) < 0;
+  const disabledForUpgrade = usePluginInstances(manages).data?.find(
+    (i) => i.id === instance.id,
+  )?.disabledForUpgrade;
 
   const toggle = useMutation({
     mutationFn: (enabled: boolean) =>
@@ -273,23 +322,51 @@ function AppHeader({
           ) : (
             <span>{plugin.name}</span>
           )}
-          {manifest ? <span>{t('pluginPage.version', { version: manifest.version })}</span> : null}
+          {pinned ? <span>{t('pluginPage.version', { version: pinned })}</span> : null}
           <code className="font-mono text-xs">/{instance.slug}</code>
+          {disabledForUpgrade ? (
+            <span className="text-destructive">{t('plugins.disabledForUpgrade')}</span>
+          ) : null}
         </span>
       }
       actions={
         manages ? (
-          <label className="flex items-center gap-2 text-sm">
-            <Switch
-              checked={instance.enabled}
-              disabled={toggle.isPending}
-              onCheckedChange={(v) => toggle.mutate(v)}
-              aria-label={t('pluginPage.enabledLabel')}
-            />
-            <span className={cn('font-medium', instance.enabled ? 'text-success-foreground' : 'text-muted-foreground')}>
-              {instance.enabled ? t('plugins.enabled') : t('plugins.disabled')}
-            </span>
-          </label>
+          <span className="flex flex-wrap items-center gap-3">
+            {behind && manifest ? (
+              <>
+                <Button
+                  size="sm"
+                  variant={disabledForUpgrade ? 'default' : 'outline'}
+                  onClick={() => setUpgrading(true)}
+                >
+                  {t('plugins.upgradeAvailable', { version: manifest.version })}
+                </Button>
+                <UpgradeDialog
+                  instanceId={instance.id}
+                  appName={instance.name}
+                  version={manifest.version}
+                  open={upgrading}
+                  onOpenChange={setUpgrading}
+                />
+              </>
+            ) : null}
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={instance.enabled}
+                disabled={toggle.isPending}
+                onCheckedChange={(v) => toggle.mutate(v)}
+                aria-label={t('pluginPage.enabledLabel')}
+              />
+              <span
+                className={cn(
+                  'font-medium',
+                  instance.enabled ? 'text-success-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {instance.enabled ? t('plugins.enabled') : t('plugins.disabled')}
+              </span>
+            </label>
+          </span>
         ) : null
       }
     />
@@ -322,7 +399,9 @@ function IntegrationPage({ slug, manifest }: { slug: string; manifest: PluginMan
   if (!instance) return instances.isLoading ? <CenteredSpinner /> : null;
   return (
     <div className="space-y-8">
-      {manifest.description ? <p className="max-w-prose text-sm text-muted-foreground">{manifest.description}</p> : null}
+      {manifest.description ? (
+        <p className="max-w-prose text-sm text-muted-foreground">{manifest.description}</p>
+      ) : null}
       <Wiring instance={instance} manifest={manifest} reference={reference.data} />
       <dl className="grid grid-cols-1 gap-3 rounded-lg border p-4 text-sm sm:grid-cols-2">
         <Fact label={t('pluginPage.facts.plugin')}>
@@ -332,7 +411,9 @@ function IntegrationPage({ slug, manifest }: { slug: string; manifest: PluginMan
           <code className="font-mono text-xs">/api/{instance.slug}</code>
         </Fact>
         <Fact label={t('pluginPage.facts.instances')}>
-          {manifest.allowMultipleInstances ? t('plugins.multiInstance') : t('plugins.singleInstance')}
+          {manifest.allowMultipleInstances
+            ? t('plugins.multiInstance')
+            : t('plugins.singleInstance')}
         </Fact>
         <Fact label={t('pluginPage.facts.ai')}>
           {instance.aiToolsEnabled ? t('pluginPage.facts.aiOn') : t('pluginPage.facts.aiOff')}
@@ -388,10 +469,16 @@ function Wiring({
   const offers = manifest.provides ?? [];
   const uses = (manifest.consumes ?? []).map((c) => {
     const platform = c.contractId.startsWith('dcms.');
-    const providerIds = manifests.filter((m) => m.provides?.includes(c.contractId)).map((m) => m.id);
-    const candidates = all.filter((i) => i.enabled && providerIds.includes(i.pluginId) && i.id !== instance.id);
+    const providerIds = manifests
+      .filter((m) => m.provides?.includes(c.contractId))
+      .map((m) => m.id);
+    const candidates = all.filter(
+      (i) => i.enabled && providerIds.includes(i.pluginId) && i.id !== instance.id,
+    );
     const bound = c.bindingConfigKey ? String(config[c.bindingConfigKey] ?? '') : '';
-    const answering = bound ? candidates.filter((i) => i.id === bound || i.slug === bound) : candidates;
+    const answering = bound
+      ? candidates.filter((i) => i.id === bound || i.slug === bound)
+      : candidates;
     return { ...c, platform, answering };
   });
   // Instances relying on this one: a consumer bound to it, or unbound with this as a provider.
@@ -400,7 +487,9 @@ function Wiring({
     const m = manifests.find((x) => x.id === other.pluginId);
     return (m?.consumes ?? []).some((c) => {
       if (!offers.includes(c.contractId)) return false;
-      const bound = c.bindingConfigKey ? String(parseInstanceConfig(other.config)[c.bindingConfigKey] ?? '') : '';
+      const bound = c.bindingConfigKey
+        ? String(parseInstanceConfig(other.config)[c.bindingConfigKey] ?? '')
+        : '';
       return !bound || bound === instance.id || bound === instance.slug;
     });
   });
@@ -428,7 +517,9 @@ function Wiring({
             <span key={u.contractId} className="inline-flex items-center gap-1">
               <Chip tone={u.platform ? 'platform' : 'use'}>{u.contractId}</Chip>
               {u.platform ? (
-                <span className="text-xs text-muted-foreground">{t('pluginPage.wiring.platform')}</span>
+                <span className="text-xs text-muted-foreground">
+                  {t('pluginPage.wiring.platform')}
+                </span>
               ) : u.answering.length > 0 ? (
                 <>
                   <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden />
@@ -437,8 +528,15 @@ function Wiring({
                   ))}
                 </>
               ) : (
-                <span className={cn('text-xs', u.optional ? 'text-muted-foreground' : 'text-destructive')}>
-                  {u.optional ? t('pluginPage.wiring.optionalMissing') : t('pluginPage.wiring.missing')}
+                <span
+                  className={cn(
+                    'text-xs',
+                    u.optional ? 'text-muted-foreground' : 'text-destructive',
+                  )}
+                >
+                  {u.optional
+                    ? t('pluginPage.wiring.optionalMissing')
+                    : t('pluginPage.wiring.missing')}
                 </span>
               )}
             </span>
@@ -474,7 +572,13 @@ function WiringRow({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
-function Chip({ tone, children }: { tone: 'offer' | 'use' | 'platform'; children: React.ReactNode }) {
+function Chip({
+  tone,
+  children,
+}: {
+  tone: 'offer' | 'use' | 'platform';
+  children: React.ReactNode;
+}) {
   return (
     <code
       className={cn(
@@ -537,7 +641,9 @@ function DataTab({
               className={cn(
                 'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                s.id === set.id ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted',
+                s.id === set.id
+                  ? 'bg-accent font-medium text-accent-foreground'
+                  : 'text-muted-foreground hover:bg-muted',
               )}
             >
               <Icon className="h-4 w-4" aria-hidden />
@@ -556,19 +662,32 @@ function DataTab({
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
-function Integration({ instance, reference }: { instance: PluginInstance; reference?: PluginReference }) {
+function Integration({
+  instance,
+  reference,
+}: {
+  instance: PluginInstance;
+  reference?: PluginReference;
+}) {
   const { t } = useTranslation();
   const tenant = getCurrentTenantSlug();
   const doc = useQuery({
     queryKey: ['openapi', tenant],
     staleTime: 60_000,
-    queryFn: () => api.get<{ paths?: Record<string, Record<string, { summary?: string }>> }>('/admin/openapi.json'),
+    queryFn: () =>
+      api.get<{ paths?: Record<string, Record<string, { summary?: string }>> }>(
+        '/admin/openapi.json',
+      ),
   });
   const prefix = `/api/${instance.slug}`;
   const routes = Object.entries(doc.data?.paths ?? {})
     .filter(([path]) => path === prefix || path.startsWith(`${prefix}/`))
     .flatMap(([path, ops]) =>
-      METHODS.filter((m) => ops[m]).map((m) => ({ method: m.toUpperCase(), path, summary: ops[m]?.summary })),
+      METHODS.filter((m) => ops[m]).map((m) => ({
+        method: m.toUpperCase(),
+        path,
+        summary: ops[m]?.summary,
+      })),
     );
 
   return (
@@ -576,13 +695,18 @@ function Integration({ instance, reference }: { instance: PluginInstance; refere
       <section>
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold">{t('pluginPage.integration.site')}</h2>
-          <Link to={'/settings/api' as string} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+          <Link
+            to={'/settings/api' as string}
+            className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+          >
             {t('pluginPage.integration.fullDocs')}
             <ExternalLink className="h-3.5 w-3.5" aria-hidden />
           </Link>
         </div>
         <p className="mb-3 max-w-prose text-sm text-muted-foreground">
-          {instance.enabled ? t('pluginPage.integration.siteHint') : t('pluginPage.integration.siteDisabled')}
+          {instance.enabled
+            ? t('pluginPage.integration.siteHint')
+            : t('pluginPage.integration.siteDisabled')}
         </p>
         {doc.isLoading ? (
           <CenteredSpinner />
@@ -591,8 +715,13 @@ function Integration({ instance, reference }: { instance: PluginInstance; refere
         ) : (
           <ul className="divide-y rounded-lg border">
             {routes.map((r) => (
-              <li key={`${r.method} ${r.path}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-sm">
-                <span className="w-14 shrink-0 font-mono text-xs font-semibold text-primary">{r.method}</span>
+              <li
+                key={`${r.method} ${r.path}`}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-sm"
+              >
+                <span className="w-14 shrink-0 font-mono text-xs font-semibold text-primary">
+                  {r.method}
+                </span>
                 <code className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">{r.path}</code>
                 {r.summary ? <span className="text-muted-foreground">{r.summary}</span> : null}
               </li>
@@ -629,10 +758,21 @@ export function PluginAppRedirect({ pluginId, screenId }: { pluginId: string; sc
       <Page>
         <EmptyState
           icon={PackageX}
-          title={plugin ? t('pluginHost.notInstalled', { plugin: plugin.name }) : t('pluginHost.noPlugin')}
-          description={plugin ? t('pluginHost.notInstalledHint') : t('pluginHost.noPluginHint', { plugin: pluginId })}
+          title={
+            plugin
+              ? t('pluginHost.notInstalled', { plugin: plugin.name })
+              : t('pluginHost.noPlugin')
+          }
+          description={
+            plugin
+              ? t('pluginHost.notInstalledHint')
+              : t('pluginHost.noPluginHint', { plugin: pluginId })
+          }
           action={
-            <Link to={'/marketplace' as string} className="text-sm font-medium text-primary hover:underline">
+            <Link
+              to={'/marketplace' as string}
+              className="text-sm font-medium text-primary hover:underline"
+            >
               {t('pluginHost.openMarketplace')}
             </Link>
           }
@@ -640,5 +780,11 @@ export function PluginAppRedirect({ pluginId, screenId }: { pluginId: string; sc
       </Page>
     );
   }
-  return <Navigate to={`/apps/${instance.slug}/${screenId}` as string} search={search as never} replace />;
+  return (
+    <Navigate
+      to={`/apps/${instance.slug}/${screenId}` as string}
+      search={search as never}
+      replace
+    />
+  );
 }

@@ -481,6 +481,8 @@ services:
     environment:
       <<: *service-env
       Plugins__Directory: "/app/plugins"
+      # ADR 0047: apps pinned to an older plugin major run its own released build beside the current one.
+      Plugins__SideBySide: "true"
       # The owner, in dev only: here it migrates at startup. Production overrides this.
       ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=dcms;Username=dcms;Password=dcms-dev;Maximum Pool Size=25"
       Auth__Authority: "http://dcms-identity:8080/"
@@ -543,6 +545,8 @@ services:
     environment:
       <<: *service-env
       Plugins__Directory: "/app/plugins"
+      # ADR 0047: apps pinned to an older plugin major run its own released build beside the current one.
+      Plugins__SideBySide: "true"
       # ADR 0015 phase 4, fourth: on dcms_app, NOBYPASSRLS. Public requests carry the tenant
       # (X-Dcms-Tenant, set by site-host's proxy); the chat hub, bot and search indexer act as
       # their connection's or event's tenant. Moved back by deleting these two lines.

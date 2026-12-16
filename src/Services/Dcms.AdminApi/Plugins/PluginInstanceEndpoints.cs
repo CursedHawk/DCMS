@@ -44,6 +44,9 @@ public static class PluginInstanceEndpoints
                     description = p.Description,
                     enabled = p.Enabled,
                     aiToolsEnabled = p.AiToolsEnabled,
+                    // ADR 0047: the version the app is pinned to; switched off for want of an upgrade.
+                    pluginVersion = p.PluginVersion,
+                    disabledForUpgrade = p.DisabledForUpgrade,
                     // The config drives more than its own edit form: a content type
                     // with admin-defined fields keeps their definitions here, and
                     // Events resolves its Roster instance through rosterSlug.
@@ -80,8 +83,37 @@ public static class PluginInstanceEndpoints
             .ManagedByDeployments("plugins")
             .Cli("plugins.action", "Enables or disables an app (action: enable, disable). Agents use the dcms.plugins contract.", CliRisk.Dangerous, humanOnly: true);
 
+        // ADR 0047: what an upgrade to the version the platform runs would do, then do it (a job).
+        app.MapGet("/api/admin/plugins/instances/{id:guid}/upgrade", async (
+            Guid id, PluginUpgrades upgrades, CmsDbContext db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+            await upgrades.PlanAsync(id, ct) is { } plan ? Results.Ok(await RedactedAsync(db, user, plan, ct)) : Results.NotFound())
+            .RequirePermission(PlatformPermissions.PluginsManage)
+            .Cli("plugins.upgrade-plan", "What upgrading an app to the plugin version this platform runs would change, and what stops it.", CliRisk.Read);
+
+        app.MapPost("/api/admin/plugins/instances/{id:guid}/upgrade", async (
+            Guid id, PluginUpgrades upgrades, ITenantContext tenant, Dcms.Shared.Jobs.IJobQueue jobs, CmsDbContext db,
+            System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            if (await upgrades.PlanAsync(id, ct) is not { } found) return Results.NotFound();
+            var plan = await RedactedAsync(db, user, found, ct);
+            if (!plan.Needed) return Results.Conflict(new { error = $"This app already runs {plan.To}.", plan });
+            if (!plan.Ready(unattended: false)) return Results.Conflict(new { error = string.Join(" ", plan.Problems), plan });
+            var job = await jobs.EnqueueAsync(new Dcms.Shared.Jobs.JobSpec(
+                PluginUpgradePayload.Kind, tenant.TenantId!.Value, new PluginUpgradePayload(id),
+                "jobs.kinds.pluginUpgrade.title", Params: new { app = plan.Slug, to = plan.To },
+                RequiredPermission: PlatformPermissions.PluginsManage,
+                DedupeKey: $"plugins.upgrade:{id:N}:{plan.From}:{plan.To}", MaxAttempts: 2), ct);
+            return Results.Accepted(value: new { jobId = job.Id });
+        }).RequirePermission(PlatformPermissions.PluginsManage)
+          .AuditExempt("The plugins.upgrade job records the upgrade.")
+          .ManagedByDeployments("plugins")
+          .Cli("plugins.upgrade", "Upgrades an app to the plugin version this platform runs (a job). Check plugins.upgrade-plan first.", CliRisk.Dangerous);
+
         return app;
     }
+
+    private static async Task<PluginUpgradePlan> RedactedAsync(CmsDbContext db, System.Security.Claims.ClaimsPrincipal user, PluginUpgradePlan plan, CancellationToken ct) =>
+        PluginUpgrades.For(user, plan, await db.PluginInstances.Where(p => p.Id == plan.InstanceId).Select(p => p.AiToolsEnabled).FirstOrDefaultAsync(ct));
 
     private static async Task<IResult> Run(Func<Task<IResult>> call)
     {

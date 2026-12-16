@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { moduleFor, type PluginUiInfo } from './api';
 
 const current = { kind: 'builtin', key: 'Dcms.Plugins.Forms' } as const;
-const older = { kind: 'url', url: '/api/admin/plugin-ui/assets/forms%401.4.0/index.js', css: null } as const;
+const older = {
+  kind: 'url',
+  url: '/api/admin/plugin-ui/assets/forms%401.4.0/index.js',
+  css: null,
+} as const;
 const plugin: PluginUiInfo = {
   pluginId: 'forms',
   name: 'Forms',
@@ -10,7 +14,10 @@ const plugin: PluginUiInfo = {
   version: '2.0.0',
   source: 'builtin',
   module: current,
-  versions: [{ version: '1.4.0', module: older }, { version: '0.9.0', module: null }],
+  versions: [
+    { version: '1.4.0', module: older },
+    { version: '0.9.0', module: null },
+  ],
   screens: [],
   instances: [
     { id: 'a', slug: 'new', name: 'New', enabled: true, version: '2.0.0', build: '2.0.0' },

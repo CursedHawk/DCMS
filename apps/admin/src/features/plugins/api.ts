@@ -80,6 +80,10 @@ export interface PluginInstance {
   aiToolsEnabled?: boolean;
   /** Instance configuration as a JSON string, shaped by the manifest schema. */
   config: string;
+  /** The plugin version the app is pinned to (ADR 0047). */
+  pluginVersion?: string;
+  /** Switched off because its version's support ended and the upgrade could not run on its own. */
+  disabledForUpgrade?: boolean;
 }
 
 export function usePluginCatalog() {

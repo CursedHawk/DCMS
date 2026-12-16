@@ -271,7 +271,18 @@
     "description": "Popis",
     "descriptionPlaceholder": "K čemu tato instance slouží (např. „Firemní blog s novinkami“)",
     "descriptionHint": "Odlišuje tuto instanci ve vygenerované API dokumentaci použité pro tvorbu webů. Povinné, pokud má plugin více instancí.",
-    "browseMarketplace": "Procházet marketplace"
+    "browseMarketplace": "Procházet marketplace",
+    "version": "Verze {{version}}",
+    "upgradeAvailable": "Aktualizovat na {{version}}",
+    "upgradeTitle": "Aktualizovat {{app}} na {{version}}",
+    "upgradeIntro": "Aplikace běží na verzi {{from}}. Aktualizace přesune její nastavení a data na {{to}} a od té doby ji na této verzi ponechá.",
+    "upgradeNothing": "Tato aplikace už běží na verzi {{version}}.",
+    "upgradeDecisions": "Před aktualizací rozhodněte",
+    "upgradeProblems": "Co aktualizaci brání",
+    "upgradeSettings": "Nastavení po aktualizaci",
+    "upgradeRun": "Aktualizovat",
+    "upgradeDone": "Aktualizováno na {{version}}.",
+    "disabledForUpgrade": "Vypnuto: její verze už není podporována. Aktualizujte ji a znovu se zapne."
   },
   "content": {
     "title": "Obsah",
@@ -1679,7 +1690,9 @@
       "refused": "Práce byla odmítnuta.",
       "conflict": "Práce je v rozporu s existujícími záznamy.",
       "pluginDisabled": "Plugin už není zapnutý.",
-      "flowFailed": "Automatizace selhala."
+      "flowFailed": "Automatizace selhala.",
+      "upgradeRefused": "Aktualizace se zastavila: nastavení aplikace vyžaduje rozhodnutí, nebo neodpovídá nové verzi. Podrobnosti najdete v aktualizaci aplikace.",
+      "noSuchApp": "Aplikace už neexistuje."
     },
     "kinds": {
       "driveImport": {
@@ -1790,6 +1803,9 @@
       },
       "solutionsStartChange": {
         "title": "Zahájení změny"
+      },
+      "pluginUpgrade": {
+        "title": "Aktualizace {{app}} na {{to}}"
       }
     },
     "stages": {

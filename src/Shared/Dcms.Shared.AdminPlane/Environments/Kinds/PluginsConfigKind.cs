@@ -141,6 +141,8 @@ public sealed class PluginsConfigKind(
         instance.Name = wanted.Name;
         instance.Description = wanted.Description;
         instance.ConfigJson = wanted.Config?.ToJsonString() ?? "{}";
+        // The app runs the version it runs where it came from (ADR 0047): an upgrade travels with its deployment.
+        instance.PluginVersion = wanted.Version ?? PluginVersions.Initial;
         instance.Enabled = wanted.Enabled;
         instance.AiToolsEnabled = wanted.AiToolsEnabled;
         instance.UpdatedAt = DateTimeOffset.UtcNow;

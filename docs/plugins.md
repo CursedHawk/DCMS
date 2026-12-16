@@ -586,6 +586,22 @@ and a new interface member has a default implementation. What a plugin registers
 itself (hosted services, request gates, configuration kinds, SignalR hubs) runs from the newest
 build only, and must read data written by apps on older ones.
 
+A new major moves apps forward with an upgrade step per major left behind
+(`PluginManifest.Upgrades`):
+
+```csharp
+sealed class FromOne : IPluginUpgrade
+{
+    public int FromMajor => 1;
+    public JsonNode MigrateConfig(JsonNode config) { config["title"] = config["name"]?.DeepClone(); config.AsObject().Remove("name"); return config; }
+    public IReadOnlyList<string> NeedsDecision(JsonNode config) => [];          // what a person must settle first
+    public Task MigrateDataAsync(IPluginContext context, CancellationToken ct) => Task.CompletedTask; // safe to run twice
+}
+```
+
+The console shows an app behind the current version an "Update" with the plan; the end of a
+version's support upgrades it unattended, and switches it off when a step needs a decision.
+
 ## Fields the tenant defines
 
 A content type can carry fields the plugin does not know about — Roster's `member` is the

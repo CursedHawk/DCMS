@@ -21,8 +21,7 @@ export interface PluginScreenInfo {
 
 /** Where a plugin's admin UI module comes from: compiled into the console, or an installed plugin's folder. */
 export type PluginModuleRef =
-  | { kind: 'builtin'; key: string }
-  | { kind: 'url'; url: string; css: string | null };
+  { kind: 'builtin'; key: string } | { kind: 'url'; url: string; css: string | null };
 
 export interface PluginUiInfo {
   pluginId: string;
@@ -51,7 +50,10 @@ export interface PluginUiInfo {
  * The screens module for an app (ADR 0047): its older build's own when it runs one that brought
  * screens, otherwise the current one. Outside an app, the current one.
  */
-export function moduleFor(plugin: PluginUiInfo | undefined, instanceId?: string | null): PluginModuleRef | null | undefined {
+export function moduleFor(
+  plugin: PluginUiInfo | undefined,
+  instanceId?: string | null,
+): PluginModuleRef | null | undefined {
   if (!plugin) return undefined;
   const build = instanceId ? plugin.instances.find((i) => i.id === instanceId)?.build : undefined;
   if (!build || build === plugin.version) return plugin.module;
@@ -69,6 +71,9 @@ export function usePluginUi() {
 }
 
 /** A screen's title in the reader's language, falling back to the plugin's English. */
-export function screenTitle(screen: Pick<PluginScreenInfo, 'title' | 'titles'>, language: string): string {
+export function screenTitle(
+  screen: Pick<PluginScreenInfo, 'title' | 'titles'>,
+  language: string,
+): string {
   return screen.titles?.[language] ?? screen.titles?.[language.split('-')[0]] ?? screen.title;
 }

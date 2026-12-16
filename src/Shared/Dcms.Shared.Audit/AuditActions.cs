@@ -212,6 +212,10 @@ public static class AuditActions
     public const string PluginInstanceUpdated = "plugin.instance.updated";
     public const string PluginInstanceActioned = "plugin.instance.actioned";
 
+    /// <summary>An app moved to the plugin version the platform runs (ADR 0047), or the move was refused.</summary>
+    public const string PluginInstanceUpgraded = "plugin.instance.upgraded";
+    public const string PluginInstanceUpgradeFailed = "plugin.instance.upgrade-failed";
+
     // ---- external API connections (Mode D backlog #124) ----
     public const string ApiConnectionSaved = "api.connection.saved";
     public const string ApiConnectionDeleted = "api.connection.deleted";

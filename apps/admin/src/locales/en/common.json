@@ -269,7 +269,18 @@
     "description": "Description",
     "descriptionPlaceholder": "What this instance is for (e.g. \"Company news blog\")",
     "descriptionHint": "Distinguishes this instance in the generated API docs used to build websites. Required when a plugin has multiple instances.",
-    "browseMarketplace": "Browse marketplace"
+    "browseMarketplace": "Browse marketplace",
+    "version": "Version {{version}}",
+    "upgradeAvailable": "Update to {{version}}",
+    "upgradeTitle": "Update {{app}} to {{version}}",
+    "upgradeIntro": "The app runs {{from}}. Updating moves its settings and data to {{to}} and keeps it on this version from then on.",
+    "upgradeNothing": "This app already runs {{version}}.",
+    "upgradeDecisions": "Decide before updating",
+    "upgradeProblems": "What stops the update",
+    "upgradeSettings": "Its settings after the update",
+    "upgradeRun": "Update",
+    "upgradeDone": "Updated to {{version}}.",
+    "disabledForUpgrade": "Switched off: its version is no longer supported. Update it to switch it back on."
   },
   "content": {
     "title": "Content",
@@ -1647,7 +1658,9 @@
       "refused": "The work was refused.",
       "conflict": "The work conflicts with existing records.",
       "pluginDisabled": "The plugin is no longer enabled.",
-      "flowFailed": "The flow failed."
+      "flowFailed": "The flow failed.",
+      "upgradeRefused": "The upgrade stopped: the app's settings need a decision, or do not fit the new version. Open the app's upgrade to see what.",
+      "noSuchApp": "The app no longer exists."
     },
     "kinds": {
       "driveImport": {
@@ -1757,6 +1770,9 @@
       },
       "solutionsStartChange": {
         "title": "Starting a change"
+      },
+      "pluginUpgrade": {
+        "title": "Upgrade of {{app}} to {{to}}"
       }
     },
     "stages": {

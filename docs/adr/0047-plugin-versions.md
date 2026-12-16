@@ -1,6 +1,6 @@
 # ADR 0047: Plugin versions side by side
 
-**Status:** accepted (2026-12-16) · PV0 and PV1 built 2026-12-16, PV2–PV4 planned (epic #759) ·
+**Status:** accepted (2026-12-16) · PV0–PV2 built 2026-12-16, PV3–PV4 planned (epic #759) ·
 amends ADR 0016 (contract majors), ADR 0043 (plugins taken away), ADR 0045 (solution requirements)
 
 ## Context
@@ -62,7 +62,7 @@ version whose support ended stops.
 
 ### Runtime side by side (PV1, built)
 
-All of it behind `Plugins:SideBySide` (off until upgrades exist in PV2): off, every app runs the
+All of it behind `Plugins:SideBySide`, on in docker-compose since PV2: off, every app runs the
 current build whatever it is pinned to.
 
 - **Which build** (`PluginVersionHost`): an app pinned to the current major runs the compiled-in
@@ -94,11 +94,32 @@ current build whatever it is pinned to.
   plugin's lookups across apps (`GetAll`, `TryGet`) leave it out.
 - **Installed plugins**: `{id}@{version}` folders; the newest runs, the older ones are released.
 
-### Upgrades (PV2), lifecycle (PV3), safeguards (PV4), planned
+### Upgrades (PV2, built)
 
-`IPluginUpgrade` chains config and data migrations, with a dry run and a jobs-worker job under a
-lock; `DisabledForUpgrade` (not `DisabledByPlatform`, which the availability pass re-enables
-every minute); an hourly support sweep with the 30/7/1-day notices, email, auto-upgrade and the
+- **Steps** (`IPluginUpgrade`, listed in `PluginManifest.Upgrades`): one per major left behind,
+  `FromMajor` n to n+1. `MigrateConfig` is pure, `NeedsDecision` names what a person must settle,
+  `MigrateDataAsync` moves the app's own data and must be safe to run twice. A major with no step
+  moves its apps with their settings as they are.
+- **Plan** (`PluginUpgrades.Plan`, `GET /api/admin/plugins/instances/{id}/upgrade`, CLI
+  `plugins.upgrade-plan`): the steps from the app's major to the current one, run on a copy of its
+  settings; what needs deciding; and problems -- a step that threw, or settings the new schema
+  refuses.
+- **Run** (`POST …/upgrade`, CLI `plugins.upgrade`): the `plugins.upgrade` job in jobs-worker
+  re-plans, runs the data steps, then saves settings and version in one write and switches back on
+  an app the end of support switched off. Audited as `plugin.instance.upgraded` /
+  `plugin.instance.upgrade-failed`. Refused with nothing changed when the plan has problems; an
+  unattended run (PV3's sweep) is refused by a decision too.
+- **`DisabledForUpgrade`**: its own column, because the availability pass switches
+  `DisabledByPlatform` apps back on every minute; it leaves these alone, and enabling one by hand
+  answers 409 `upgrade_required`.
+- **Deployments carry the version**: promotion and solution imports pin the target app to the
+  version of the app they came from, so an upgrade travels with its deployment.
+- **Console**: the app header shows the app's own version and, when it is behind, "Update to x",
+  which opens the plan (decisions, problems, the new settings) and follows the job.
+
+### Lifecycle (PV3), safeguards (PV4), planned
+
+An hourly support sweep with the 30/7/1-day notices, email, auto-upgrade and the
 switch-off; release dates and overrides in the platform console; update badges and banners in
 admin; `id@>=x` solution requirements; a migration guard refusing to drop what a supported old
 version reads; ApiCompat on the SDK and every `.Api`.
@@ -113,6 +134,14 @@ version reads; ApiCompat on the SDK and every `.Api`.
   version reads the old shape.
 
 ## Deviations from the plan
+
+PV2:
+- **No advisory lock, no single transaction around data steps.** The job ledger already runs one
+  job per dedupe key (app, from, to); data steps go through the plugin's own contracts, which keep
+  their own transactions, so they must be idempotent instead and the settings + version write is
+  last. A retry re-plans from where the app is.
+- **No changelog in the dialog yet**: releases carry none; the plan shows the new settings instead.
+- **`?dryRun=` is a GET** of the plan rather than a flag on the POST.
 
 PV1:
 - **Lazy loading, no route matcher policy.** Older builds load on first use, not at startup, and

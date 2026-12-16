@@ -39,6 +39,7 @@ public static class JobsWorkerServices
         services.AddJobConsumer(configuration, JobLanes.Platform, defaultConcurrency: 2);
         services.AddJobHandler<DriveFileJob, DriveFilePayload>(DriveFileJob.Kind);
         services.AddJobHandler<EnvironmentApplyJob, EnvironmentApplyPayload>(EnvironmentApplyJob.Kind);
+        services.AddJobHandler<Dcms.AdminApi.Plugins.PluginUpgradeJob, Dcms.AdminApi.Plugins.PluginUpgradePayload>(Dcms.AdminApi.Plugins.PluginUpgradeJob.Kind);
         services.AddJobHandler<EnvironmentRollbackJob, EnvironmentRollbackPayload>(EnvironmentRollbackJob.Kind);
         services.AddJobHandler<EnvironmentCopyJob, EnvironmentCopyPayload>(EnvironmentCopyJob.Kind);
         services.AddJobHandler<EnvironmentGitConvertJob, EnvironmentGitConvertPayload>(EnvironmentGitConvertJob.Kind);

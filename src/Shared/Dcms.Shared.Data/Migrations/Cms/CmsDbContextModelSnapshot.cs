@@ -383,6 +383,9 @@ namespace Dcms.Shared.Data.Migrations.Cms
                     b.Property<bool>("DisabledByPlatform")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("DisabledForUpgrade")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 

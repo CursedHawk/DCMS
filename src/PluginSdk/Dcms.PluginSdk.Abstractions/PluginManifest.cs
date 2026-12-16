@@ -85,6 +85,12 @@ public sealed record PluginManifest(
 
     public const int DefaultPreviousSupportDays = 90;
 
+    /// <summary>
+    /// How an app moves here from older majors (ADR 0047): one step per major left behind, run in
+    /// order. A major without a step moves its apps with their configuration as it is.
+    /// </summary>
+    public IReadOnlyList<IPluginUpgrade> Upgrades { get; init; } = [];
+
     /// <summary>The plugin's semver as its project declares it (<c>PluginVersion</c>, ADR 0047); 1.0.0 when it declares none.</summary>
     public static (string Version, int PreviousSupportDays) VersionOf(Assembly assembly)
     {

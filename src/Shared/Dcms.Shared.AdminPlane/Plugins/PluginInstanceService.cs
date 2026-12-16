@@ -140,6 +140,11 @@ public sealed class PluginInstanceService(
         if (enabled && !instance.Enabled)
         {
             await EnsureAllowedAsync(instance.PluginId, catalog.Find(instance.PluginId)?.Name ?? instance.PluginId, ct);
+            if (instance.DisabledForUpgrade)
+            {
+                const string error = "This app's plugin version is no longer supported: upgrade it, which switches it back on.";
+                throw PluginInstanceRefusal.Conflict(error, new { error, code = "upgrade_required" });
+            }
         }
         // Switched off by the workspace itself now: no longer the platform's to switch back on.
         if (!enabled) instance.DisabledByPlatform = false;
