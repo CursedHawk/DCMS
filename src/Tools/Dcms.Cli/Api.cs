@@ -206,13 +206,22 @@ internal sealed class Api(Config config, HttpClient http, TextWriter output)
     {
         try
         {
-            var body = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct));
-            return Str(body?["error"]) ?? Str(body?["detail"]) ?? Str(body?["title"]);
+            return Said(JsonNode.Parse(await res.Content.ReadAsStringAsync(ct)));
         }
         catch (System.Text.Json.JsonException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Why the server refused: its error and, when it names one, the item or reason it was about
+    /// (<c>{ error: "environments.errors.notChecked", detail: "1f9aac6 add role: \"id\" must be a uuid" }</c>).
+    /// </summary>
+    internal static string? Said(JsonNode? body)
+    {
+        var (error, detail) = (Str(body?["error"]), Str(body?["detail"]));
+        return error is not null && detail is not null && detail != error ? $"{error}: {detail}" : error ?? detail ?? Str(body?["title"]);
     }
 
     /// <summary>The JSON body of a response, or the server's own words for why it failed.</summary>
@@ -230,7 +239,7 @@ internal sealed class Api(Config config, HttpClient http, TextWriter output)
         }
         if (!res.IsSuccessStatusCode)
         {
-            var said = Str(body?["error_description"]) ?? Str(body?["error"]) ?? Str(body?["detail"]) ?? Str(body?["title"]);
+            var said = Str(body?["error_description"]) ?? Said(body);
             // A validation problem names its fields: say which, not just "Bad Request".
             if (body?["errors"] is JsonObject fields && fields.Count > 0)
             {

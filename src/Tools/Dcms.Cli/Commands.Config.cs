@@ -160,7 +160,13 @@ internal sealed partial class Commands
         var branch = new Option<string?>("--branch") { Description = "Or a configuration branch to deploy from." };
         var request = new Option<bool>("--request") { Description = "Open a deploy request for others to approve, instead of deploying." };
         var version = new Option<string?>("--version") { Description = "Or a version of the solution (with --solution) to deploy." };
-        Add(group, new Command("deploy", "Deploy what an environment, branch or version has committed into this environment.") { from, branch, version, request, SolutionOption, WorkspaceOption, EnvironmentOption },
+        var resolve = new Option<string[]>("--resolve")
+        {
+            Description = "Decide a conflict: kind/key=overwrite (the incoming item) or skip (keep this environment's), "
+                          + "or one field: kind/key#/Path=theirs or ours.",
+            AllowMultipleArgumentsPerToken = true,
+        };
+        Add(group, new Command("deploy", "Deploy what an environment, branch or version has committed into this environment.") { from, branch, version, request, resolve, SolutionOption, WorkspaceOption, EnvironmentOption },
             async (r, ct) =>
             {
                 var (tenant, environment) = Scope(r);
@@ -194,18 +200,61 @@ internal sealed partial class Commands
                     return 0;
                 }
                 foreach (var p in pending) stdout.WriteLine($"  {Api.Str(p?["migration"]?["name"])}");
-                if (pending.Any(p => p?["changes"]?.AsArray().Any(c => Api.Str(c?["outcome"]) is "conflict" or "Conflict") == true))
+                var (resolutions, unresolved) = Resolutions(pending, Pairs(r.GetValue(resolve)));
+                if (unresolved.Count > 0)
                 {
-                    throw new CliException("A change conflicts with this environment: decide it in the console's Deployments page.");
+                    throw new CliException("A change conflicts with this environment; decide each (or use the console's Deployments page):\n  "
+                                           + string.Join("\n  ", unresolved));
                 }
                 var job = await api.CallInAsync("/api/admin/environments/pending/apply", tenant, environment, new JsonObject
                 {
                     ["from"] = fromId, ["branch"] = r.GetValue(branch), ["version"] = r.GetValue(version), ["upTo"] = pending[^1]?["migration"]?["migrationId"]?.DeepClone(),
-                    ["solution"] = solution?["id"]?.DeepClone(),
+                    ["solution"] = solution?["id"]?.DeepClone(), ["resolutions"] = resolutions,
                 }, HttpMethod.Post, ct);
                 await api.WaitJobAsync(Api.Str(job?["jobId"])!, tenant, environment, ct);
                 stdout.WriteLine($"Deployed {pending.Count} commit(s).");
                 return 0;
             });
+    }
+
+    /// <summary>
+    /// The deployment's resolutions, keyed as the console keys them (<c>{migration}/{kind/key}</c> for
+    /// the whole item, <c>…#{path}</c> for one field), from what was decided by <c>kind/key</c>; and
+    /// each conflict still open, with the flags that settle it.
+    /// </summary>
+    internal static (JsonObject Resolutions, List<string> Unresolved) Resolutions(JsonArray pending, Dictionary<string, string> decided)
+    {
+        var resolutions = new JsonObject();
+        var unresolved = new List<string>();
+        foreach (var p in pending)
+        {
+            var migration = Api.Str(p?["migration"]?["migrationId"]);
+            foreach (var c in p?["changes"]?.AsArray() ?? [])
+            {
+                if (Api.Str(c?["outcome"]) is not ("conflict" or "Conflict")) continue;
+                var id = Api.Str(c?["id"])!;
+                if (decided.GetValueOrDefault(id) is { } whole)
+                {
+                    if (whole is not ("overwrite" or "skip")) throw new CliException($"{id}: overwrite or skip, not {whole}.");
+                    resolutions[$"{migration}/{id}"] = whole;
+                    continue;
+                }
+                foreach (var conflict in c?["conflicts"]?.AsArray() ?? [])
+                {
+                    var path = Api.Str(conflict?["path"]) ?? "";
+                    if (path.Length > 0 && decided.GetValueOrDefault($"{id}#{path}") is { } side)
+                    {
+                        if (side is not ("ours" or "theirs")) throw new CliException($"{id}#{path}: ours or theirs, not {side}.");
+                        resolutions[$"{migration}/{id}#{path}"] = side;
+                        continue;
+                    }
+                    unresolved.Add(path.Length == 0
+                        ? $"{id} (added or deleted on both sides): --resolve {id}=overwrite or --resolve {id}=skip"
+                        : $"{id} {path}: here {conflict?["ours"]?.ToJsonString()}, incoming {conflict?["theirs"]?.ToJsonString()}: "
+                          + $"--resolve {id}#{path}=ours or =theirs (or the whole item: --resolve {id}=overwrite or skip)");
+                }
+            }
+        }
+        return (resolutions, unresolved);
     }
 }

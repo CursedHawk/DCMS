@@ -12,6 +12,30 @@ public sealed class OpsTests
         new() { ["kind"] = "route", ["method"] = method, ["path"] = path, ["files"] = files };
 
     [Fact]
+    public void A_deploy_conflict_is_decided_per_item_or_per_field_and_the_rest_named()
+    {
+        var pending = JsonNode.Parse("""
+            [{ "migration": { "migrationId": "m1" }, "changes": [
+              { "id": "plugins/news", "outcome": "conflict", "conflicts": [{ "path": "/Name", "ours": "HR", "theirs": "Company" }, { "path": "/Description", "ours": "a", "theirs": "b" }] },
+              { "id": "roles/clerk", "outcome": "conflict", "conflicts": [{ "path": "" }] },
+              { "id": "roles/lead", "outcome": "apply" }] }]
+            """)!.AsArray();
+        var (resolutions, unresolved) = Commands.Resolutions(pending, new() { ["plugins/news#/Name"] = "ours", ["roles/clerk"] = "overwrite" });
+        resolutions.ToJsonString().Should().Be("""{"m1/plugins/news#/Name":"ours","m1/roles/clerk":"overwrite"}""");
+        unresolved.Should().ContainSingle().Which.Should().Contain("plugins/news /Description").And.Contain("--resolve plugins/news#/Description=ours");
+        FluentActions.Invoking(() => Commands.Resolutions(pending, new() { ["roles/clerk"] = "theirs" })).Should().Throw<CliException>();
+    }
+
+    [Fact]
+    public void A_refusal_says_what_it_was_about_not_only_its_key()
+    {
+        Api.Said(JsonNode.Parse("""{"error":"environments.errors.notChecked","detail":"1f9aac6 add role: id must be a uuid"}"""))
+            .Should().Be("environments.errors.notChecked: 1f9aac6 add role: id must be a uuid");
+        Api.Said(JsonNode.Parse("""{"error":"No such publisher here."}""")).Should().Be("No such publisher here.");
+        Api.Said(JsonNode.Parse("""{"title":"Bad Request"}""")).Should().Be("Bad Request");
+    }
+
+    [Fact]
     public void Path_parameters_fill_the_route_constraints_and_catch_alls_included()
     {
         var (verb, url, content) = Commands.Request(Route("POST", "/api/admin/sites/{id:guid}/git/commit"),
