@@ -87,6 +87,8 @@ export interface TenantEnvironment {
   purpose: 'stage' | 'feature' | 'service';
   /** Its lane (ADR 0046): the main lane's id is the tenant's. */
   laneId?: string;
+  /** Its lane's name and colour token (ADR 0046). */
+  lane?: { name: string; color: string } | null;
   isProduction: boolean;
   /** False while its copy is being made: nothing there can be opened yet. */
   ready: boolean;

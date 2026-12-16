@@ -91,6 +91,8 @@ public class EnvironmentLaneTests(AdminApiFixture fixture)
 
         (await ws.SendAsync(HttpMethod.Post, "/api/admin/environments", new { name = "after", empty = true, position = 3 }, ct))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "nothing comes after production");
+        (await ws.SendAsync(HttpMethod.Patch, $"/api/admin/environments/{staging}", new { order = 0 }, ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "a stage is not moved past production");
 
         // A service lane: its own stages, with a new live stage after its first.
         var hr = (await ws.OkAsync(HttpMethod.Post, "/api/admin/environments/lanes", new { name = "HR service" }, ct)).GetProperty("id").GetGuid();

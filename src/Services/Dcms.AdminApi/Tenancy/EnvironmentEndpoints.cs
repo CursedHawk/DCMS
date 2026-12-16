@@ -73,6 +73,7 @@ public static class EnvironmentEndpoints
             if (!await db.Tenants.AnyAsync(t => t.Id == tenantId.ToString(), ct)) return Results.NotFound();
             environments.Evict(tenantId);
             var all = await environments.ListAsync(tenantId, ct);
+            var lanes = (await LanesAsync(db, tenantId, ct)).ToDictionary(l => l.Id);
 
             // rls: platform -- one tenant's rows in every environment, named by tenant.
             using var rls = RlsScope.Platform();
@@ -90,6 +91,7 @@ public static class EnvironmentEndpoints
                 purpose = e.Purpose.ToString().ToLowerInvariant(),
                 isProduction = e.IsProduction,
                 laneId = e.Lane,
+                lane = lanes.GetValueOrDefault(e.Lane) is { } lane ? new { lane.Name, lane.Color } : null,
                 ready = e.IsReady,
                 forkedFrom = all.FirstOrDefault(f => f.Id == e.ForkedFrom)?.Name,
                 promotesFrom = all.Where(f => e.PromotesFrom.Contains(f.Id)).Select(f => f.Name),
@@ -309,7 +311,18 @@ public static class EnvironmentEndpoints
                 }
                 target.Name = name;
             }
-            if (body.Order is { } order) target.Order = order;
+            if (body.Order is { } order)
+            {
+                // ADR 0046: production stays the main lane's last stage.
+                var production = all.Single(e => e.IsProduction);
+                if (target.Lane == production.Lane && target.Purpose != EnvironmentPurpose.Feature
+                    && (target.IsProduction ? order < all.Where(e => e.Lane == production.Lane && !e.IsProduction && e.Purpose != EnvironmentPurpose.Feature).Select(e => e.Order).DefaultIfEmpty(int.MinValue).Max()
+                                            : order >= production.Order))
+                {
+                    return Results.BadRequest(new { error = "Production stays the last stage of the main lane." });
+                }
+                target.Order = order;
+            }
             if (body.MergesOwnChangesOnly is { } own) target.MergesOwnChangesOnly = own;
             if (body.DeleteWhenMerged is { } delete) target.DeleteWhenMerged = delete && target.ForkedFrom is not null;
             if (body.PromotesFrom is { } sources)

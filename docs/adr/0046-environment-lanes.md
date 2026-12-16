@@ -73,6 +73,9 @@ converted changes its configuration.
 - Settings → Environments is a lanes board: a lane per row, add a stage at a position, branch a
   temporary environment from a station, new service lane, rename and recolour.
 - The environment policy is worded "Deploy-only here"; "Managed" is left to solution installs.
+- Focus-mode editors (no strip) carry a lane chip in their header. The platform console's
+  environment table names each environment's lane.
+- Reordering refuses to move a stage past production, or production before a stage.
 
 ## Consequences
 

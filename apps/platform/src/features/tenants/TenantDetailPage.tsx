@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, HardDrive, RefreshCw } from 'lucide-react';
 import {
   Button, CenteredSpinner, ConfirmDeleteDialog, DataTable, EmptyState, Meter, Tabs, TabsList, TabsTrigger,
-  UsageBreakdown, toastApiError, type Column,
+  UsageBreakdown, cn, LaneStationMark, laneStyle, laneVars, toastApiError, type Column,
 } from '@dcms/ui';
 import { ApiError } from '@dcms/core';
 import { useTranslation } from 'react-i18next';
@@ -308,7 +308,9 @@ function Environments({
       primary: true,
       cell: (e) => (
         <span className="inline-flex items-center gap-2">
-          <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${e.isProduction ? 'bg-destructive' : 'bg-primary'}`} />
+          <span style={laneStyle(e.lane?.color)} className={cn(laneVars, 'inline-flex')}>
+            <LaneStationMark size="sm" live={e.isProduction} temporary={e.purpose === 'feature'} />
+          </span>
           <span className="font-medium">{e.name}</span>
           {!e.ready && <span className="text-xs text-muted-foreground">setting up</span>}
         </span>
@@ -316,9 +318,15 @@ function Environments({
     },
     {
       id: 'from',
-      header: 'Comes from',
+      header: 'Lane',
       cell: (e) =>
-        e.isProduction ? 'Production' : [e.forkedFrom && `copy of ${e.forkedFrom}`, e.purpose].filter(Boolean).join(', '),
+        [
+          e.lane ? `${e.lane.name} lane` : null,
+          e.isProduction ? 'live' : null,
+          e.purpose === 'feature' ? `temporary, from ${e.forkedFrom ?? '?'}` : e.forkedFrom ? `copy of ${e.forkedFrom}` : null,
+        ]
+          .filter(Boolean)
+          .join(', '),
     },
     { id: 'sites', header: 'Sites', align: 'right', cell: (e) => count(e.sites) },
     { id: 'domains', header: 'Domains', align: 'right', cell: (e) => count(e.domains) },

@@ -234,6 +234,10 @@ export function adminApi(
     .on('GET', '/api/admin/environments/deploy-requests', [])
     .on('GET', '/api/admin/publishers', [])
     .on('GET', '/api/admin/solutions/catalog', [])
+    .on('GET', '/api/admin/solutions/owners', { preferred: null, items: [] })
+    .on('POST', '/api/admin/environments/lanes', ({ body }) => ({ id: 'lane-new', order: 9, isMain: false, color: 'lagoon', ...(body as object) }))
+    .on('PATCH', '/api/admin/environments/lanes/:id', ({ params, body }) => ({ id: params.id, ...(body as object) }))
+    .on('DELETE', '/api/admin/environments/lanes/:id', null)
     .on('GET', '/api/admin/solutions', {
       preferred: null,
       solutions: [{ id: 'main', uniqueName: 'main', displayName: 'Main', description: null, repository: null, isMain: true, installedHere: true, installs: [] }],

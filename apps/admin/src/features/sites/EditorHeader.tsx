@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AssistantButton } from '../assistant/AssistantButton';
 import { JobsIndicator } from '../jobs/JobsIndicator';
 import { NotificationBell } from '../notifications/NotificationBell';
+import { LaneBadge } from '../../app/LaneBadge';
 
 /**
  * The one bar across the top of a site editor.
@@ -49,6 +50,8 @@ export function EditorHeader({
         </h1>
         <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{mode}</span>
       </div>
+      {/* No strip in focus mode: the environment this editor works in, in one chip. */}
+      <LaneBadge className="hidden md:inline-flex" />
 
       {children}
 
