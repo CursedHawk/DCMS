@@ -83,6 +83,21 @@ test('the pill switches environment and keeps the section', async ({ page, api }
   await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
 });
 
+test('an environment this browser remembers that the workspace no longer has falls back to production', async ({ page, api }) => {
+  api.on('GET', '/api/admin/environments', ENABLED);
+  // hr-system-2, 2026-12-17: the environment was deleted elsewhere; every request naming it answered 404.
+  await page.addInitScript((slug) => {
+    // Once: the console's own reload must not remember it again.
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem(`dcms.environment:${slug}`, 'nw');
+  }, TENANT.slug);
+  await page.goto('/media');
+  await expect(page.getByRole('button', { name: 'Environment: production. Switch environment' })).toBeVisible();
+  expect(await page.evaluate((slug) => localStorage.getItem(`dcms.environment:${slug}`), TENANT.slug)).toBeNull();
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBeUndefined();
+});
+
 test('a duplicate copies the data ticked, and warns about personal data', async ({ page, api }) => {
   api.on('GET', '/api/admin/environments', ENABLED);
   api.on('POST', '/api/admin/environments', ({ body }) => ({ ...ENABLED.environments[0], name: (body as { name: string }).name }));

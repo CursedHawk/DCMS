@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { api } from '../../lib/api';
 import { runtimeConfig } from '../../runtime-config';
-import { adminHeaders, getCurrentEnvironment } from '../../tenants';
+import { adminHeaders, getCurrentEnvironment, switchEnvironment } from '../../tenants';
 
 /** One environment of the workspace (ADR 0028): a dimension of the tenant, production's id the tenant's. */
 export interface Environment {
@@ -82,6 +82,19 @@ export function useEnvironments() {
       return (await res.json()) as Environments;
     },
   });
+}
+
+/**
+ * The environment this browser remembers, once the workspace no longer has it (deleted, or the
+ * workspace reset): every request naming it answers 404, so the console falls back to production.
+ */
+export function useForgetGoneEnvironment(): void {
+  const environments = useEnvironments();
+  const remembered = getCurrentEnvironment();
+  const gone = !!remembered && !!environments.data && !environments.data.environments.some((e) => e.name === remembered);
+  useEffect(() => {
+    if (gone) switchEnvironment(null);
+  }, [gone]);
 }
 
 /** Every change here also changes what the switchers list. */

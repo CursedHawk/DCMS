@@ -30,6 +30,7 @@ import { StorageNotice } from './StorageNotice';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { WorkingContext } from './WorkingContext';
+import { useForgetGoneEnvironment } from '../features/environments/api';
 
 export function AppShell() {
   const { t } = useTranslation();
@@ -48,6 +49,7 @@ export function AppShell() {
   // the popover does not drop the socket. `sub` is the platform user id, which the toast
   // rule compares against a notification's actor to avoid toasting your own actions back.
   useNotificationHub(!!user, user?.profile.sub);
+  useForgetGoneEnvironment();
 
   // Site agents run outside React (ADR 0033) and filter their tools by the same permissions.
   useEffect(() => setAgentPermissions(me.data), [me.data]);
