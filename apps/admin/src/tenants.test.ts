@@ -46,6 +46,16 @@ describe('getCurrentEnvironment', () => {
     expect(getCurrentEnvironment()).toBe('staging');
   });
 
+  it('keeps this tab in its workspace when another tab switches', () => {
+    localStorage.setItem('dcms.tenant', 'acme');
+    expect(getCurrentTenantSlug()).toBe('acme');
+    localStorage.setItem('dcms.tenant', 'globex');
+    expect(getCurrentTenantSlug()).toBe('acme');
+    // A tab opened now starts in the workspace chosen last.
+    sessionStorage.clear();
+    expect(getCurrentTenantSlug()).toBe('globex');
+  });
+
   it('keeps a tab in production when another tab leaves it', () => {
     localStorage.setItem('dcms.tenant', 'acme');
     expect(getCurrentEnvironment()).toBeNull();

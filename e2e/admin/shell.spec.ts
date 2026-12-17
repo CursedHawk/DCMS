@@ -89,6 +89,16 @@ test('switching workspace changes the tenant header every later request carries'
   expect(after?.headers['x-dcms-tenant']).toBe(data.OTHER_TENANT.slug);
 });
 
+test('a tab keeps its workspace when another tab switches', async ({ page, api }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: data.TENANT.name })).toBeVisible();
+  // Another tab moves to the other workspace: the browser's shared choice changes, this tab's does not.
+  await page.evaluate((slug) => localStorage.setItem('dcms.tenant', slug), data.OTHER_TENANT.slug);
+  await page.reload();
+  await expect(page.getByRole('button', { name: data.TENANT.name })).toBeVisible();
+  expect(api.requests.filter((r) => r.path === '/api/admin/me/permissions').at(-1)?.headers['x-dcms-tenant']).toBe(data.TENANT.slug);
+});
+
 test('switching workspace from a page of the old one lands on the dashboard', async ({ page }) => {
   // A route like /sites/<id> names something the next workspace does not have; reloading it
   // under the new tenant showed an error page.

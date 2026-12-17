@@ -112,14 +112,24 @@ export function adoptTenantFromUrl(): void {
 }
 
 /** The selected tenant SLUG (used as the X-Dcms-Tenant header). */
+/**
+ * Each tab keeps its own (sessionStorage), so two tabs can work in two workspaces; a new tab
+ * starts in the one chosen last (localStorage), then keeps it.
+ */
 export function getCurrentTenantSlug(): string | null {
-  return localStorage.getItem(STORAGE_KEY);
+  const own = sessionStorage.getItem(STORAGE_KEY);
+  if (own) return own;
+  const last = localStorage.getItem(STORAGE_KEY);
+  if (last) sessionStorage.setItem(STORAGE_KEY, last);
+  return last;
 }
 
 export function setCurrentTenantSlug(slug: string | null): void {
   if (slug) {
+    sessionStorage.setItem(STORAGE_KEY, slug);
     localStorage.setItem(STORAGE_KEY, slug);
   } else {
+    sessionStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
   }
 }
