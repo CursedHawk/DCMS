@@ -286,6 +286,8 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         careers.Repo.Should().Be($"{org}/careers");
         (await Site("Careers")).Repo.Should().Be($"{org}/careers-site", "a second site of the same name is another repository");
         (await Site("Blog")).Repo.Should().Be($"{org}/blog-site", "blog is another repository's");
+        var appName = $"functions-{Guid.NewGuid()}";
+        (await Site(appName)).Repo.Should().Be($"{org}/{appName}-site", "a name ending in an id is an app's, even before the app asks for it");
 
         // Provisioned again, it keeps its repository.
         (await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{careers.Id}/git/provision", slug, Guid.Empty, superAdmin: true), ct), ct))

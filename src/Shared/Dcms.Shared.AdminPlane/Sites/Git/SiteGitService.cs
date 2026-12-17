@@ -41,8 +41,11 @@ public sealed partial class SiteGitService(
         var slug = Dcms.AdminApi.Environments.Config.LaneRepos.Slug(siteName, "site");
         foreach (var name in new[] { slug, slug + "-site" }.Concat(Enumerable.Range(2, 50).Select(n => $"{slug}-site-{n}")))
         {
-            // Names the workspace's configuration repositories use, and an old name another repository was renamed from.
-            if (name is Dcms.AdminApi.Environments.Config.LaneRepos.Default or Dcms.AdminApi.Environments.Config.LaneRepos.Legacy) continue;
+            // Names the workspace's configuration repositories use, and ones ending in an id: an app's
+            // repository is {plugin}-{id} and an older site's site-{id}, found by name, so a site
+            // called after one must never hold it first.
+            if (name is Dcms.AdminApi.Environments.Config.LaneRepos.Default or Dcms.AdminApi.Environments.Config.LaneRepos.Legacy
+                || EndsInId().IsMatch(name)) continue;
             await forgejo.EnsureOrgAsync(org, ct);
             if (await forgejo.GetRepoAsync(org, name, ct) is null && await forgejo.RenamedToAsync(org, name, ct) is not null) continue;
             try
@@ -55,6 +58,9 @@ public sealed partial class SiteGitService(
         }
         throw new InvalidOperationException($"No free repository name for site '{siteName}' in {org}.");
     }
+
+    [GeneratedRegex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
+    private static partial Regex EndsInId();
 
     /// <summary>What a site's repository says it belongs to (its description in Forgejo).</summary>
     public static string SiteRepoOwner(Guid siteId) => $"DCMS site {siteId}";
