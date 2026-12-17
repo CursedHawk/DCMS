@@ -650,7 +650,7 @@ public sealed class SolutionPackages(
             }
         }
         // What was changed here since it was last committed: an upgrade asks before overwriting it.
-        var edited = view is null ? [] : (await migrator.UnpublishedAsync(view, ct)).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var edited = view is null ? [] : (await migrator.UnpublishedAsync(view, ct)).ToDictionary(c => c.Id, c => c.Before, StringComparer.Ordinal);
 
         var items = new List<PlanItem>();
         var referenced = ReferencedIn(package.Read.Items);
@@ -665,8 +665,10 @@ public sealed class SolutionPackages(
                     : owners.Of(kind, key, null) is not { } owner
                         ? await migrator.SameItemAsync(target, kind, key, current.Value, item.Value, ct) ? "unchanged" : "takeOver"
                     : owner != solution?.Id ? "blocked"
-                    // An upgrade lists what it really changes: the rest of its own items stay as they are.
-                    : await migrator.SameItemAsync(target, kind, key, current.Value, item.Value, ct) ? "unchanged"
+                    // An upgrade lists what it really changes: the rest of its own items stay as they are,
+                    // an edit made here included (the package's item is the one installed before it).
+                    : await migrator.SameItemAsync(target, kind, key, current.Value, item.Value, ct)
+                      || edited.GetValueOrDefault($"{kind}/{key}") is { } committed && await migrator.SameItemAsync(target, kind, key, committed, item.Value, ct) ? "unchanged"
                     : "update";
                 if (action == "add" && kind == "plugins")
                 {
@@ -674,7 +676,7 @@ public sealed class SolutionPackages(
                     if (await Tenancy.EnvironmentLinkRules.AppLinkedAsync(db, target.TenantId, key, ct)) blockers.Add(new("environments.errors.addressLinked", key));
                 }
                 var renamable = action == "blocked" && CanRename(package.Read.Items, referenced, kind, key);
-                var localEdit = action == "update" && edited.Contains($"{kind}/{key}");
+                var localEdit = action == "update" && edited.ContainsKey($"{kind}/{key}");
                 items.Add(new(kind, key, item.Label, action)
                 {
                     // Only where there is something to weigh it against: an add is all new.

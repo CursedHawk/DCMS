@@ -716,20 +716,23 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
         await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
         await RoleAsync(client, from, from.Dev, "hr-clerk", ["content:read"], ct);
+        await RoleAsync(client, from, from.Dev, "hr-lead", ["content:read"], ct);
         async Task Cut() => await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(from.DevEnv, hr.Id, ct), "Roles", null, from.Owner, null, ct));
         await Cut();
         // Unmanaged: its items may be edited here.
         var (_, first) = await ImportAsync(client, to, await VersionAsync(client, from, hr.Id, "1.0", ct), new { managed = false }, ct);
         first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync(ct));
 
-        async Task<JsonElement> Role(Workspace ws, string tenant) =>
+        async Task<JsonElement> Role(Workspace ws, string tenant, string name = "hr-clerk") =>
             (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", ws.Owner, tenant), ct), ct))
-            .EnumerateArray().Single(r => r.GetProperty("name").GetString() == "hr-clerk");
-        async Task Edit(Workspace ws, string tenant, string[] permissions) =>
-            (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/roles/{(await Role(ws, tenant)).GetProperty("id").GetGuid()}", ws.Owner, tenant,
-                new { name = "hr-clerk", permissions }), ct)).EnsureSuccessStatusCode();
+            .EnumerateArray().Single(r => r.GetProperty("name").GetString() == name);
+        async Task Edit(Workspace ws, string tenant, string[] permissions, string name = "hr-clerk") =>
+            (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/roles/{(await Role(ws, tenant, name)).GetProperty("id").GetGuid()}", ws.Owner, tenant,
+                new { name, permissions }), ct)).EnsureSuccessStatusCode();
         // Here, an edit; in the package's next version, another that merges with it cleanly.
         await Edit(to, to.Dev, ["content:read", "audit:read"]);
+        // And an edit here to a role the next version leaves as it was: no question, the edit stays.
+        await Edit(to, to.Dev, ["content:read", "media:read"], "hr-lead");
         await Edit(from, from.Dev, ["content:read", "media:read"]);
         await Cut();
         var v11 = await VersionAsync(client, from, hr.Id, "1.1", ct);
@@ -737,10 +740,14 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         var (plan, _) = await ImportAsync(client, to, v11, new { }, ct);
         var item = plan.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("key").GetString() == "hr-clerk");
         item.GetProperty("localEdit").GetBoolean().Should().BeTrue();
+        var lead = plan.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("key").GetString() == "hr-lead");
+        lead.GetProperty("action").GetString().Should().Be("unchanged");
+        lead.GetProperty("choices").ValueKind.Should().Be(JsonValueKind.Null);
         // Taken: the package's role, not the two merged.
         var (_, taken) = await ImportAsync(client, to, v11, new { managed = false, decisions = new Dictionary<string, string> { ["roles/hr-clerk"] = "take" } }, ct);
         taken.StatusCode.Should().Be(HttpStatusCode.OK, await taken.Content.ReadAsStringAsync(ct));
         (await Role(to, to.Dev)).GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).Should().BeEquivalentTo(["content:read", "media:read"]);
+        (await Role(to, to.Dev, "hr-lead")).GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).Should().BeEquivalentTo(["content:read", "media:read"]);
     }
 
     [DockerFact]
