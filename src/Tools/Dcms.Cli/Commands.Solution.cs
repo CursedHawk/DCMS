@@ -268,7 +268,7 @@ internal sealed partial class Commands
                 foreach (var item in plan?["removed"]?.AsArray() ?? []) stdout.WriteLine($"  remove    {Api.Str(item?["kind"])}/{Api.Str(item?["key"])}");
                 if (!r.GetValue(yes))
                 {
-                    stdout.WriteLine("Run again with --yes to remove these, with any data they hold.");
+                    stdout.WriteLine("Run again with --yes to remove these. Apps are switched off instead, their data kept: they stay as this environment's own until deleted.");
                     return 0;
                 }
                 var queued = await api.CallInAsync($"/api/admin/solutions/{id}/uninstall", tenant, environment,
