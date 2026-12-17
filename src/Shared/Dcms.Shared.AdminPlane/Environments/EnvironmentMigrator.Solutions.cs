@@ -357,6 +357,14 @@ public sealed partial class EnvironmentMigrator
     /// What was changed here and not committed stays a change, now the new owner's to commit.
     /// Elsewhere the item moves when this solution deploys it there.
     /// </summary>
+    /// <summary>
+    /// An item every workspace has of its own (a system role: Owner, Member): it belongs to no
+    /// solution, so no package carries it into another workspace to change who may do what there.
+    /// </summary>
+    public static bool IsSystemItem(string kind, JsonElement? value) =>
+        kind == "roles" && value is { ValueKind: JsonValueKind.Object } v
+        && v.TryGetProperty("System", out var system) && system.ValueKind == JsonValueKind.True;
+
     public async Task MoveAsync(TenantEnvironment environment, string kind, string key, Guid? toSolutionId, string? email, CancellationToken ct)
     {
         if (toSolutionId == environment.TenantId) toSolutionId = null;
@@ -379,6 +387,10 @@ public sealed partial class EnvironmentMigrator
         if (value is null && all.GetValueOrDefault(kind)?.ContainsKey(key) != true)
         {
             throw new EnvironmentMigrationException("environments.errors.noSuchItem", $"{kind}/{key}");
+        }
+        if (toSolutionId is not null && IsSystemItem(kind, all.GetValueOrDefault(kind)?.GetValueOrDefault(key)?.Value))
+        {
+            throw new EnvironmentMigrationException("environments.errors.systemItem", $"{kind}/{key}");
         }
 
         using (environment.Scope())

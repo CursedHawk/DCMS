@@ -2921,7 +2921,8 @@
       "invalidItem": "Zde není platné: {{detail}}",
       "pluginDenied": "Tento pracovní prostor nesmí používat plugin aplikace {{detail}}.",
       "pluginSettingsInvalid": "Nastavení aplikace neodpovídá zdejší verzi jejího pluginu: {{detail}}",
-      "nothingToExport": "{{detail}} nemá nic vlastního k exportu."
+      "nothingToExport": "{{detail}} nemá nic vlastního k exportu.",
+      "systemItem": "{{detail}} je systémová role: každý pracovní prostor má vlastní, takže nepatří do žádného řešení a žádný balíček ji nesmí přenášet. Exportujte řešení znovu bez ní."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

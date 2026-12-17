@@ -630,6 +630,14 @@ public sealed class SolutionPackages(
 
         // ADR 0048: everything the deployment would refuse is found here, before anything is written.
         foreach (var problem in new ConfigTree(kinds).Invalid(package.Read.Items)) blockers.Add(new("environments.errors.invalidItem", problem));
+        // A system role is each workspace's own: a package must not change who may do what here.
+        foreach (var (kind, ofKind) in package.Read.Items)
+        {
+            foreach (var (key, item) in ofKind)
+            {
+                if (EnvironmentMigrator.IsSystemItem(kind, item.Value)) blockers.Add(new("environments.errors.systemItem", $"{kind}/{key}"));
+            }
+        }
         var allowed = await features.GetAsync(target.TenantId, ct);
         foreach (var (key, item) in package.Read.Items.GetValueOrDefault("plugins") ?? [])
         {

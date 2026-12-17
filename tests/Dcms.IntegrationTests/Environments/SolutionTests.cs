@@ -735,6 +735,12 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         owners = await OwnersAsync(from.ProdId, from.DevId, ct);
         owners["roles/hr-clerk"].Should().Be(hr);
         owners["roles/hr-lead"].Should().NotBe(hr);
+        // A system role is each workspace's own: left out of the export, and moved into no solution.
+        owners.Should().NotContainKey("roles/Member");
+        var moved = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/solutions/{hr}/items", from.Owner, from.Dev,
+            new { kind = "roles", key = "Member" }), ct);
+        moved.IsSuccessStatusCode.Should().BeFalse();
+        (await moved.Content.ReadAsStringAsync(ct)).Should().Contain("systemItem");
     }
 
     [DockerFact]

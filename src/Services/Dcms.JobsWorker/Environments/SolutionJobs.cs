@@ -223,7 +223,8 @@ public sealed class SolutionExportEnvironmentJob(
         var target = await environments.JobTargetAsync(context);
         var (solution, version) = await EnvironmentLock.RunAsync(db, target.Id, ct, async () =>
         {
-            var items = payload.Items ?? [.. (await migrator.ExportAsync(target, ct)).SelectMany(k => k.Value.Keys.Select(key => $"{k.Key}/{key}"))];
+            var items = payload.Items ?? [.. (await migrator.ExportAsync(target, ct))
+                .SelectMany(k => k.Value.Where(i => !EnvironmentMigrator.IsSystemItem(k.Key, i.Value.Value)).Select(i => $"{k.Key}/{i.Key}"))];
             if (items.Count == 0) throw new JobFailedException("environments.errors.nothingToExport", target.Name);
             await context.ReportAsync(0, items.Count + 2, "jobs.stages.solutionCreate");
             var solution = await migrator.CreateSolutionAsync(target, payload.UniqueName, payload.DisplayName, null, ct, payload.Id, payload.PublisherId);

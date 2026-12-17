@@ -2868,7 +2868,8 @@
       "invalidItem": "Not valid here: {{detail}}",
       "pluginDenied": "This workspace may not use the plugin of {{detail}}.",
       "pluginSettingsInvalid": "An app's settings don't fit this platform's version of its plugin: {{detail}}",
-      "nothingToExport": "{{detail}} holds nothing of its own to export."
+      "nothingToExport": "{{detail}} holds nothing of its own to export.",
+      "systemItem": "{{detail}} is a system role: every workspace has its own, so it belongs to no solution and no package may carry it. Export the solution again without it."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
