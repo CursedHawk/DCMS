@@ -247,8 +247,21 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     }
 
     /// <summary>The repository's open pull requests, every page.</summary>
-    public Task<List<PullSummary>> ListOpenPullsAsync(string owner, string repo, CancellationToken ct) =>
-        AllPagesAsync<PullSummary>($"/api/v1/repos/{owner}/{repo}/pulls?state=open", ct);
+    public async Task<List<PullSummary>> ListOpenPullsAsync(string owner, string repo, CancellationToken ct)
+    {
+        var path = $"/api/v1/repos/{owner}/{repo}/pulls?state=open";
+        try
+        {
+            return await AllPagesAsync<PullSummary>(path, ct);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Forgejo now and then answers 404 for a repository it has (seen in CI on new ones): ask once more.
+            logger.LogWarning("Forgejo answered 404 listing the pull requests of {Owner}/{Repo}; asking once more.", owner, repo);
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+            return await AllPagesAsync<PullSummary>(path, ct);
+        }
+    }
 
     /// <summary>A pull request's reviews, oldest first, every page.</summary>
     public Task<List<PullReview>> ListReviewsAsync(string owner, string repo, long index, CancellationToken ct) =>
