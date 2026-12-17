@@ -783,7 +783,27 @@ public sealed partial class EnvironmentMigrator
     {
         await using var git = await OpenGitAsync(environment, ct);
         var message = description is { Length: > 0 } ? $"{name}\n\n{description}" : name;
-        return await CommitToBranchAsync(environment, git, items, [], message, email is null ? null : (email, email), changes, ct);
+        var sha = await CommitToBranchAsync(environment, git, items, [], message, email is null ? null : (email, email), changes, ct);
+        if (environment.Purpose == EnvironmentPurpose.Feature) await CarryToFollowedBranchAsync(environment, git, sha, ct);
+        return sha;
+    }
+
+    /// <summary>
+    /// A preview follows its change's branch: what is committed in it goes onto that branch as well,
+    /// so the change carries it into wherever it is merged. Only as a fast-forward: a branch someone
+    /// pushed to since keeps their work, and the commit stays the preview's until the next push.
+    /// </summary>
+    private async Task CarryToFollowedBranchAsync(TenantEnvironment preview, ConfigRepoGit git, string sha, CancellationToken ct)
+    {
+        string? follows;
+        using (preview.Scope())
+        {
+            follows = (await BranchRowAsync(preview, ct)).AutoDeployFrom;
+        }
+        if (follows is null || !BranchPatterns.IsBranchName(follows) || follows == preview.BranchName) return;
+        var at = await git.ResolveAsync(follows, ct);
+        if (at is not null && !await git.IsAncestorAsync(at, sha, ct)) return;
+        await git.PushAsync(follows, sha, at, ct);
     }
 
     /// <summary>The subject of a commit taking back <paramref name="sha"/>; pending skips both.</summary>

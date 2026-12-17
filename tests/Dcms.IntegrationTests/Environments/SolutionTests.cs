@@ -536,6 +536,24 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
             .Should().Contain(d => d!.StartsWith(name + ": previewed"), pushed.ToString());
         (await RolesAsync(client, ws, $"{ws.Prod}/{name}", ct)).Should().Contain(["hr-clerk", "hr-lead"]);
 
+        // What is committed in the preview goes onto the branch it follows, so the change carries it
+        // (hr-system-2, 2026-12-17: it stayed on the preview's own branch, and a merge left it out).
+        var inPreview = $"{ws.Prod}/{name}";
+        var leadRole = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", ws.Owner, inPreview), ct), ct))
+            .EnumerateArray().Single(r => r.GetProperty("name").GetString() == "hr-lead").GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/roles/{leadRole}", ws.Owner, inPreview,
+            new { name = "hr-lead", permissions = new[] { "content:read", "media:read" } }), ct)).EnsureSuccessStatusCode();
+        var previewId = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments", ws.Owner, ws.Prod), ct), ct))
+            .GetProperty("environments").EnumerateArray().Single(e => e.GetProperty("name").GetString() == name).GetProperty("id").GetGuid();
+        var previewEnv = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, previewId);
+        await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(previewEnv, hr.Id, ct), "Lead sees media", null, ws.Owner, null, ct));
+        var previewHead = (await Engine(m => m.SolutionViewAsync(previewEnv, hr.Id, ct))).HeadCommit!;
+        using (var scope = _host.Services.CreateScope())
+        await using (var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(hr.RepoFullName!))
+        {
+            (await git.ResolveAsync("feature/pay", ct)).Should().Be(previewHead);
+        }
+
         // Production takes the branch whole: merged, so its preview goes, and the branches it kept with it.
         await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
         using (RlsScope.Tenant(ws.ProdId))
