@@ -103,10 +103,11 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
 
     /// <summary>Create an auto-initialised repo in the org and return it. Idempotent-ish:
     /// callers should check <see cref="RepoExistsAsync"/> first for the fast path.</summary>
-    public async Task<RepoInfo> CreateRepoAsync(string org, string repo, string defaultBranch, CancellationToken ct, bool autoInit = true)
+    public async Task<RepoInfo> CreateRepoAsync(string org, string repo, string defaultBranch, CancellationToken ct, bool autoInit = true,
+        string? description = null)
     {
         using var res = await http.PostAsJsonAsync($"/api/v1/orgs/{Uri.EscapeDataString(org)}/repos",
-            new CreateRepoOption(repo, Private: true, AutoInit: autoInit, DefaultBranch: defaultBranch), Json, ct);
+            new CreateRepoOption(repo, Private: true, AutoInit: autoInit, DefaultBranch: defaultBranch, Description: description), Json, ct);
         if (res.StatusCode != HttpStatusCode.Created) await ThrowFor(res, ct);
         return (await res.Content.ReadFromJsonAsync<RepoInfo>(Json, ct))!;
     }
@@ -601,13 +602,14 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     // ---------- DTOs ----------
 
     private sealed record CreateOrgOption(string Username, string FullName, string Visibility);
-    private sealed record CreateRepoOption(string Name, bool Private, bool AutoInit, string DefaultBranch);
+    private sealed record CreateRepoOption(string Name, bool Private, bool AutoInit, string DefaultBranch, string? Description = null);
     private sealed record CreateBranchOption(
         [property: JsonPropertyName("new_branch_name")] string NewBranchName,
         [property: JsonPropertyName("old_branch_name")] string OldBranchName);
 
     /// <param name="Size">Kilobytes on disk, as Forgejo reports it.</param>
-    public sealed record RepoInfo(long Id, string Name, string FullName, string DefaultBranch, string CloneUrl, string SshUrl, long Size = 0);
+    public sealed record RepoInfo(long Id, string Name, string FullName, string DefaultBranch, string CloneUrl, string SshUrl, long Size = 0,
+        string? Description = null);
     public sealed record BranchInfo(string Name, BranchCommit? Commit);
     public sealed record BranchCommit(string Id);
 

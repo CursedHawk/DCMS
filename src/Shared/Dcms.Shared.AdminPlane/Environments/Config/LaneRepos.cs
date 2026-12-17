@@ -20,7 +20,7 @@ public static class LaneRepos
     /// <summary>The single repository every lane shared before ADR 0048.</summary>
     public const string Legacy = "configuration";
 
-    public static string Slug(string name)
+    public static string Slug(string name, string fallback = "lane")
     {
         var sb = new StringBuilder();
         foreach (var c in name.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD))
@@ -31,7 +31,7 @@ public static class LaneRepos
         }
         var slug = sb.ToString().Trim('-');
         if (slug.Length > 60) slug = slug[..60].Trim('-');
-        return slug.Length == 0 ? "lane" : slug;
+        return slug.Length == 0 ? fallback : slug;
     }
 
     /// <summary>The repository name in <c>org/name</c>.</summary>

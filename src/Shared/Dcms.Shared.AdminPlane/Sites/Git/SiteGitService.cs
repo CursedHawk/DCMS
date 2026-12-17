@@ -24,31 +24,70 @@ public sealed partial class SiteGitService(
     public const string ReleaseBranch = "release";
 
     public string OrgFor(string tenantSlug) => _opts.OrgPrefix + Sanitize(tenantSlug);
-    public string RepoFor(Guid siteId) => $"site-{siteId}";
-    public string RepoFullName(string tenantSlug, Guid siteId) => $"{OrgFor(tenantSlug)}/{RepoFor(siteId)}";
+    /// <summary>
+    /// Ensure the tenant org and a repository for site <paramref name="siteId"/> exist, seeding
+    /// <paramref name="files"/> as the initial commit when the repo is freshly created. It is named
+    /// after the site (<c>careers</c>, else <c>careers-site</c>, <c>careers-site-2</c>, …) and never
+    /// takes a name the org has for anything else: the site it belongs to is written in its
+    /// description, so a request that finds it made by another for the same site uses it, and a site
+    /// of the same name gets the next name.
+    /// </summary>
+    public async Task<SiteRepoInfo> EnsureRepoAsync(
+        string tenantSlug, Guid siteId, string siteName, IReadOnlyDictionary<string, string> files,
+        string? authorName, string? authorEmail, CancellationToken ct)
+    {
+        var org = OrgFor(tenantSlug);
+        var owner = SiteRepoOwner(siteId);
+        var slug = Dcms.AdminApi.Environments.Config.LaneRepos.Slug(siteName, "site");
+        foreach (var name in new[] { slug, slug + "-site" }.Concat(Enumerable.Range(2, 50).Select(n => $"{slug}-site-{n}")))
+        {
+            // Names the workspace's configuration repositories use, and an old name another repository was renamed from.
+            if (name is Dcms.AdminApi.Environments.Config.LaneRepos.Default or Dcms.AdminApi.Environments.Config.LaneRepos.Legacy) continue;
+            await forgejo.EnsureOrgAsync(org, ct);
+            if (await forgejo.GetRepoAsync(org, name, ct) is null && await forgejo.RenamedToAsync(org, name, ct) is not null) continue;
+            try
+            {
+                return await EnsureRepoAsync(tenantSlug, name, files, authorName, authorEmail, ct, owner);
+            }
+            catch (RepoNameTakenException)
+            {
+            }
+        }
+        throw new InvalidOperationException($"No free repository name for site '{siteName}' in {org}.");
+    }
 
-    /// <summary>Ensure the tenant org and site repo exist, seeding <paramref name="files"/>
-    /// as the initial commit when the repo is freshly created. Returns the repo mapping.</summary>
-    public Task<SiteRepoInfo> EnsureRepoAsync(
-        string tenantSlug, Guid siteId, IReadOnlyDictionary<string, string> files,
-        string? authorName, string? authorEmail, CancellationToken ct) =>
-        EnsureRepoAsync(tenantSlug, RepoFor(siteId), files, authorName, authorEmail, ct);
+    /// <summary>What a site's repository says it belongs to (its description in Forgejo).</summary>
+    public static string SiteRepoOwner(Guid siteId) => $"DCMS site {siteId}";
 
-    /// <summary>The same for any repository in the tenant's org: a plugin's (ADR 0029) as much as a site's.</summary>
+    /// <summary>
+    /// The same for any repository in the tenant's org: a plugin's (ADR 0029) as much as a site's.
+    /// With <paramref name="owner"/>, an existing repository is used only when its description is
+    /// that; any other is <see cref="RepoNameTakenException"/>.
+    /// </summary>
     public async Task<SiteRepoInfo> EnsureRepoAsync(
         string tenantSlug, string repo, IReadOnlyDictionary<string, string> files,
-        string? authorName, string? authorEmail, CancellationToken ct)
+        string? authorName, string? authorEmail, CancellationToken ct, string? owner = null)
     {
         var org = OrgFor(tenantSlug);
 
         await forgejo.EnsureOrgAsync(org, ct);
 
         var created = false;
-        if (!await forgejo.RepoExistsAsync(org, repo, ct))
+        var found = await forgejo.GetRepoAsync(org, repo, ct);
+        if (found is null)
         {
-            await forgejo.CreateRepoAsync(org, repo, DefaultBranch, ct);
-            created = true;
+            try
+            {
+                await forgejo.CreateRepoAsync(org, repo, DefaultBranch, ct, description: owner);
+                created = true;
+            }
+            catch (ForgejoApiException e) when (owner is not null && e.Status == System.Net.HttpStatusCode.Conflict)
+            {
+                // Made meanwhile: by another request for the same site, or for something else.
+                found = await forgejo.GetRepoAsync(org, repo, ct);
+            }
         }
+        if (!created && owner is not null && found?.Description != owner) throw new RepoNameTakenException();
 
         if (created && files.Count > 0)
         {
@@ -427,3 +466,6 @@ public sealed record MergeFile(string Path, string? ReleaseContent, string? Bran
 /// (<see cref="SiteGitService.ReconcileAsync"/>): the file map to commit, plus any files
 /// changed on both sides that need manual resolution.</summary>
 public sealed record ReconcileResult(IReadOnlyDictionary<string, string> Merged, IReadOnlyList<MergeFile> Conflicts);
+
+/// <summary>The org has a repository of that name belonging to something else.</summary>
+public sealed class RepoNameTakenException() : Exception("The repository name is taken.");

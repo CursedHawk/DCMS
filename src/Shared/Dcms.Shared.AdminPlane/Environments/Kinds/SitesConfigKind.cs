@@ -25,7 +25,7 @@ namespace Dcms.AdminApi.Environments.Kinds;
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
 public sealed class SitesConfigKind(
     SitesDbContext db, TenancyDbContext tenancy, SiteGitService git, SiteDeleter deleter,
-    IEventPublisher events, ILogger<SitesConfigKind> logger, Config.ConfigRepository repository)
+    IEventPublisher events, ILogger<SitesConfigKind> logger, Config.ConfigRepository repository, RepoAccessReconciler repoAccess)
     : IEnvironmentConfigKind
 {
     public string Kind => "sites";
@@ -116,10 +116,11 @@ public sealed class SitesConfigKind(
             }
             else
             {
-                var info = await git.EnsureRepoAsync(tenant.Identifier, site.Id, new Dictionary<string, string>(), null, null, ct);
+                var info = await git.EnsureRepoAsync(tenant.Identifier, site.Id, site.Name, new Dictionary<string, string>(), null, null, ct);
                 (site.GitRepoFullName, site.GitProvisionedAt) = (info.RepoFullName, DateTimeOffset.UtcNow);
                 (site.GitReleaseBranch, site.GitDefaultBranch) = await SharedRepoBranches.HomeAsync(tenancy, git, site.EnvironmentId, info.RepoFullName, ct);
                 await db.SaveChangesAsync(ct);
+                await repoAccess.ReconcileRepoAsync(tenantId, info.RepoFullName, ct);
             }
             // A branch an environment builds from in a repository environments share is the platform's alone.
             if (shared || site.GitReleaseBranch.StartsWith("env/", StringComparison.Ordinal)

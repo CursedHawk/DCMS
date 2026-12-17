@@ -142,6 +142,32 @@ public sealed class RepoAccessReconciler(
         }
     }
 
+    /// <summary>
+    /// Every member's access to <paramref name="repoFullName"/>, a site or app repository just made:
+    /// it opens to the people who may edit it now, not at the next hourly sweep.
+    /// </summary>
+    public async Task ReconcileRepoAsync(Guid tenantId, string repoFullName, CancellationToken ct)
+    {
+        if (!git.Enabled) return;
+        List<(Guid UserId, string Email)> members;
+        using (RlsScope.Tenant(tenantId))
+        {
+            // A job has no tenant of its own: the filter would leave nobody (RLS still scopes it).
+            members = (await tenancy.Memberships.IgnoreTenantFilter().AsNoTracking().Where(m => m.TenantId == tenantId)
+                .Select(m => new { m.UserId, m.Email }).ToListAsync(ct)).Select(m => (m.UserId, m.Email)).ToList();
+        }
+        foreach (var (userId, email) in members)
+        {
+            await EachAsync(tenantId, userId, repoFullName, async () =>
+            {
+                if (await forgejo.FindUsernameByEmailAsync(email, ct) is { } username)
+                {
+                    await ApplyRepoAsync(tenantId, userId, repoFullName, username, false, [], ct);
+                }
+            });
+        }
+    }
+
     /// <summary>Reconcile the user's access to a single site's repo (self-heal on git open).</summary>
     public async Task ReconcileUserSiteAsync(
         Guid tenantId, Guid userId, string email, Site site, CancellationToken ct, bool isSuperAdmin = false)

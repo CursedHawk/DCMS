@@ -360,12 +360,13 @@ public static class SiteEndpoints
             if (site.GitRepoFullName is null && git.Enabled && !string.IsNullOrWhiteSpace(tenant.TenantSlug))
             {
                 var seed = SiteFileMap.Parse(site.DraftDefinitionJson);
-                var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, seed, null, null, ct);
+                var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, site.Name, seed, null, null, ct);
                 site.GitRepoFullName = info.RepoFullName;
                 await HomeAsync(site, services.GetRequiredService<TenancyDbContext>(), git, ct);
                 site.GitProvisionedAt ??= DateTimeOffset.UtcNow;
                 site.UpdatedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
+                await services.GetRequiredService<Dcms.AdminApi.Sites.Git.RepoAccessReconciler>().ReconcileRepoAsync(tenant.TenantId!.Value, info.RepoFullName, ct);
             }
 
             // Back-fill the release branch on repos provisioned before it existed.
@@ -506,7 +507,7 @@ public static class SiteEndpoints
         // first creation, commits the current draft file map as the initial history.
         app.MapPost("/api/admin/sites/{id:guid}/git/provision", async (
             Guid id, SitesDbContext db, TenancyDbContext tenancy, ITenantContext tenant, Dcms.AdminApi.Sites.Git.SiteGitService git,
-            CancellationToken ct) =>
+            Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             if (!git.Enabled) return Results.Problem("Git backend is not configured.", statusCode: 503);
             if (!tenant.HasTenant || string.IsNullOrWhiteSpace(tenant.TenantSlug))
@@ -518,13 +519,18 @@ public static class SiteEndpoints
                 return Results.BadRequest(new { error = "Git source is only available for sites whose source is authored in DCMS." });
 
             var files = SiteFileMap.Parse(site.DraftDefinitionJson);
-            var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, files, authorName: null, authorEmail: null, ct);
+            // A site with a repository keeps it, whatever it is named.
+            var made = site.GitRepoFullName is null;
+            var info = made
+                ? await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, site.Name, files, authorName: null, authorEmail: null, ct)
+                : await git.EnsureRepoAsync(tenant.TenantSlug!, site.GitRepoFullName![(site.GitRepoFullName!.IndexOf('/') + 1)..], files, null, null, ct);
 
             site.GitRepoFullName = info.RepoFullName;
             await HomeAsync(site, tenancy, git, ct);
             site.GitProvisionedAt ??= DateTimeOffset.UtcNow;
             site.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
+            if (made && tenant.TenantId is Guid tenantId) await repoAccess.ReconcileRepoAsync(tenantId, info.RepoFullName, ct);
 
             return Results.Ok(new
             {
@@ -551,12 +557,13 @@ public static class SiteEndpoints
             if (site.GitRepoFullName is null && !string.IsNullOrWhiteSpace(tenant.TenantSlug))
             {
                 var files = SiteFileMap.Parse(site.DraftDefinitionJson);
-                var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, files, null, null, ct);
+                var info = await git.EnsureRepoAsync(tenant.TenantSlug!, site.Id, site.Name, files, null, null, ct);
                 site.GitRepoFullName = info.RepoFullName;
                 await HomeAsync(site, tenancy, git, ct);
                 site.GitProvisionedAt ??= DateTimeOffset.UtcNow;
                 site.UpdatedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
+                if (tenant.TenantId is Guid made) await repoAccess.ReconcileRepoAsync(made, info.RepoFullName, ct);
             }
             if (site.GitRepoFullName is null) return Results.Ok(new { enabled = true, provisioned = false });
 

@@ -255,6 +255,47 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
             "the repository's open IDEs hear of each commit");
     }
 
+    /// <summary>
+    /// A site's repository is named after the site, never takes a name another repository of the
+    /// workspace has, and opens to the people who may edit the site the moment it is made.
+    /// </summary>
+    [DockerFact]
+    public async Task A_sites_repository_is_named_after_it_and_opens_to_its_editors_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var (tenantId, slug) = await CreateTenantAsync(client, ct);
+        var editor = await SeedMemberAsync(tenantId, "Owner", ct);
+        await _forgejo!.CreateUserAsync("site-editor", $"member-{editor:N}@dcms.test");
+        using var scope = host.Services.CreateScope();
+        var org = scope.ServiceProvider.GetRequiredService<global::Dcms.AdminApi.Sites.Git.SiteGitService>().OrgFor(slug);
+        var forgejo = scope.ServiceProvider.GetRequiredService<global::Dcms.AdminApi.Sites.Git.ForgejoClient>();
+        await forgejo.EnsureOrgAsync(org, ct);
+        await forgejo.CreateRepoAsync(org, "blog", "main", ct); // something else's
+
+        async Task<(Guid Id, string Repo)> Site(string name)
+        {
+            var id = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", slug, Guid.Empty,
+                new { name, renderMode = "StaticPrerender" }, superAdmin: true), ct), ct)).GetProperty("id").GetGuid();
+            var repo = (await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{id}/git/provision", slug, Guid.Empty, superAdmin: true), ct), ct))
+                .GetProperty("repo").GetString()!;
+            return (id, repo);
+        }
+        var careers = await Site("Careers");
+        careers.Repo.Should().Be($"{org}/careers");
+        (await Site("Careers")).Repo.Should().Be($"{org}/careers-site", "a second site of the same name is another repository");
+        (await Site("Blog")).Repo.Should().Be($"{org}/blog-site", "blog is another repository's");
+
+        // Provisioned again, it keeps its repository.
+        (await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{careers.Id}/git/provision", slug, Guid.Empty, superAdmin: true), ct), ct))
+            .GetProperty("repo").GetString().Should().Be(careers.Repo);
+
+        // Its editor can push to it already, without opening anything first.
+        (await _forgejo.GetJsonAsync($"/api/v1/repos/{careers.Repo}/collaborators/site-editor/permission"))
+            .GetProperty("permission").GetString().Should().Be("write");
+    }
+
     private readonly RecordingHub _hub = new();
 
     /// <summary>What admin-api sent to the IDEs' live channel, instead of sending it.</summary>
