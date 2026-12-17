@@ -37,6 +37,13 @@ internal sealed partial class Commands
         api.RawAsync(verb, $"/api/admin/{s.Workspace}{path}", s.Tenant, s.Environment,
             body is null ? null : new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), null, ct);
 
+    /// <summary>
+    /// The branch people work on in this environment, as the server says: <c>main</c> in production,
+    /// <c>{environment}/main</c> in any other (where <c>main</c> is production's code).
+    /// </summary>
+    private async Task<string> WorkBranchAsync(string workspace, string tenant, string? environment, CancellationToken ct) =>
+        Api.Str((await api.CallInAsync($"/api/admin/{workspace}/git", tenant, environment, null, null, ct))?["branch"]) ?? "main";
+
     /// <summary>A site by id or name, else a Functions app by its slug.</summary>
     private async Task<(string Workspace, string Name)> ResolveAsync(string target, string tenant, string? environment, CancellationToken ct)
     {
@@ -95,7 +102,8 @@ internal sealed partial class Commands
             {
                 throw new CliException($"{root} is not empty. Pull into a new folder, or one pulled before.");
             }
-            state = existing ?? new SyncState(config.ReadCredentials()?.Server ?? api.Agent?.Server ?? "", t, env, workspace, name, branch ?? "main", null, []);
+            state = existing ?? new SyncState(config.ReadCredentials()?.Server ?? api.Agent?.Server ?? "", t, env, workspace, name,
+                branch ?? await WorkBranchAsync(workspace, t, env, ct), null, []);
         }
 
         Directory.CreateDirectory(root);
@@ -360,7 +368,8 @@ internal sealed partial class Commands
         var created = await api.CallInAsync("/api/admin/sites", tenant, environment, new JsonObject { ["name"] = name, ["renderMode"] = renderMode }, null, ct);
         var id = Api.Str(created?["id"]) ?? throw new CliException("The server made no site.");
         w.WriteLine($"Created {name} ({renderMode}): {id}");
-        var state = new SyncState(config.ReadCredentials()?.Server ?? api.Agent?.Server ?? "", tenant, environment, $"sites/{id}", name, "main", null, []);
+        var work = await WorkBranchAsync($"sites/{id}", tenant, environment, ct);
+        var state = new SyncState(config.ReadCredentials()?.Server ?? api.Agent?.Server ?? "", tenant, environment, $"sites/{id}", name, work, null, []);
         if (renderMode != "StaticFiles" && template is not null)
         {
             var (_, draft) = await DraftAsync(state, ct);
@@ -370,23 +379,23 @@ internal sealed partial class Commands
             {
                 put[path] = new JsonObject { ["content"] = content?.DeepClone(), ["baseHash"] = draft.TryGetValue(path, out var had) ? Sync.Hash(had) : null };
             }
-            using (var res = await In(state, HttpMethod.Patch, "/ide/files?branch=main", new JsonObject { ["put"] = put, ["delete"] = new JsonArray() }, ct))
+            using (var res = await In(state, HttpMethod.Patch, $"/ide/files?branch={Uri.EscapeDataString(work)}", new JsonObject { ["put"] = put, ["delete"] = new JsonArray() }, ct))
             {
                 await Api.JsonAsync(res, ct);
             }
-            using (var res = await In(state, HttpMethod.Post, "/git/commit", new JsonObject { ["branch"] = "main", ["message"] = $"Start from the {template} template" }, ct))
+            using (var res = await In(state, HttpMethod.Post, "/git/commit", new JsonObject { ["branch"] = work, ["message"] = $"Start from the {template} template" }, ct))
             {
                 await Api.JsonAsync(res, ct);
             }
             w.WriteLine($"Started it from the {template} template.");
         }
-        return dir is null ? 0 : await PullAsync(id, dir, "main", tenant, environment, w, ct);
+        return dir is null ? 0 : await PullAsync(id, dir, work, tenant, environment, w, ct);
     }
 
     private void AddSyncCommands(RootCommand root)
     {
         var target = new Argument<string?>("site-or-app") { Description = "A site (its name or id) or a Functions app (its slug).", Arity = ArgumentArity.ZeroOrOne };
-        var branch = new Option<string?>("--branch") { Description = "The branch; default: main (or the one pulled before)." };
+        var branch = new Option<string?>("--branch") { Description = "The branch; default: this environment's working branch (or the one pulled before)." };
         var pull = new Command("pull", "Pull a site's or app's files into a folder, or take the server's changes into one pulled before.")
         {
             target, DirOption, branch, WorkspaceOption, EnvironmentOption,

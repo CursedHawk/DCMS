@@ -102,9 +102,13 @@ public sealed class SitesConfigKind(
                 // ADR 0044: one repository for every environment; this one builds from its own code branch
                 // there and works in its own namespace (ADR 0045).
                 (site.GitRepoFullName, site.GitProvisionedAt) = (sources[0], DateTimeOffset.UtcNow);
-                // Its live branch starts at the deployed commit itself, where it is not there yet.
                 var environment = await tenancy.Environments.IgnoreTenantFilter().AsNoTracking().FirstOrDefaultAsync(e => e.Id == site.EnvironmentId, ct);
-                await FastForwardAsync(sources[0], SharedRepoBranches.LiveBranch(environment), null, sha, ct);
+                // Recorded before the push below: its webhook finds the site by repository and live
+                // branch, and one that arrives first finds neither and builds nothing, ever.
+                site.GitReleaseBranch = SharedRepoBranches.LiveBranch(environment);
+                await db.SaveChangesAsync(ct);
+                // Its live branch starts at the deployed commit itself, where it is not there yet.
+                await FastForwardAsync(sources[0], site.GitReleaseBranch, null, sha, ct);
                 (site.GitReleaseBranch, site.GitDefaultBranch) = await SharedRepoBranches.HomeAsync(tenancy, git, site.EnvironmentId, sources[0], ct);
                 await db.SaveChangesAsync(ct);
                 await git.EnsureReleaseBranchAsync(site.GitRepoFullName, ct, site.GitReleaseBranch);
