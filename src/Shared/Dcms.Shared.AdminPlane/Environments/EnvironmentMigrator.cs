@@ -596,6 +596,13 @@ public sealed partial class EnvironmentMigrator(
                 // shows when git lays it on, and need not hold back everything after it.
                 var choice = resolutions.GetValueOrDefault($"{migrationId}/{r.Change.Id}");
                 if (choice == "skip") chosen[r.Change.Id] = "skip";
+                else if (choice == "overwrite" && r.Outcome == ChangeOutcome.Merge)
+                {
+                    // Asked for the incoming item as it is (a package's "take", ADR 0048): an edit
+                    // made here is replaced, not merged into it.
+                    chosen[r.Change.Id] = "overwrite";
+                    writes.Add(new ChangeWrite(r.Change, r.Change.After));
+                }
                 else
                 {
                     if (choice == ClearLinks) chosen[r.Change.Id] = ClearLinks;

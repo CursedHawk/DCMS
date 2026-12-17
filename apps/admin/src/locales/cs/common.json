@@ -3902,6 +3902,7 @@
     "owner": "V {{name}}",
     "ownerHint": "Tato položka tady patří do řešení {{name}}: commituje a nasazuje se s ním.",
     "workingEnvironment": "Pracovní prostředí (přepne celou konzoli)",
-    "workingEnvironmentHint": "Výběr jiného prostředí přepne celou konzoli, stejně jako přepínač v horní liště."
+    "workingEnvironmentHint": "Výběr jiného prostředí přepne celou konzoli, stejně jako přepínač v horní liště.",
+    "renameRepo": "Jeho repozitář se přejmenuje s ním. Existující klony musí ukazovat na novou adresu: git remote set-url origin <nová adresa klonu> (najdete ji v nastavení Gitu)."
   }
 }

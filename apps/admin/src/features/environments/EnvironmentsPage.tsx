@@ -388,6 +388,8 @@ function LaneDialog({ lane, onClose, onCreated }: { lane: Lane | null; onClose: 
           <div className="space-y-1.5">
             <Label htmlFor="lane-name">{t('lanes.name')}</Label>
             <Input id="lane-name" value={name} maxLength={64} placeholder={t('lanes.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
+            {/* ADR 0048: the repository follows the name, and git over SSH does not follow renames. */}
+            {lane && name.trim() && name.trim() !== lane.name ? <p className="text-xs text-muted-foreground">{t('lanes.renameRepo')}</p> : null}
           </div>
           <fieldset className="space-y-1.5">
             <legend className="text-sm font-medium">{t('lanes.color')}</legend>

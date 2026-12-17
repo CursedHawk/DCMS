@@ -22,7 +22,10 @@ The user's decisions (2026-12-16):
 - **One repository per lane.** The main lane's is `default` while the workspace runs production
   alone, then named after the lane. A service lane's is named after it (`HR Service` →
   `hr-service`).
-- **A lane's repository follows its renames.** Forgejo keeps a redirect from the old address.
+- **A lane's repository follows its renames.** Forgejo keeps a redirect from the old address for
+  its web pages, but git over SSH does not follow it (checked on dev 2026-12-17: "Cannot find
+  repository"), so existing clones must `git remote set-url` to the new address; the rename
+  dialog says so.
 - **Existing workspaces are converted automatically**, with nobody asked.
 - **Exporting an environment is a way to make a solution**; named solutions stay.
 - **Environments and Solutions move to the Workspace menu group** once environments are on.

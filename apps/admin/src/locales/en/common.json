@@ -3817,6 +3817,7 @@
     "owner": "In {{name}}",
     "ownerHint": "This item belongs to the {{name}} solution here: it is committed and deployed with it.",
     "workingEnvironment": "Working environment (switches the console)",
-    "workingEnvironmentHint": "Choosing another environment moves the whole console there, as the switch in the top bar does."
+    "workingEnvironmentHint": "Choosing another environment moves the whole console there, as the switch in the top bar does.",
+    "renameRepo": "Its repository is renamed with it. Existing clones must point at the new address: git remote set-url origin <its new clone address> (Git settings lists it)."
   }
 }
