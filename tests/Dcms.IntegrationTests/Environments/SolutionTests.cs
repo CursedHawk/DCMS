@@ -751,6 +751,43 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_site_imported_with_a_package_is_edited_and_published_in_its_new_workspace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        async Task<Guid> Publish(Workspace ws, string tenant, Guid? site, string page, string text)
+        {
+            var id = site ?? (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", ws.Owner, tenant,
+                new { name = "Careers", renderMode = "StaticPrerender" }), ct), ct)).GetProperty("id").GetGuid();
+            if (site is null) (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{id}/git/provision", ws.Owner, tenant), ct)).EnsureSuccessStatusCode();
+            var branch = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/sites/{id}/git", ws.Owner, tenant), ct), ct)).GetProperty("branch").GetString()!;
+            (await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/sites/{id}/ide?branch={Uri.EscapeDataString(branch)}", ws.Owner, tenant), ct)).EnsureSuccessStatusCode();
+            var written = await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/sites/{id}/ide/files?branch={Uri.EscapeDataString(branch)}", ws.Owner, tenant,
+                new { put = new Dictionary<string, object> { [page] = new { content = text, baseHash = (string?)null } } }), ct);
+            written.IsSuccessStatusCode.Should().BeTrue(await written.Content.ReadAsStringAsync(ct));
+            var committed = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{id}/git/commit", ws.Owner, tenant,
+                new { branch, targetBranch = (string?)null, newBranch = (string?)null, message = text }), ct);
+            committed.IsSuccessStatusCode.Should().BeTrue(await committed.Content.ReadAsStringAsync(ct));
+            var published = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{id}/publish?branch={Uri.EscapeDataString(branch)}", ws.Owner, tenant), ct);
+            published.IsSuccessStatusCode.Should().BeTrue(await published.Content.ReadAsStringAsync(ct));
+            return id;
+        }
+        await Publish(from, from.Dev, null, "pages/home.html", "<h1>Careers</h1>");
+        await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(from.DevEnv, hr.Id, ct), "Careers site", null, from.Owner, null, ct));
+        var (_, imported) = await ImportAsync(client, to, await VersionAsync(client, from, hr.Id, "1.0", ct), new { managed = false }, ct);
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync(ct));
+
+        // test1, 2026-12-17: the imported site's working and live branches had no history in common,
+        // so its first publish there failed ("refusing to merge unrelated histories").
+        var site = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/sites", to.Owner, to.Dev), ct), ct))
+            .EnumerateArray().Single(x => x.GetProperty("name").GetString() == "Careers").GetProperty("id").GetGuid();
+        await Publish(to, to.Dev, site, "pages/about.html", "<h1>About us, written here</h1>");
+    }
+
+    [DockerFact]
     public async Task An_environment_is_exported_as_a_solution_and_installs_in_another_workspace()
     {
         var ct = TestContext.Current.CancellationToken;

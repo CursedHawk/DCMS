@@ -159,14 +159,16 @@ public sealed class SitesConfigKind(
             }
             return;
         }
-        if (await git.PutTreeAsync([.. sources, site.GitRepoFullName], site.GitRepoFullName, sha, site.GitReleaseBranch, $"Deploy {wanted.Name}: {Short(sha)}", ct) is null)
+        if (await git.PutTreeAsync([.. sources, site.GitRepoFullName], site.GitRepoFullName, sha, site.GitReleaseBranch, $"Deploy {wanted.Name}: {Short(sha)}", ct) is not { } live)
         {
             throw new EnvironmentConfigException($"no environment of this workspace has commit {Short(sha)} of site '{wanted.Name}' any more");
         }
-        // A site that arrived here gets its code on the branch its editor opens as well.
+        // A site that arrived here gets its code on the branch its editor opens as well: the live
+        // commit itself, so what is edited there publishes onto it (a copy of its source's commit
+        // shared no history with live, and publishing refused to merge, test1 2026-12-17).
         if (created && !shared)
         {
-            await git.TransplantAsync(sources, site.GitRepoFullName, sha, site.GitDefaultBranch ?? SiteGitService.DefaultBranch, ct);
+            await git.TransplantAsync([], site.GitRepoFullName, live, site.GitDefaultBranch ?? SiteGitService.DefaultBranch, ct);
         }
     }
 
