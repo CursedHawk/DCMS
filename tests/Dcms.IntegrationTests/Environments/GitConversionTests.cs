@@ -386,6 +386,23 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
         async Task<string> Exported(TenantEnvironment e) =>
             (await Engine(m => m.ExportAsync(e, ct)))["sites"].Values.Single().Value.GetRawText();
+        // Named as repositories were before a site's took its name: site-<id>, one per environment.
+        foreach (var row in await Sites())
+        {
+            var repoName = row.GitRepoFullName!;
+            var (org, name) = (repoName[..repoName.IndexOf('/')], repoName[(repoName.IndexOf('/') + 1)..]);
+            using (var scope = host.Services.CreateScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>().RenameRepoAsync(org, name, $"site-{row.Id}", ct);
+            }
+            await using var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString);
+            await conn.OpenAsync(ct);
+            await using var old = conn.CreateCommand();
+            old.CommandText = """UPDATE sites.sites SET "GitRepoFullName" = @repo WHERE "Id" = @id""";
+            old.Parameters.AddWithValue("repo", $"{org}/site-{row.Id}");
+            old.Parameters.AddWithValue("id", row.Id);
+            await old.ExecuteNonQueryAsync(ct);
+        }
         var before = (Dev: await Exported(dev), Prod: await Exported(prod));
         var rows = await Sites();
         rows.Select(x => x.GitRepoFullName).Distinct().Should().HaveCount(2, "each environment has its own repository so far");
