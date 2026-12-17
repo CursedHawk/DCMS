@@ -462,6 +462,8 @@ public sealed partial class EnvironmentMigrator(
             baseline = (await BaselineAsync(target, before, CancellationToken.None)).Row.ItemsJson;
         }
         var owners = await OwnersAsync(target, CancellationToken.None);
+        // For a solution's deployment: what the environment held before, whoever owned it.
+        var existed = SolutionIdOf(target) is null ? null : await ExportAsync(target, Owned.All, CancellationToken.None);
         var items = touched.Select(w => (w.Change.Kind, w.Change.Key, w.Change.PreviousKey)).Distinct().ToList();
         try
         {
@@ -501,7 +503,7 @@ public sealed partial class EnvironmentMigrator(
                 using var rls = target.Scope();
                 db.ChangeTracker.Clear();
                 await unrecord();
-                await RestoreOwnersAsync(target, owners, items.SelectMany(i => i.PreviousKey is { } p ? new[] { (i.Kind, i.Key), (i.Kind, p) } : [(i.Kind, i.Key)]));
+                await RestoreOwnersAsync(target, owners, existed, items.SelectMany(i => i.PreviousKey is { } p ? new[] { (i.Kind, i.Key), (i.Kind, p) } : [(i.Kind, i.Key)]));
                 var solutionId = SolutionIdOf(target);
                 var row = await db.EnvironmentBaselines.IgnoreTenantFilter()
                     .FirstAsync(r => r.EnvironmentId == target.Id && r.SolutionId == solutionId, CancellationToken.None);

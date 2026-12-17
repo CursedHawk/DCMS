@@ -152,6 +152,46 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_solutions_deployment_that_fails_leaves_nothing_looking_like_its_targets_own_work()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(ws.DevEnv, "hr", "HR", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(ws.DevEnv, hr.Id, ct));
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", ws.Owner, ws.Dev,
+            new { pluginId = "blog", slug = "jobs", name = "Jobs", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+        // The app is written before the connection, whose variable production lacks: the deployment fails there.
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/environments/{ws.DevId}/variables/ATS_HOST", ws.Owner, ws.Dev,
+            new { value = "dev.ats.invalid", secret = false }), ct)).EnsureSuccessStatusCode();
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/connections/ats", ws.Owner, ws.Dev, new
+        {
+            name = "ATS", baseUrl = "https://dev.ats.invalid/api", authKind = "none", authName = (string?)null, secret = (string?)null,
+            operations = new[] { "/jobs" }, refreshMinutes = 60,
+        }), ct)).EnsureSuccessStatusCode();
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/environments/{ws.DevId}/bindings", ws.Owner, ws.Dev,
+            new { kind = "api-connections", key = "ats", path = "/BaseUrl", expression = "https://${{ vars.ATS_HOST }}/api" }), ct)).EnsureSuccessStatusCode();
+        var hrDev = await Engine(m => m.SolutionViewAsync(ws.DevEnv, hr.Id, ct));
+        await Engine(m => m.CutAsync(hrDev, "Recruiting", null, ws.Owner, null, ct));
+        var hrProd = await Engine(m => m.InstallAsync(hr, ws.ProdEnv, ct));
+        var pending = await Engine(m => m.PendingAsync(hrProd, hrDev, ct));
+        var failed = () => Engine(m => m.ApplyAsync(hrProd, hrDev, pending[^1].Migration.MigrationId, new Dictionary<string, string>(),
+            new EnvironmentApplier(ws.Owner, false), ct));
+        (await failed.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.undone");
+
+        // The app is switched off, not deleted: still HR's, so neither production's own work nor a conflict (hr-system-2, 2026-12-17).
+        (await ChangesAsync(ws.ProdEnv, ct)).Should().BeEmpty();
+        (await Engine(m => m.PendingAsync(hrProd, hrDev, ct))).Single().Changes.Select(c => c.Outcome).Should().NotContain(ChangeOutcome.Conflict);
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/environments/{ws.ProdId}/variables/ATS_HOST", ws.Owner, ws.Prod,
+            new { value = "ats.invalid", secret = false }), ct)).EnsureSuccessStatusCode();
+        var again = await Engine(m => m.PendingAsync(hrProd, hrDev, ct));
+        await Engine(m => m.ApplyAsync(hrProd, hrDev, again[^1].Migration.MigrationId, new Dictionary<string, string>(),
+            new EnvironmentApplier(ws.Owner, false), ct));
+        (await ChangesAsync(hrProd, ct)).Should().BeEmpty();
+        (await ChangesAsync(ws.ProdEnv, ct)).Should().BeEmpty();
+    }
+
+    [DockerFact]
     public async Task An_item_moves_between_solutions_and_its_old_owner_never_deletes_it_downstream()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -149,9 +149,13 @@ public sealed partial class EnvironmentMigrator
     }
 
     /// <summary>Ownership of <paramref name="keys"/> as it was in <paramref name="before"/>, for a deployment's undo.</summary>
-    private async Task RestoreOwnersAsync(TenantEnvironment target, Owners before, IEnumerable<(string Kind, string Key)> keys)
+    private async Task RestoreOwnersAsync(TenantEnvironment target, Owners before,
+        Dictionary<string, Dictionary<string, EnvironmentConfigItem>>? existed, IEnumerable<(string Kind, string Key)> keys)
     {
-        if (SolutionIdOf(target) is null) return;
+        if (SolutionIdOf(target) is not { } solutionId) return;
+        // What the undo could not take away (an added app is switched off, never deleted) stays the
+        // solution's: else main would show it as its own new work, and a retry as a conflict.
+        var left = await ExportAsync(target, Owned.All, CancellationToken.None);
         using var rls = target.Scope();
         foreach (var (kind, key) in keys.Distinct())
         {
@@ -167,6 +171,15 @@ public sealed partial class EnvironmentMigrator
                 {
                     Id = Guid.CreateVersion7(), TenantId = was.TenantId, EnvironmentId = was.EnvironmentId,
                     SolutionId = was.SolutionId, Kind = was.Kind, Key = was.Key, ItemId = was.ItemId,
+                });
+            }
+            else if (existed?.GetValueOrDefault(kind)?.ContainsKey(key) != true
+                     && left.GetValueOrDefault(kind)?.GetValueOrDefault(key) is { } stayed)
+            {
+                db.SolutionComponents.Add(new SolutionComponent
+                {
+                    Id = Guid.CreateVersion7(), TenantId = target.TenantId, EnvironmentId = target.Id,
+                    SolutionId = solutionId, Kind = kind, Key = key, ItemId = stayed.LocalId,
                 });
             }
         }
