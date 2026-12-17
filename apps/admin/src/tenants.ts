@@ -19,10 +19,29 @@ export function switchTenant(slug: string): void {
 
 const environmentKey = (slug: string) => `dcms.environment:${slug}`;
 
-/** The environment selected in the current tenant (ADR 0028); null is production. */
+/**
+ * The environment selected in the current tenant (ADR 0028); null is production. Each tab keeps
+ * its own (sessionStorage), so two tabs can work in two environments; a new tab starts in the one
+ * chosen last (localStorage), then keeps it.
+ */
 export function getCurrentEnvironment(): string | null {
   const slug = getCurrentTenantSlug();
-  return slug ? localStorage.getItem(environmentKey(slug)) : null;
+  if (!slug) return null;
+  const key = environmentKey(slug);
+  let own = sessionStorage.getItem(key);
+  if (own === null) {
+    own = localStorage.getItem(key) ?? '';
+    sessionStorage.setItem(key, own);
+  }
+  return own || null;
+}
+
+/** This tab's environment, and the one a new tab starts in; '' or production is production. */
+function rememberEnvironment(slug: string, name: string | null): void {
+  const value = name && name !== 'production' ? name : '';
+  sessionStorage.setItem(environmentKey(slug), value);
+  if (value) localStorage.setItem(environmentKey(slug), value);
+  else localStorage.removeItem(environmentKey(slug));
 }
 
 /**
@@ -47,8 +66,7 @@ export function sameOriginPath(to: string, origin: string): string | null {
 export function switchEnvironment(name: string | null, to?: string): void {
   const slug = getCurrentTenantSlug();
   if (!slug) return;
-  if (name && name !== 'production') localStorage.setItem(environmentKey(slug), name);
-  else localStorage.removeItem(environmentKey(slug));
+  rememberEnvironment(slug, name);
   const target = to ? sameOriginPath(to, window.location.origin) : null;
   if (target) {
     window.location.assign(target);
@@ -87,8 +105,7 @@ export function adoptTenantFromUrl(): void {
   // which the server refuses for an environment the user holds no role in.
   const environment = url.searchParams.get('environment');
   if (environment !== null) {
-    if (environment && environment !== 'production') localStorage.setItem(environmentKey(slug), environment);
-    else localStorage.removeItem(environmentKey(slug));
+    rememberEnvironment(slug, environment);
     url.searchParams.delete('environment');
   }
   window.history.replaceState({}, '', url.toString());

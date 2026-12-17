@@ -83,6 +83,21 @@ test('the pill switches environment and keeps the section', async ({ page, api }
   await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
 });
 
+test('a tab keeps its environment when another tab switches', async ({ page, api }) => {
+  api.on('GET', '/api/admin/environments', ENABLED);
+  await page.goto('/media');
+  await page.getByRole('button', { name: 'Environment: production. Switch environment' }).click();
+  await page.getByRole('button', { name: 'development' }).click();
+  await expect(page.getByRole('button', { name: 'Environment: development. Switch environment' })).toBeVisible();
+
+  // Another tab moves to production: the browser's shared choice changes, this tab's does not.
+  await page.evaluate((slug) => localStorage.removeItem(`dcms.environment:${slug}`), TENANT.slug);
+  await page.getByRole('link', { name: 'Media' }).first().click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Environment: development. Switch environment' })).toBeVisible();
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
+});
+
 test('an environment this browser remembers that the workspace no longer has falls back to production', async ({ page, api }) => {
   api.on('GET', '/api/admin/environments', ENABLED);
   // hr-system-2, 2026-12-17: the environment was deleted elsewhere; every request naming it answered 404.

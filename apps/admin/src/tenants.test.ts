@@ -4,6 +4,7 @@ import { adoptTenantFromUrl, getCurrentEnvironment, getCurrentTenantSlug, sameOr
 describe('adoptTenantFromUrl', () => {
   afterEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     window.history.replaceState({}, '', '/');
   });
 
@@ -27,6 +28,29 @@ describe('adoptTenantFromUrl', () => {
     window.history.replaceState({}, '', '/media?tenant=acme');
     adoptTenantFromUrl();
     expect(getCurrentEnvironment()).toBe('staging');
+  });
+});
+
+describe('getCurrentEnvironment', () => {
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('keeps this tab in its environment when another tab switches', () => {
+    localStorage.setItem('dcms.tenant', 'acme');
+    localStorage.setItem('dcms.environment:acme', 'staging');
+    expect(getCurrentEnvironment()).toBe('staging');
+    // Another tab picks development: shared storage changes, this tab's own does not.
+    localStorage.setItem('dcms.environment:acme', 'development');
+    expect(getCurrentEnvironment()).toBe('staging');
+  });
+
+  it('keeps a tab in production when another tab leaves it', () => {
+    localStorage.setItem('dcms.tenant', 'acme');
+    expect(getCurrentEnvironment()).toBeNull();
+    localStorage.setItem('dcms.environment:acme', 'development');
+    expect(getCurrentEnvironment()).toBeNull();
   });
 });
 
