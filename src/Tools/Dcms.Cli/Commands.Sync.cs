@@ -301,6 +301,14 @@ internal sealed partial class Commands
         }
         if (answer?["upToDate"]?.GetValue<bool>() == true || answer?["released"]?.GetValue<bool>() == false && answer["upToDate"] is not null)
         {
+            // Released but never built (a push the platform missed): publishing means building it.
+            if (site && Api.Str((await Api.JsonAsync(await In(state, HttpMethod.Get, "", null, ct), ct))?["activeBuildId"]) is null)
+            {
+                var build = Api.Str((await Api.JsonAsync(await In(state, HttpMethod.Post, "/builds", null, ct), ct))?["buildId"]);
+                if (build is not null) WriteState(root, state with { Publishing = build });
+                w.WriteLine($"release already has everything, but nothing of it is live: building it. `dcms builds --watch` follows it.");
+                return 0;
+            }
             w.WriteLine("release already has everything: nothing to publish.");
             return 0;
         }
