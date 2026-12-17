@@ -61,6 +61,17 @@ public sealed class LaneRepoTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task Code_in_a_repository_that_is_gone_is_compared_by_id_not_failed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        using var scope = host.Services.CreateScope();
+        // test1, 2026-12-17: a site repository deleted under it turned every deploy review into a 500.
+        (await CodeContent.TreeAsync(scope.ServiceProvider.GetRequiredService<ConfigRepository>(),
+            [$"tenant-gone-{Guid.NewGuid():N}"[..30] + "/site", "nobody/nothing"], "0123456789abcdef0123456789abcdef01234567", ct)).Should().BeNull();
+    }
+
+    [DockerFact]
     public async Task A_service_lane_moves_into_its_own_repository_and_its_repository_follows_its_name()
     {
         var ct = TestContext.Current.CancellationToken;

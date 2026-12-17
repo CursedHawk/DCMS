@@ -13,7 +13,14 @@ public static class CodeContent
         foreach (var repo in repos.Distinct(StringComparer.Ordinal))
         {
             await using var clone = repository.Open(repo);
-            if (await clone.TreeAsync(commit, ct) is { } tree) return tree;
+            try
+            {
+                if (await clone.TreeAsync(commit, ct) is { } tree) return tree;
+            }
+            catch (InvalidOperationException)
+            {
+                // A repository that is gone (or unreadable) holds nothing to compare: the caller compares ids.
+            }
         }
         return null;
     }

@@ -221,7 +221,9 @@ internal sealed class Api(Config config, HttpClient http, TextWriter output)
     internal static string? Said(JsonNode? body)
     {
         var (error, detail) = (Str(body?["error"]), Str(body?["detail"]));
-        return error is not null && detail is not null && detail != error ? $"{error}: {detail}" : error ?? detail ?? Str(body?["title"]);
+        var said = error is not null && detail is not null && detail != error ? $"{error}: {detail}" : error ?? detail ?? Str(body?["title"]);
+        // A server fault asks for its traceId: give it, or the words point at nothing.
+        return Str(body?["traceId"]) is { } trace && said?.Contains("traceId", StringComparison.Ordinal) == true ? $"{said} (traceId {trace})" : said;
     }
 
     /// <summary>The JSON body of a response, or the server's own words for why it failed.</summary>

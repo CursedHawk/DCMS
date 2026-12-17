@@ -32,6 +32,8 @@ public sealed class OpsTests
         Api.Said(JsonNode.Parse("""{"error":"environments.errors.notChecked","detail":"1f9aac6 add role: id must be a uuid"}"""))
             .Should().Be("environments.errors.notChecked: 1f9aac6 add role: id must be a uuid");
         Api.Said(JsonNode.Parse("""{"error":"No such publisher here."}""")).Should().Be("No such publisher here.");
+        Api.Said(JsonNode.Parse("""{"title":"An error occurred","detail":"Quote the traceId when reporting this.","traceId":"00-abc-01"}"""))
+            .Should().Be("Quote the traceId when reporting this. (traceId 00-abc-01)");
         Api.Said(JsonNode.Parse("""{"title":"Bad Request"}""")).Should().Be("Bad Request");
     }
 
