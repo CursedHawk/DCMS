@@ -9,8 +9,8 @@ namespace Dcms.AdminApi.Sites.Git;
 
 /// <summary>
 /// A site's or app's repository follows its name: renamed in DCMS, renamed in git. Forgejo keeps
-/// the old address redirecting, so clones go on working; every environment's row that uses the
-/// repository is pointed at the new name.
+/// the old HTTPS address redirecting (not SSH: those clones need the new address); every
+/// environment's row that uses the repository is pointed at the new name.
 /// </summary>
 public sealed class CodeRepoNames(ForgejoClient forgejo, SitesDbContext sites, IAuditRecorder audit, ILogger<CodeRepoNames> logger)
 {

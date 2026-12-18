@@ -571,7 +571,7 @@
     "deleteConsequenceBuilds": "Smažou se všechny buildy i publikované soubory.",
     "rename": "Přejmenovat",
     "renameTitle": "Přejmenovat {{name}}",
-    "renameNote": "Jeho git repozitář se přejmenuje podle něj. Stávající klony fungují dál.",
+    "renameNote": "Jeho git repozitář se přejmenuje podle něj. Klony přes HTTPS fungují dál; u klonů přes SSH změňte adresu.",
     "renamed": "Web přejmenován",
     "deleteConsequenceRepo": "Smaže se git repozitář webu včetně celé historie.",
     "deleteConsequenceDomains": "Domény mířící sem se odpojí a přestanou web zobrazovat.",

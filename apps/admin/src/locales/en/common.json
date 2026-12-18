@@ -551,7 +551,7 @@
     "deleteConsequenceBuilds": "All builds and their published files are deleted.",
     "rename": "Rename",
     "renameTitle": "Rename {{name}}",
-    "renameNote": "Its git repository is renamed after it. Existing clones keep working.",
+    "renameNote": "Its git repository is renamed after it. HTTPS clones keep working; point SSH clones at the new address.",
     "renamed": "Site renamed",
     "deleteConsequenceRepo": "The site's git repository and its full history are deleted.",
     "deleteConsequenceDomains": "Domains pointing here are unlinked and stop serving the site.",

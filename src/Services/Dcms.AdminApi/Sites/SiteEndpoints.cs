@@ -125,7 +125,7 @@ public static class SiteEndpoints
             return Results.Ok(new { id = site.Id, name = site.Name, repo = site.GitRepoFullName });
         }).RequirePermission(PlatformPermissions.SiteEdit).WithAudit(AuditActions.SiteRenamed, "site")
             .ManagedByDeployments("sites")
-            .Cli("sites.rename", "Renames a site; its git repository is renamed after it (the old address keeps redirecting).", CliRisk.Safe);
+            .Cli("sites.rename", "Renames a site; its git repository is renamed after it (the old HTTPS address redirects; SSH clones need the new one).", CliRisk.Safe);
 
         app.MapGet("/api/admin/sites/{id:guid}", async (Guid id, SitesDbContext db, CancellationToken ct) =>
         {
