@@ -2873,7 +2873,10 @@
       "pluginDenied": "This workspace may not use the plugin of {{detail}}.",
       "pluginSettingsInvalid": "An app's settings don't fit this platform's version of its plugin: {{detail}}",
       "nothingToExport": "{{detail}} holds nothing of its own to export.",
-      "systemItem": "{{detail}} is a system role: every workspace has its own, so it belongs to no solution and no package may carry it. Export the solution again without it."
+      "systemItem": "{{detail}} is a system role: every workspace has its own, so it belongs to no solution and no package may carry it. Export the solution again without it.",
+      "overLimit": "{{detail}}",
+      "settingNeeded": "An app setting still needs a value: {{detail}}",
+      "cannotSet": "That setting can't be given a value here: {{detail}}"
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",
@@ -3123,6 +3126,10 @@
       "target": "Environment",
       "bind": "Bind",
       "remove": "Remove {{name}}"
+    },
+    "warnings": {
+      "publisherPrefixDiffers": "This workspace knows the publisher under another prefix ({{detail}}): new items from this package keep the package's.",
+      "prefixShared": "Another publisher here uses the same prefix ({{detail}}): their new items and this package's are told apart by solution only."
     }
   },
   "deployments": {
@@ -3603,7 +3610,10 @@
           "take": "Use the package's",
           "keep": "Keep what's here",
           "skip": "Leave it out"
-        }
+        },
+        "warnings": "Good to know first",
+        "settingsHint": "These settings don't fit this platform's version of the plugin. Give each a value, then check it.",
+        "checkSettings": "Check these values"
       },
       "values": {
         "title": "Values",

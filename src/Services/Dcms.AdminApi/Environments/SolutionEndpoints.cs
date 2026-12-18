@@ -564,7 +564,7 @@ public static class SolutionEndpoints
             SolutionPackages.ImportPlan plan;
             try
             {
-                plan = await packages.PlanAsync(target, package, body.Choices?.Renames, ct);
+                plan = await packages.PlanAsync(target, package, body.Choices, ct);
             }
             catch (EnvironmentMigrationException ex)
             {

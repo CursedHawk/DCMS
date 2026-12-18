@@ -2926,7 +2926,10 @@
       "pluginDenied": "Tento pracovní prostor nesmí používat plugin aplikace {{detail}}.",
       "pluginSettingsInvalid": "Nastavení aplikace neodpovídá zdejší verzi jejího pluginu: {{detail}}",
       "nothingToExport": "{{detail}} nemá nic vlastního k exportu.",
-      "systemItem": "{{detail}} je systémová role: každý pracovní prostor má vlastní, takže nepatří do žádného řešení a žádný balíček ji nesmí přenášet. Exportujte řešení znovu bez ní."
+      "systemItem": "{{detail}} je systémová role: každý pracovní prostor má vlastní, takže nepatří do žádného řešení a žádný balíček ji nesmí přenášet. Exportujte řešení znovu bez ní.",
+      "overLimit": "{{detail}}",
+      "settingNeeded": "Nastavení aplikace ještě potřebuje hodnotu: {{detail}}",
+      "cannotSet": "Tomuto nastavení zde nelze dát hodnotu: {{detail}}"
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",
@@ -3181,6 +3184,10 @@
       "target": "Prostředí",
       "bind": "Navázat",
       "remove": "Odebrat {{name}}"
+    },
+    "warnings": {
+      "publisherPrefixDiffers": "Tento pracovní prostor zná vydavatele s jinou předponou ({{detail}}): nové položky z balíčku si ponechají předponu balíčku.",
+      "prefixShared": "Jiný zdejší vydavatel používá stejnou předponu ({{detail}}): jeho nové položky a položky tohoto balíčku rozliší jen řešení."
     }
   },
   "deployments": {
@@ -3684,7 +3691,10 @@
           "take": "Použít z balíčku",
           "keep": "Ponechat zdejší",
           "skip": "Vynechat"
-        }
+        },
+        "warnings": "Dobré vědět předem",
+        "settingsHint": "Tato nastavení neodpovídají zdejší verzi pluginu. Zadejte každému hodnotu a ověřte ji.",
+        "checkSettings": "Ověřit hodnoty"
       },
       "values": {
         "title": "Hodnoty",

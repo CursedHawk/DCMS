@@ -544,6 +544,8 @@ export interface ImportPlan {
   /** Media files its content names that the library lacks: added by the import. */
   mediaFiles?: number;
   mediaBytes?: number;
+  /** What does not stop it but should be known first. */
+  warnings?: { key: string; detail: string | null }[];
 }
 
 export interface PackageItem {
@@ -561,6 +563,8 @@ export interface PackageItem {
   choices?: Decision[] | null;
   /** Changed here since it was last committed. */
   localEdit?: boolean;
+  /** An app's settings that do not fit this platform's plugin: each needs a value (JSON pointer into its settings). */
+  settings?: { pointer: string; message: string }[] | null;
 }
 
 /** take: the package's; keep: what is here; skip: leave it out; rename: in under another key. */
@@ -575,6 +579,8 @@ export interface ImportChoices {
   renames?: Record<string, string>;
   /** For each item the plan asks about (kind/key): take, keep or skip. */
   decisions?: Record<string, string>;
+  /** For an app (plugins/key): values for the settings the plan names, by JSON pointer. */
+  settings?: Record<string, Record<string, string>>;
 }
 
 /** Where a package comes from: an upload of this workspace's, or a version in the platform's catalogue. */
@@ -649,7 +655,7 @@ export function usePackageMutations() {
       },
     }),
     plan: useMutation({
-      mutationFn: (body: { source: PackageSource; environment: string; choices?: Pick<ImportChoices, 'renames'> }) =>
+      mutationFn: (body: { source: PackageSource; environment: string; choices?: Pick<ImportChoices, 'renames' | 'settings'> }) =>
         api.post<ImportPlan>('/admin/solutions/import/plan', body),
     }),
     importPackage: useEnvironmentMutation((body: { source: PackageSource; environment: string; choices: ImportChoices }) =>

@@ -1043,6 +1043,52 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task An_app_setting_that_does_not_fit_is_asked_for_and_the_value_given_lands_as_its_type()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var news = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "news", "News", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, news.Id, ct));
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", from.Owner, from.Dev,
+            new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var newsDev = await Engine(m => m.SolutionViewAsync(from.DevEnv, news.Id, ct));
+        await Engine(m => m.CutAsync(newsDev, "News", null, from.Owner, null, ct));
+        var v1 = await VersionAsync(client, from, news.Id, "1.0", ct);
+
+        var form = new MultipartFormDataContent { { new ByteArrayContent(v1), "file", "package.zip" } };
+        var upload = Req(HttpMethod.Post, "/api/admin/solutions/uploads", to.Owner, to.Prod);
+        upload.Content = form;
+        var source = new { uploadId = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("uploadId").GetGuid() };
+        async Task<JsonElement> PlanAsync(string value) => await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import/plan", to.Owner, to.Prod,
+            new { source, environment = to.DevId, choices = Choices(value) }), ct), ct);
+        object Choices(string value) => new { settings = new Dictionary<string, Dictionary<string, string>> { ["plugins/news"] = new() { ["/postsPerPage"] = value } } };
+
+        // A value the plugin refuses is named as a setting to give, not a blocker.
+        var asked = await PlanAsync("500");
+        asked.GetProperty("blockers").EnumerateArray().Should().BeEmpty();
+        var app = asked.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("kind").GetString() == "plugins");
+        app.GetProperty("settings").EnumerateArray().Select(n => n.GetProperty("pointer").GetString()).Should().Equal("/postsPerPage");
+        var refused = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/solutions/import", to.Owner, to.Prod,
+            new { source, environment = to.DevId, choices = Choices("500") }), ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("settingNeeded");
+
+        // One that fits clears it, and lands as the number the plugin's settings say it is.
+        var fits = await PlanAsync("20");
+        fits.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("kind").GetString() == "plugins")
+            .TryGetProperty("settings", out var left).Should().BeTrue();
+        left.ValueKind.Should().Be(JsonValueKind.Null);
+        // A fresh upload: an import of the same one dedupes to the refused job.
+        var (_, imported) = await ImportAsync(client, to, v1, Choices("20"), ct);
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync(ct));
+        var listed = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/instances", to.Owner, to.Dev), ct), ct);
+        var settings = (listed.ValueKind == JsonValueKind.Array ? listed : listed.GetProperty("items")).EnumerateArray()
+            .Single(a => a.GetProperty("slug").GetString() == "news").GetProperty("config").GetString();
+        JsonDocument.Parse(settings!).RootElement.GetProperty("postsPerPage").GetInt32().Should().Be(20);
+    }
+
+    [DockerFact]
     public async Task A_catalogue_solution_installs_and_shows_its_upgrades()
     {
         var ct = TestContext.Current.CancellationToken;

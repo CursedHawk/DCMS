@@ -71,6 +71,7 @@ export function ImportWizard({ here, all, onClose, initial }: {
   const [environments, setEnvironments] = useState(all);
   const [renames, setRenames] = useState<Record<string, string>>({});
   const [decisions, setDecisions] = useState<Record<string, string>>({});
+  const [settings, setSettings] = useState<Record<string, Record<string, string>>>({});
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [planning, setPlanning] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -81,11 +82,18 @@ export function ImportWizard({ here, all, onClose, initial }: {
   const [done, setDone] = useState<{ solutionId: string; name: string; version: string } | null>(null);
   const targetEnv = environments.find((e) => e.id === target);
 
-  const replan = (wanted = renames) => {
+  const replan = (wanted = renames, given = settings) => {
     if (!source) return;
     setPlanning(true);
     m.plan.mutate(
-      { source, environment: target, choices: Object.keys(wanted).length ? { renames: wanted } : undefined },
+      {
+        source,
+        environment: target,
+        choices:
+          Object.keys(wanted).length || Object.keys(given).length
+            ? { ...(Object.keys(wanted).length ? { renames: wanted } : {}), ...(Object.keys(given).length ? { settings: given } : {}) }
+            : undefined,
+      },
       {
         onSuccess: (p) => {
           setPlan(p);
@@ -113,7 +121,12 @@ export function ImportWizard({ here, all, onClose, initial }: {
   const blockers = plan?.blockers ?? [];
   const unfixable = blockers.filter((b) => !FIXABLE.has(b.key));
   // ADR 0048: every item the plan asks about is answered before the import starts.
-  const undecided = (plan?.items ?? []).filter((i) => i.choices?.length && !i.choices.includes(decisions[`${i.kind}/${i.key}`] as never));
+  const undecided = (plan?.items ?? []).filter(
+    (i) =>
+      (i.choices?.length && !i.choices.includes(decisions[`${i.kind}/${i.key}`] as never)) ||
+      // A setting that does not fit needs a value, unless what is here is kept.
+      (i.settings?.length && decisions[`${i.kind}/${i.key}`] !== 'keep'),
+  );
   const valuesMissing =
     (plan?.variables ?? []).some((v) => !values[v.name]) || (plan?.linkReferences ?? []).some((r) => !links[r]);
   const canGo: Record<Step, boolean> = {
@@ -206,6 +219,11 @@ export function ImportWizard({ here, all, onClose, initial }: {
                 setRenames(next);
                 replan(next);
               }}
+              settings={settings}
+              onSettings={(next) => {
+                setSettings(next);
+                replan(renames, next);
+              }}
               onNewEnvironment={() => setStep('target')}
               onInstalled={() => replan()}
               targetId={target}
@@ -249,7 +267,7 @@ export function ImportWizard({ here, all, onClose, initial }: {
                       {
                         source: source!,
                         environment: target,
-                        choices: { managed, variables: values, linkReferences: links, confirmRemovals, renames, decisions },
+                        choices: { managed, variables: values, linkReferences: links, confirmRemovals, renames, decisions, ...(Object.keys(settings).length ? { settings } : {}) },
                       },
                       { onSuccess: (r) => setJobId(r.jobId), onError: (err) => toastApiError(err, t) },
                     )
@@ -416,7 +434,7 @@ function TargetStep({ environments, target, onPick, onCreated }: {
 
 const ACTION_TONE = { add: 'secondary', update: 'outline', unchanged: 'outline', takeOver: 'warning', blocked: 'destructive', remove: 'destructive' } as const;
 
-function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onRename, onNewEnvironment, onInstalled, targetId }: {
+function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onRename, settings, onSettings, onNewEnvironment, onInstalled, targetId }: {
   plan: ImportPlan;
   target: Environment;
   renames: Record<string, string>;
@@ -424,6 +442,8 @@ function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onR
   onDecide: (id: string, decision: Decision) => void;
   unfixable: ImportPlan['blockers'];
   onRename: (next: Record<string, string>) => void;
+  settings: Record<string, Record<string, string>>;
+  onSettings: (next: Record<string, Record<string, string>>) => void;
   onNewEnvironment: () => void;
   onInstalled: () => void;
   targetId: string;
@@ -433,7 +453,7 @@ function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onR
   const has = (key: string) => plan.blockers.some((b) => b.key === key);
   const blocked = plan.items.filter((i) => i.action === 'blocked');
   // ADR 0048: both sides changed it, or it is here outside any solution: someone says which wins.
-  const asked = plan.items.filter((i) => i.action !== 'blocked' && i.choices?.length);
+  const asked = plan.items.filter((i) => i.action !== 'blocked' && (i.choices?.length || i.settings?.length));
   const missing = plan.blockers.filter((b) => b.key === 'environments.errors.solutionRequired');
   return (
     <div className="flex flex-col gap-5">
@@ -448,6 +468,16 @@ function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onR
           <ul className="list-disc pl-5">
             {unfixable.map((b, i) => (
               <li key={i}>{t(b.key, { detail: b.detail ?? '', defaultValue: b.detail ?? b.key })}</li>
+            ))}
+          </ul>
+        </Callout>
+      ) : null}
+
+      {plan.warnings?.length ? (
+        <Callout tone="warning" title={t('solutions.wizard.review.warnings')}>
+          <ul className="list-disc pl-5">
+            {plan.warnings.map((w, i) => (
+              <li key={i}>{t(w.key, { detail: w.detail ?? '', defaultValue: w.detail ?? w.key })}</li>
             ))}
           </ul>
         </Callout>
@@ -484,7 +514,14 @@ function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onR
           ))}
           <ul className="flex flex-col gap-1.5">
             {asked.map((i) => (
-              <PlanRow key={`${i.kind}/${i.key}`} item={i} decision={decisions[`${i.kind}/${i.key}`]} onDecide={(d) => onDecide(`${i.kind}/${i.key}`, d)} />
+              <PlanRow
+                key={`${i.kind}/${i.key}`}
+                item={i}
+                decision={decisions[`${i.kind}/${i.key}`]}
+                onDecide={(d) => onDecide(`${i.kind}/${i.key}`, d)}
+                given={settings[`${i.kind}/${i.key}`]}
+                onSettings={(values) => onSettings({ ...settings, [`${i.kind}/${i.key}`]: values })}
+              />
             ))}
           </ul>
         </section>
@@ -513,7 +550,13 @@ function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onR
   );
 }
 
-function PlanRow({ item, decision, onDecide }: { item: PackageItem; decision?: string; onDecide?: (d: Decision) => void }) {
+function PlanRow({ item, decision, onDecide, given, onSettings }: {
+  item: PackageItem;
+  decision?: string;
+  onDecide?: (d: Decision) => void;
+  given?: Record<string, string>;
+  onSettings?: (values: Record<string, string>) => void;
+}) {
   const { t } = useTranslation();
   const weighed = item.current !== undefined && item.current !== null;
   const head = (
@@ -547,7 +590,36 @@ function PlanRow({ item, decision, onDecide }: { item: PackageItem; decision?: s
           ))}
         </div>
       ) : null}
+      {onSettings && item.settings?.length && decision !== 'keep' ? <SettingsNeeded item={item} given={given} onSettings={onSettings} /> : null}
     </li>
+  );
+}
+
+/** An app's settings that do not fit this platform's plugin: a value each, checked by planning again. */
+function SettingsNeeded({ item, given, onSettings }: { item: PackageItem; given?: Record<string, string>; onSettings: (values: Record<string, string>) => void }) {
+  const { t } = useTranslation();
+  const [values, setValues] = useState<Record<string, string>>(given ?? {});
+  const needed = item.settings ?? [];
+  return (
+    <form
+      className="mt-2 flex flex-col gap-2 rounded-md bg-muted/40 p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSettings({ ...given, ...values });
+      }}
+    >
+      <p className="text-xs text-muted-foreground">{t('solutions.wizard.review.settingsHint')}</p>
+      {needed.map((s) => (
+        <label key={s.pointer} className="flex flex-col gap-1 text-xs">
+          <span className="font-medium [overflow-wrap:anywhere]">{s.pointer.replace(/^\//, '').replaceAll('/', ' › ')}</span>
+          <span className="text-muted-foreground [overflow-wrap:anywhere]">{s.message}</span>
+          <Input value={values[s.pointer] ?? ''} maxLength={4000} onChange={(e) => setValues((was) => ({ ...was, [s.pointer]: e.target.value }))} />
+        </label>
+      ))}
+      <Button type="submit" size="sm" variant="outline" className="self-start" disabled={needed.some((s) => !values[s.pointer]?.trim())}>
+        {t('solutions.wizard.review.checkSettings')}
+      </Button>
+    </form>
   );
 }
 

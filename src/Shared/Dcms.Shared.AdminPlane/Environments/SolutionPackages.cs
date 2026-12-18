@@ -25,12 +25,12 @@ namespace Dcms.AdminApi.Environments;
 /// nothing. The code goes on <c>code/{kind}/{key}</c> branches of the solution's repository, where
 /// a deployment looks for the commits it names.</para>
 /// </summary>
-public sealed class SolutionPackages(
+public sealed partial class SolutionPackages(
     EnvironmentMigrator migrator, ConfigRepository repository, TenancyDbContext db, SitesDbContext sites, CmsDbContext cms,
     IEnumerable<IEnvironmentConfigKind> kinds, IPluginCatalog catalog, EnvironmentStore environments, SolutionFiles store,
     Dcms.Shared.Data.Media.MediaDbContext media, Dcms.Shared.Storage.IObjectStorage storage,
     Microsoft.Extensions.Options.IOptions<Dcms.Shared.Storage.StorageOptions> storageOptions, Dcms.AdminApi.Media.MediaIngestService ingest,
-    Dcms.PluginSdk.Runtime.PluginConfigValidator pluginSettings, ITenantFeatures features)
+    Dcms.PluginSdk.Runtime.PluginConfigValidator pluginSettings, ITenantFeatures features, ITenantLimits limits)
 {
     /// <summary>The largest package read, packed and unpacked.</summary>
     public const long MaxBytes = 256L << 20;
@@ -65,7 +65,16 @@ public sealed class SolutionPackages(
 
         /// <summary>Changed here since it was last committed: an update would overwrite that edit.</summary>
         public bool LocalEdit { get; init; }
+
+        /// <summary>
+        /// An app's settings that do not fit the plugin this platform runs: a value for each is given
+        /// in <see cref="ImportChoices.Settings"/> before the import goes ahead. Null: they all fit.
+        /// </summary>
+        public IReadOnlyList<SettingNeeded>? Settings { get; init; }
     }
+
+    /// <summary>One of an app's settings to give a value: where it is (a JSON pointer into its settings) and what is wrong.</summary>
+    public sealed record SettingNeeded(string Pointer, string Message);
 
     /// <summary>A solution the package needs that the platform catalogue has: installed first, it lifts the blocker.</summary>
     public sealed record RequiredOffer(string UniqueName, string Version);
@@ -90,6 +99,9 @@ public sealed class SolutionPackages(
 
         /// <summary>Their size, counted against the workspace's storage.</summary>
         public long MediaBytes { get; init; }
+
+        /// <summary>What does not stop it but should be known first, as <c>environments.warnings.*</c> keys.</summary>
+        public List<Blocker> Warnings { get; init; } = [];
     }
 
     /// <param name="Managed">Its items are locked where it lands: changed only by upgrades.</param>
@@ -98,9 +110,11 @@ public sealed class SolutionPackages(
     /// <param name="ConfirmRemovals">The person saw <see cref="ImportPlan.Removed"/> and agrees.</param>
     /// <param name="Renames">Items (<c>kind/key</c>) that go in under another key, to clear a clash (part 2).</param>
     /// <param name="Decisions">ADR 0048: for each item the plan asks about (<c>kind/key</c>), one of its <see cref="PlanItem.Choices"/>.</param>
+    /// <param name="Settings">For an app (<c>plugins/key</c>), values for the settings the plan names (<see cref="PlanItem.Settings"/>), by JSON pointer.</param>
     public sealed record ImportChoices(
         bool Managed = true, Dictionary<string, string>? Variables = null, Dictionary<string, Guid>? LinkReferences = null,
-        bool ConfirmRemovals = false, Dictionary<string, string>? Renames = null, Dictionary<string, string>? Decisions = null);
+        bool ConfirmRemovals = false, Dictionary<string, string>? Renames = null, Dictionary<string, string>? Decisions = null,
+        Dictionary<string, Dictionary<string, string>>? Settings = null);
 
     /// <summary>The deployment an import or an uninstall leaves to the apply job; <see cref="UpTo"/> null: nothing to apply.</summary>
     /// <param name="Resolutions">The decisions, as the deployment's review takes them (<c>{migration}/{kind}/{key}</c>).</param>
@@ -484,6 +498,86 @@ public sealed class SolutionPackages(
         package.Read = new ConfigTree(kinds).Decode(package.Files);
     }
 
+    /// <summary>
+    /// Writes the values given for apps' settings (<see cref="ImportChoices.Settings"/>) into the
+    /// package's items: a value is taken as text where the plugin's settings say text, else as JSON
+    /// when it reads as JSON. What is written is checked by the plan like any other value.
+    /// </summary>
+    public void Settle(Package package, IReadOnlyDictionary<string, Dictionary<string, string>>? settings)
+    {
+        if (settings is not { Count: > 0 }) return;
+        foreach (var (item, values) in settings.Where(s => s.Value.Count > 0))
+        {
+            var slash = item.IndexOf('/');
+            var (kind, key) = (slash > 0 ? item[..slash] : "", item[(slash + 1)..]);
+            if (kind != "plugins" || !package.Read.Layout.Ids.TryGetValue((kind, key), out var id)
+                || package.Files.Keys.FirstOrDefault(f => f.EndsWith(".json", StringComparison.Ordinal) && IsFileOf(package.Files[f], kind, id)) is not { } path)
+            {
+                throw new EnvironmentMigrationException("environments.errors.cannotSet", item);
+            }
+            var node = System.Text.Json.Nodes.JsonNode.Parse(package.Files[path])!.AsObject();
+            if (node["spec"] is not System.Text.Json.Nodes.JsonObject spec) throw new EnvironmentMigrationException("environments.errors.cannotSet", item);
+            var schema = spec["PluginId"]?.GetValue<string>() is { } pluginId && catalog.Find(pluginId) is { } plugin
+                ? System.Text.Json.Nodes.JsonNode.Parse(plugin.ConfigJsonSchema) : null;
+            if (spec["Config"] is not System.Text.Json.Nodes.JsonObject config) spec["Config"] = config = new System.Text.Json.Nodes.JsonObject();
+            foreach (var (pointer, text) in values)
+            {
+                var segments = pointer.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Replace("~1", "/").Replace("~0", "~")).ToList();
+                if (segments.Count is 0 or > 8 || text.Length > 4000) throw new EnvironmentMigrationException("environments.errors.cannotSet", $"{item}#{pointer}");
+                var parent = config;
+                foreach (var segment in segments[..^1])
+                {
+                    if (parent[segment] is not System.Text.Json.Nodes.JsonObject next) parent[segment] = next = new System.Text.Json.Nodes.JsonObject();
+                    parent = next;
+                }
+                var type = segments.Aggregate(schema, (at, segment) => at?["properties"]?[segment])?["type"];
+                var textual = type is System.Text.Json.Nodes.JsonValue t && t.GetValue<string>() == "string";
+                System.Text.Json.Nodes.JsonNode? value = text;
+                if (!textual)
+                {
+                    try
+                    {
+                        value = System.Text.Json.Nodes.JsonNode.Parse(text);
+                    }
+                    catch (JsonException)
+                    {
+                        value = text;
+                    }
+                }
+                parent[segments[^1]] = value;
+            }
+            package.Files[path] = System.Text.Encoding.UTF8.GetBytes(node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        }
+        package.Read = new ConfigTree(kinds).Decode(package.Files);
+    }
+
+    /// <summary>
+    /// The settings a plugin's validation errors name (<c>/pointer: message</c>); null when one names
+    /// none a value could fix, which stays a blocker.
+    /// </summary>
+    private static List<SettingNeeded>? SettingsNamed(IEnumerable<string> errors)
+    {
+        var needed = new List<SettingNeeded>();
+        foreach (var error in errors)
+        {
+            var colon = error.IndexOf(": ", StringComparison.Ordinal);
+            if (colon < 0) return null;
+            var (at, message) = (error[..colon], error[(colon + 2)..]);
+            if (at.Length > 0 && !at.StartsWith('/')) return null;
+            // A required setting missing is reported at its parent, naming it.
+            if (message.Contains("equired", StringComparison.Ordinal) && Quoted().Matches(message) is { Count: > 0 } names)
+            {
+                needed.AddRange(names.Select(n => new SettingNeeded($"{at}/{n.Groups[1].Value}", message)));
+            }
+            else if (at.Length > 0) needed.Add(new(at, message));
+            else return null;
+        }
+        return needed.Count > 0 ? [.. needed.DistinctBy(n => n.Pointer)] : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("\"([^\"]+)\"")]
+    private static partial System.Text.RegularExpressions.Regex Quoted();
+
     private static bool IsFileOf(byte[] bytes, string kind, Guid id)
     {
         try
@@ -516,7 +610,7 @@ public sealed class SolutionPackages(
     }
 
     private static string? PluginOf(JsonElement value) =>
-        value.ValueKind == JsonValueKind.Object && value.TryGetProperty("pluginId", out var id) ? id.GetString() : null;
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty("PluginId", out var id) ? id.GetString() : null;
 
     /// <summary>
     /// Leaves out of <paramref name="package"/> the items decided <c>skip</c> (ADR 0048): they stay
@@ -550,11 +644,13 @@ public sealed class SolutionPackages(
         && items.GetValueOrDefault(kind)?.ContainsKey(key) == true
         && !referenced.Contains(kind + "\n" + key);
 
-    /// <summary>The plan with <paramref name="renames"/> applied first: what the wizard shows once a clash has a new key.</summary>
-    public async Task<ImportPlan> PlanAsync(TenantEnvironment target, Package package, IReadOnlyDictionary<string, string>? renames, CancellationToken ct)
+    /// <summary>The plan with <paramref name="choices"/>' renames and settings applied first: what the wizard shows once a clash has a new key or a setting a value.</summary>
+    public async Task<ImportPlan> PlanAsync(TenantEnvironment target, Package package, ImportChoices? choices, CancellationToken ct)
     {
+        var renames = choices?.Renames;
         var originals = renames?.ToDictionary(r => r.Key[..(r.Key.IndexOf('/') + 1)] + r.Value.Trim(), r => r.Key[(r.Key.IndexOf('/') + 1)..], StringComparer.Ordinal);
         Rename(package, renames);
+        Settle(package, choices?.Settings);
         var plan = await PlanAsync(target, package, ct);
         if (originals is not { Count: > 0 }) return plan;
         return plan with
@@ -639,14 +735,19 @@ public sealed class SolutionPackages(
             }
         }
         var allowed = await features.GetAsync(target.TenantId, ct);
+        // Settings that do not fit this platform's plugin: each one a value the wizard asks for.
+        var settingsNeeded = new Dictionary<string, List<SettingNeeded>>(StringComparer.Ordinal);
         foreach (var (key, item) in package.Read.Items.GetValueOrDefault("plugins") ?? [])
         {
-            if (item.Value.ValueKind != JsonValueKind.Object || !item.Value.TryGetProperty("pluginId", out var id) || id.GetString() is not { } pluginId) continue;
+            if (item.Value.ValueKind != JsonValueKind.Object || !item.Value.TryGetProperty("PluginId", out var id) || id.GetString() is not { } pluginId) continue;
             if (!allowed.PluginAllowed(pluginId)) blockers.Add(new("environments.errors.pluginDenied", $"{key} ({pluginId})"));
-            else if (catalog.Find(pluginId) is { } plugin && item.Value.TryGetProperty("config", out var config) && config.ValueKind == JsonValueKind.Object
-                     && pluginSettings.Validate(plugin.ConfigJsonSchema, ConfigVariables.StandIn(config).GetRawText()) is { Valid: false } invalid)
+            else if (catalog.Find(pluginId) is { } plugin
+                     && pluginSettings.Validate(plugin.ConfigJsonSchema,
+                         ConfigVariables.StandIn(item.Value.TryGetProperty("Config", out var config) && config.ValueKind == JsonValueKind.Object
+                             ? config : JsonDocument.Parse("{}").RootElement).GetRawText()) is { Valid: false } invalid)
             {
-                blockers.Add(new("environments.errors.pluginSettingsInvalid", $"{key}: {string.Join("; ", invalid.Errors.Take(3))}"));
+                if (SettingsNamed(invalid.Errors) is { } named) settingsNeeded[key] = named;
+                else blockers.Add(new("environments.errors.pluginSettingsInvalid", $"{key}: {string.Join("; ", invalid.Errors.Take(3))}"));
             }
         }
         // What was changed here since it was last committed: an upgrade asks before overwriting it.
@@ -687,6 +788,8 @@ public sealed class SolutionPackages(
                     Choices = action == "blocked" ? renamable ? ["rename", "skip"] : ["skip"]
                         : action == "takeOver" || localEdit ? ["take", "keep"]
                         : null,
+                    // Asked only where the package's settings land: kept or skipped, they do not.
+                    Settings = kind == "plugins" && action is "add" or "update" or "takeOver" ? settingsNeeded.GetValueOrDefault(key) : null,
                 });
             }
         }
@@ -712,6 +815,33 @@ public sealed class SolutionPackages(
             }
         }
 
+        // The workspace's own limits (ADR 0042), as creating them by hand would meet them.
+        var newSites = items.Count(i => i.Kind == "sites" && i.Action == "add");
+        if (newSites > 0 && await limits.GetAsync(target.TenantId, TenantLimits.Sites, ct) is { } maxSites)
+        {
+            int siteCount;
+            using (target.Scope()) siteCount = await sites.Sites.IgnoreTenantFilter().CountAsync(s => s.TenantId == target.TenantId && s.EnvironmentId == target.Id, ct);
+            if (siteCount + newSites > maxSites) blockers.Add(new("environments.errors.overLimit", TenantLimits.Refusal(TenantLimits.Sites, maxSites)));
+        }
+
+        // Its publisher's prefix keeps its new items apart from others': known before it arrives when that is not so.
+        var warnings = new List<Blocker>();
+        if (m.Publisher is { } publisher && SolutionPrefix.IsPrefix(publisher.Prefix))
+        {
+            using var rls = Dcms.Shared.Data.Rls.RlsScope.Tenant(target.TenantId);
+            var here = await db.Publishers.IgnoreTenantFilter().AsNoTracking().Where(p => p.TenantId == target.TenantId
+                    && (p.UniqueName == publisher.UniqueName || p.Prefix == publisher.Prefix))
+                .Select(p => new { p.UniqueName, p.DisplayName, p.Prefix }).ToListAsync(ct);
+            if (here.FirstOrDefault(p => p.UniqueName == publisher.UniqueName && p.Prefix != publisher.Prefix) is { } same)
+            {
+                warnings.Add(new("environments.warnings.publisherPrefixDiffers", $"{same.DisplayName}: {same.Prefix} / {publisher.Prefix}"));
+            }
+            if (here.FirstOrDefault(p => p.UniqueName != publisher.UniqueName && p.Prefix == publisher.Prefix) is { } other)
+            {
+                warnings.Add(new("environments.warnings.prefixShared", $"{publisher.Prefix}: {other.DisplayName}"));
+            }
+        }
+
         var values = (await migrator.VariablesAsync(target, ct)).Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
         var names = (await environments.ListAsync(target.TenantId, ct)).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var bound = target.LinkReferences();
@@ -726,6 +856,7 @@ public sealed class SolutionPackages(
         {
             MediaFiles = adding.Count,
             MediaBytes = mediaBytes,
+            Warnings = warnings,
         };
     }
 
@@ -773,8 +904,14 @@ public sealed class SolutionPackages(
         var decisions = choices.Decisions ?? [];
         Skip(package, decisions);
         Rename(package, choices.Renames);
+        Settle(package, choices.Settings);
         var plan = await PlanAsync(target, package, ct);
         if (plan.Blockers is [var blocker, ..]) throw new EnvironmentMigrationException(blocker.Key, blocker.Detail);
+        // An app's settings land only where its value is taken: kept here, they are not asked.
+        if (plan.Items.FirstOrDefault(i => i.Settings is { Count: > 0 } && decisions.GetValueOrDefault($"{i.Kind}/{i.Key}") != "keep") is { } unsettled)
+        {
+            throw new EnvironmentMigrationException("environments.errors.settingNeeded", $"{unsettled.Kind}/{unsettled.Key}#{unsettled.Settings![0].Pointer}");
+        }
         // ADR 0048: every question answered before anything is written.
         if (plan.Items.FirstOrDefault(i => i.Choices is { } c && !(decisions.GetValueOrDefault($"{i.Kind}/{i.Key}") is { } d && d != "rename" && c.Contains(d)))
             is { } open)

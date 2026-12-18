@@ -121,11 +121,23 @@ The user's decisions (2026-12-16):
 
 ### E2 deviations from the plan
 
-- **A setting that does not fit is a blocker naming the problem**, not a field to fill in on the
-  spot: the package is fixed at its source, or the platform updated first.
 - **"Edited here" is the install's uncommitted change**, not a three-way merge against the installed
   version's tag; `keep` leaves this environment's value, which then shows as its own change.
-- **No publisher-prefix warning and no tenant-limit check** in the plan yet.
+
+### E2 follow-up (2026-12-18)
+
+- **A setting that does not fit is asked for, not a blocker.** The plan names each one on its app's
+  item (`settings`: a JSON pointer into the app's settings and the plugin's message). A value goes in
+  `ImportChoices.Settings` (`plugins/key` → pointer → text): written into the package's item before
+  planning, as a number, boolean or object where the plugin's schema says so, and checked again by
+  the plan. The import refuses (`settingNeeded`) while one is unset, unless the app is `keep`.
+  An error naming no setting (a schema-wide rule) stays the `pluginSettingsInvalid` blocker.
+  Wizard: fields under the app's row with "Check these values"; CLI: `--setting plugins/app#/pointer=value`.
+- **Workspace limits:** sites a package adds beyond the workspace's site limit block it (`overLimit`).
+- **Publisher prefix, as warnings** (`ImportPlan.Warnings`): the workspace knows the publisher under
+  another prefix, or another publisher here uses the same prefix.
+- **Fixed:** the plan read an app item's `pluginId`/`config`, but items are written `PluginId`/`Config`,
+  so `pluginDenied`, `pluginSettingsInvalid` and the other-plugin address clash never fired.
 
 ## E3 as built: an environment exported as a solution
 

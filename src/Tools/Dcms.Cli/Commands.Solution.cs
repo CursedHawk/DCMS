@@ -110,11 +110,16 @@ internal sealed partial class Commands
             Description = "Answer what the plan asks about an item: kind/key=take (the package's), keep (what is here) or skip (leave it out).",
             AllowMultipleArgumentsPerToken = true,
         };
+        var settings = new Option<string[]>("--setting")
+        {
+            Description = "A value for an app setting the plan names: plugins/<app>#/<setting>=value. Repeat for more.",
+            AllowMultipleArgumentsPerToken = true,
+        };
         var unmanaged = new Option<bool>("--unmanaged") { Description = "Let its items be edited here (default: managed, changed only by its upgrades)." };
         var removals = new Option<bool>("--confirm-removals") { Description = "Agree to remove what an upgrade drops, with any data it holds." };
         var yes = new Option<bool>("--yes", "-y") { Description = "Do it. Without it, only the plan is shown." };
         Add(group, new Command("import", "Import a package: shows its plan, then, with --yes, imports it (a job).")
-            { package, into, newEnvironment, variables, links, renames, decide, unmanaged, removals, yes, WorkspaceOption, EnvironmentOption },
+            { package, into, newEnvironment, variables, links, renames, decide, settings, unmanaged, removals, yes, WorkspaceOption, EnvironmentOption },
             async (r, ct) =>
             {
                 var (tenant, environment) = Scope(r);
@@ -157,9 +162,19 @@ internal sealed partial class Commands
                     target = await EnvironmentIdAsync(r.GetValue(into) ?? environment, tenant, environment, ct);
                 }
                 var renamed = Pairs(r.GetValue(renames));
+                // plugins/<app>#/<pointer>=value, grouped by app.
+                var set = new JsonObject();
+                foreach (var (at, value) in Pairs(r.GetValue(settings)))
+                {
+                    var hash = at.IndexOf('#');
+                    if (hash <= 0 || !at[(hash + 1)..].StartsWith('/')) throw new CliException($"{at}: expected plugins/<app>#/<setting>.");
+                    if (set[at[..hash]] is not JsonObject app) set[at[..hash]] = app = new JsonObject();
+                    app[at[(hash + 1)..]] = value;
+                }
                 var plan = await api.CallInAsync("/api/admin/solutions/import/plan", tenant, environment, new JsonObject
                 {
-                    ["source"] = source.DeepClone(), ["environment"] = target, ["choices"] = new JsonObject { ["renames"] = Json(renamed) },
+                    ["source"] = source.DeepClone(), ["environment"] = target,
+                    ["choices"] = new JsonObject { ["renames"] = Json(renamed), ["settings"] = set.DeepClone() },
                 }, HttpMethod.Post, ct) ?? throw new CliException("No plan came back.");
 
                 var manifest = plan["manifest"];
@@ -194,6 +209,17 @@ internal sealed partial class Commands
                         : "is here already, not in any solution";
                     unresolved.Add($"{id} {why}: " + string.Join(" or ", options.Select(o => o == "rename" ? $"--rename {id}=<new-key>" : $"--decide {id}={o}")));
                 }
+                // Settings that do not fit this platform's plugin: a value each, unless what is here is kept.
+                foreach (var item in plan["items"]?.AsArray() ?? [])
+                {
+                    var id = $"{Api.Str(item?["kind"])}/{Api.Str(item?["key"])}";
+                    if (decided.GetValueOrDefault(id) == "keep") continue;
+                    foreach (var need in item?["settings"]?.AsArray() ?? [])
+                    {
+                        unresolved.Add($"{id} setting {Api.Str(need?["pointer"])} {Api.Str(need?["message"])}: --setting {id}#{Api.Str(need?["pointer"])}=<value>");
+                    }
+                }
+                foreach (var w in plan["warnings"]?.AsArray() ?? []) stdout.WriteLine($"  warning   {Api.Str(w?["key"])} {Api.Str(w?["detail"])}".TrimEnd());
                 var given = Pairs(r.GetValue(variables));
                 var values = new JsonObject();
                 foreach (var v in plan["variables"]?.AsArray() ?? [])
@@ -234,7 +260,7 @@ internal sealed partial class Commands
                     ["source"] = source.DeepClone(), ["environment"] = target, ["choices"] = new JsonObject
                     {
                         ["managed"] = !r.GetValue(unmanaged), ["variables"] = values, ["linkReferences"] = linkValues,
-                        ["confirmRemovals"] = r.GetValue(removals), ["renames"] = Json(renamed), ["decisions"] = Json(decided),
+                        ["confirmRemovals"] = r.GetValue(removals), ["renames"] = Json(renamed), ["decisions"] = Json(decided), ["settings"] = set.DeepClone(),
                     },
                 }, HttpMethod.Post, ct);
                 await WaitAsync(queued, tenant, environment, ct);
