@@ -47,8 +47,8 @@ public sealed class AdminPluginRepos(
             // ADR 0044: once the workspace's repositories are one per app, a new environment's
             // instance builds from its own code branch of the repository the others use.
             var shared = await SharedRepoAsync(slug, environmentId, ct);
-            var repoName = shared ?? (await git.EnsureRepoAsync(tenant.Identifier!, $"{caller.PluginId}-{instanceId}",
-                input.Seed ?? new Dictionary<string, string>(), authorName: null, authorEmail: null, ct)).RepoFullName;
+            var repoName = shared ?? (await git.EnsureNamedRepoAsync(tenant.Identifier!, await NameAsync(instanceId, environmentId, ct), "app",
+                SiteGitService.AppRepoOwner(instanceId), input.Seed ?? new Dictionary<string, string>(), authorName: null, authorEmail: null, ct)).RepoFullName;
             // Its environment's own live and working branches (ADR 0045).
             var (codeBranch, defaultBranch) = await SharedRepoBranches.HomeAsync(
                 services.GetRequiredService<TenancyDbContext>(), git, environmentId, repoName, ct);
@@ -332,6 +332,15 @@ public sealed class AdminPluginRepos(
         using var rls = RlsScope.Environment(caller.TenantId, environmentId);
         return await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
             .Where(p => p.Id == instanceId && p.TenantId == caller.TenantId).Select(p => p.Slug).FirstAsync(ct);
+    }
+
+    /// <summary>The app's name, which its repository is named after.</summary>
+    private async Task<string> NameAsync(Guid instanceId, Guid environmentId, CancellationToken ct)
+    {
+        using var rls = RlsScope.Environment(caller.TenantId, environmentId);
+        var app = await cms.PluginInstances.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.Id == instanceId && p.TenantId == caller.TenantId).Select(p => new { p.Name, p.Slug }).FirstAsync(ct);
+        return string.IsNullOrWhiteSpace(app.Name) ? app.Slug : app.Name;
     }
 
     private async Task<RepoInfo> InfoAsync(RepoBinding binding, CancellationToken ct)

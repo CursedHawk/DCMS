@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { PanelsTopLeft, Plus, Trash2 } from 'lucide-react';
+import { PanelsTopLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -50,6 +50,8 @@ export function SitesPage() {
   const [name, setName] = useState('');
   const [mode, setMode] = useState('StaticPrerender');
   const [pendingDelete, setPendingDelete] = useState<SiteSummary | null>(null);
+  const [renaming, setRenaming] = useState<SiteSummary | null>(null);
+  const [newName, setNewName] = useState('');
 
   const sites = useQuery({ queryKey: ['sites'], queryFn: () => api.get<SiteSummary[]>('/admin/sites') });
 
@@ -76,6 +78,16 @@ export function SitesPage() {
       );
       await qc.invalidateQueries({ queryKey: ['sites'] });
       await qc.invalidateQueries({ queryKey: ['domains'] });
+    },
+    onError: (e) => toastApiError(e, t),
+  });
+
+  const rename = useMutation({
+    mutationFn: () => api.patch(`/admin/sites/${renaming!.id}`, { name: newName.trim() }),
+    onSuccess: async () => {
+      setRenaming(null);
+      toast.success(t('sites.renamed'));
+      await qc.invalidateQueries({ queryKey: ['sites'] });
     },
     onError: (e) => toastApiError(e, t),
   });
@@ -168,6 +180,20 @@ export function SitesPage() {
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                title={managed(s.environmentKey) ? t('environments.managedTitle') : t('sites.rename')}
+                aria-label={t('sites.rename')}
+                disabled={managed(s.environmentKey)}
+                className="absolute right-11 top-2 can-hover:opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                onClick={() => {
+                  setNewName(s.name);
+                  setRenaming(s);
+                }}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
             </div>
           ))}
         </div>
@@ -183,6 +209,32 @@ export function SitesPage() {
           }
         />
       )}
+
+      <Dialog open={renaming !== null} onOpenChange={(next) => !next && setRenaming(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('sites.renameTitle', { name: renaming?.name ?? '' })}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (newName.trim()) rename.mutate();
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="site-rename">{t('common.name')}</Label>
+              <Input id="site-rename" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={200} />
+              {renaming?.renderMode !== 'StaticFiles' && <p className="text-sm text-muted-foreground">{t('sites.renameNote')}</p>}
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={!newName.trim() || newName.trim() === renaming?.name || rename.isPending}>
+                {t('sites.rename')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDeleteDialog
         open={pendingDelete !== null}

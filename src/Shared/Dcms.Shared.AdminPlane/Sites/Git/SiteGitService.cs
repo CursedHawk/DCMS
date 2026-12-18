@@ -27,40 +27,58 @@ public sealed partial class SiteGitService(
     /// <summary>
     /// Ensure the tenant org and a repository for site <paramref name="siteId"/> exist, seeding
     /// <paramref name="files"/> as the initial commit when the repo is freshly created. It is named
-    /// after the site (<c>careers</c>, else <c>careers-site</c>, <c>careers-site-2</c>, …) and never
-    /// takes a name the org has for anything else: the site it belongs to is written in its
-    /// description, so a request that finds it made by another for the same site uses it, and a site
-    /// of the same name gets the next name.
+    /// after the site (see <see cref="EnsureNamedRepoAsync"/>).
     /// </summary>
-    public async Task<SiteRepoInfo> EnsureRepoAsync(
+    public Task<SiteRepoInfo> EnsureRepoAsync(
         string tenantSlug, Guid siteId, string siteName, IReadOnlyDictionary<string, string> files,
+        string? authorName, string? authorEmail, CancellationToken ct) =>
+        EnsureNamedRepoAsync(tenantSlug, siteName, "site", SiteRepoOwner(siteId), files, authorName, authorEmail, ct);
+
+    /// <summary>
+    /// A repository named after <paramref name="name"/> (<c>careers</c>, else <c>careers-site</c>,
+    /// <c>careers-site-2</c>, …; see <see cref="RepoNameCandidates"/>), never taking a name the org has
+    /// or had for anything else: <paramref name="owner"/> is written in its description, so a request
+    /// that finds it made by another for the same owner uses it, and anything else gets the next name.
+    /// </summary>
+    public async Task<SiteRepoInfo> EnsureNamedRepoAsync(
+        string tenantSlug, string name, string kind, string owner, IReadOnlyDictionary<string, string> files,
         string? authorName, string? authorEmail, CancellationToken ct)
     {
         var org = OrgFor(tenantSlug);
-        var owner = SiteRepoOwner(siteId);
-        var slug = Dcms.AdminApi.Environments.Config.LaneRepos.Slug(siteName, "site");
-        foreach (var name in new[] { slug, slug + "-site" }.Concat(Enumerable.Range(2, 50).Select(n => $"{slug}-site-{n}")))
+        await forgejo.EnsureOrgAsync(org, ct);
+        foreach (var candidate in RepoNameCandidates(name, kind))
         {
-            // Names the workspace's configuration repositories use, and ones ending in an id: an app's
-            // repository is {plugin}-{id} and an older site's site-{id}, found by name, so a site
-            // called after one must never hold it first.
-            if (name is Dcms.AdminApi.Environments.Config.LaneRepos.Default or Dcms.AdminApi.Environments.Config.LaneRepos.Legacy
-                || EndsInId().IsMatch(name)) continue;
-            await forgejo.EnsureOrgAsync(org, ct);
-            if (await forgejo.GetRepoAsync(org, name, ct) is null && await forgejo.RenamedToAsync(org, name, ct) is not null) continue;
+            // An old name another repository was renamed from still leads its clones there.
+            if (await forgejo.GetRepoAsync(org, candidate, ct) is null && await forgejo.RenamedToAsync(org, candidate, ct) is not null) continue;
             try
             {
-                return await EnsureRepoAsync(tenantSlug, name, files, authorName, authorEmail, ct, owner);
+                return await EnsureRepoAsync(tenantSlug, candidate, files, authorName, authorEmail, ct, owner);
             }
             catch (RepoNameTakenException)
             {
             }
         }
-        throw new InvalidOperationException($"No free repository name for site '{siteName}' in {org}.");
+        throw new InvalidOperationException($"No free repository name for '{name}' in {org}.");
+    }
+
+    /// <summary>
+    /// The names a site's or app's repository may take, in order: its name, then with
+    /// <paramref name="kind"/> after it. Never a configuration repository's, nor one ending in an id:
+    /// an older app's repository is {plugin}-{id} and an older site's site-{id}, found by name.
+    /// </summary>
+    public static IEnumerable<string> RepoNameCandidates(string name, string kind)
+    {
+        var slug = Dcms.AdminApi.Environments.Config.LaneRepos.Slug(name, kind);
+        return new[] { slug, $"{slug}-{kind}" }.Concat(Enumerable.Range(2, 50).Select(n => $"{slug}-{kind}-{n}"))
+            .Where(n => n is not (Dcms.AdminApi.Environments.Config.LaneRepos.Default or Dcms.AdminApi.Environments.Config.LaneRepos.Legacy)
+                        && !EndsInId().IsMatch(n));
     }
 
     [GeneratedRegex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
     private static partial Regex EndsInId();
+
+    /// <summary>What an app's repository says it belongs to (its description in Forgejo).</summary>
+    public static string AppRepoOwner(Guid instanceId) => $"DCMS app {instanceId}";
 
     /// <summary>What a site's repository says it belongs to (its description in Forgejo).</summary>
     public static string SiteRepoOwner(Guid siteId) => $"DCMS site {siteId}";

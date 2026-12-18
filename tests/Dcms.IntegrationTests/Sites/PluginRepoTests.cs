@@ -63,7 +63,16 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
             repo = await ctx.Contracts.Get<IPluginRepos>().EnsureAsync(
                 new RepoSetup("read", "edit", "deploy", new Dictionary<string, string> { ["functions/hello.ts"] = "export const v = 1;\n" }), ct), ct);
         ran.Should().BeTrue();
-        repo!.RepoFullName.Should().EndWith($"/functions-{instanceId}");
+        repo!.RepoFullName.Should().EndWith("/functions", "an app's repository is named after the app");
+
+        // Renamed, its repository follows: the binding names the new one.
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/plugins/instances/{instanceId}", slug, Guid.Empty,
+            new { name = "Payroll jobs" }, superAdmin: true), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        RepoInfo? renamedRepo = null;
+        (await host.Services.GetRequiredService<PluginHandlerRunner>().RunAsync(tenantId, "functions", instanceId, async (ctx, _) =>
+            renamedRepo = await ctx.Contracts.Get<IPluginRepos>().GetAsync(new RepoQuery(), ct), ct)).Should().BeTrue();
+        renamedRepo!.RepoFullName.Should().EndWith("/payroll-jobs");
+        repo = renamedRepo;
 
         // Binding to another plugin's permission is refused.
         var steal = () => host.Services.GetRequiredService<PluginHandlerRunner>().RunAsync(tenantId, "functions", instanceId, (ctx, _) =>
@@ -296,6 +305,16 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         // Its editor can push to it already, without opening anything first.
         (await _forgejo.GetJsonAsync($"/api/v1/repos/{careers.Repo}/collaborators/site-editor/permission"))
             .GetProperty("permission").GetString().Should().Be("write");
+
+        // Renamed, its repository follows; a name another repository has takes the next one.
+        var renamed = await Json(await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/sites/{careers.Id}", slug, Guid.Empty,
+            new { name = "Jobs board" }, superAdmin: true), ct), ct);
+        renamed.GetProperty("repo").GetString().Should().Be($"{org}/jobs-board");
+        (await Json(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/sites/{careers.Id}/git", slug, Guid.Empty, superAdmin: true), ct), ct))
+            .GetProperty("repo").GetString().Should().Be($"{org}/jobs-board");
+        (await Json(await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/sites/{careers.Id}", slug, Guid.Empty,
+            new { name = "Blog" }, superAdmin: true), ct), ct)).GetProperty("repo").GetString().Should().Be($"{org}/blog-site-2",
+            "blog is another repository's and blog-site another site's");
     }
 
     private readonly RecordingHub _hub = new();

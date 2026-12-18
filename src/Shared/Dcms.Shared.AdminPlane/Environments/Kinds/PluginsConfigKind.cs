@@ -24,7 +24,8 @@ namespace Dcms.AdminApi.Environments.Kinds;
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
 public sealed class PluginsConfigKind(
     CmsDbContext db, TenancyDbContext tenancy, IPluginCatalog catalog,
-    IEventPublisher events, ICacheService cache, DcmsMetrics metrics, Dcms.Shared.Vault.ITransitEncryptor transit) : IEnvironmentConfigKind
+    IEventPublisher events, ICacheService cache, DcmsMetrics metrics, Dcms.Shared.Vault.ITransitEncryptor transit,
+    Dcms.AdminApi.Sites.Git.CodeRepoNames repoNames) : IEnvironmentConfigKind
 {
     public string Kind => "plugins";
 
@@ -138,6 +139,7 @@ public sealed class PluginsConfigKind(
             throw new EnvironmentMigrationException("environments.errors.slugTakenByOtherPlugin", key);
         }
         var wasEnabled = !created && instance.Enabled;
+        var renamed = !created && instance.Name != wanted.Name;
         instance.Name = wanted.Name;
         instance.Description = wanted.Description;
         instance.ConfigJson = wanted.Config?.ToJsonString() ?? "{}";
@@ -147,6 +149,8 @@ public sealed class PluginsConfigKind(
         instance.AiToolsEnabled = wanted.AiToolsEnabled;
         instance.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
+        // A deployment that renames the app renames its repository here too.
+        if (renamed) await repoNames.FollowAppAsync(tenantId, instance.Id, instance.Name, ct);
         // Owner holds everything on it; Member's permissions on it came with the roles (Order 10).
         if (created) await PluginDefaultGrants.ApplyAsync(tenancy, cache, tenantId, manifest, key, memberDefaults: false, ct);
 

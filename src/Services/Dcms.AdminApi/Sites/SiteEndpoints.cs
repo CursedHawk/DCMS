@@ -106,6 +106,27 @@ public static class SiteEndpoints
             .ManagedByDeployments("sites")
             .Cli("sites.create", "Creates a site. renderMode: StaticPrerender (pages builder), ReactBuilder (visual React builder), ReactApp (code), StaticFiles (uploaded files). Its files start empty: write a starter (sites.starter-files) into its draft.", CliRisk.Safe);
 
+        // Renames a site; its repository follows (Forgejo redirects the old address).
+        app.MapPatch("/api/admin/sites/{id:guid}", async (
+            Guid id, SiteRenameRequest body, SitesDbContext db, Dcms.AdminApi.Sites.Git.CodeRepoNames repoNames, CancellationToken ct) =>
+        {
+            var name = body.Name?.Trim();
+            if (string.IsNullOrEmpty(name) || name.Length > 200) return Results.BadRequest(new { error = "Give the site a name of up to 200 characters." });
+            var site = await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct);
+            if (site is null) return Results.NotFound();
+            if (site.Name == name) return Results.Ok(new { id = site.Id, name = site.Name, repo = site.GitRepoFullName });
+            site.Name = name;
+            site.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            if (site.GitRepoFullName is { } repo)
+            {
+                site.GitRepoFullName = await repoNames.FollowAsync(site.TenantId, repo, name, "site", ct);
+            }
+            return Results.Ok(new { id = site.Id, name = site.Name, repo = site.GitRepoFullName });
+        }).RequirePermission(PlatformPermissions.SiteEdit).WithAudit(AuditActions.SiteRenamed, "site")
+            .ManagedByDeployments("sites")
+            .Cli("sites.rename", "Renames a site; its git repository is renamed after it (the old address keeps redirecting).", CliRisk.Safe);
+
         app.MapGet("/api/admin/sites/{id:guid}", async (Guid id, SitesDbContext db, CancellationToken ct) =>
         {
             var site = await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct);
@@ -1097,3 +1118,5 @@ public static class SiteEndpoints
 
     private sealed record CreateSiteRequest(string Name, string? RenderMode, string? Definition);
 }
+
+public sealed record SiteRenameRequest(string? Name);

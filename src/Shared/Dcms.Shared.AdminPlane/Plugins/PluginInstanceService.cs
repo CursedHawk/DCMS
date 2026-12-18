@@ -40,7 +40,8 @@ public sealed class PluginInstanceRefusal(int status, string message, object bod
 /// </summary>
 public sealed class PluginInstanceService(
     IPluginCatalog catalog, PluginRegistry registry, PluginConfigValidator validator, CmsDbContext db, TenancyDbContext tenancy,
-    ITenantContext tenant, IEventPublisher events, ICacheService cache, DcmsMetrics metrics, ITenantFeatures features)
+    ITenantContext tenant, IEventPublisher events, ICacheService cache, DcmsMetrics metrics, ITenantFeatures features,
+    Dcms.AdminApi.Sites.Git.CodeRepoNames repoNames)
 {
     public const string ManagedKind = "plugins";
 
@@ -120,11 +121,14 @@ public sealed class PluginInstanceService(
             Validate(manifest, config);
             instance.ConfigJson = config;
         }
+        var renamed = name is not null && name != instance.Name;
         instance.Name = name ?? instance.Name;
         instance.Description = description ?? instance.Description;
         instance.AiToolsEnabled = aiToolsEnabled ?? instance.AiToolsEnabled;
         instance.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
+        // Its repository follows its name.
+        if (renamed) await repoNames.FollowAppAsync(instance.TenantId, instance.Id, instance.Name, ct);
         await PluginInstanceChanges.PublishChange(events, cache, metrics, instance, PluginInstanceChangeKind.Updated, ct);
         return instance;
     }

@@ -62,16 +62,23 @@ public static class MyAccountEndpoints
         // a member of that tenant. What they may do there is each later call's business.
         app.MapGet("/api/admin/me/repos", async (
             string remote, CurrentUser me, TenancyDbContext db, SitesDbContext sites, Dcms.Shared.Data.Cms.CmsDbContext cms,
-            CancellationToken ct) =>
+            Dcms.AdminApi.Sites.Git.ForgejoClient forgejo, CancellationToken ct) =>
         {
             using var rls = RlsScope.Platform();
             var userId = me.RequireUserId();
             if (RepoNameOf(remote) is not { } name) return Results.BadRequest(new { error = "That is not a git remote." });
             // One repository serves every environment of an app (ADR 0044 GC3.5): production's binding
             // first, the rest by environment, so a link always lands in the same place.
-            var binding = await sites.RepoBindings.IgnoreTenantFilter().AsNoTracking()
-                .Where(b => b.RepoFullName == name).OrderBy(b => b.EnvironmentId == b.TenantId ? 0 : 1).ThenBy(b => b.EnvironmentId)
+            Task<Dcms.Shared.Data.Sites.RepoBinding?> Bound(string repo) => sites.RepoBindings.IgnoreTenantFilter().AsNoTracking()
+                .Where(b => b.RepoFullName == repo).OrderBy(b => b.EnvironmentId == b.TenantId ? 0 : 1).ThenBy(b => b.EnvironmentId)
                 .FirstOrDefaultAsync(ct);
+            var binding = await Bound(name);
+            // A clone made before the app was renamed still has the old address, which Forgejo redirects.
+            if (binding is null && name.IndexOf('/') is > 0 and var slash
+                && await forgejo.RenamedToAsync(name[..slash], name[(slash + 1)..], ct) is { } renamed)
+            {
+                binding = await Bound(renamed.FullName);
+            }
             if (binding is null
                 || !await db.Memberships.IgnoreTenantFilter().AnyAsync(m => m.UserId == userId && m.TenantId == binding.TenantId, ct))
             {

@@ -25,7 +25,8 @@ namespace Dcms.AdminApi.Environments.Kinds;
 // on; IgnoreTenantFilter drops only the tenant filter, so queries stay in that environment.
 public sealed class SitesConfigKind(
     SitesDbContext db, TenancyDbContext tenancy, SiteGitService git, SiteDeleter deleter,
-    IEventPublisher events, ILogger<SitesConfigKind> logger, Config.ConfigRepository repository, RepoAccessReconciler repoAccess)
+    IEventPublisher events, ILogger<SitesConfigKind> logger, Config.ConfigRepository repository, RepoAccessReconciler repoAccess,
+    CodeRepoNames repoNames)
     : IEnvironmentConfigKind
 {
     public string Kind => "sites";
@@ -80,7 +81,10 @@ public sealed class SitesConfigKind(
             site = new Site { Id = Guid.NewGuid(), TenantId = tenantId, EnvironmentKey = key, RenderMode = mode };
             db.Sites.Add(site);
         }
+        var renamed = site.Name is { Length: > 0 } && site.Name != wanted.Name;
         (site.Name, site.RenderMode, site.UpdatedAt) = (wanted.Name, mode, DateTimeOffset.UtcNow);
+        // A deployment that renames the site renames its repository here too.
+        if (renamed && site.GitRepoFullName is { } repo) site.GitRepoFullName = await repoNames.FollowAsync(tenantId, repo, site.Name, "site", ct);
         var search = wanted.Search?.ToJson();
         var searchChanged = !created && search != site.SearchSettingsJson;
         site.SearchSettingsJson = search;
