@@ -52,8 +52,15 @@ x-service-env: &service-env
   VAULT_ADDR: "http://vault:8200"
   VAULT_TOKEN: "dcms-dev-root"
 
+# .NET raises its own open-file limit on Debian images and not on Alpine (musl), where Docker's
+# default of 1024 then stands: 2026-12-22 a hundred busy visitors took the edge down with "Too many
+# open files in system". Every connection is a file, and a proxied request holds two.
+x-ulimits: &service-ulimits
+  nofile: { soft: 524288, hard: 524288 }
+
 x-service-defaults: &service-defaults
   restart: unless-stopped
+  ulimits: *service-ulimits
   logging: *default-logging
   depends_on:
     postgres:
@@ -735,6 +742,7 @@ services:
       context: .
       dockerfile: src/Services/Dcms.Edge/Dockerfile
     restart: unless-stopped
+    ulimits: *service-ulimits
     logging: *default-logging
     # See admin-api. Every byte the platform serves passes through here, so this is the last
     # container that should be able to take the host with it.

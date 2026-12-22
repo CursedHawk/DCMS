@@ -457,6 +457,9 @@ services:
       context: .
       dockerfile: src/Services/Dcms.SandboxRunner/Dockerfile
     restart: unless-stopped
+    # See x-ulimits in docker-compose.yml.
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     logging:
       driver: json-file
       options:
