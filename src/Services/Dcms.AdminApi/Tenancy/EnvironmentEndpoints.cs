@@ -133,6 +133,9 @@ public static class EnvironmentEndpoints
             {
                 return Results.BadRequest(new { error = "The name must be 1-32 lowercase letters, digits or dashes." });
             }
+            // One at a time: the limit, the name and the lane's order are all read from what is there.
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"environments:{tenantId}", ct);
+            environments.Evict(tenantId);
             var all = await environments.ListAsync(tenantId, ct);
             // The workspace's limit (ADR 0042), production included.
             if (await limits.GetAsync(tenantId, TenantLimits.Environments, ct) is { } max && all.Count >= max)
@@ -259,6 +262,7 @@ public static class EnvironmentEndpoints
                 }
                 await db.SaveChangesAsync(ct);
             }
+            await exclusive.CommitAsync(ct);
             environments.Evict(tenantId);
             // Its roles and who holds them come from the source, so everyone keeps the access they
             // had there; its configuration follows as a job (a site's repository is pushed;

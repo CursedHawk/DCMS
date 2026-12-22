@@ -115,6 +115,7 @@ public class SitesDbContext(DbContextOptions<SitesDbContext> options)
             e.Property(d => d.Branch).HasMaxLength(256);
             e.Property(d => d.DefinitionJson).HasColumnType("jsonb");
             e.Property(d => d.BaseSha).HasMaxLength(64);
+            e.Property(d => d.Version).IsConcurrencyToken();
             // One working draft per (site, user, branch); the IDE loads/saves by this key.
             e.HasIndex(d => new { d.TenantId, d.EnvironmentId, d.SiteId, d.UserId, d.Branch }).IsUnique();
             e.HasQueryFilter(QueryFilters.Tenant, d => d.TenantId == CurrentTenantId)

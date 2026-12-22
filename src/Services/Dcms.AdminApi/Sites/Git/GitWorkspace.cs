@@ -119,8 +119,9 @@ public static class GitWorkspaces
                 && mine.All(f => based.TryGetValue(f.Key, out var v) && v == f.Value))
             {
                 draft.DefinitionJson = SiteFileMap.Serialize(await git.ReadFilesAsync(ws.RepoFullName, head, ct));
-                (draft.BaseSha, draft.Version, draft.UpdatedAt) = (head, draft.Version + 1, DateTimeOffset.UtcNow);
-                await db.SaveChangesAsync(ct);
+                draft.BaseSha = head;
+                // Edited meanwhile (another tab): it stays as edited, and committing reconciles it.
+                await TrySaveAsync(db, draft, ct);
             }
         }
 
@@ -133,6 +134,29 @@ public static class GitWorkspaces
             files,
             hashes = SiteFileMap.HashAll(files),
         });
+    }
+
+    /// <summary>How often a commit is worked out again when others keep committing first.</summary>
+    private const int CommitAttempts = 10;
+
+    /// <summary>
+    /// Saves the draft as one more version of it. False when it was saved by someone else since it was
+    /// read (<see cref="SiteDraft.Version"/>): it is read again, for the caller to redo its change.
+    /// </summary>
+    private static async Task<bool> TrySaveAsync(SitesDbContext db, SiteDraft draft, CancellationToken ct)
+    {
+        draft.Version++;
+        draft.UpdatedAt = DateTimeOffset.UtcNow;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await db.Entry(draft).ReloadAsync(ct);
+            return false;
+        }
     }
 
     /// <summary>
@@ -161,33 +185,34 @@ public static class GitWorkspaces
                 return Results.BadRequest(new { error = $"Illegal path in file map: {path}" });
         }
 
-        var files = SiteFileMap.Parse(draft.DefinitionJson);
-
-        var conflicts = new List<object>();
-        foreach (var (path, write) in put)
+        // Written against the draft as it was read: when another save (a second tab, the AI agent) or a
+        // commit got in between, this one is worked out again on what that left.
+        do
         {
-            var current = files.TryGetValue(path, out var c) ? SiteFileMap.Hash(c) : null;
-            if (write.BaseHash != current)
-                conflicts.Add(new { path, current = files.GetValueOrDefault(path) });
-        }
-        foreach (var d in del)
-        {
-            var current = files.TryGetValue(d.Path, out var c) ? SiteFileMap.Hash(c) : null;
-            if (d.BaseHash != current)
-                conflicts.Add(new { path = d.Path, current = files.GetValueOrDefault(d.Path) });
-        }
-        if (conflicts.Count > 0)
-            return Results.Json(
-                new { error = "conflict", version = draft.Version, conflicts },
-                statusCode: StatusCodes.Status409Conflict);
+            var files = SiteFileMap.Parse(draft.DefinitionJson);
+            var conflicts = new List<object>();
+            foreach (var (path, write) in put)
+            {
+                var current = files.TryGetValue(path, out var c) ? SiteFileMap.Hash(c) : null;
+                if (write.BaseHash != current)
+                    conflicts.Add(new { path, current = files.GetValueOrDefault(path) });
+            }
+            foreach (var d in del)
+            {
+                var current = files.TryGetValue(d.Path, out var c) ? SiteFileMap.Hash(c) : null;
+                if (d.BaseHash != current)
+                    conflicts.Add(new { path = d.Path, current = files.GetValueOrDefault(d.Path) });
+            }
+            if (conflicts.Count > 0)
+                return Results.Json(
+                    new { error = "conflict", version = draft.Version, conflicts },
+                    statusCode: StatusCodes.Status409Conflict);
 
-        foreach (var (path, write) in put) files[path] = write.Content;
-        foreach (var d in del) files.Remove(d.Path);
-
-        draft.DefinitionJson = SiteFileMap.Serialize(files);
-        draft.Version++;
-        draft.UpdatedAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
+            foreach (var (path, write) in put) files[path] = write.Content;
+            foreach (var d in del) files.Remove(d.Path);
+            draft.DefinitionJson = SiteFileMap.Serialize(files);
+        }
+        while (!await TrySaveAsync(db, draft, ct));
 
         /*
          * Announce the write, so a second tab (or the AI agent, which writes through this same
@@ -322,15 +347,21 @@ public static class GitWorkspaces
             await git.CreateBranchAsync(ws.RepoFullName, target, sourceBranch, ct);
         }
 
+        var message = string.IsNullOrWhiteSpace(body.Description)
+            ? body.Message!.Trim()
+            : body.Message!.Trim() + "\n\n" + body.Description!.Trim();
         var draftFiles = SiteFileMap.Parse(draft.DefinitionJson);
-        IReadOnlyDictionary<string, string> toCommit = draftFiles;
+        IReadOnlyDictionary<string, string> toCommit;
+        string? sha;
 
-        if (target == sourceBranch && draft.BaseSha is not null)
+        // Worked out on one head of the branch, and again when someone's commit lands first.
+        for (var attempt = 1; ; attempt++)
         {
+            toCommit = draftFiles;
             var head = await git.HeadShaAsync(ws.RepoFullName, target, ct);
-            if (head is not null && head != draft.BaseSha)
+            if (target == sourceBranch && draft.BaseSha is not null && head is not null && head != draft.BaseSha)
             {
-                var reconcile = await git.ReconcileAsync(ws.RepoFullName, target, draft.BaseSha, draftFiles, ct);
+                var reconcile = await git.ReconcileAsync(ws.RepoFullName, head, draft.BaseSha, draftFiles, ct);
                 if (reconcile.Conflicts.Count > 0)
                 {
                     var resolve = body.Resolve?.Trim().ToLowerInvariant();
@@ -378,29 +409,41 @@ public static class GitWorkspaces
                     toCommit = reconcile.Merged;
                 }
             }
+
+            try
+            {
+                (sha, var moved) = await git.CommitTreeAsync(ws.RepoFullName, target, toCommit, message, user.Name, user.Email, head, ct);
+                // It stands on someone's commit to other files: the draft continues from both.
+                if (moved && sha is not null) toCommit = await git.ReadFilesAsync(ws.RepoFullName, sha, ct);
+                break;
+            }
+            catch (ForgejoApiException ex) when (ex.BranchMoved)
+            {
+                if (attempt == CommitAttempts)
+                    return Results.Conflict(new { error = "Others are committing to this branch right now. Try again in a moment." });
+                await Task.Delay(Random.Shared.Next(50, 150 * attempt), ct);
+            }
         }
 
-        var message = string.IsNullOrWhiteSpace(body.Description)
-            ? body.Message!.Trim()
-            : body.Message!.Trim() + "\n\n" + body.Description!.Trim();
-        var sha = await git.SyncAsync(ws.RepoFullName, target, toCommit, message, user.Name, user.Email, ct);
-
-        if (target == sourceBranch)
+        // Committed here, the draft now equals the new head (with anything a reconcile pulled in).
+        // Committed to another branch, the source reverts to its unchanged head, its draft clean again.
+        var basedOn = target == sourceBranch ? sha : await git.HeadShaAsync(ws.RepoFullName, sourceBranch, ct);
+        var clean = target == sourceBranch ? toCommit : await git.ReadFilesAsync(ws.RepoFullName, sourceBranch, ct);
+        do
         {
-            // Draft content now equals the new HEAD (including anything a reconcile pulled in).
-            draft.DefinitionJson = SiteFileMap.Serialize(toCommit);
-            draft.BaseSha = sha;
+            // What was saved into the draft while the commit ran stays in it, as edits on the new head.
+            var files = new Dictionary<string, string>(clean, StringComparer.Ordinal);
+            var now = SiteFileMap.Parse(draft.DefinitionJson);
+            foreach (var path in now.Keys.Union(draftFiles.Keys, StringComparer.Ordinal))
+            {
+                var saved = now.GetValueOrDefault(path);
+                if (saved == draftFiles.GetValueOrDefault(path)) continue;
+                if (saved is null) files.Remove(path);
+                else files[path] = saved;
+            }
+            (draft.DefinitionJson, draft.BaseSha) = (SiteFileMap.Serialize(files), basedOn);
         }
-        else
-        {
-            // Work moved onto `target`; the source branch reverts to its (unchanged) HEAD so its
-            // draft is clean again. The frontend switches to `target`.
-            var srcHead = await git.HeadShaAsync(ws.RepoFullName, sourceBranch, ct);
-            draft.DefinitionJson = SiteFileMap.Serialize(await git.ReadFilesAsync(ws.RepoFullName, sourceBranch, ct));
-            draft.BaseSha = srcHead;
-        }
-        draft.UpdatedAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
+        while (!await TrySaveAsync(db, draft, ct));
 
         // Everyone else with the workspace open is told the branch moved — most of all whoever
         // edits the SAME branch, whose draft is now based on a commit that is no longer HEAD.
@@ -538,10 +581,9 @@ public static class GitWorkspaces
             };
             db.Drafts.Add(draft);
         }
-        draft.DefinitionJson = SiteFileMap.Serialize(files);
-        draft.Version++;
-        draft.UpdatedAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
+        // Restoring replaces the draft, whatever it holds by now.
+        do draft.DefinitionJson = SiteFileMap.Serialize(files);
+        while (!await TrySaveAsync(db, draft, ct));
 
         return Results.Ok(new
         {

@@ -164,27 +164,35 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     /// git tree, then fetches each blob (base64) — used to hydrate the IDE / builder.</summary>
     public async Task<Dictionary<string, string>> ReadTreeAsync(string owner, string repo, string reference, CancellationToken ct)
     {
+        var read = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        await Parallel.ForEachAsync(await TreeShasAsync(owner, repo, reference, ct), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
+            async (entry, token) =>
+            {
+                if (await BlobTextAsync(owner, repo, entry.Value, token) is { } text) read[entry.Key] = text;
+            });
+        return new Dictionary<string, string>(read, StringComparer.Ordinal);
+    }
+
+    /// <summary>A tree's files and the id of each one's content: one request, whatever its size.</summary>
+    public async Task<Dictionary<string, string>> TreeShasAsync(string owner, string repo, string reference, CancellationToken ct)
+    {
         var tree = await http.GetFromJsonAsync<GitTree>(
             $"/api/v1/repos/{owner}/{repo}/git/trees/{Uri.EscapeDataString(reference)}?recursive=true&per_page=1000",
             Json, ct);
-        var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (tree?.Tree is null) return files;
-        foreach (var entry in tree.Tree)
-        {
-            if (!string.Equals(entry.Type, "blob", StringComparison.Ordinal) || entry.Path is null) continue;
-            var blob = await http.GetFromJsonAsync<GitBlob>(
-                $"/api/v1/repos/{owner}/{repo}/git/blobs/{entry.Sha}", Json, ct);
-            if (blob?.Content is null) continue;
-            files[entry.Path] = blob.Encoding == "base64"
-                ? Encoding.UTF8.GetString(Convert.FromBase64String(blob.Content))
-                : blob.Content;
-        }
-        return files;
+        return (tree?.Tree ?? []).Where(e => e.Type == "blob" && e.Path is not null).ToDictionary(e => e.Path!, e => e.Sha, StringComparer.Ordinal);
+    }
+
+    /// <summary>A file's content by its id; null when Forgejo does not give it (too large).</summary>
+    public async Task<string?> BlobTextAsync(string owner, string repo, string sha, CancellationToken ct)
+    {
+        var blob = await http.GetFromJsonAsync<GitBlob>($"/api/v1/repos/{owner}/{repo}/git/blobs/{sha}", Json, ct);
+        return blob?.Content is null ? null
+            : blob.Encoding == "base64" ? Encoding.UTF8.GetString(Convert.FromBase64String(blob.Content)) : blob.Content;
     }
 
     /// <summary>Apply a batch of create/update/delete operations as one commit on a
-    /// branch, and return the resulting commit sha.</summary>
-    public async Task<string> ChangeFilesAsync(
+    /// branch, and return the resulting commit and the one it was made on: the branch's head by then.</summary>
+    public async Task<(string Sha, string? Parent)> ChangeFilesAsync(
         string owner, string repo, string branch, string message,
         IReadOnlyList<FileChange> changes, string? authorName, string? authorEmail, CancellationToken ct)
     {
@@ -197,7 +205,8 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         using var res = await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/contents", body, Json, ct);
         if (res.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK)) await ThrowFor(res, ct);
         var result = await res.Content.ReadFromJsonAsync<FilesResponse>(Json, ct);
-        return result?.Commit?.Sha ?? throw new InvalidOperationException("Forgejo change-files returned no commit sha.");
+        return result?.Commit is { } commit ? (commit.Sha, commit.Parents?.FirstOrDefault()?.Sha)
+            : throw new InvalidOperationException("Forgejo change-files returned no commit sha.");
     }
 
     // ---------- history ----------
@@ -649,7 +658,8 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         CommitIdentity Author, CommitIdentity Committer);
     private sealed record CommitIdentity(string Name, string Email);
     private sealed record FilesResponse(FileCommit? Commit);
-    private sealed record FileCommit(string Sha);
+    private sealed record FileCommit(string Sha, List<CommitParent>? Parents);
+    private sealed record CommitParent(string Sha);
 
     private sealed record WebhookInfo(long Id, Dictionary<string, string>? Config, List<string>? Events);
     private sealed record CreateHookOption(string Type, bool Active, string[] Events, Dictionary<string, string> Config);
@@ -681,4 +691,11 @@ public sealed class ForgejoApiException(HttpStatusCode status, string body)
     : Exception($"Forgejo API error {(int)status}: {body}")
 {
     public HttpStatusCode Status { get; } = status;
+
+    /// <summary>
+    /// The branch, or a file of it, is not what the write was worked out on: someone's commit landed
+    /// first. Forgejo says it as a 500 (its own push lost the race) or a 4xx (the file's id differs).
+    /// </summary>
+    public bool BranchMoved { get; } = new[] { "cannot lock ref", "sha does not match", "file already exists", "file does not exist", "fetch first", "non-fast-forward" }
+        .Any(said => body.Contains(said, StringComparison.OrdinalIgnoreCase));
 }

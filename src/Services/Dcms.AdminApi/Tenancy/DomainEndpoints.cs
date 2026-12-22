@@ -77,6 +77,7 @@ public static class DomainEndpoints
             {
                 return Results.Conflict(new { error = TenantFeatures.Refusal("Adding a domain of your own") });
             }
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"domains:{tenant.TenantId}", ct);
             if (await limits.GetAsync(tenant.TenantId!.Value, TenantLimits.CustomDomains, ct) is { } max
                 && await db.Domains.CountAsync(d => d.VerificationToken != ConsoleDomainEndpoints.Managed, ct) >= max)
             {
@@ -109,6 +110,7 @@ public static class DomainEndpoints
             };
             db.Domains.Add(domain);
             await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
 
             return Results.Created($"/api/admin/domains/{domain.Id}", new
             {

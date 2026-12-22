@@ -1195,6 +1195,27 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_limit_holds_against_many_asking_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        await SettleAsync(ws.ProdId, t => t.LimitsJson = TenantLimits.Serialize(new Dictionary<string, long?>
+            { [TenantLimits.Environments] = 4, [TenantLimits.Sites] = 3, [TenantLimits.CustomDomains] = 3 }), ct);
+        async Task HoldsAsync(string url, int room, Func<int, object> body)
+        {
+            var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(i => client.SendAsync(Req(HttpMethod.Post, url, ws.Owner, ws.Prod, body(i)), ct)));
+            answers.Count(a => a.IsSuccessStatusCode).Should().Be(room, url);
+            answers.Where(a => !a.IsSuccessStatusCode).Should().OnlyContain(a => a.StatusCode == HttpStatusCode.Conflict, url);
+        }
+        await HoldsAsync("/api/admin/environments", 2, i => new { name = $"stage{i}", empty = true });
+        await HoldsAsync("/api/admin/sites", 3, _ => new { name = "Same name", renderMode = "StaticPrerender" });
+        await HoldsAsync("/api/admin/domains", 3, i => new { hostname = $"{ws.Prod}-{i}.example.com" });
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/sites", ws.Owner, ws.Prod), ct), ct))
+            .EnumerateArray().Select(s => s.GetProperty("environmentKey").GetString()).Should().OnlyHaveUniqueItems();
+    }
+
+    [DockerFact]
     public async Task An_invitation_sent_again_ends_the_link_sent_before()
     {
         var ct = TestContext.Current.CancellationToken;

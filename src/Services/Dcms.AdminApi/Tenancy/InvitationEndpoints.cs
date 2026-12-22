@@ -210,6 +210,7 @@ public static class InvitationEndpoints
 
             var tenantId = invitation.TenantId;
             using var rls = RlsScope.Tenant(tenantId);
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"members:{tenantId}", ct);
             var membership = await db.Memberships.IgnoreTenantFilter()
                 .Include(m => m.Roles)
                 .FirstOrDefaultAsync(m => m.TenantId == tenantId && m.UserId == userId, ct);
@@ -250,6 +251,7 @@ public static class InvitationEndpoints
 
             invitation.AcceptedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
             await permissions.InvalidateAsync(tenantId, userId, ct);
             await events.PublishAsync(Subjects.MembershipChanged,
                 new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, userId), ct);

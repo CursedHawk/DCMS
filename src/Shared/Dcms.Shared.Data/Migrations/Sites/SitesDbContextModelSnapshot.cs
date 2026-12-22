@@ -390,6 +390,7 @@ namespace Dcms.Shared.Data.Migrations.Sites
                         .HasColumnType("uuid");
 
                     b.Property<int>("Version")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.HasKey("Id");

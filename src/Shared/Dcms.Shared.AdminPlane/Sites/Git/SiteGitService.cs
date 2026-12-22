@@ -178,7 +178,7 @@ public sealed partial class SiteGitService(
                 if (sha is not null) changes.Add(FileChange.Delete(path, sha));
             }
             if (changes.Count == 0) return null;
-            return await forgejo.ChangeFilesAsync(org, repo, branch, message, changes, authorName, authorEmail, ct);
+            return (await forgejo.ChangeFilesAsync(org, repo, branch, message, changes, authorName, authorEmail, ct)).Sha;
         }
         catch (Exception ex)
         {
@@ -188,12 +188,12 @@ public sealed partial class SiteGitService(
     }
 
     /// <summary>Commit a create/update/delete batch to a branch; returns the new commit sha.</summary>
-    public Task<string> CommitAsync(
+    public async Task<string> CommitAsync(
         string repoFullName, string branch, string message, IReadOnlyList<FileChange> changes,
         string? authorName, string? authorEmail, CancellationToken ct)
     {
         var (org, repo) = Split(repoFullName);
-        return forgejo.ChangeFilesAsync(org, repo, branch, message, changes, authorName, authorEmail, ct);
+        return (await forgejo.ChangeFilesAsync(org, repo, branch, message, changes, authorName, authorEmail, ct)).Sha;
     }
 
     public Task<Dictionary<string, string>> ReadFilesAsync(string repoFullName, string reference, CancellationToken ct)
@@ -217,29 +217,51 @@ public sealed partial class SiteGitService(
         string message, string? authorName, string? authorEmail, CancellationToken ct)
     {
         if (!Enabled) return null;
+        return (await CommitTreeAsync(repoFullName, branch, desired, message, authorName, authorEmail, null, ct)).Sha;
+    }
+
+    /// <summary>
+    /// Commits what turns the tree at <paramref name="onto"/> (a commit; the branch's head when null)
+    /// into <paramref name="desired"/>. Only those files are written, each checked against what it was
+    /// there: a commit that landed on the branch since keeps its other files, and one that changed the
+    /// same file refuses this (<see cref="ForgejoApiException.BranchMoved"/>).
+    /// </summary>
+    /// <returns>The branch's commit, and whether it stands on more than <paramref name="onto"/>.</returns>
+    public async Task<(string? Sha, bool Moved)> CommitTreeAsync(
+        string repoFullName, string branch, IReadOnlyDictionary<string, string> desired,
+        string message, string? authorName, string? authorEmail, string? onto, CancellationToken ct)
+    {
         var (org, repo) = Split(repoFullName);
-        var current = await forgejo.ReadTreeAsync(org, repo, branch, ct);
+        onto ??= await forgejo.GetBranchHeadAsync(org, repo, branch, ct);
+        var current = await forgejo.TreeShasAsync(org, repo, onto ?? branch, ct);
 
         var changes = new List<FileChange>();
         foreach (var (path, content) in desired)
         {
-            if (!current.TryGetValue(path, out var existing) || existing != content)
-            {
-                var sha = await forgejo.GetFileShaAsync(org, repo, path, branch, ct);
-                changes.Add(FileChange.Put(path, content, sha));
-            }
+            var sha = current.GetValueOrDefault(path);
+            if (sha is not null && sha == BlobSha(content)) continue;
+            // A binary file is held as text that does not read back to its bytes: the same text is no change.
+            if (sha is not null && await forgejo.BlobTextAsync(org, repo, sha, ct) == content) continue;
+            changes.Add(FileChange.Put(path, content, sha));
         }
-        foreach (var path in current.Keys)
+        foreach (var (path, sha) in current)
         {
-            if (!desired.ContainsKey(path))
-            {
-                var sha = await forgejo.GetFileShaAsync(org, repo, path, branch, ct);
-                if (sha is not null) changes.Add(FileChange.Delete(path, sha));
-            }
+            // One Forgejo would not give (too large) was never in the draft: not a deletion.
+            if (!desired.ContainsKey(path) && await forgejo.BlobTextAsync(org, repo, sha, ct) is not null) changes.Add(FileChange.Delete(path, sha));
         }
 
-        if (changes.Count == 0) return await forgejo.GetBranchHeadAsync(org, repo, branch, ct);
-        return await forgejo.ChangeFilesAsync(org, repo, branch, message, changes, authorName, authorEmail, ct);
+        if (changes.Count == 0) return (onto, false);
+        var (committed, parent) = await forgejo.ChangeFilesAsync(org, repo, branch, message, changes, authorName, authorEmail, ct);
+        return (committed, parent is not null && parent != onto);
+    }
+
+    /// <summary>The id git gives a file of this content.</summary>
+    private static string BlobSha(string content)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+#pragma warning disable CA5350 // git's own object id, not a security decision
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData([.. System.Text.Encoding.ASCII.GetBytes($"blob {bytes.Length}\0"), .. bytes]));
+#pragma warning restore CA5350
     }
 
     /// <summary>Register (idempotently) the push webhook that triggers builds.</summary>
@@ -424,12 +446,12 @@ public sealed partial class SiteGitService(
     /// the same change is not). Returns the merged file map and any true conflicts, so a
     /// commit onto a moved branch succeeds whenever the edits don't overlap.</summary>
     public async Task<ReconcileResult> ReconcileAsync(
-        string repoFullName, string branch, string baseSha,
+        string repoFullName, string head, string baseSha,
         IReadOnlyDictionary<string, string> draft, CancellationToken ct)
     {
         var (org, repo) = Split(repoFullName);
         var baseTree = await forgejo.ReadTreeAsync(org, repo, baseSha, ct);
-        var headTree = await forgejo.ReadTreeAsync(org, repo, branch, ct);
+        var headTree = await forgejo.ReadTreeAsync(org, repo, head, ct);
 
         var merged = new Dictionary<string, string>(headTree, StringComparer.Ordinal);
         var conflicts = new List<MergeFile>();

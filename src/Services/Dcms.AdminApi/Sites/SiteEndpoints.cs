@@ -60,6 +60,8 @@ public static class SiteEndpoints
             {
                 return Results.BadRequest(new { error = "Select a tenant first (X-Dcms-Tenant header required)." });
             }
+            // One at a time in a workspace: the limit and the key are read from the sites there are.
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"sites:{tenant.TenantId}", ct);
             // Per environment: the context's filter counts this environment's sites only (ADR 0042).
             if (await limits.GetAsync(tenant.TenantId!.Value, TenantLimits.Sites, ct) is { } max
                 && await db.Sites.CountAsync(ct) >= max)
@@ -89,8 +91,6 @@ public static class SiteEndpoints
                 TenantId = tenant.TenantId!.Value,
                 Name = body.Name,
                 // Readable in the configuration repository, the same in every environment it reaches.
-                // shortcut: two sites of one name created in the same instant could share a key; a unique
-                // (environment, key) index would make the second retry, add one if that is ever seen.
                 EnvironmentKey = SiteKeys.Unique(body.Name, taken),
                 RenderMode = mode,
                 // Git-backed modes seed their own starter file map on first open in
@@ -101,6 +101,7 @@ public static class SiteEndpoints
             };
             db.Sites.Add(site);
             await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
             return Results.Created($"/api/admin/sites/{site.Id}", new { id = site.Id });
         }).RequirePermission(PlatformPermissions.SiteEdit).WithAudit(AuditActions.SiteCreated, "site")
             .ManagedByDeployments("sites")
