@@ -53,6 +53,26 @@ public sealed class FunctionHttpTests(ContentFlowFixture fixture, DenoBinary den
     }
 
     [DockerFact]
+    public async Task The_api_key_limit_holds_against_many_made_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Admin.CreateClient();
+        var (owner, tenant) = (Guid.NewGuid(), "fnk-" + Guid.NewGuid().ToString("N")[..8]);
+        var created = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", Guid.NewGuid(), null,
+            new { slug = tenant, name = tenant, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }, superAdmin: true), ct);
+        var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("tenantId").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
+            new { pluginId = "functions", slug = "fn", name = "Functions", config = "{}" }), ct)).EnsureSuccessStatusCode();
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/tenants/{tenantId}/limits", Guid.NewGuid(), null,
+            new { overrides = new Dictionary<string, long> { [Dcms.Shared.Data.Tenancy.TenantLimits.FunctionApiKeys] = 2 } }, superAdmin: true), ct)).EnsureSuccessStatusCode();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => client.SendAsync(
+            Req(HttpMethod.Post, "/api/admin/plugins/fn/_functions/keys", owner, tenant, new { name = $"key {i}" }), ct)));
+        answers.Count(a => a.IsSuccessStatusCode).Should().Be(2);
+        answers.Where(a => !a.IsSuccessStatusCode).Should().OnlyContain(a => a.StatusCode == HttpStatusCode.Conflict);
+    }
+
+    [DockerFact]
     public async Task A_site_calls_its_functions_as_each_declares_and_api_keys_open_only_theirs()
     {
         var ct = TestContext.Current.CancellationToken;

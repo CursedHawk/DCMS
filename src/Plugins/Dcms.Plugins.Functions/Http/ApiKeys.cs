@@ -2,6 +2,7 @@ using Dcms.Shared.Data.Tenancy;
 using System.Security.Cryptography;
 using System.Text;
 using Dcms.PluginSdk.Abstractions.Contracts;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.Rls;
 using Microsoft.EntityFrameworkCore;
@@ -49,6 +50,8 @@ public sealed class ApiKeyService(FunctionsDbContext db, IPluginContext context,
             throw new ContractValidationException("A key names at most 50 functions.");
         }
         using var rls = Scope();
+        // One at a time for an app: two at once would both find room for the last key.
+        await using var exclusive = await db.Database.BeginExclusiveAsync($"function-keys:{InstanceId}:{context.EnvironmentId}", ct);
         if (await limits.GetAsync(context.TenantId, TenantLimits.FunctionApiKeys, ct) is { } max
             && await db.ApiKeys.CountAsync(k => k.InstanceId == InstanceId && k.RevokedAt == null, ct) >= max)
         {
@@ -69,6 +72,7 @@ public sealed class ApiKeyService(FunctionsDbContext db, IPluginContext context,
         };
         db.ApiKeys.Add(key);
         await db.SaveChangesAsync(ct);
+        await exclusive.CommitAsync(ct);
         return new ApiKeyCreated(Info(key), secret);
     }
 

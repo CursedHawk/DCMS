@@ -6,6 +6,7 @@ using Dcms.Shared.Data.Ai;
 using Dcms.Shared.Data.Rls;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Dcms.Shared.Data.Tenancy;
 
 namespace Dcms.IntegrationTests.Ai;
 
@@ -59,6 +60,26 @@ public class AiProvidersTests(AdminApiFixture fixture)
             new { title = "t", providerId = foreign }), ct);
         var pinnedId = (await pinned.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
         (await DetailAsync(client, owner, slug, pinnedId, ct)).GetProperty("providerId").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [DockerFact]
+    public async Task The_provider_limit_holds_against_many_added_at_once_and_one_is_the_default()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (tenantId, owner, slug) = await TenantAsync(client, ct);
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/tenants/{tenantId}/limits", Guid.NewGuid(), null,
+            new { overrides = new Dictionary<string, long> { [TenantLimits.AiProviders] = 3 } }, asSuperAdmin: true), ct)).EnsureSuccessStatusCode();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(i => client.SendAsync(
+            Req(HttpMethod.Post, "/api/admin/ai/providers", owner, slug, new { name = $"P{i}", provider = "OpenAi" }), ct)));
+        answers.Count(a => a.IsSuccessStatusCode).Should().Be(3);
+        foreach (var refused in answers.Where(a => !a.IsSuccessStatusCode))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("allows 3 providers");
+        }
+        (await ListAsync(client, owner, slug, ct)).Count(p => p.GetProperty("isDefault").GetBoolean()).Should().Be(1);
     }
 
     [DockerFact]

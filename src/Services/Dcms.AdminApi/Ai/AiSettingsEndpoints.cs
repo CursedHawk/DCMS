@@ -1,3 +1,4 @@
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
@@ -49,13 +50,9 @@ public static class AiSettingsEndpoints
             ITransitEncryptor encryptor, IConfiguration config, ITenantLimits limits, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId!.Value;
-            if (await limits.GetAsync(tenantId, TenantLimits.AiProviders, ct) is { } max
-                && await db.Providers.CountAsync(p => p.TenantId == tenantId, ct) >= max)
-            {
-                return Results.BadRequest(new { error = TenantLimits.Refusal(TenantLimits.AiProviders, max) });
-            }
             var row = new AiProviderConfig { TenantId = tenantId };
-            return await SaveAsync(row, body, isNew: true, db, me, encryptor, config, ct);
+            var max = await limits.GetAsync(tenantId, TenantLimits.AiProviders, ct);
+            return await SaveAsync(row, body, isNew: true, db, me, encryptor, config, ct, max);
         }).RequirePermission(PlatformPermissions.AiSettings).WithAudit(AuditActions.AiProviderCreated, "ai_provider")
           .Cli("ai.add-provider", "Adds an AI provider for the console's agents.", CliRisk.Dangerous, humanOnly: true);
 
@@ -167,7 +164,7 @@ public static class AiSettingsEndpoints
 
     private static async Task<IResult> SaveAsync(
         AiProviderConfig row, SaveProviderRequest body, bool isNew, AiDbContext db, CurrentUser me,
-        ITransitEncryptor encryptor, IConfiguration config, CancellationToken ct)
+        ITransitEncryptor encryptor, IConfiguration config, CancellationToken ct, long? max = null)
     {
         var name = body.Name?.Trim() ?? "";
         if (name.Length is 0 or > AiProviderConfig.MaxName)
@@ -186,10 +183,6 @@ public static class AiSettingsEndpoints
         {
             return Results.BadRequest(new { error = baseUrlError });
         }
-        if (await db.Providers.AnyAsync(p => p.TenantId == row.TenantId && p.Id != row.Id && p.Name == name, ct))
-        {
-            return Results.Conflict(new { error = $"There is already a provider called {name}." });
-        }
 
         row.Name = name;
         row.Provider = provider;
@@ -207,7 +200,16 @@ public static class AiSettingsEndpoints
             row.ApiKeyCiphertext = null;
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // One at a time in a workspace: the limit, the name and which is the default are read from the rest.
+        await using var tx = await db.Database.BeginExclusiveAsync($"ai-providers:{row.TenantId}", ct);
+        if (max is { } most && await db.Providers.CountAsync(p => p.TenantId == row.TenantId, ct) >= most)
+        {
+            return Results.BadRequest(new { error = TenantLimits.Refusal(TenantLimits.AiProviders, most) });
+        }
+        if (await db.Providers.AnyAsync(p => p.TenantId == row.TenantId && p.Id != row.Id && p.Name == name, ct))
+        {
+            return Results.Conflict(new { error = $"There is already a provider called {name}." });
+        }
         // The first provider is the default; making another the default unsets the old one first,
         // since at most one may be (a unique index).
         var first = isNew && !await db.Providers.AnyAsync(p => p.TenantId == row.TenantId, ct);
