@@ -112,7 +112,7 @@
 
   <ItemGroup Label="OpenAPI / Schema">
     <PackageVersion Include="JsonSchema.Net" Version="9.2.1" />
-    <PackageVersion Include="YamlDotNet" Version="16.3.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup Label="Observability">

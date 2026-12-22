@@ -3,10 +3,10 @@ using YamlDotNet.Serialization;
 
 namespace Dcms.ContentApi.Delivery;
 
-/// <summary>Converts a JSON string to YAML (for the .yaml spec endpoint).</summary>
+/// <summary>Converts a JSON string to YAML (for the .yaml spec endpoint); text that reads as a number or a boolean stays text.</summary>
 public static class YamlConverter
 {
-    private static readonly ISerializer Serializer = new SerializerBuilder().Build();
+    private static readonly ISerializer Serializer = new SerializerBuilder().WithQuotingNecessaryStrings().Build();
 
     public static string JsonToYaml(string json)
     {
