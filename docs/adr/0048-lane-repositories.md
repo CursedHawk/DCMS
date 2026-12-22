@@ -136,6 +136,8 @@ The user's decisions (2026-12-16):
 - **Workspace limits:** sites a package adds beyond the workspace's site limit block it (`overLimit`).
 - **Publisher prefix, as warnings** (`ImportPlan.Warnings`): the workspace knows the publisher under
   another prefix, or another publisher here uses the same prefix.
+- **Answers belong to one environment and one package:** the wizard asks its decisions and the
+  removal tick again when either changes; a plan that fails to load offers a retry.
 - **Fixed:** the plan read an app item's `pluginId`/`config`, but items are written `PluginId`/`Config`,
   so `pluginDenied`, `pluginSettingsInvalid` and the other-plugin address clash never fired.
 

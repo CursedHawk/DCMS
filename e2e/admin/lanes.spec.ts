@@ -80,6 +80,21 @@ test('an item says which solution it is in', async ({ page, api }) => {
   const row = (name: string) => page.getByRole('row').filter({ hasText: name });
   await expect(row('Editors').getByRole('link', { name: 'In CRM' })).toBeVisible();
   await expect(row('Auditors').getByRole('link', { name: 'In Main' })).toBeVisible();
+  // ADR 0048: with stages, Environments is in the Workspace menu, not a Settings section.
+  await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Domains/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Environments/ })).toHaveCount(0);
+});
+
+test('a solution’s pipeline draws no arrow from one lane into another', async ({ page, api }) => {
+  const install = (environmentId: string) => ({
+    environmentId, branch: 'x', headCommit: 'abc', promotesFrom: [], requiredApprovals: 0, branchSources: null, autoDeployFrom: null, version: null, managed: false,
+  });
+  api.on('GET', '/api/admin/solutions', { ...SOLUTIONS, solutions: [SOLUTIONS.solutions[0], { ...SOLUTIONS.solutions[1], installs: [DEV, TENANT.tenantId, HR_DEV, HR_LIVE].map(install) }] });
+  await page.goto(`/solutions/${CRM}`);
+  const stage = (name: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: new RegExp(`^${name}`) });
+  await expect(stage('production').locator('svg')).toHaveCount(1);
+  await expect(stage('hr-dev').locator('svg')).toHaveCount(0);
+  await expect(stage('hr-live').locator('svg')).toHaveCount(1);
 });
 
 test('the board shows each lane and makes a service lane with its first stage', async ({ page, api }) => {

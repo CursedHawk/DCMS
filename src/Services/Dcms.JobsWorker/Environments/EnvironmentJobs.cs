@@ -228,39 +228,54 @@ public sealed class EnvironmentGitConvertJob(
 
     /// <summary>
     /// ADR 0045 S6: the catalogue solutions a new workspace starts with, into production, managed,
-    /// as the platform: one that is there already (a retry) is skipped.
+    /// as the platform: one that is there already (a retry) is skipped. Nobody is there to answer:
+    /// its makers' defaults are taken, and one that needs more is named once the rest are in.
     /// </summary>
     private async Task<int> InstallAsync(Guid tenantId, List<CatalogPick> picks, CancellationToken ct)
     {
         var installed = 0;
+        JobFailedException? refused = null;
         foreach (var pick in picks)
         {
-            environments.Evict(tenantId);
-            var production = (await environments.GetAsync(tenantId, tenantId, ct))!;
-            await using var file = await catalog.OpenAsync(pick.Name, pick.Version, ct)
-                                   ?? throw new JobFailedException("environments.errors.notAPackage", $"{pick.Name} {pick.Version}");
-            await using var package = await packages.OpenAsync(file, ct);
-            var plan = await packages.PlanAsync(production, package, ct);
-            if (plan.Installed == package.Manifest.Version) continue;
-            var applier = new EnvironmentApplier(null, true);
-            var deployment = await packages.ImportAsync(production, package, new SolutionPackages.ImportChoices(ConfirmRemovals: true), applier, ct);
-            await EnvironmentLock.RunAsync(db, production.Id, ct, async () =>
+            try
             {
-                if (deployment.UpTo is { } upTo)
-                {
-                    await migrator.ApplyAsync(deployment.Target, await migrator.BranchSourceAsync(deployment.Target, deployment.Branch, ct, package: true),
-                        upTo, new Dictionary<string, string>(), applier, ct);
-                }
-                await packages.FinishAsync(deployment.Target, deployment.Version, deployment.Managed, ct);
-                return 0;
-            });
-            await packages.RecordVersionAsync(tenantId, deployment.Target.Solution!.Id, deployment.Version!, package.Tip, SolutionVersion.Catalogue, null, ct);
-            audit.Record(AuditActions.SolutionInstalledFromCatalog).InTenant(tenantId)
-                .For("solution", deployment.Target.Solution!.Id, package.Manifest.UniqueName).With("version", package.Manifest.Version);
-            await audit.FlushAsync(ct);
-            installed++;
+                if (await InstallAsync(tenantId, pick, ct)) installed++;
+            }
+            catch (EnvironmentMigrationException ex)
+            {
+                refused ??= new JobFailedException(ex.Key, $"{pick.Name} {pick.Version}: {ex.Detail}");
+            }
         }
-        return installed;
+        return refused is null ? installed : throw refused;
+    }
+
+    private async Task<bool> InstallAsync(Guid tenantId, CatalogPick pick, CancellationToken ct)
+    {
+        environments.Evict(tenantId);
+        var production = (await environments.GetAsync(tenantId, tenantId, ct))!;
+        await using var file = await catalog.OpenAsync(pick.Name, pick.Version, ct)
+                               ?? throw new EnvironmentMigrationException("environments.errors.packageGone");
+        await using var package = await packages.OpenAsync(file, ct);
+        var plan = await packages.PlanAsync(production, package, ct);
+        if (plan.Installed == package.Manifest.Version) return false;
+        var applier = new EnvironmentApplier(null, true);
+        var defaults = plan.Variables.Where(v => v.Default is not null).ToDictionary(v => v.Name, v => v.Default!, StringComparer.Ordinal);
+        var deployment = await packages.ImportAsync(production, package, new SolutionPackages.ImportChoices(Variables: defaults, ConfirmRemovals: true), applier, ct);
+        await EnvironmentLock.RunAsync(db, production.Id, ct, async () =>
+        {
+            if (deployment.UpTo is { } upTo)
+            {
+                await migrator.ApplyAsync(deployment.Target, await migrator.BranchSourceAsync(deployment.Target, deployment.Branch, ct, package: true),
+                    upTo, new Dictionary<string, string>(), applier, ct);
+            }
+            await packages.FinishAsync(deployment.Target, deployment.Version, deployment.Managed, ct);
+            return 0;
+        });
+        await packages.RecordVersionAsync(tenantId, deployment.Target.Solution!.Id, deployment.Version!, package.Tip, SolutionVersion.Catalogue, null, ct);
+        audit.Record(AuditActions.SolutionInstalledFromCatalog).InTenant(tenantId)
+            .For("solution", deployment.Target.Solution!.Id, package.Manifest.UniqueName).With("version", package.Manifest.Version);
+        await audit.FlushAsync(ct);
+        return true;
     }
 }
 

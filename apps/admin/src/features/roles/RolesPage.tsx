@@ -87,11 +87,11 @@ export function RolesPage() {
       header: t('common.name'),
       primary: true,
       cell: (r) => (
-        <span className="font-medium">
+        <span className="inline-flex flex-wrap items-center gap-2 font-medium">
           {r.name}
           <OwnerChip kind="roles" itemKey={r.name} />
           {r.isSystem ? (
-            <Badge tone="secondary" className="ml-2">
+            <Badge tone="secondary">
               {t('roles.system')}
             </Badge>
           ) : null}

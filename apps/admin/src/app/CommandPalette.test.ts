@@ -49,6 +49,7 @@ describe('paletteItems', () => {
 
   it('lists each destination once', () => {
     const items = paletteItems({ isSuperAdmin: true, permissions: [] }, [...server, ...server], t, 'en');
+    expect(items.filter((i) => i.to.endsWith('/environments')).map((i) => i.to)).toEqual(['/environments']);
     expect(new Set(items.map((i) => i.to)).size).toBe(items.length);
     expect(items.some((i) => i.to === '/tenants')).toBe(true);
   });

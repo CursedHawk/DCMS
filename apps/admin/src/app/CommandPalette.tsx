@@ -85,7 +85,8 @@ export function paletteItems(
     ...(records.instances ?? []).map(
       (i): PaletteItem => ({ to: `/apps/${i.slug}`, label: i.name, icon: Plug, group: 'plugins' }),
     ),
-    ...SETTINGS_SECTIONS.filter((s) => !s.perm || can(me, s.perm)).map(
+    // Environments is a page already; its two addresses lead to the same place.
+    ...SETTINGS_SECTIONS.filter((s) => s.to !== '/settings/environments' && (!s.perm || can(me, s.perm))).map(
       (s): PaletteItem => ({ to: s.to, label: t(s.labelKey), icon: Settings, group: 'settings' }),
     ),
   ];

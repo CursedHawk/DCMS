@@ -295,6 +295,72 @@ test('a clash with another solution is renamed in the wizard, and the plan is re
     .toEqual([{ 'roles/Editors': 'acme-Editors' }]);
 });
 
+test('an app setting that does not fit is asked for, and checked by planning again', async ({ page, api }) => {
+  api.on('POST', '/api/admin/solutions/import/plan', ({ body }) => {
+    const given = (body as { choices?: { settings?: Record<string, Record<string, string>> } }).choices?.settings?.['plugins/news']?.['/postsPerPage'];
+    const message = given ? `${given} should be at most 100` : 'Expected a value';
+    return {
+      manifest: { id: 'p1', uniqueName: 'news', displayName: 'News', version: '1.0', requires: { plugins: [] } },
+      solutionId: null, installed: null,
+      items: [{ kind: 'plugins', key: 'news', label: 'News', action: 'add', settings: given === '20' ? null : [{ pointer: '/postsPerPage', message }] }],
+      removed: [], blockers: [], variables: [], linkReferences: [], offers: [],
+      warnings: [{ key: 'environments.warnings.prefixShared', detail: 'acme: Ajax' }],
+    };
+  });
+  api.on('POST', '/api/admin/solutions/import', { jobId: 'j1' });
+  await page.goto('/solutions');
+  await page.getByRole('button', { name: 'Import package' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Import a solution package').setInputFiles({ name: 'news.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+
+  await expect(sheet.getByText('Another publisher here uses the same prefix (acme: Ajax)')).toBeVisible();
+  await expect(sheet.getByText('Needs your decision (1)')).toBeVisible();
+  await expect(sheet.getByText('News', { exact: true })).toHaveCount(1);
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await expect(sheet.getByRole('button', { name: 'Check these values' })).toBeDisabled();
+  await sheet.getByLabel('postsPerPage').fill('500');
+  await sheet.getByRole('button', { name: 'Check these values' }).click();
+  await expect(sheet.getByText('500 should be at most 100')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await sheet.getByLabel('postsPerPage').fill('20');
+  await sheet.getByRole('button', { name: 'Check these values' }).click();
+  await expect(sheet.getByRole('button', { name: 'Check these values' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/solutions/import').map((r) => (r.body as { choices: { settings: unknown } }).choices.settings))
+    .toEqual([{ 'plugins/news': { '/postsPerPage': '20' } }]);
+});
+
+test('what was decided for one environment is asked again for another', async ({ page, api }) => {
+  let plans = 0;
+  api.on('POST', '/api/admin/solutions/import/plan', () => {
+    plans++;
+    return {
+      manifest: { id: 'p1', uniqueName: 'hr', displayName: 'HR', version: '1.0', requires: { plugins: [] } },
+      solutionId: null, installed: null,
+      items: [{ kind: 'roles', key: 'Editors', label: null, action: 'takeOver', current: { Permissions: [] }, value: { Permissions: ['media:read'] }, choices: ['take', 'keep'] }],
+      removed: [], blockers: [], variables: [], linkReferences: [], offers: [],
+    };
+  });
+  await page.goto('/solutions');
+  await page.getByRole('button', { name: 'Import package' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Import a solution package').setInputFiles({ name: 'hr.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await sheet.getByRole('radio', { name: "Use the package's" }).click();
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeEnabled();
+
+  await sheet.getByRole('button', { name: 'Back' }).click();
+  await sheet.getByText('development', { exact: true }).click();
+  await sheet.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => plans).toBe(2);
+  await expect(sheet.getByRole('radio', { name: "Use the package's" })).toHaveAttribute('aria-checked', 'false');
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+});
+
 test('the old Deployments address opens Main', async ({ page }) => {
   await page.goto('/deployments?tab=history');
   await expect(page).toHaveURL(/\/solutions\/main\?tab=history$/);

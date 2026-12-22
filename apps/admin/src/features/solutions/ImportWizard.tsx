@@ -10,6 +10,7 @@ import {
   Checkbox,
   Input,
   Label,
+  LoadFailed,
   Select,
   SelectContent,
   SelectItem,
@@ -106,9 +107,11 @@ export function ImportWizard({ here, all, onClose, initial }: {
     );
   };
 
-  // A new target, or a new package: the plan is read again.
+  // A new target, or a new package: the plan is read again, and what was decided over the last one is asked again.
   useEffect(() => {
     setPlan(null);
+    setDecisions({});
+    setConfirmRemovals(false);
     if (step !== 'source' && step !== 'target') replan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, target]);
@@ -192,6 +195,9 @@ export function ImportWizard({ here, all, onClose, initial }: {
                 setSource(s);
                 setSourceName(name);
                 setRenames({});
+                setSettings({});
+                setValues({});
+                setLinks({});
               }}
               picked={sourceName}
             />
@@ -205,6 +211,8 @@ export function ImportWizard({ here, all, onClose, initial }: {
                 setTarget(e.id);
               }}
             />
+          ) : !plan && m.plan.isError && !planning ? (
+            <LoadFailed onRetry={() => replan()} />
           ) : !plan || planning ? (
             <CenteredSpinner />
           ) : step === 'review' ? (
@@ -530,7 +538,7 @@ function ReviewStep({ plan, target, renames, decisions, onDecide, unfixable, onR
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">{t('solutions.wizard.review.items', { count: plan.items.length - blocked.length - asked.length })}</h3>
         <ul className="flex flex-col gap-1.5">
-          {plan.items.filter((i) => i.action !== 'blocked' && !i.choices?.length).map((i) => (
+          {plan.items.filter((i) => i.action !== 'blocked' && !asked.includes(i)).map((i) => (
             <PlanRow key={`${i.kind}/${i.key}`} item={i} />
           ))}
         </ul>

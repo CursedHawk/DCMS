@@ -1089,6 +1089,138 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task What_the_workspace_may_not_have_stops_an_import_before_anything_is_written()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var (from, to) = (await WorkspaceAsync(client, ct), await WorkspaceAsync(client, ct));
+        var news = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "news", "News", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, news.Id, ct));
+        await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", from.Owner, from.Dev,
+            new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct), ct);
+        var site = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", from.Owner, from.Dev,
+            new { name = "Newsroom", renderMode = "StaticPrerender" }), ct), ct)).GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/provision", from.Owner, from.Dev), ct)).EnsureSuccessStatusCode();
+        await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(from.DevEnv, news.Id, ct), "News", null, from.Owner, null, ct));
+        var package = await VersionAsync(client, from, news.Id, "1.0", ct);
+        async Task RefusedAsync(string blocker, string detail)
+        {
+            var (plan, import) = await ImportAsync(client, to, package, new { managed = false }, ct);
+            plan.GetProperty("blockers").EnumerateArray().Should().ContainSingle(b => b.GetProperty("key").GetString() == $"environments.errors.{blocker}")
+                .Which.GetProperty("detail").GetString().Should().Contain(detail);
+            import.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/solutions", to.Owner, to.Dev), ct).ContinueWith(r => r.Result.Content.ReadAsStringAsync(ct), ct).Unwrap())
+                .Should().NotContain("\"news\"", "nothing of it is left behind");
+        }
+
+        // A plugin its operators do not offer it.
+        await SettleAsync(to.ProdId, t => t.FeaturesJson = """{"plugins.denied":["blog"]}""", ct);
+        await RefusedAsync("pluginDenied", "news (blog)");
+        await SettleAsync(to.ProdId, t => t.FeaturesJson = null, ct);
+
+        // One site more than it may have.
+        await SettleAsync(to.ProdId, t => t.LimitsJson = TenantLimits.Serialize(new Dictionary<string, long?> { [TenantLimits.Sites] = 0 }), ct);
+        await RefusedAsync("overLimit", "allows 0 sites");
+        await SettleAsync(to.ProdId, t => t.LimitsJson = null, ct);
+
+        // The app's address held by another plugin's app: never taken over, only left out.
+        await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", to.Owner, to.Dev,
+            new { pluginId = "forms", slug = "news", name = "Newsletter", config = "{}" }), ct), ct);
+        var (clash, refused) = await ImportAsync(client, to, package, new { managed = false, decisions = new Dictionary<string, string> { ["plugins/news"] = "take" } }, ct);
+        var app = clash.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("kind").GetString() == "plugins");
+        app.GetProperty("action").GetString().Should().Be("blocked");
+        app.GetProperty("choices").EnumerateArray().Select(c => c.GetString()).Should().Equal("skip");
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var (_, without) = await ImportAsync(client, to, package, new { managed = false, decisions = new Dictionary<string, string> { ["plugins/news"] = "skip" } }, ct);
+        without.StatusCode.Should().Be(HttpStatusCode.OK, await without.Content.ReadAsStringAsync(ct));
+        var apps = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/instances", to.Owner, to.Dev), ct), ct);
+        apps.EnumerateArray().Single(a => a.GetProperty("slug").GetString() == "news").GetProperty("pluginId").GetString().Should().Be("forms");
+        (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/sites", to.Owner, to.Dev), ct), ct))
+            .EnumerateArray().Select(x => x.GetProperty("name").GetString()).Should().Contain("Newsroom");
+    }
+
+    [DockerFact]
+    public async Task A_publishers_prefix_that_is_not_its_own_here_is_said_before_the_import()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var from = await WorkspaceAsync(client, ct);
+        async Task PublisherAsync(Workspace ws, string uniqueName, string prefix) =>
+            await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/publishers", ws.Owner, ws.Prod, new { uniqueName, prefix }), ct), ct);
+        var hr = await Engine(m => m.CreateSolutionAsync(from.DevEnv, "hr", "HR", null, ct));
+        var publisher = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/publishers", from.Owner, from.Prod,
+            new { uniqueName = "acme", prefix = "acme" }), ct), ct)).GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/solutions/{hr.Id}/publisher", from.Owner, from.Prod, new { publisherId = publisher }), ct))
+            .IsSuccessStatusCode.Should().BeTrue();
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, hr.Id, ct));
+        await RoleAsync(client, from, from.Dev, "acme-clerk", ["content:read"], ct);
+        await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(from.DevEnv, hr.Id, ct), "Clerk", null, from.Owner, null, ct));
+        var package = await VersionAsync(client, from, hr.Id, "1.0", ct);
+
+        async Task WarnsAsync(string uniqueName, string prefix, params string[] warnings)
+        {
+            var to = await WorkspaceAsync(client, ct);
+            await PublisherAsync(to, uniqueName, prefix);
+            var (plan, import) = await ImportAsync(client, to, package, new { }, ct);
+            plan.GetProperty("warnings").EnumerateArray().Select(w => w.GetProperty("key").GetString()).Should().Equal(warnings);
+            import.StatusCode.Should().Be(HttpStatusCode.OK, "a warning stops nothing: " + await import.Content.ReadAsStringAsync(ct));
+        }
+        await WarnsAsync("acme", "old", "environments.warnings.publisherPrefixDiffers");
+        await WarnsAsync("ajax", "acme", "environments.warnings.prefixShared");
+        await WarnsAsync("acme", "acme");
+    }
+
+    [DockerFact]
+    public async Task A_workspace_at_a_limit_gets_no_more_until_it_is_raised()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        foreach (var (limit, max, url, body, says) in new (string, long, string, object, string)[]
+                 {
+                     (TenantLimits.Environments, 2, "/api/admin/environments", new { name = "staging" }, "allows 2 environments"),
+                     (TenantLimits.Sites, 0, "/api/admin/sites", new { name = "One", renderMode = "StaticPrerender" }, "allows 0 sites"),
+                     (TenantLimits.CustomDomains, 0, "/api/admin/domains", new { hostname = $"{ws.Prod}.example.com" }, "allows 0 domains"),
+                     (TenantLimits.Members, 1, "/api/admin/invitations", new { email = "new@dcms.test" }, "allows 1 people"),
+                 })
+        {
+            await SettleAsync(ws.ProdId, t => t.LimitsJson = TenantLimits.Serialize(new Dictionary<string, long?> { [limit] = max }), ct);
+            var refused = await client.SendAsync(Req(HttpMethod.Post, url, ws.Owner, ws.Prod, body), ct);
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict, url);
+            (await refused.Content.ReadAsStringAsync(ct)).Should().Contain(says);
+            await SettleAsync(ws.ProdId, t => t.LimitsJson = null, ct);
+            var allowed = await client.SendAsync(Req(HttpMethod.Post, url, ws.Owner, ws.Prod, body), ct);
+            allowed.IsSuccessStatusCode.Should().BeTrue($"{url}: {await allowed.Content.ReadAsStringAsync(ct)}");
+        }
+    }
+
+    [DockerFact]
+    public async Task An_invitation_sent_again_ends_the_link_sent_before()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var invitee = Guid.NewGuid();
+        var first = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations", ws.Owner, ws.Prod, new { email = $"{invitee:N}@dcms.test" }), ct), ct);
+        var again = await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/invitations/{first.GetProperty("invitationId").GetGuid()}/resend", ws.Owner, ws.Prod), ct), ct);
+        async Task<bool> AcceptAsync(JsonElement sent) =>
+            (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations/accept", invitee, body: new { token = sent.GetProperty("token").GetString() }), ct)).IsSuccessStatusCode;
+        (await AcceptAsync(first)).Should().BeFalse("the old link is dead");
+        (await AcceptAsync(again)).Should().BeTrue();
+    }
+
+    /// <summary>What the platform console sets on a workspace, read afresh.</summary>
+    private async Task SettleAsync(Guid tenantId, Action<Tenant> set, CancellationToken ct)
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        set((await db.Tenants.FindAsync([tenantId.ToString()], ct))!);
+        await db.SaveChangesAsync(ct);
+        _host.Services.GetRequiredService<ITenantFeatures>().Evict(tenantId);
+        (_host.Services.GetRequiredService<ITenantLimits>() as TenantLimitsReader)?.Evict(tenantId);
+    }
+
+    [DockerFact]
     public async Task A_catalogue_solution_installs_and_shows_its_upgrades()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -1149,6 +1281,55 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
         var refused = async () => await (await scope.ServiceProvider.GetRequiredService<SolutionPackages>().OpenAsync(tampered, ct)).DisposeAsync();
         (await refused.Should().ThrowAsync<EnvironmentMigrationException>()).Which.Key.Should().Be("environments.errors.packageChanged");
         (await catalog.DeleteAsync(name, "2.1", ct)).Should().BeTrue();
+    }
+
+    [DockerFact]
+    public async Task A_new_workspace_starts_with_the_catalogue_solutions_picked_for_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var from = await WorkspaceAsync(client, ct);
+        var name = "cat" + Guid.NewGuid().ToString("N")[..6];
+        var starter = await Engine(m => m.CreateSolutionAsync(from.DevEnv, name, "Starter", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, starter.Id, ct));
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/environments/{from.DevId}/variables/COMPANY", from.Owner, from.Dev,
+            new { value = "Acme", secret = false }), ct)).EnsureSuccessStatusCode();
+        await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", from.Owner, from.Dev,
+            new { pluginId = "blog", slug = "news", name = "News for ${{ vars.COMPANY }}", config = "{}" }), ct), ct);
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/solutions/{starter.Id}", from.Owner, from.Prod,
+            new { variables = new Dictionary<string, object> { ["COMPANY"] = new { description = "Shown to readers", @default = "Your company" } } }), ct)).EnsureSuccessStatusCode();
+        await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(from.DevEnv, starter.Id, ct), "News", null, from.Owner, null, ct));
+        using var scope = _host.Services.CreateScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<SolutionCatalog>();
+        await using (var zip = new MemoryStream(await VersionAsync(client, from, starter.Id, "1.0", ct))) await catalog.PublishAsync(zip, ct);
+        // The same with no default: it needs a person.
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/solutions/{starter.Id}", from.Owner, from.Prod,
+            new { variables = new Dictionary<string, object>() }), ct)).EnsureSuccessStatusCode();
+        var asks = await Engine(m => m.CreateSolutionAsync(from.DevEnv, $"{name}-asks", "Asks", null, ct));
+        await Engine(m => m.SetPreferredSolutionAsync(from.DevEnv, asks.Id, ct));
+        await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", from.Owner, from.Dev,
+            new { pluginId = "blog", slug = "press", name = "Press of ${{ vars.COMPANY }}", config = "{}" }), ct), ct);
+        await Engine(async m => await m.CutAsync(await m.SolutionViewAsync(from.DevEnv, asks.Id, ct), "Press", null, from.Owner, null, ct));
+        await using (var zip = new MemoryStream(await VersionAsync(client, from, asks.Id, "1.0", ct))) await catalog.PublishAsync(zip, ct);
+
+        var slug = "new-" + Guid.NewGuid().ToString("N")[..8];
+        var made = await scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Tenancy.TenantProvisioning>()
+            .CreateTenantAsync(slug, slug, from.Owner, $"{from.Owner:N}@dcms.test", ct, solutions: [new CatalogPick($"{name}-asks", "1.0"), new CatalogPick(name, "1.0")]);
+        Guid jobId;
+        using (RlsScope.Platform())
+        {
+            jobId = await scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Jobs.JobsDbContext>().Jobs.IgnoreQueryFilters()
+                .Where(j => j.TenantId == made.TenantId && j.Kind == EnvironmentJobKinds.GitConvert).Select(j => j.Id).SingleAsync(ct);
+        }
+        // One that needs a person is named, and the rest still go in.
+        var run = () => Dcms.IntegrationTests.Jobs.QueuedJobs.RunAsync(_host.Services, jobId, ct);
+        (await run.Should().ThrowAsync<Dcms.Shared.Jobs.JobFailedException>()).Which.ToString().Should().Contain($"{name}-asks 1.0: COMPANY");
+        var apps = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/plugins/instances", from.Owner, slug), ct), ct);
+        apps.EnumerateArray().Single(a => a.GetProperty("slug").GetString() == "news").GetProperty("name").GetString()
+            .Should().Be("News for Your company", "nobody is there to give a value: the makers' default is taken");
+        apps.EnumerateArray().Should().NotContain(a => a.GetProperty("slug").GetString() == "press");
+        (await catalog.DeleteAsync(name, "1.0", ct)).Should().BeTrue();
+        (await catalog.DeleteAsync($"{name}-asks", "1.0", ct)).Should().BeTrue();
     }
 
     [DockerFact]

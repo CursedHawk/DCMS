@@ -11,6 +11,7 @@ import {
 } from '@dcms/ui';
 import { can } from '../../lib/permissions';
 import { SETTINGS_SECTIONS } from '../../app/routeGuards';
+import { useEnvironments } from '../environments/api';
 
 /**
  * The Settings area: one destination in the sidebar, with its own sub-navigation.
@@ -35,7 +36,11 @@ export function SettingsLayout() {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const me = usePermissions();
-  const sections = SETTINGS_SECTIONS.filter((section) => !section.perm || can(me, section.perm));
+  // Once the workspace has stages, Environments is in the sidebar (ADR 0048), not here.
+  const staged = useEnvironments().data?.enabled;
+  const sections = SETTINGS_SECTIONS.filter(
+    (section) => (!section.perm || can(me, section.perm)) && !(staged && section.to === '/settings/environments'),
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 pt-4 sm:px-6 sm:pt-6 lg:flex-row lg:gap-0 lg:pr-0">

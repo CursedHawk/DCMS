@@ -399,3 +399,9 @@ Deviations in V8:
 - `MediaAsset.OriginSha256` keeps the hash a file is also known by: the one content named it by
   when it came in a package, or what it hashed to before the worker's sanitising pass rewrote
   `Sha256`. Both are indexed and both resolve.
+
+### S6 follow-up (2026-12-22)
+
+- **A new workspace's starter solutions take their makers' variable defaults**: nobody is there to
+  answer. One that needs more (a value without a default, a link, a decision) fails the job naming
+  it, after the others are installed; it is then installed from the catalogue by hand.

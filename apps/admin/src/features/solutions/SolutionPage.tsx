@@ -331,7 +331,12 @@ function Overview({ solution, stages, here, uncommitted, waiting, inGit, onTab }
           <ol className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-stretch">
             {stages.map((s, i) => (
               <li key={s.environment.id} className="flex items-center gap-2">
-                {i > 0 ? <ArrowRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" aria-hidden /> : null}
+                {i === 0 ? null : stages[i - 1].environment.laneId === s.environment.laneId ? (
+                  <ArrowRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
+                ) : (
+                  // Another lane: nothing deploys across.
+                  <span aria-hidden className="mx-1 hidden h-8 w-px shrink-0 bg-border sm:block" />
+                )}
                 <Card className={cn('min-w-[10rem] flex-1', s.environment.id === here?.id && 'border-primary')}>
                   <CardContent className="flex flex-col gap-1 p-3">
                     <span className="flex items-center gap-1.5 text-sm font-medium">
