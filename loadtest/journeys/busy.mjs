@@ -3,15 +3,13 @@
 // was told had worked is looked for. Speed is k6's job (../k6); this is about nothing getting lost.
 //   node loadtest/journeys/busy.mjs [minutes] [visitors]     (after bakery.mjs and studio.mjs; more than
 //   about 15 visitors needs the rate limit exemption, ../seed/exempt.mjs)
-import { equal, expect, finish, inside, person, section, sleep, step, until } from './lib.mjs';
+import { equal, expect, finish, inside, person, rejoin, section, sleep, step, until } from './lib.mjs';
 
 const minutes = Number(process.argv[2] ?? 3), crowd = Number(process.argv[3] ?? 12);
 const slug = 'journey-bakery', run = Date.now().toString(36);
 const [owner, editor] = [await person('owner'), await person('editor')];
 const o = inside(owner, slug), e = inside(editor, slug), s = inside(owner, 'journey-studio', 'development');
-if (!(await o.get('/members')).some((m) => m.email === editor.email)) {
-  const role = (await o.get('/roles')).find((r) => r.name === 'Editor'); await editor.api.post('/api/admin/invitations/accept', { token: (await o.post('/invitations', { email: editor.email, roleIds: [role.id] })).token });
-}
+await rejoin(o, editor);
 const apps = await o.get('/plugins/instances'), [blog, forms, chat] = ['x-blog', 'x-forms', 'x-chat'].map((s2) => apps.find((i) => i.slug === s2));
 const site = (await o.get('/sites')).find((v) => v.name === 'Bakery site');
 const SITE = `https://${(await o.get('/domains')).find((d) => d.siteId === site.id).hostname}`;

@@ -571,7 +571,7 @@ public static class GitWorkspaces
             headFollows: @base == ws.LiveBranch && body.Head!.Trim() != @base && ws.CanEdit is { } canEdit && await canEdit());
         if (sha is null)
         {
-            return Results.Conflict(new { error = "Some conflicting files are not decided yet. Look at the conflicts again, then settle every one." });
+            return Results.Conflict(new { error = "The merge was not made: a conflicting file is not decided yet, or the branch moved meanwhile. Look at the conflicts again, then settle every one." });
         }
         await ws.Announce(@base, sha, $"Merge {body.Head!.Trim()} into {@base}", user.Name ?? user.Email, user.UserId, ct);
         return Results.Ok(new { merged = true, sha });

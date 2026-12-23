@@ -107,6 +107,26 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
         live["a.txt"].Should().Be("both");
         live.Should().NotContainKey("not-in-conflict.txt", "only what is in conflict is settled");
         (await GitAsync(g => g.ReadFilesAsync(repo, "main", TestContext.Current.CancellationToken)))["a.txt"].Should().Be("a");
+
+        // The same from their own clone: release takes a push from who may publish, and from nobody where deployments bring the code.
+        var forgejo = await TestGit.ForgejoAsync();
+        var logins = new[] { editor, publisher }.Select(u => $"u{u:N}"[..12]).ToArray();
+        foreach (var (user, login) in new[] { editor, publisher }.Zip(logins)) await forgejo.CreateUserAsync(login, $"{user:N}@dcms.test");
+        var environments = await OkAsync(SendAsync(HttpMethod.Get, "/api/admin/environments", Guid.NewGuid(), slug));
+        var production = environments.GetProperty("environments")[0].GetProperty("id").GetGuid();
+        async Task<List<string?>> PushersAsync(object[] locks)
+        {
+            await OkAsync(SendAsync(HttpMethod.Put, $"/api/admin/environments/{production}/policies", Guid.NewGuid(), slug, locks));
+            using (var scope = _host.Services.CreateScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<RepoAccessReconciler>().ReconcileRepoAsync(production, repo, TestContext.Current.CancellationToken);
+            }
+            return [.. (await forgejo.GetJsonAsync($"/api/v1/repos/{repo}/branch_protections/release"))
+                .GetProperty("push_whitelist_usernames").EnumerateArray().Select(u => u.GetString())];
+        }
+        (await PushersAsync([])).Should().Contain(logins[1]).And.NotContain(logins[0]);
+        (await PushersAsync([new { kind = "sites", itemKey = (string?)null, mode = "managed" }])).Should().NotContain(logins);
+        (await PushersAsync([])).Should().Contain(logins[1]).And.NotContain(logins[0]);
     }
 
     /// <summary>A member of the workspace whose only permission is <paramref name="permission"/>.</summary>

@@ -1,9 +1,10 @@
 // Every content app filled in by an editor and read by a visitor, and a community chat run by a moderator.
 //   node loadtest/journeys/apps.mjs      (after bakery.mjs, which makes the site)
-import { equal, expect, finish, inside, person, section, step, until } from './lib.mjs';
+import { equal, expect, finish, inside, person, rejoin, section, step, until } from './lib.mjs';
 
 const slug = 'journey-bakery', run = Date.now().toString(36);
-const o = inside(await person('owner'), slug), e = inside(await person('editor'), slug);
+const editor = await person('editor'), o = inside(await person('owner'), slug), e = inside(editor, slug);
+await rejoin(o, editor);
 const instances = await o.get('/plugins/instances');
 const site = (await o.get('/sites')).find((s) => s.name === 'Bakery site');
 const SITE = `https://${(await o.get('/domains')).find((d) => d.siteId === site.id).hostname}`;

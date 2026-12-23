@@ -44,7 +44,8 @@ await step('an outsider gets nothing', async () => {
 await step('nobody signed in gets nothing', async () => equal((await fetch(`${process.env.ADMIN ?? 'https://admin.highgeek.eu'}/api/admin/content`, { headers: { 'X-Dcms-Tenant': slug } })).status, 401));
 
 section('the site');
-const app = async (pluginId) => (await o.get('/plugins/instances')).find((i) => i.pluginId === pluginId);
+// By its slug: other stories add a second blog and forms app here.
+const app = async (pluginId) => (await o.get('/plugins/instances')).find((i) => i.slug === `x-${pluginId}`);
 const configure = async (pluginId, config) => { const i = await app(pluginId); await o.put(`/plugins/instances/${i.id}`, { name: i.name, description: i.description ?? '', config: JSON.stringify(config), aiToolsEnabled: i.aiToolsEnabled ?? false }); return i; };
 await step('the owner sets up the contact form, branding and chat', async () => {
   await configure('forms', { forms: [{ name: 'order', title: 'Order a cake', successMessage: 'We will call you.', fields: [

@@ -104,9 +104,9 @@ await step('Bob sees nothing of Ann\'s, and cannot open or change it', async () 
 await step('a function for signed-in people knows who asks', async () => { equal((await as(ann, 'GET', '/api/code/fn/whoami')).json?.email, ann.email); equal((await as(null, 'GET', '/api/code/fn/whoami')).status, 401); equal((await as(ann, 'POST', '/api/code/fn/whoami', {})).status, 405); });
 await step('one for partners takes a key, until the key is withdrawn', async () => {
   equal((await as(null, 'POST', '/api/code/fn/partner', {})).status, 401, 'no key');
-  const key = await o.post('/plugins/code/_functions/keys', { name: `Partner ${run}` }); const secret = key.key ?? key.token ?? key.secret;
-  const with_ = { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: '{}' };
-  const r = await fetch(`${SITE}/api/code/fn/partner`, with_); equal(r.status, 200, `with the key ${Object.keys(key)}`);
+  const { key, secret } = await o.post('/plugins/code/_functions/keys', { name: `Partner ${run}` });
+  const with_ = { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret }, body: '{}' };
+  const r = await fetch(`${SITE}/api/code/fn/partner`, with_); equal(r.status, 200, 'with the key');
   await o.del(`/plugins/code/_functions/keys/${key.id}`); await until('withdrawn', async () => (await fetch(`${SITE}/api/code/fn/partner`, with_)).status === 401, 30);
 });
 await step('a private channel is only its owner\'s', async () => {

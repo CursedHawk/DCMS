@@ -206,21 +206,24 @@ public sealed class RepoAccessReconciler(
     /// One repository: the best access the user's permissions give them in any environment that uses
     /// it (ADR 0044: environments share one repository per site and app). Safe because every branch
     /// an environment builds or publishes from in a shared repository takes pushes from the platform
-    /// only: write there moves nothing live. A plugin repository's release is locked before anyone gets write.
+    /// only: write there moves nothing live. A site one environment has to itself takes pushes to its
+    /// release from those who may publish. A plugin repository's release is locked before anyone gets write.
     /// </summary>
     private async Task<string?> ApplyRepoAsync(Guid tenantId, Guid userId, string repoFullName, string username, bool isSuperAdmin,
         Dictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct)
     {
         List<(Guid Id, Guid EnvironmentId, string Release)> siteRows;
+        List<string> siteKeys;
         List<RepoBinding> bindingRows;
         List<string> publishing;
         // rls: platform -- the rows of this tenant that use this one repository, in each environment.
         using (RlsScope.Platform())
         {
-            siteRows = (await sites.Sites.IgnoreQueryFilters().AsNoTracking()
+            var rows = await sites.Sites.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.TenantId == tenantId && s.GitRepoFullName == repoFullName)
-                .Select(s => new { s.Id, s.EnvironmentId, s.GitReleaseBranch }).ToListAsync(ct))
-                .Select(s => (s.Id, s.EnvironmentId, s.GitReleaseBranch)).ToList();
+                .Select(s => new { s.Id, s.EnvironmentId, s.GitReleaseBranch, s.EnvironmentKey }).ToListAsync(ct);
+            siteRows = rows.Select(s => (s.Id, s.EnvironmentId, s.GitReleaseBranch)).ToList();
+            siteKeys = rows.Select(s => s.EnvironmentKey ?? s.Id.ToString()).ToList();
             bindingRows = await sites.RepoBindings.IgnoreQueryFilters().AsNoTracking()
                 .Where(b => b.TenantId == tenantId && b.RepoFullName == repoFullName).ToListAsync(ct);
             var siteIds = siteRows.Select(s => s.Id).ToList();
@@ -247,6 +250,7 @@ public sealed class RepoAccessReconciler(
         }
 
         var (org, repo) = SplitRepo(repoFullName);
+        var pushes = new List<(string Rule, bool Allowed)>();
         if (desired == "write")
         {
             // No one's write without the lock: a push to a plugin's release builds, which only publish may cause.
@@ -260,13 +264,28 @@ public sealed class RepoAccessReconciler(
                     await git.LockReleaseAsync(repoFullName, locked: true, ct, branch);
                 }
             }
+            else
+            {
+                // One environment's own: a push to release is live, so it takes the right to publish, as in the
+                // console; nobody's where deployments bring the code. Its other publishing branches take
+                // any editor's push (docs/publishing-branches.md).
+                foreach (var ((_, environmentId, release), key) in siteRows.Zip(siteKeys))
+                {
+                    var may = isSuperAdmin || (await Held(environmentId)).Contains(PlatformPermissions.SitePublish);
+                    using (RlsScope.Environment(tenantId, environmentId))
+                    {
+                        may = may && !await Dcms.Shared.Data.Tenancy.EnvironmentPolicies.IsManagedAsync(tenancy, tenantId, environmentId, "sites", key, ct);
+                    }
+                    pushes.Add((release, may));
+                }
+            }
         }
         // ADR 0045: write is repository-wide, but each environment's branches take pushes from its own
         // writers only. Every rule exists, without this user where they may not push, before the grant,
         // so a new writer never reaches another environment's branches; they are added where they may
         // after it, because Forgejo drops from an allow-list whoever cannot write yet.
-        var namespaces = shared ? await NamespacesAsync(tenantId, siteRows, bindingRows, Held, isSuperAdmin, ct) : [];
-        foreach (var (rule, _) in namespaces.Where(n => !n.Allowed))
+        if (shared) pushes.AddRange(await NamespacesAsync(tenantId, siteRows, bindingRows, Held, isSuperAdmin, ct));
+        foreach (var (rule, _) in pushes.Where(n => !n.Allowed))
         {
             await forgejo.AllowPushAsync(org, repo, rule, username, allowed: false, ct);
         }
@@ -274,7 +293,7 @@ public sealed class RepoAccessReconciler(
             await forgejo.AddCollaboratorAsync(org, repo, username, desired, ct);
         else
             await forgejo.RemoveCollaboratorAsync(org, repo, username, ct);
-        foreach (var (rule, _) in namespaces.Where(n => n.Allowed))
+        foreach (var (rule, _) in pushes.Where(n => n.Allowed))
         {
             await forgejo.AllowPushAsync(org, repo, rule, username, allowed: true, ct);
         }

@@ -29,6 +29,9 @@ internal static class TestGit
         return (WebApplicationFactory<TProgram>)await host;
     }
 
+    /// <summary>The Forgejo every git-on host talks to.</summary>
+    public static Task<TestForgejo> ForgejoAsync() => Forgejo.Value;
+
     private static async Task<object> Make<TProgram>(WebApplicationFactory<TProgram> factory) where TProgram : class
     {
         var forgejo = await Forgejo.Value;

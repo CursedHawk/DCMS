@@ -187,6 +187,7 @@ public static class InvitationEndpoints
             Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             var userId = me.RequireUserId();
+            if (string.IsNullOrWhiteSpace(body.Token)) return Results.BadRequest(new { error = "Invitation is invalid or expired." });
             var hash = HashToken(body.Token);
             // The token is all the caller has: which tenant it belongs to is what this lookup
             // finds out, so it alone is platform-wide. Everything after acts as that tenant.

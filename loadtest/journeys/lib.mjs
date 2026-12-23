@@ -137,6 +137,13 @@ export async function open(who, { width = 1280, height = 900 } = {}) {
 }
 export const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`) });
 
+/** The editor back in the bakery's team: its own story ends with them leaving it. */
+export async function rejoin(o, editor) {
+  if ((await o.get('/members')).some((m) => m.email === editor.email)) return;
+  const role = (await o.get('/roles')).find((r) => r.name === 'Editor');
+  await editor.api.post('/api/admin/invitations/accept', { token: (await o.post('/invitations', { email: editor.email, roleIds: [role.id] })).token });
+}
+
 export async function finish() {
   await browser?.close();
   const failed = results.filter((r) => !r.ok);

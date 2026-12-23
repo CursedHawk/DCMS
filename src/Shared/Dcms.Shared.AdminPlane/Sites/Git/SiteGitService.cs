@@ -209,17 +209,6 @@ public sealed partial class SiteGitService(
         return forgejo.GetBranchHeadAsync(org, repo, branch, ct);
     }
 
-    /// <summary>Make the branch's tree exactly match <paramref name="desired"/> in one commit
-    /// (create/update changed files, delete removed ones) and return the resulting head sha.
-    /// Used at publish to guarantee git reflects the DB draft even if a mirror commit was missed.</summary>
-    public async Task<string?> SyncAsync(
-        string repoFullName, string branch, IReadOnlyDictionary<string, string> desired,
-        string message, string? authorName, string? authorEmail, CancellationToken ct)
-    {
-        if (!Enabled) return null;
-        return (await CommitTreeAsync(repoFullName, branch, desired, message, authorName, authorEmail, null, ct)).Sha;
-    }
-
     /// <summary>
     /// Commits what turns the tree at <paramref name="onto"/> (a commit; the branch's head when null)
     /// into <paramref name="desired"/>. Only those files are written, each checked against what it was
@@ -401,9 +390,8 @@ public sealed partial class SiteGitService(
     /// <summary>Complete a conflicted merge of <paramref name="head"/> into
     /// <paramref name="base"/>: re-run the 3-way merge, overlay the caller's per-file
     /// resolutions (null content = delete) onto the auto-merged tree, and commit the genuine
-    /// two-parent merge (→ build when base is <c>release</c>). Falls back to a single-parent
-    /// tree-sync commit only if the git CLI is unusable. Null when a conflicting file was left undecided:
-    /// nothing is written then.</summary>
+    /// two-parent merge (→ build when base is <c>release</c>). Null when a conflicting file was left
+    /// undecided, or git refused (the branch moved meanwhile): nothing is written then.</summary>
     /// <param name="headFollows">Whether <paramref name="head"/> takes the merge as well. Only for a branch the
     /// caller may write: it is a write to it, so never the live branch merged into a working one.</param>
     public async Task<string?> ResolveMergeAsync(
@@ -413,33 +401,13 @@ public sealed partial class SiteGitService(
         try
         {
             var result = await MergeViaGitAsync(repoFullName, @base, head, resolutions, authorName, authorEmail, ct, headFollows);
-            if (result?.Sha is not null) return result.Sha;
-            if (result?.UpToDate == true) return await HeadShaAsync(repoFullName, @base, ct);
-            if (result?.Conflicts.Count > 0) return null;
+            return result?.UpToDate == true ? await HeadShaAsync(repoFullName, @base, ct) : result?.Sha;
         }
-        catch (Exception ex)
+        catch (InvalidOperationException ex)
         {
-            logger.LogWarning(ex,
-                "Two-parent merge via git CLI failed for {Repo} ({Head}→{Base}); falling back to tree-sync commit.",
-                repoFullName, head, @base);
+            logger.LogWarning(ex, "Settling the merge of {Head} into {Base} failed for {Repo}.", head, @base, repoFullName);
+            return null;
         }
-        return await ResolveMergeCore(repoFullName, @base, head, resolutions, authorName, authorEmail, ct);
-    }
-
-    private async Task<string?> ResolveMergeCore(
-        string repoFullName, string @base, string head, IReadOnlyDictionary<string, string?> resolutions,
-        string? authorName, string? authorEmail, CancellationToken ct)
-    {
-        var (org, repo) = Split(repoFullName);
-        // Best-effort fallback: start from the head tree (so head's changes are kept) and
-        // overlay the resolutions, then sync onto base. Loses two-parent topology but keeps content.
-        var result = await forgejo.ReadTreeAsync(org, repo, head, ct);
-        foreach (var (path, content) in resolutions)
-        {
-            if (content is null) result.Remove(path);
-            else result[path] = content;
-        }
-        return await SyncAsync(repoFullName, @base, result, $"Merge {head} into {@base} (resolved)", authorName, authorEmail, ct);
     }
 
     /// <summary>Replay a working draft onto a branch whose HEAD has moved past

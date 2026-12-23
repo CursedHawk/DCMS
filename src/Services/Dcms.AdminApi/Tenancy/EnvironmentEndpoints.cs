@@ -652,7 +652,7 @@ public static class EnvironmentEndpoints
         app.MapPut("/api/admin/environments/{id:guid}/policies", async (
             Guid id, List<PolicyRequest> body, ITenantContext tenant, EnvironmentStore environments, TenancyDbContext db, CurrentUser me,
             IPermissionResolver permissions, Dcms.AdminApi.Sites.Git.SiteGitService git, Dcms.Shared.Data.Sites.SitesDbContext sites,
-            Dcms.Shared.Data.Cms.CmsDbContext cms, IAuditRecorder audit, ILoggerFactory logs, CancellationToken ct) =>
+            Dcms.Shared.Data.Cms.CmsDbContext cms, Dcms.AdminApi.Sites.Git.RepoAccessReconciler access, IAuditRecorder audit, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (await TargetAsync(environments, tenant, id, ct) is not { } target) return Results.NotFound();
             if (!await CanManageAsync(target.TenantId, me, permissions, ct)) return Results.Forbid();
@@ -710,7 +710,9 @@ public static class EnvironmentEndpoints
                             // A branch an environment builds from in a repository environments share is the
                             // platform's alone, always: another environment's editors have write there.
                             var shared = await Dcms.AdminApi.Sites.Git.SharedRepoBranches.IsSharedAsync(sites, repo, ct);
-                            await git.LockReleaseAsync(repo, locked || shared, ct, branch);
+                            if (locked || shared) await git.LockReleaseAsync(repo, locked: true, ct, branch);
+                            // Left to people again: to those who may publish, never open to every editor.
+                            else await access.ReconcileRepoAsync(target.TenantId, repo, ct);
                         }
                         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
                         {
