@@ -209,6 +209,13 @@ public sealed partial class SiteGitService(
         return forgejo.GetBranchHeadAsync(org, repo, branch, ct);
     }
 
+    /// <summary>Whether the repository is deleted: not there, and not renamed to another name either.</summary>
+    public async Task<bool> IsGoneAsync(string repoFullName, CancellationToken ct)
+    {
+        var (org, repo) = Split(repoFullName);
+        return await forgejo.GetRepoAsync(org, repo, ct) is null && await forgejo.RenamedToAsync(org, repo, ct) is null;
+    }
+
     /// <summary>
     /// Commits what turns the tree at <paramref name="onto"/> (a commit; the branch's head when null)
     /// into <paramref name="desired"/>. Only those files are written, each checked against what it was

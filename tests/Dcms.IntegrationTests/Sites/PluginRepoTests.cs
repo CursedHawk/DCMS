@@ -162,6 +162,37 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task An_apps_repository_deleted_at_the_git_server_is_made_again_without_the_starter()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = Host();
+        var client = host.CreateClient();
+        var (tenantId, slug) = await CreateTenantAsync(client, ct);
+        var instanceId = await InstallAsync(client, slug, ct);
+        var setup = new RepoSetup("read", "edit", "deploy", new Dictionary<string, string> { ["functions/hello.ts"] = "export const v = 1;\n" });
+        async Task<RepoInfo> EnsureAsync()
+        {
+            RepoInfo? repo = null;
+            (await host.Services.GetRequiredService<PluginHandlerRunner>().RunAsync(tenantId, "functions", instanceId, async (ctx, _) =>
+                repo = await ctx.Contracts.Get<IPluginRepos>().EnsureAsync(setup, ct), ct)).Should().BeTrue();
+            return repo!;
+        }
+        var first = await EnsureAsync();
+        var (org, name) = (first.RepoFullName.Split('/')[0], first.RepoFullName.Split('/')[1]);
+        using var scope = host.Services.CreateScope();
+        var forgejo = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>();
+        await forgejo.DeleteRepoAsync(org, name, ct);
+
+        var again = await EnsureAsync();
+
+        (again.Id, again.RepoFullName).Should().Be((first.Id, first.RepoFullName), "it is the same app's repository");
+        var git = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.SiteGitService>();
+        (await git.ReadFilesAsync(again.RepoFullName, "release", ct)).Keys.Should().Equal("README.md");
+        (await _forgejo!.GetJsonAsync($"/api/v1/repos/{again.RepoFullName}/branch_protections/release"))
+            .GetProperty("push_whitelist_usernames").EnumerateArray().Select(u => u.GetString()).Should().Equal("bot");
+    }
+
+    [DockerFact]
     public async Task A_push_to_a_plugin_repository_is_announced_to_plugins_not_built_as_a_site()
     {
         var ct = TestContext.Current.CancellationToken;

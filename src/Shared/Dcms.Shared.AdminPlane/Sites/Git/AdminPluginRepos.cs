@@ -49,10 +49,7 @@ public sealed class AdminPluginRepos(
             var shared = await SharedRepoAsync(slug, environmentId, ct);
             var repoName = shared ?? (await git.EnsureNamedRepoAsync(tenant.Identifier!, await NameAsync(instanceId, environmentId, ct), "app",
                 SiteGitService.AppRepoOwner(instanceId), input.Seed ?? new Dictionary<string, string>(), authorName: null, authorEmail: null, ct)).RepoFullName;
-            // Its environment's own live and working branches (ADR 0045).
-            var (codeBranch, defaultBranch) = await SharedRepoBranches.HomeAsync(
-                services.GetRequiredService<TenancyDbContext>(), git, environmentId, repoName, ct);
-            await git.EnsureReleaseBranchAsync(repoName, ct, codeBranch);
+            var (codeBranch, defaultBranch) = await HomeAsync(environmentId, repoName, ct);
             binding = new RepoBinding
             {
                 Id = Guid.NewGuid(),
@@ -64,23 +61,45 @@ public sealed class AdminPluginRepos(
                 DefaultBranch = defaultBranch,
                 ReleaseBranch = codeBranch,
             };
-            // Its editors get write on it in their own git (RepoAccessReconciler); release, which
-            // builds, takes pushes from the platform only, for who may publish. Best-effort here:
-            // the reconciler locks it again before it grants anyone write.
-            try
-            {
-                await git.LockReleaseAsync(repoName, locked: true, ct, codeBranch);
-            }
-            catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
-            {
-                services.GetRequiredService<ILogger<AdminPluginRepos>>().LogWarning(e, "Could not protect release on {Repo}.", repoName);
-            }
             sites.RepoBindings.Add(binding);
+        }
+        else if (await git.HeadShaAsync(binding.RepoFullName, binding.DefaultBranch, ct) is null)
+        {
+            // Its repository was deleted at the git server: made again under the name every environment's
+            // binding has, as a site's is. Without the starter, which release would build in place of
+            // the app's own code.
+            if (await git.IsGoneAsync(binding.RepoFullName, ct))
+            {
+                var tenant = await tenants.GetAsync(caller.TenantId.ToString())
+                    ?? throw new InvalidOperationException("Unknown tenant.");
+                await git.EnsureRepoAsync(tenant.Identifier!, binding.RepoFullName[(binding.RepoFullName.IndexOf('/') + 1)..],
+                    new Dictionary<string, string>(), authorName: null, authorEmail: null, ct);
+            }
+            await HomeAsync(environmentId, binding.RepoFullName, ct);
         }
         // The plugin owns what its permissions mean, and may change its mind across versions.
         (binding.ReadPermission, binding.EditPermission, binding.PublishPermission) = (read, edit, publish);
         await sites.SaveChangesAsync(ct);
         return await InfoAsync(binding, ct);
+    }
+
+    /// <summary>The environment's own live and working branches in the repository (ADR 0045), the live one locked.</summary>
+    private async Task<(string Live, string Default)> HomeAsync(Guid environmentId, string repo, CancellationToken ct)
+    {
+        var home = await SharedRepoBranches.HomeAsync(services.GetRequiredService<TenancyDbContext>(), git, environmentId, repo, ct);
+        await git.EnsureReleaseBranchAsync(repo, ct, home.Live);
+        // Its editors get write on it in their own git (RepoAccessReconciler); release, which
+        // builds, takes pushes from the platform only, for who may publish. Best-effort here:
+        // the reconciler locks it again before it grants anyone write.
+        try
+        {
+            await git.LockReleaseAsync(repo, locked: true, ct, home.Live);
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
+        {
+            services.GetRequiredService<ILogger<AdminPluginRepos>>().LogWarning(e, "Could not protect release on {Repo}.", repo);
+        }
+        return home;
     }
 
     public async Task<RepoInfo?> GetAsync(RepoQuery input, CancellationToken ct)
