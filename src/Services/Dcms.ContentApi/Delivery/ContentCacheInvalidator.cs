@@ -38,6 +38,8 @@ public sealed class ContentCacheInvalidator(
                         {
                             await cache.RemoveAsync(
                                 PublishedContentReader.ItemKey(e.TenantId, e.PluginInstanceId, e.ContentType, e.Slug), stoppingToken);
+                            await cache.RemoveAsync(
+                                PublishedContentReader.RenderedItemKey(e.TenantId, e.PluginInstanceId, e.ContentType, e.Slug), stoppingToken);
                             await cache.IncrementAsync(
                                 PublishedContentReader.GenKey(e.TenantId, e.PluginInstanceId), stoppingToken);
                         }

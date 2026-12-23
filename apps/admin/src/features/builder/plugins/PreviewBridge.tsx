@@ -218,12 +218,12 @@ async function paint(
   }
 
   try {
-    // The same key `useContentItemsOfType` uses, so the builder and the content
-    // screens share one cache rather than each fetching the tenant's items.
+    // Under the content screens' key prefix, so a save there repaints the canvas; its own entry,
+    // because Markdown comes rendered here, as the site gets it.
     const rows = await queryClient.fetchQuery({
-      queryKey: ['content', instance.id, contentType, 'with-draft'],
+      queryKey: ['content', instance.id, contentType, 'with-draft', 'html'],
       staleTime: STALE_MS,
-      queryFn: () => fetchContentWithDraft(instance.id, contentType) as Promise<ContentRow[]>,
+      queryFn: () => fetchContentWithDraft(instance.id, contentType, true) as Promise<ContentRow[]>,
     });
 
     return draw(itemsFor(rows, binding));

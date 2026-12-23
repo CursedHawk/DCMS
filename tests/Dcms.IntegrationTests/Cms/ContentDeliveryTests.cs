@@ -49,6 +49,48 @@ public class ContentDeliveryTests(ContentFlowFixture fixture)
     }
 
     [DockerFact]
+    public async Task Markdown_is_served_as_it_was_written_and_as_html_to_a_site_that_asks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var admin = fixture.Admin.CreateClient();
+        var content = fixture.Content.CreateClient();
+        var owner = Guid.NewGuid();
+        var slug = "md-" + Guid.NewGuid().ToString("N")[..8];
+        await CreateTenant(admin, slug, owner, ct);
+        var instanceId = await CreateInstance(admin, slug, owner, "articles", "news", ct);
+        var itemId = await CreateContent(admin, slug, owner, instanceId, "article", "bread", new { title = "**Bread**", body = "Rye and **wheat**" }, ct);
+        await Publish(admin, slug, owner, itemId, ct);
+
+        async Task<JsonElement> Item(string url)
+        {
+            var json = await (await content.SendAsync(TenantReq(slug, url), ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
+            return (json.TryGetProperty("items", out var items) ? items[0] : json).GetProperty("data");
+        }
+
+        // Twice each: what the first answer put in the cache must not answer the other form.
+        for (var i = 0; i < 2; i++)
+        {
+            foreach (var url in new[] { "/api/news/article/bread", "/api/news/article" })
+            {
+                (await Item(url)).GetProperty("body").GetString().Should().Be("Rye and **wheat**");
+                var rendered = await Item(url + "?render=html");
+                rendered.GetProperty("body").GetString().Should().Be("<p>Rye and <strong>wheat</strong></p>");
+                rendered.GetProperty("title").GetString().Should().Be("**Bread**", "only Markdown fields are Markdown");
+            }
+        }
+
+        // The builder's canvas gets the draft the same way.
+        var drafts = await (await admin.SendAsync(AdminReq(HttpMethod.Get, $"/api/admin/content?instanceId={instanceId}&includeDraft=true&render=html", owner, slug), ct))
+            .Content.ReadFromJsonAsync<JsonElement>(ct);
+        drafts.GetProperty("items")[0].GetProperty("draft").GetProperty("body").GetString().Should().Be("<p>Rye and <strong>wheat</strong></p>");
+
+        await Unpublish(admin, slug, owner, itemId, ct);
+        await PollUntil(async () =>
+            (await content.SendAsync(TenantReq(slug, "/api/news/article/bread?render=html"), ct)).StatusCode == HttpStatusCode.NotFound,
+            TimeSpan.FromSeconds(20));
+    }
+
+    [DockerFact]
     public async Task An_instance_cannot_take_a_slug_content_api_already_routes()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { loadDocuments, siteRoutes } from './app';
 import { builtinRegistry } from './components';
-import { DataClientContext, mediaUrl, picture, type ContentItem, type DataClient } from './data';
+import { DataClientContext, coerce, mediaUrl, picture, type ContentItem, type DataClient } from './data';
 import { pageSchema, type Node, type Page } from './document';
 import { pageHead } from './head';
 import { RenderNode } from './render';
@@ -71,16 +71,16 @@ const collection = (extra: Partial<Node> = {}): Node => ({
 
 describe('Collection', () => {
   it('repeats the item template, binding each item and filling :slug in links', async () => {
-    const data = client({ '/api/events/event?pageSize=2': { items, totalCount: 2 } });
+    const data = client({ '/api/events/event?pageSize=2&render=html': { items, totalCount: 2 } });
     const el = await render(<RenderNode node={collection()} registry={builtinRegistry} />, data);
     expect([...el.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Summer party', 'Winter ball']);
     expect([...el.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/events/summer', '/events/winter']);
     expect(el.querySelector('img')?.getAttribute('src')).toBe('/api/media/11111111-1111-1111-1111-111111111111/webp-1280');
-    expect(data.calls).toEqual(['/api/events/event?pageSize=2']);
+    expect(data.calls).toEqual(['/api/events/event?pageSize=2&render=html']);
   });
 
   it('shows its empty state, and its error state when loading fails', async () => {
-    const empty = await render(<RenderNode node={collection()} registry={builtinRegistry} />, client({ '/api/events/event?pageSize=2': { items: [], totalCount: 0 } }));
+    const empty = await render(<RenderNode node={collection()} registry={builtinRegistry} />, client({ '/api/events/event?pageSize=2&render=html': { items: [], totalCount: 0 } }));
     expect(empty.textContent).toBe('Nothing yet');
     const failed = await render(<RenderNode node={collection()} registry={builtinRegistry} />, client({}));
     expect(failed.textContent).toBe('Could not load');
@@ -109,7 +109,7 @@ describe('a YouTube video list', () => {
         thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
       },
     };
-    const data = client({ '/api/videos/youtube-video?pageSize=1': { items: [video], totalCount: 1 } });
+    const data = client({ '/api/videos/youtube-video?pageSize=1&render=html': { items: [video], totalCount: 1 } });
     const el = await render(<RenderNode node={node} registry={builtinRegistry} />, data);
 
     expect(el.querySelector('img')?.getAttribute('src')).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg');
@@ -132,11 +132,17 @@ describe('detail pages', () => {
   });
 
   it('shows the item the address names, and 404s for one that does not exist', async () => {
-    const data = client({ '/api/events/event/summer': items[0] });
+    const data = client({ '/api/events/event/summer?render=html': items[0] });
     const shown = await render(<RouterProvider router={createMemoryRouter(siteRoutes(documents), { initialEntries: ['/events/summer'] })} />, data);
     expect(shown.querySelector('h2')?.textContent).toBe('Summer party');
     const missing = await render(<RouterProvider router={createMemoryRouter(siteRoutes(documents), { initialEntries: ['/events/nope'] })} />, data);
     expect(missing.textContent).toContain('Page not found');
+  });
+
+  it('shows formatted text as words where a prop takes text', () => {
+    const label = { name: 'label', kind: 'text', label: 'Label' } as const;
+    expect(coerce(label, '<h2>Bread</h2>\n<p>Rye &amp; <strong>wheat</strong></p>')).toBe('Bread Rye & wheat');
+    expect(coerce(label, 'Use <b> & co')).toBe('Use <b> & co');
   });
 
   it('fills the head from the item, and leaves only static words without one', () => {
@@ -310,8 +316,8 @@ describe('collection paging', () => {
 
   it('“Load more” asks for a bigger page until everything is shown', async () => {
     const data = client({
-      '/api/news/post?pageSize=2': { items: posts(1, 2), totalCount: 3 },
-      '/api/news/post?pageSize=4': { items: posts(1, 3), totalCount: 3 },
+      '/api/news/post?pageSize=2&render=html': { items: posts(1, 2), totalCount: 3 },
+      '/api/news/post?pageSize=4&render=html': { items: posts(1, 3), totalCount: 3 },
     });
     const el = await render(<RenderNode node={node('more')} registry={builtinRegistry} />, data);
     expect(titles(el)).toEqual(['Post 1', 'Post 2']);
@@ -322,8 +328,8 @@ describe('collection paging', () => {
 
   it('page numbers fetch the page asked for', async () => {
     const data = client({
-      '/api/news/post?pageSize=2': { items: posts(1, 2), totalCount: 3 },
-      '/api/news/post?page=2&pageSize=2': { items: posts(3, 1), totalCount: 3 },
+      '/api/news/post?pageSize=2&render=html': { items: posts(1, 2), totalCount: 3 },
+      '/api/news/post?page=2&pageSize=2&render=html': { items: posts(3, 1), totalCount: 3 },
     });
     const el = await render(<RenderNode node={node('pages')} registry={builtinRegistry} />, data);
     expect(el.querySelector('.dcms-pager span')?.textContent).toBe('1 / 2');
@@ -454,7 +460,7 @@ describe('pictures', () => {
       'dcms/app.json': { schemaVersion: 1, routes: [{ id: 'event', path: '/events/:slug', page: 'event' }] },
       'dcms/pages/event.json': page,
     });
-    const data = client({ '/api/events/event/summer': { id: '1', slug: 'summer', data: { title: 'Summer party', photos: [A, { id: B }] } } });
+    const data = client({ '/api/events/event/summer?render=html': { id: '1', slug: 'summer', data: { title: 'Summer party', photos: [A, { id: B }] } } });
     const el = await render(<RouterProvider router={createMemoryRouter(siteRoutes(documents), { initialEntries: ['/events/summer'] })} />, data);
     const shots = [...el.querySelectorAll('.dcms-gallery img')];
     expect(shots.map((i) => i.getAttribute('src'))).toEqual([`/api/media/${A}/webp-1280`, `/api/media/${B}/webp-1280`]);

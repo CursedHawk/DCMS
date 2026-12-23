@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Dcms.AdminApi.Tenancy;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.PluginSdk.Runtime;
+using Dcms.PluginSdk.Runtime.Platform;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data.Cms;
@@ -39,9 +40,16 @@ public static class ContentEndpoints
         // draft in memory, and concurrent pickers crashed admin-api (OutOfMemoryException).
         // Callers that need every item follow nextCursor; the page bounds the memory.
         app.MapGet("/api/admin/content", async (
-            Guid instanceId, string? contentType, bool? includeDraft, string? cursor, int? limit,
-            CmsDbContext db, CancellationToken ct) =>
+            Guid instanceId, string? contentType, bool? includeDraft, string? cursor, int? limit, string? render,
+            CmsDbContext db, IPluginCatalog catalog, CancellationToken ct) =>
         {
+            // render=html: the draft as a site would get it, for the visual builder's canvas.
+            var pluginId = render is null ? null : await db.PluginInstances.Where(p => p.Id == instanceId).Select(p => p.PluginId).FirstOrDefaultAsync(ct);
+            JsonElement Draft(string json, string type)
+            {
+                var data = JsonDocument.Parse(json).RootElement;
+                return pluginId is not null && RenderedContent.For(render, catalog.Find(pluginId), type) is { } rendered ? rendered(data) : data;
+            }
             var take = Math.Clamp(limit ?? DefaultPickerPageSize, 1, ContentListQueries.MaxPageSize);
             var query = db.ContentItems.Where(c => c.PluginInstanceId == instanceId);
             if (!string.IsNullOrWhiteSpace(contentType))
@@ -99,7 +107,7 @@ public static class ContentEndpoints
                     r.updatedAt,
                     r.publishedAt,
                     scheduledPublishAt = pending.TryGetValue(r.id, out var at) ? at : (DateTimeOffset?)null,
-                    draft = r.draftJson is null ? (JsonElement?)null : JsonDocument.Parse(r.draftJson).RootElement,
+                    draft = r.draftJson is null ? (JsonElement?)null : Draft(r.draftJson, r.contentType),
                 }),
                 nextCursor = hasMore
                     ? ContentListEndpoints.FormatCursor(new ContentListQueries.Cursor(rows[^1].updatedAt, rows[^1].id))

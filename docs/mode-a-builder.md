@@ -206,6 +206,9 @@ What is fetched travels in the binding query: `pageSize` and `page` for a list,
 is deliberately no sort or filter control — the delivery API accepts neither, and
 a setting the server cannot honour is worse than no setting.
 
+Content is asked for with `?render=html`: Markdown fields then arrive as cleaned HTML. Without it the
+delivery API gives the Markdown source, which is what Mode B and C clients get.
+
 ### Forms and visitor accounts
 
 A **Form** block posts, on the published page, to its Forms instance

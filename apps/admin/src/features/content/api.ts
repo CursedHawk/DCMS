@@ -69,11 +69,13 @@ export interface ContentItemPage {
  * here genuinely need all of it (a picker, the builder's collection preview), so they follow
  * the cursor to the end rather than being silently truncated to the first page.</p>
  */
-export async function fetchContentWithDraft(instanceId: string, contentType: string): Promise<ContentItem[]> {
+/** `rendered`: Markdown fields as HTML, as a site gets them; for showing, never for editing. */
+export async function fetchContentWithDraft(instanceId: string, contentType: string, rendered = false): Promise<ContentItem[]> {
   const all: ContentItem[] = [];
   let cursor: string | null = null;
   do {
     const params = new URLSearchParams({ instanceId, contentType, includeDraft: 'true', limit: '200' });
+    if (rendered) params.set('render', 'html');
     if (cursor) params.set('cursor', cursor);
     const page: ContentItemPage = await api.get<ContentItemPage>(`/admin/content?${params.toString()}`);
     all.push(...page.items);

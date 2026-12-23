@@ -18,13 +18,18 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
     public static string ItemKey(Guid tenantId, Guid instanceId, string type, string slug)
         => $"t:{tenantId}:c:{instanceId}:{type}:{slug}";
 
+    /// <summary>The same item with its Markdown rendered (<see cref="RenderedContent"/>); goes when the item does.</summary>
+    public static string RenderedItemKey(Guid tenantId, Guid instanceId, string type, string slug)
+        => ItemKey(tenantId, instanceId, type, slug) + ":html";
+
     public static string GenKey(Guid tenantId, Guid instanceId)
         => $"t:{tenantId}:c:{instanceId}:gen";
 
+    /// <param name="render">From <see cref="RenderedContent.For"/>: what is served, and cached, in place of the data.</param>
     public async Task<ContentItemDto?> GetBySlugAsync(
-        Guid tenantId, Guid instanceId, string contentType, string slug, CancellationToken ct)
+        Guid tenantId, Guid instanceId, string contentType, string slug, CancellationToken ct, Func<JsonElement, JsonElement>? render = null)
     {
-        var key = ItemKey(tenantId, instanceId, contentType, slug);
+        var key = render is null ? ItemKey(tenantId, instanceId, contentType, slug) : RenderedItemKey(tenantId, instanceId, contentType, slug);
         var cached = await cache.GetAsync<CachedItem>(key, ct);
         if (cached is not null)
         {
@@ -34,7 +39,7 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
         var row = await QueryPublished(tenantId, instanceId, contentType)
             .FirstOrDefaultAsync(x => x.Item.Slug == slug, ct);
 
-        var item = row is null ? null : Map(row);
+        var item = row is null ? null : Map(row, render);
         await cache.SetAsync(key, CachedItem.From(item), Ttl, ct);
         return item;
     }
@@ -45,12 +50,13 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
     /// comes from a query that already ran, and folding an arbitrary list into the
     /// key would make one cache entry per tag combination.
     /// </param>
+    /// <param name="render">As in <see cref="GetBySlugAsync"/>.</param>
     public async Task<PagedResult<ContentItemDto>> ListAsync(
         Guid tenantId, Guid instanceId, string contentType, int page, int pageSize, CancellationToken ct,
-        IReadOnlyCollection<Guid>? onlyIds = null)
+        IReadOnlyCollection<Guid>? onlyIds = null, Func<JsonElement, JsonElement>? render = null)
     {
         var generation = await cache.GetAsync<long?>(GenKey(tenantId, instanceId), ct) ?? 0;
-        var listKey = $"t:{tenantId}:c:{instanceId}:{contentType}:list:g{generation}:p{page}:s{pageSize}";
+        var listKey = $"t:{tenantId}:c:{instanceId}:{contentType}:list:g{generation}:p{page}:s{pageSize}{(render is null ? "" : ":html")}";
         var cacheable = onlyIds is null;
 
         var cached = cacheable ? await cache.GetAsync<CachedPage>(listKey, ct) : null;
@@ -72,7 +78,7 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
             .Take(pageSize)
             .ToListAsync(ct);
 
-        var result = new PagedResult<ContentItemDto>(rows.Select(Map).ToList(), page, pageSize, total);
+        var result = new PagedResult<ContentItemDto>(rows.Select(row => Map(row, render)).ToList(), page, pageSize, total);
         if (cacheable)
         {
             await cache.SetAsync(listKey, CachedPage.From(result), Ttl, ct);
@@ -92,13 +98,13 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
         join version in db.ContentVersions.AsNoTracking() on item.PublishedVersionId equals version.Id
         select new ItemWithVersion { Item = item, Version = version };
 
-    private static ContentItemDto Map(ItemWithVersion row) => new(
+    private static ContentItemDto Map(ItemWithVersion row, Func<JsonElement, JsonElement>? render) => new(
         row.Item.Id,
         row.Item.PluginInstanceId,
         row.Item.ContentType,
         row.Item.Slug,
         row.Version.VersionNo,
-        JsonDocument.Parse(row.Version.DataJson).RootElement,
+        render is null ? JsonDocument.Parse(row.Version.DataJson).RootElement : render(JsonDocument.Parse(row.Version.DataJson).RootElement),
         row.Item.PublishedAt ?? row.Item.UpdatedAt);
 
     private sealed class ItemWithVersion

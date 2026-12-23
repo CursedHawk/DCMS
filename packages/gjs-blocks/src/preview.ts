@@ -235,9 +235,54 @@ function tagsOf(value: unknown): string[] {
   return list.map((t) => String(t).trim()).filter(Boolean).slice(0, 6);
 }
 
+const SAFE_TAGS =
+  /^(P|BR|HR|SPAN|DIV|H[1-6]|STRONG|B|EM|I|U|S|STRIKE|DEL|INS|MARK|SUB|SUP|SMALL|BLOCKQUOTE|PRE|CODE|UL|OL|LI|A|IMG|FIGURE|FIGCAPTION|TABLE|THEAD|TBODY|TFOOT|TR|TH|TD|CAPTION|COLGROUP|COL)$/;
+const SAFE_ATTRS =
+  /^(href|title|target|rel|src|alt|width|height|colspan|rowspan|class|dir|start|type|reversed)$/;
+
+/**
+ * Item HTML, rebuilt from the elements and attributes rich text may have: the server cleans rich text,
+ * but not Markdown or a tenant's own long texts, and the canvas lives in the console. No `id`: an item must not
+ * pose as one of the page's own data blocks. Rebuilt node by node from an inert document, never patched up as text. Mirrors cleanInto() in hydrate.js.
+ */
+export function cleanInto(target: HTMLElement, html: string): void {
+  const copy = (from: Node, to: Node) => {
+    for (const n of Array.from(from.childNodes)) {
+      if (n.nodeType === Node.TEXT_NODE) to.appendChild(document.createTextNode(n.nodeValue ?? ''));
+      if (n.nodeType !== Node.ELEMENT_NODE || !SAFE_TAGS.test((n as Element).tagName)) continue;
+      const el = document.createElement((n as Element).tagName);
+      for (const { name, value } of Array.from((n as Element).attributes)) {
+        if (SAFE_ATTRS.test(name)) el.setAttribute(name, name === 'href' || name === 'src' ? safeUrl(value) : value);
+      }
+      copy(n, el);
+      to.appendChild(el);
+    }
+  };
+  target.textContent = '';
+  copy(new DOMParser().parseFromString(html, 'text/html').body, target);
+}
+
+/** Rich text and rendered Markdown start with a block element; anything else is plain text. Mirrors hydrate.js. */
+export function isMarkup(value: string): boolean {
+  return /^\s*<(p|h[1-6]|ul|ol|blockquote|pre|table|figure|div|img|hr)[\s>/]/i.test(value);
+}
+
+/** The words of it, for a slot that shows text: a card's excerpt, an attribute. Mirrors hydrate.js. */
+export function plainText(value: string): string {
+  if (!isMarkup(value)) return value;
+  return value
+    .replace(/<br\b[^>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 interface Slots {
   title?: string;
   body?: string;
+  /** The body as it is formatted, when it is; not cleaned yet. */
+  html?: string;
   image: string;
   link?: string;
   media: string;
@@ -322,10 +367,11 @@ function slotsOf(item: PreviewItem, props: PreviewProps): Slots {
   const link = linkFor(item, fields, props);
   const meta = slot(fields, props.metaField, META_KEYS);
   const limit = Number(props.excerptLength ?? 0) || 0;
-  const bodyText = body == null ? undefined : truncate(String(body), limit);
+  const bodyText = body == null ? undefined : truncate(plainText(String(body)), limit);
   return {
     title: title == null ? undefined : String(title),
     body: bodyText,
+    html: body != null && isMarkup(String(body)) ? String(body) : undefined,
     image: mediaUrl(slot(fields, props.imageField, IMAGE_KEYS)),
     link: link && safeUrl(link),
     media: mediaUrl(slot(fields, undefined, MEDIA_KEYS)),
@@ -417,14 +463,18 @@ function featureItemHtml(item: PreviewItem, props: PreviewProps): string {
 }
 
 function articleHtml(item: PreviewItem, props: PreviewProps): string {
-  const { title, body, image, meta, tags } = slotsOf(item, props);
+  const { title, body, html, image, meta, tags } = slotsOf(item, props);
   const out = ['<article class="dcms-article">'];
   if (title) out.push(`<h1 class="dcms-article-title">${escapeHtml(title)}</h1>`);
   if (meta) out.push(`<p class="dcms-article-meta">${escapeHtml(meta)}</p>`);
   if (image) {
     out.push(`<img class="dcms-article-img" src="${escapeHtml(image)}" alt="${escapeHtml(title ?? '')}" />`);
   }
-  if (body) out.push(`<div class="dcms-article-body">${escapeHtml(body)}</div>`);
+  if (html) {
+    const rich = document.createElement('div');
+    cleanInto(rich, html);
+    out.push(`<div class="dcms-article-body">${rich.innerHTML}</div>`);
+  } else if (body) out.push(`<div class="dcms-article-body">${escapeHtml(body)}</div>`);
   out.push(tagsHtml(tags));
   out.push('</article>');
   return out.join('');

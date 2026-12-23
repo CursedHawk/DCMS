@@ -179,8 +179,8 @@ export function listPath(source: Source, options: { limit?: number; tag?: string
   if (options.page) query.set('page', String(options.page));
   if (options.limit) query.set('pageSize', String(options.limit));
   if (options.tag) query.set('tag', options.tag);
-  const qs = query.toString();
-  return `/api/${source.instance}/${encodeURIComponent(source.contentType)}${qs ? `?${qs}` : ''}`;
+  query.set('render', 'html'); // Markdown fields as HTML
+  return `/api/${source.instance}/${encodeURIComponent(source.contentType)}?${query.toString()}`;
 }
 
 /** An app source's related records for the record `id` — the list a `related` source reads. */
@@ -199,7 +199,7 @@ export function itemPath(source: Source, slug: string): string {
     const expand = source.expand?.length ? `?expand=${encodeURIComponent(source.expand.join(','))}` : '';
     return `/api/${source.app}/data/${encodeURIComponent(source.table)}/${encodeURIComponent(slug)}${expand}`;
   }
-  return `/api/${source.instance}/${encodeURIComponent(source.contentType)}/${encodeURIComponent(slug)}`;
+  return `/api/${source.instance}/${encodeURIComponent(source.contentType)}/${encodeURIComponent(slug)}?render=html`;
 }
 
 /**
@@ -459,10 +459,24 @@ export function formatDate(value: string, locale?: string): string {
   }
 }
 
+/**
+ * The words of formatted text, for a prop that shows text: tags would be read as letters. Rich text and
+ * rendered Markdown start with a block element; anything else is plain already. Mirrors hydrate.js.
+ */
+function plainText(value: string): string {
+  if (!/^\s*<(p|h[1-6]|ul|ol|blockquote|pre|table|figure|div|img|hr)[\s>/]/i.test(value)) return value;
+  return value
+    .replace(/<br\b[^>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function coerce(prop: PropDefinition, value: unknown, locale?: string): unknown {
   if (value === undefined || value === null) return undefined;
   // Text shows a date the way people read it; a date or url prop keeps the stored value.
-  if (prop.kind === 'text' && typeof value === 'string') return formatDate(value, locale);
+  if (prop.kind === 'text' && typeof value === 'string') return formatDate(plainText(value), locale);
   switch (prop.kind) {
     case 'media':
       if (prop.multiple) return mediaList(value);

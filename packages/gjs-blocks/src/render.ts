@@ -15,7 +15,7 @@ import {
   propSource,
   type BindTarget,
 } from '@dcms/gjs-schema';
-import { fieldsOf, formatMeta, mediaUrl, readField, safeUrl, truncate, type PreviewItem } from './preview';
+import { cleanInto, fieldsOf, formatMeta, mediaUrl, plainText, readField, safeUrl, truncate, type PreviewItem } from './preview';
 
 /**
  * The renderer for tenant-authored components.
@@ -201,33 +201,6 @@ function pruneEmptyMarkers(root: HTMLElement, isEmpty: boolean): void {
   }
 }
 
-const SAFE_TAGS =
-  /^(P|BR|HR|SPAN|DIV|H[1-6]|STRONG|B|EM|I|U|S|STRIKE|DEL|INS|MARK|SUB|SUP|SMALL|BLOCKQUOTE|PRE|CODE|UL|OL|LI|A|IMG|FIGURE|FIGCAPTION|TABLE|THEAD|TBODY|TFOOT|TR|TH|TD|CAPTION|COLGROUP|COL)$/;
-const SAFE_ATTRS =
-  /^(href|title|target|rel|src|alt|width|height|colspan|rowspan|class|dir|start|type|reversed)$/;
-
-/**
- * Item HTML, rebuilt from the elements and attributes rich text may have: the server cleans rich text,
- * but not Markdown or a tenant's own long texts, and the canvas lives in the console. No `id`: an item must not
- * pose as one of the page's own data blocks. Rebuilt node by node from an inert document, never patched up as text. Mirrors cleanInto() in hydrate.js.
- */
-function cleanInto(target: HTMLElement, html: string): void {
-  const copy = (from: Node, to: Node) => {
-    for (const n of Array.from(from.childNodes)) {
-      if (n.nodeType === Node.TEXT_NODE) to.appendChild(document.createTextNode(n.nodeValue ?? ''));
-      if (n.nodeType !== Node.ELEMENT_NODE || !SAFE_TAGS.test((n as Element).tagName)) continue;
-      const el = document.createElement((n as Element).tagName);
-      for (const { name, value } of Array.from((n as Element).attributes)) {
-        if (SAFE_ATTRS.test(name)) el.setAttribute(name, name === 'href' || name === 'src' ? safeUrl(value) : value);
-      }
-      copy(n, el);
-      to.appendChild(el);
-    }
-  };
-  target.textContent = '';
-  copy(new DOMParser().parseFromString(html, 'text/html').body, target);
-}
-
 /**
  * Fill every bound element under `root`.
  *
@@ -357,7 +330,8 @@ function format(el: HTMLElement, target: BindTarget, value: unknown): string {
   // A date in a text slot is formatted for the reader; a date in an `href` is a
   // value the browser has to keep verbatim. `raw` turns the guess off.
   const readable = target === 'text' || target === 'html';
-  const formatted = readable && explicit !== 'raw' ? formatMeta(text) : text;
+  const dated = readable && explicit !== 'raw' ? formatMeta(text) : text;
+  const formatted = target === 'html' ? dated : plainText(dated);
   const limit = Number(el.getAttribute(TRUNCATE_ATTR) ?? 0) || 0;
   return limit ? truncate(formatted, limit) : formatted;
 }

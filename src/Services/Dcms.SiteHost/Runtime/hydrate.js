@@ -97,6 +97,22 @@
     copy(new DOMParser().parseFromString(html, 'text/html').body, target);
   }
 
+  // Rich text and rendered Markdown start with a block element; anything else is plain text, `<` and all.
+  // Mirrors isMarkup() and plainText() in preview.ts.
+  function isMarkup(value) {
+    return /^\s*<(p|h[1-6]|ul|ol|blockquote|pre|table|figure|div|img|hr)[\s>\/]/i.test(value);
+  }
+
+  // The words of it, for a slot that shows text: a card's excerpt, an attribute.
+  function plainText(value) {
+    if (!isMarkup(value)) return value;
+    return value
+      .replace(/<br\b[^>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ').trim();
+  }
+
   function parseJSON(value, fallback) {
     if (!value) return fallback;
     try {
@@ -275,9 +291,11 @@
     var meta = slot(d, props.metaField, META_KEYS);
     var title = slot(d, props.titleField, TITLE_KEYS);
     var link = safeUrl(linkFor(item, d, props));
+    body = body == null ? '' : String(body);
     return {
       title: title == null ? '' : String(title),
-      body: body == null ? '' : truncate(String(body), Number(props.excerptLength || 0) || 0),
+      body: truncate(plainText(body), Number(props.excerptLength || 0) || 0),
+      html: isMarkup(body) ? body : '',
       image: mediaUrl(slot(d, props.imageField, IMAGE_KEYS)),
       link: link,
       media: mediaUrl(slot(d, undefined, MEDIA_KEYS)),
@@ -438,7 +456,11 @@
     if (s.title) out.push('<h1 class="dcms-article-title">' + esc(s.title) + '</h1>');
     if (s.meta) out.push('<p class="dcms-article-meta">' + esc(s.meta) + '</p>');
     if (s.image) out.push('<img class="dcms-article-img" src="' + esc(s.image) + '" alt="' + esc(s.title) + '" />');
-    if (s.body) out.push('<div class="dcms-article-body">' + esc(s.body) + '</div>');
+    if (s.html) {
+      var rich = document.createElement('div');
+      cleanInto(rich, s.html);
+      out.push('<div class="dcms-article-body">' + rich.innerHTML + '</div>');
+    } else if (s.body) out.push('<div class="dcms-article-body">' + esc(s.body) + '</div>');
     out.push(tagsHtml(s.tags));
     out.push('</article>');
     return out.join('');
@@ -646,6 +668,7 @@
     // value the browser has to keep verbatim. `raw` turns the guess off.
     var readable = target === 'text' || target === 'html';
     var formatted = readable && explicit !== 'raw' ? formatMeta(text) : text;
+    if (target !== 'html') formatted = plainText(formatted);
     var limit = Number(el.getAttribute(TRUNCATE_ATTR) || 0) || 0;
     return limit ? truncate(formatted, limit) : formatted;
   }
@@ -863,6 +886,7 @@
     if (!slug || !contentType) return Promise.resolve([]);
 
     var url = '/api/' + encodeURIComponent(slug) + '/' + encodeURIComponent(contentType);
+    var qs = ['render=html']; // Markdown fields as HTML
 
     // A binding that fills a single prop is a detail view: it wants one item by
     // slug, not the first page of a list.
@@ -871,11 +895,10 @@
       if (!itemSlug) return Promise.resolve([]);
       url += '/' + encodeURIComponent(itemSlug);
     } else {
-      var qs = [];
       if (query.pageSize) qs.push('pageSize=' + encodeURIComponent(query.pageSize));
       if (query.page) qs.push('page=' + encodeURIComponent(query.page));
-      if (qs.length) url += '?' + qs.join('&');
     }
+    url += '?' + qs.join('&');
 
     return fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
       .then(function (res) {
