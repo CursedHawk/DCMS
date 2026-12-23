@@ -487,8 +487,7 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
     /// e.g. <c>development/**</c>) covers, or stops it; the bot always may. Creates the rule when it
     /// is missing. Forgejo 11 has no rule priority and picks among overlapping globs unreliably, so
     /// callers give it rules that never overlap; exact branch names are matched before any glob.
-    /// shortcut: read-modify-write of the allow-list, so two reconciles at once can lose one change;
-    /// the next reconcile of that user puts it back. Upgrade to a whole-repository reconcile if that bites.
+    /// Read-modify-write of the allow-list: callers take turns (<see cref="RepoAccessReconciler.ExclusiveAsync"/>).
     /// </summary>
     public async Task AllowPushAsync(string owner, string repo, string rule, string username, bool allowed, CancellationToken ct)
     {
@@ -574,6 +573,20 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         var list = await http.GetFromJsonAsync<List<UserInfo>>(
             $"/api/v1/repos/{owner}/{repo}/collaborators?limit=100", Json, ct);
         return list?.Select(u => u.Login).ToList() ?? [];
+    }
+
+    /// <summary>The emails of an organization's team; none when there is no such team or organization.</summary>
+    public async Task<List<string>> TeamEmailsAsync(string org, string team, CancellationToken ct)
+    {
+        try
+        {
+            var id = (await AllPagesAsync<TeamInfo>($"/api/v1/orgs/{org}/teams", ct)).FirstOrDefault(t => t.Name == team)?.Id;
+            return id is null ? [] : (await AllPagesAsync<UserInfo>($"/api/v1/teams/{id}/members", ct)).Select(u => u.Email).OfType<string>().ToList();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return [];
+        }
     }
 
     /// <summary>

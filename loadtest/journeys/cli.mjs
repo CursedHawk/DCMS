@@ -77,7 +77,7 @@ section('signing out');
 await step('the account page lists this command line, and revoking it there ends it', async () => {
   const devices = await dev.api.get('/account/api/devices').catch((e) => e.message); expect(Array.isArray(devices) && devices.length, devices);
   for (const d of devices) await dev.api.request('DELETE', `/account/api/devices/${d.id}`);
-  return until('refused', async () => { const r = await dcms(dev, 'config', 'status', ...D); return r.code !== 0 && r.said.slice(0, 120); }, 90, 5000);
+  return until('refused', async () => { const r = await dcms(dev, 'config', 'status', ...D); return r.code !== 0 && r.said.slice(0, 120); }, 660, 15000); // its access token lives ten minutes
 });
 await step('dcms logout forgets the sign-in', async () => { await fine(dcms(owner, 'logout')); return refused(dcms(owner, 'config', 'status', ...D), /dcms login/); });
 await rm(work, { recursive: true, force: true });

@@ -88,7 +88,8 @@ public static class PostgresAdvisoryLock
     /// Blocks until the lock is held. Deliberately blocking rather than
     /// <c>pg_try_advisory_lock</c>: a second instance arriving mid-migration should wait and then
     /// find there is nothing left to do. Giving up and carrying on would let it serve traffic
-    /// against a half-migrated schema, which is the failure this exists to prevent.
+    /// against a half-migrated schema, which is the failure this exists to prevent. Only <paramref name="ct"/>
+    /// ends the wait, not the driver's 30 seconds.
     /// </summary>
     public static async Task<IAsyncDisposable> AcquireAsync(
         string connectionString,
@@ -102,7 +103,7 @@ public static class PostgresAdvisoryLock
             await connection.OpenAsync(ct);
 
             logger.LogInformation("Waiting for advisory lock {Key:X}.", key);
-            await using (var acquire = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", connection))
+            await using (var acquire = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", connection) { CommandTimeout = 0 })
             {
                 acquire.Parameters.AddWithValue("key", key);
                 await acquire.ExecuteNonQueryAsync(ct);

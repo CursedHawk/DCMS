@@ -27,8 +27,43 @@ public sealed class RepoAccessReconciler(
     SitesDbContext sites,
     Dcms.Shared.Data.Tenancy.TenancyDbContext tenancy,
     IAuditRecorder audit,
+    IConfiguration configuration,
     ILogger<RepoAccessReconciler> logger)
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> Turns = new();
+
+    /// <summary>
+    /// One change of a workspace's repository access at a time, across replicas: what somebody may do is
+    /// read and then written into lists shared by everybody, so two at once could put back a push right
+    /// that was just taken away. In this process they queue before taking a connection, not on one each.
+    /// </summary>
+    public async Task<IAsyncDisposable> ExclusiveAsync(Guid tenantId, CancellationToken ct)
+    {
+        var turn = Turns.GetOrAdd(tenantId, _ => new SemaphoreSlim(1, 1));
+        await turn.WaitAsync(ct);
+        try
+        {
+            var key = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes($"repo-access:{tenantId}")));
+            return new Turn(turn, await Dcms.Shared.Data.PostgresAdvisoryLock.AcquireAsync(
+                configuration.GetConnectionString("Postgres")!, key, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, ct));
+        }
+        catch
+        {
+            turn.Release();
+            throw;
+        }
+    }
+
+    private sealed class Turn(SemaphoreSlim turn, IAsyncDisposable held) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try { await held.DisposeAsync(); }
+            finally { turn.Release(); }
+        }
+    }
+
     /// <summary>The organization team that lists a workspace to its people; it opens no repository itself.</summary>
     public const string MembersTeam = "Members";
 
@@ -39,6 +74,7 @@ public sealed class RepoAccessReconciler(
         if (!git.Enabled) return;
         try
         {
+            await using var exclusive = await ExclusiveAsync(tenantId, ct);
             List<string> repos;
             // rls: platform -- the names of this tenant's site and plugin repositories, in every environment.
             using (RlsScope.Platform())
@@ -143,6 +179,26 @@ public sealed class RepoAccessReconciler(
     }
 
     /// <summary>
+    /// Takes git access from whoever still has it and is no member any more. The members team keeps a
+    /// person whose removal failed, and with the membership gone nothing else would ever look at them.
+    /// </summary>
+    public async Task ReconcileLeaversAsync(Guid tenantId, string tenantSlug, CancellationToken ct)
+    {
+        if (!git.Enabled) return;
+        // The team first: who joins in between is then not taken for a leaver.
+        var team = await forgejo.TeamEmailsAsync(git.OrgFor(tenantSlug), MembersTeam, ct);
+        List<string> members;
+        using (RlsScope.Tenant(tenantId))
+        {
+            members = await tenancy.Memberships.IgnoreTenantFilter().AsNoTracking().Where(m => m.TenantId == tenantId).Select(m => m.Email).ToListAsync(ct);
+        }
+        foreach (var email in team.Except(members, StringComparer.OrdinalIgnoreCase))
+        {
+            await ReconcileUserAsync(tenantId, Guid.Empty, email, ct); // nobody's id: no permissions
+        }
+    }
+
+    /// <summary>
     /// Every member's access to <paramref name="repoFullName"/>, a site or app repository just made:
     /// it opens to the people who may edit it now, not at the next hourly sweep.
     /// </summary>
@@ -160,6 +216,7 @@ public sealed class RepoAccessReconciler(
         {
             await EachAsync(tenantId, userId, repoFullName, async () =>
             {
+                await using var exclusive = await ExclusiveAsync(tenantId, ct);
                 if (await forgejo.FindUsernameByEmailAsync(email, ct) is { } username)
                 {
                     await ApplyRepoAsync(tenantId, userId, repoFullName, username, false, [], ct);
@@ -177,6 +234,7 @@ public sealed class RepoAccessReconciler(
         {
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return;
+            await using var exclusive = await ExclusiveAsync(tenantId, ct);
             await ApplyRepoAsync(tenantId, userId, site.GitRepoFullName, username, isSuperAdmin, [], ct);
         }
         catch (Exception ex)
@@ -194,6 +252,7 @@ public sealed class RepoAccessReconciler(
         {
             var username = await forgejo.FindUsernameByEmailAsync(email, ct);
             if (username is null) return;
+            await using var exclusive = await ExclusiveAsync(tenantId, ct);
             await ApplyRepoAsync(tenantId, userId, binding.RepoFullName, username, isSuperAdmin, [], ct);
         }
         catch (Exception ex)

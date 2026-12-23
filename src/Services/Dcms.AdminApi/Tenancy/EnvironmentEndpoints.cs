@@ -710,12 +710,17 @@ public static class EnvironmentEndpoints
                             // A branch an environment builds from in a repository environments share is the
                             // platform's alone, always: another environment's editors have write there.
                             var shared = await Dcms.AdminApi.Sites.Git.SharedRepoBranches.IsSharedAsync(sites, repo, ct);
-                            if (locked || shared) await git.LockReleaseAsync(repo, locked: true, ct, branch);
+                            if (locked || shared)
+                            {
+                                await using var exclusive = await access.ExclusiveAsync(target.TenantId, ct);
+                                await git.LockReleaseAsync(repo, locked: true, ct, branch);
+                            }
                             // Left to people again: to those who may publish, never open to every editor.
                             else await access.ReconcileRepoAsync(target.TenantId, repo, ct);
                         }
-                        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+                        catch (Exception ex) when (ex is not OperationCanceledException)
                         {
+                            // Whatever it was, the repositories after it are still locked and this one is named.
                             logs.CreateLogger("Environments").LogWarning(ex, "Could not set release protection on {Repo}.", repo);
                             unprotected.Add(repo);
                         }

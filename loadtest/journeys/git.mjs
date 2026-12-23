@@ -39,8 +39,18 @@ await step('a push reaches the console, and publishing makes it live', async () 
   const host = (await o.get('/domains')).find((x) => x.siteId === site.id).hostname; const out = await d.post(`${at}/publish?branch=${info.branch}`); expect(!out.conflict, out);
   await until('live', async () => (await (await fetch(`https://${host}/`)).text()).includes(`Pushed ${run}`), 120, 2000);
 });
-await step('the live branch is the platform\'s: a push and a deletion are refused', async () => {
-  const r = await git(dev, here, 'push', 'origin', `HEAD:${info.releaseBranch ?? 'release'}`); expect(!r.ok, 'it was pushed'); const x = await git(dev, here, 'push', 'origin', `:${info.branch}`); expect(!x.ok, 'the working branch was deleted'); return r.said.slice(0, 110);
+await step('the working branch cannot be deleted', async () => { expect(!(await git(dev, here, 'push', 'origin', `:${info.branch}`)).ok, 'it was deleted'); });
+await step('a push to the live branch takes the right to publish', async () => {
+  const live = info.releaseBranch ?? 'release', role = (await o.get('/roles')).find((r) => r.name === 'Site developer'), host = (await o.get('/domains')).find((x) => x.siteId === site.id).hostname;
+  const may = (permissions) => o.put(`/roles/${role.id}`, { name: role.name, permissions });
+  await writeFile(home, `<h1>The Bakery</h1><p>Straight ${run}</p>`); await fine(git(dev, here, 'commit', '-qam', 'Straight')); await fine(git(dev, here, 'push', '-q', 'origin', info.branch));
+  await fine(git(dev, here, 'fetch', '-q')); await fine(git(dev, here, 'checkout', '-q', '-B', 'live', `origin/${live}`)); await fine(git(dev, here, 'merge', '-q', '--no-edit', '-X', 'theirs', info.branch));
+  try {
+    await may(['site:edit', 'media:read']);
+    const refused = await git(dev, here, 'push', 'origin', `live:${live}`); expect(!refused.ok && /protected|not allowed/i.test(refused.said), `said: ${refused.said}`);
+  } finally { await may(['site:edit', 'site:publish', 'media:read']); }
+  await fine(git(dev, here, 'push', '-q', 'origin', `live:${live}`)); await fine(git(dev, here, 'checkout', '-q', info.branch));
+  await until('live', async () => (await (await fetch(`https://${host}/`)).text()).includes(`Straight ${run}`), 120, 2000);
 });
 await step('the owner saves in the console meanwhile: the push is refused, and works after a pull', async () => {
   const b = info.branch; const { hashes = {} } = await o.get(`${at}/ide?branch=${b}`);

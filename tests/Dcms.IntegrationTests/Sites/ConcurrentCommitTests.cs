@@ -127,10 +127,44 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
         (await PushersAsync([])).Should().Contain(logins[1]).And.NotContain(logins[0]);
         (await PushersAsync([new { kind = "sites", itemKey = (string?)null, mode = "managed" }])).Should().NotContain(logins);
         (await PushersAsync([])).Should().Contain(logins[1]).And.NotContain(logins[0]);
+
+        // One list for everybody: people whose access is worked out at the same moment take turns, or one is lost.
+        var team = new List<(Guid User, string Login)>();
+        for (var i = 0; i < 6; i++)
+        {
+            var user = await MemberAsync(slug, "site:publish", $"publisher {i}");
+            team.Add((user, $"u{user:N}"[..12]));
+            await forgejo.CreateUserAsync(team[^1].Login, $"{user:N}@dcms.test");
+        }
+        await Task.WhenAll(team.Select(async member =>
+        {
+            using var scope = _host.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<RepoAccessReconciler>()
+                .ReconcileUserAsync(production, member.User, $"{member.User:N}@dcms.test", TestContext.Current.CancellationToken);
+        }));
+        (await forgejo.GetJsonAsync($"/api/v1/repos/{repo}/branch_protections/release")).GetProperty("push_whitelist_usernames")
+            .EnumerateArray().Select(u => u.GetString()).Should().Contain(team.Select(m => m.Login));
+
+        // Removed while git did not answer: the membership is gone, the access is not, until the sweep looks.
+        await using (var conn = new NpgsqlConnection(fixture.PostgresConnectionString))
+        {
+            await conn.OpenAsync(TestContext.Current.CancellationToken);
+            await using var remove = conn.CreateCommand();
+            remove.CommandText = "DELETE FROM tenancy.member_roles WHERE \"MembershipId\" IN (SELECT \"Id\" FROM tenancy.tenant_memberships WHERE \"UserId\" = @user); DELETE FROM tenancy.tenant_memberships WHERE \"UserId\" = @user";
+            remove.Parameters.AddWithValue("user", team[0].User);
+            await remove.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+        async Task<List<string?>> CollaboratorsAsync() => [.. (await forgejo.GetJsonAsync($"/api/v1/repos/{repo}/collaborators?limit=50")).EnumerateArray().Select(u => u.GetProperty("login").GetString())];
+        (await CollaboratorsAsync()).Should().Contain(team[0].Login);
+        using (var scope = _host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<RepoAccessReconciler>().ReconcileLeaversAsync(production, slug, TestContext.Current.CancellationToken);
+        }
+        (await CollaboratorsAsync()).Should().NotContain(team[0].Login).And.Contain(team[1].Login);
     }
 
     /// <summary>A member of the workspace whose only permission is <paramref name="permission"/>.</summary>
-    private async Task<Guid> MemberAsync(string slug, string permission)
+    private async Task<Guid> MemberAsync(string slug, string permission, string? role = null)
     {
         var user = Guid.NewGuid();
         await using var conn = new NpgsqlConnection(fixture.PostgresConnectionString);
@@ -139,7 +173,7 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
         insert.CommandText = """
             WITH t AS (SELECT "Id"::uuid FROM tenancy.tenants WHERE "Identifier" = @slug),
             role AS (INSERT INTO tenancy.tenant_roles ("Id", "TenantId", "EnvironmentId", "Name", "IsSystem")
-                SELECT gen_random_uuid(), "Id", "Id", @permission, false FROM t RETURNING "Id"),
+                SELECT gen_random_uuid(), "Id", "Id", @role, false FROM t RETURNING "Id"),
             permission AS (INSERT INTO tenancy.tenant_role_permissions ("Id", "TenantId", "EnvironmentId", "TenantRoleId", "Permission")
                 SELECT gen_random_uuid(), t."Id", t."Id", role."Id", @permission FROM t, role),
             member AS (INSERT INTO tenancy.tenant_memberships ("Id", "TenantId", "UserId", "Email", "CreatedAt")
@@ -149,6 +183,7 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
             """;
         insert.Parameters.AddWithValue("slug", slug);
         insert.Parameters.AddWithValue("permission", permission);
+        insert.Parameters.AddWithValue("role", role ?? permission);
         insert.Parameters.AddWithValue("user", user);
         insert.Parameters.AddWithValue("email", $"{user:N}@dcms.test");
         await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
