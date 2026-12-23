@@ -2876,7 +2876,8 @@
       "systemItem": "{{detail}} is a system role: every workspace has its own, so it belongs to no solution and no package may carry it. Export the solution again without it.",
       "overLimit": "{{detail}}",
       "settingNeeded": "An app setting still needs a value: {{detail}}",
-      "cannotSet": "That setting can't be given a value here: {{detail}}"
+      "cannotSet": "That setting can't be given a value here: {{detail}}",
+      "branchTaken": "The repository already has a branch called {{detail}} that is not a deleted environment's. Pick another name, or delete that branch first."
     },
     "ownershipOf": "Who changes {{kind}} here",
     "lockToPipeline": "Lock to pipeline",

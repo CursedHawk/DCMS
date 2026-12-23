@@ -1227,6 +1227,42 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task A_new_environment_never_takes_a_branch_in_use_or_one_somebody_pushed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        // Renamed, development keeps its branch: a new "development" must not write over it.
+        (await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/environments/{ws.DevId}", ws.Owner, ws.Prod, new { name = "sandbox" }), ct)).EnsureSuccessStatusCode();
+        var refused = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod, new { name = "development" }), ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("sandbox was called development");
+
+        // Nor past the route's check, whoever asks.
+        var renamed = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.DevId);
+        var made = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod, new { name = "other", empty = true }), ct), ct)).GetProperty("id").GetGuid();
+        var other = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, made);
+        other.Branch = "development";
+        var production = await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.ProdId);
+        (await FluentActions.Awaiting(() => Engine(m => m.StartEmptyAsync(other, production, ct))).Should().ThrowAsync<EnvironmentMigrationException>())
+            .Which.Key.Should().Be("environments.errors.branchTaken");
+
+        // A branch somebody pushed carries no environment's lock.
+        var repo = await Engine(m => m.RepoNameAsync(production, ct));
+        string head;
+        using (var scope = _host.Services.CreateScope())
+        {
+            await using var git = scope.ServiceProvider.GetRequiredService<ConfigRepository>().Open(repo);
+            head = (await git.ResolveAsync(renamed.BranchName, ct))!;
+            head.Should().Be(renamed.HeadCommit);
+            (await git.PushAsync("mine", head, null, ct)).Should().BeTrue();
+        }
+        other.Branch = "mine";
+        (await FluentActions.Awaiting(() => Engine(m => m.StartEmptyAsync(other, production, ct))).Should().ThrowAsync<EnvironmentMigrationException>())
+            .Which.Detail.Should().Be("mine");
+    }
+
+    [DockerFact]
     public async Task A_limit_holds_against_many_asking_at_once()
     {
         var ct = TestContext.Current.CancellationToken;

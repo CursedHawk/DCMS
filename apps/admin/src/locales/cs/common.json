@@ -2929,7 +2929,8 @@
       "systemItem": "{{detail}} je systémová role: každý pracovní prostor má vlastní, takže nepatří do žádného řešení a žádný balíček ji nesmí přenášet. Exportujte řešení znovu bez ní.",
       "overLimit": "{{detail}}",
       "settingNeeded": "Nastavení aplikace ještě potřebuje hodnotu: {{detail}}",
-      "cannotSet": "Tomuto nastavení zde nelze dát hodnotu: {{detail}}"
+      "cannotSet": "Tomuto nastavení zde nelze dát hodnotu: {{detail}}",
+      "branchTaken": "Repozitář už má větev {{detail}}, která nepatřila smazanému prostředí. Zvolte jiný název, nebo tu větev nejdřív smažte."
     },
     "ownershipOf": "Kdo zde mění: {{kind}}",
     "lockToPipeline": "Uzamknout na pipeline",

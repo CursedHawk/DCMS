@@ -474,6 +474,14 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         if (created.StatusCode != HttpStatusCode.Created) await ThrowFor(created, ct);
     }
 
+    /// <summary>Whether a rule names exactly this branch.</summary>
+    public async Task<bool> IsBranchProtectedAsync(string owner, string repo, string branch, CancellationToken ct)
+    {
+        using var res = await http.GetAsync($"/api/v1/repos/{owner}/{repo}/branch_protections/{Uri.EscapeDataString(branch)}", ct);
+        if (res.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NotFound)) await ThrowFor(res, ct);
+        return res.StatusCode == HttpStatusCode.OK;
+    }
+
     /// <summary>
     /// ADR 0045: lets <paramref name="username"/> push to the branches <paramref name="rule"/> (a glob,
     /// e.g. <c>development/**</c>) covers, or stops it; the bot always may. Creates the rule when it

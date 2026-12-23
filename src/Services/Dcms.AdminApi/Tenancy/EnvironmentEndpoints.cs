@@ -147,6 +147,11 @@ public static class EnvironmentEndpoints
             {
                 return Results.Conflict(new { error = "The workspace already has an environment of that name." });
             }
+            // A renamed environment keeps the git branch it was made with.
+            if (all.FirstOrDefault(e => e.Branch == name) is { } holder)
+            {
+                return Results.Conflict(new { error = $"{holder.Name} was called {name} before and still uses that git branch. Pick another name." });
+            }
             if (await RealmNames.TakenAsync(db, RealmNames.Of(tenant.TenantSlug ?? "", name), ct))
             {
                 return Results.Conflict(new { error = RealmTaken });

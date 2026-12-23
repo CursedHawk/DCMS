@@ -195,6 +195,13 @@ public sealed class ConfigRepository(
         return forgejo.ProtectBranchAsync(org, repo, branch, on, ct);
     }
 
+    /// <summary>Whether <paramref name="branch"/> has a lock of its own, as every environment's has.</summary>
+    public Task<bool> IsProtectedAsync(string fullName, string branch, CancellationToken ct)
+    {
+        var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+        return forgejo.IsBranchProtectedAsync(org, repo, branch, ct);
+    }
+
     /// <summary>
     /// Lifts <paramref name="branch"/>'s protection while <paramref name="move"/> runs, then puts it
     /// back. Forgejo refuses a force push to a protected branch to everyone, the bot included, so

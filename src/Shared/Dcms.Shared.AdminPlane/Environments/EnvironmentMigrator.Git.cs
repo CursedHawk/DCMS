@@ -853,7 +853,7 @@ public sealed partial class EnvironmentMigrator
         await using var from = shared ? null : await OpenGitAsync(source, ct);
         await CarryMetaAsync(from ?? git, source.HeadCommit!, files, ct);
         var sha = await git.CommitAsync(files, [], $"{environment.Name}, empty", repository.Bot, repository.Bot, ct);
-        if (!await StartBranchAsync(git, await RepoNameAsync(environment, ct), branch, sha, ct))
+        if (!await StartBranchAsync(git, environment, await RepoNameAsync(environment, ct), branch, sha, ct))
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
         }
@@ -872,17 +872,45 @@ public sealed partial class EnvironmentMigrator
 
     /// <summary>
     /// Puts a new environment's first commit on its branch. Locked before it exists (a rule needs no
-    /// branch): who may push the repository's other branches never gets a moment on this one. A branch
-    /// left by an environment of the same name, deleted since, is this one's now: it is overwritten,
-    /// which its lock refuses even the bot, so that is lifted for the push.
+    /// branch): who may push the repository's other branches never gets a moment on this one.
+    /// A branch of that name already there is taken over only when it was a deleted environment's:
+    /// locked, as only environments' are, and no environment's now. Never one a renamed environment
+    /// still uses, nor one somebody pushed. Its lock refuses the overwrite even to the bot, so that is
+    /// lifted for the push.
     /// </summary>
-    private async Task<bool> StartBranchAsync(ConfigRepoGit git, string repo, string branch, string sha, CancellationToken ct)
+    private async Task<bool> StartBranchAsync(ConfigRepoGit git, TenantEnvironment environment, string repo, string branch, string sha, CancellationToken ct)
     {
-        await repository.ProtectAsync(repo, branch, ct);
         var left = await git.ResolveAsync(branch, ct);
-        return left is null
-            ? await git.PushAsync(branch, sha, null, ct)
-            : await repository.UnprotectedAsync(repo, branch, () => git.PushAsync(branch, sha, left, ct), ct);
+        if (left is null)
+        {
+            await repository.ProtectAsync(repo, branch, ct);
+            return await git.PushAsync(branch, sha, null, ct);
+        }
+        if (await BranchUsedAsync(environment, repo, branch, ct) || !await repository.IsProtectedAsync(repo, branch, ct))
+        {
+            throw new EnvironmentMigrationException("environments.errors.branchTaken", branch);
+        }
+        return await repository.UnprotectedAsync(repo, branch, () => git.PushAsync(branch, sha, left, ct), ct);
+    }
+
+    /// <summary>Whether another environment, of the workspace or of the solution in view, has its configuration on this branch.</summary>
+    private async Task<bool> BranchUsedAsync(TenantEnvironment environment, string repo, string branch, CancellationToken ct)
+    {
+        List<TenantEnvironment> all;
+        using (Dcms.Shared.Data.Rls.RlsScope.Tenant(environment.TenantId))
+        {
+            all = await db.Environments.IgnoreTenantFilter().AsNoTracking().Where(e => e.TenantId == environment.TenantId && e.Id != environment.Id).ToListAsync(ct);
+        }
+        foreach (var other in all)
+        {
+            if (other.BranchName == branch && await RepoNameAsync(other, ct) == repo) return true;
+            if (environment.Solution is { IsMain: false } solution)
+            {
+                using var there = Dcms.Shared.Data.Rls.RlsScope.Environment(environment.TenantId, other.Id);
+                if (await db.SolutionEnvironments.IgnoreTenantFilter().AnyAsync(s => s.SolutionId == solution.Id && s.EnvironmentId == other.Id && s.Branch == branch, ct)) return true;
+            }
+        }
+        return false;
     }
 
     private async Task GitBranchCopyAsync(TenantEnvironment target, TenantEnvironment source,
@@ -904,7 +932,7 @@ public sealed partial class EnvironmentMigrator
         var sha = shared
             ? await git.CommitAsync(files, [source.HeadCommit!], $"{target.Name}, copied from {source.Name}", repository.Bot, repository.Bot, ct)
             : await git.CommitAsync(files, [], $"{target.Name}, copied from {source.Name} ({source.HeadCommit![..12]})", repository.Bot, repository.Bot, ct);
-        if (!await StartBranchAsync(git, await RepoNameAsync(target, ct), branch, sha, ct))
+        if (!await StartBranchAsync(git, target, await RepoNameAsync(target, ct), branch, sha, ct))
         {
             throw new EnvironmentMigrationException("environments.errors.branchMoved", branch);
         }
