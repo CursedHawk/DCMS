@@ -28,6 +28,16 @@ public class ScheduledPublishTests(AdminApiFixture fixture)
         var itemId = await CreatedId(client, Req(HttpMethod.Post, "/api/admin/content", owner, slug: slug,
             body: new { pluginInstanceId = instanceId, contentType = "post", slug = "soon", data = new { title = "Soon" } }), ct);
 
+        // A draft may leave a required field (the body) empty; what readers get may not.
+        foreach (var (action, asked) in new (string, object)[] { ("publish", new { }), ("schedule", new { publishAt = DateTimeOffset.UtcNow.AddSeconds(2) }) })
+        {
+            var early = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{itemId}/{action}", owner, slug: slug, body: asked), ct);
+            early.StatusCode.Should().Be(HttpStatusCode.BadRequest, action);
+            (await early.Content.ReadAsStringAsync(ct)).Should().Contain("body");
+        }
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/content/{itemId}", owner, slug: slug,
+            body: new { data = new { title = "Soon", body = "<p>Soon.</p>" } }), ct)).EnsureSuccessStatusCode();
+
         // Schedule ~2s out; the fast test scheduler (1s poll) should publish it.
         var schedule = await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{itemId}/schedule", owner, slug: slug,
             body: new { publishAt = DateTimeOffset.UtcNow.AddSeconds(2) }), ct);

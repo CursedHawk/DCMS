@@ -377,3 +377,19 @@ vps1 is a live dev deployment on four cores. Ramp into it.
 
 Afterwards: `teardown.mjs` leaves no `loadtest-*` tenant behind, `scripts/obs-smoke.sh`
 still passes, and `RATE_LIMIT_PERMITS` is back where it was.
+
+## Journeys: real people, not load
+
+`journeys/` plays people who work with DCMS, one after another, against a live environment: an owner, an editor,
+a reviewer, an outsider and a site's own visitors, each signed in as themselves and mostly **not** as a super
+admin, whose rights hide missing permissions. Browsers are real (Playwright). Every step says what it expects.
+
+| Script | Story |
+| --- | --- |
+| `bakery.mjs` | A small business: team, site, blog, scheduled posts, forms, visitor accounts, live chat |
+| `studio.mjs` | A team with development and production: approvals, deploy requests, rollback, two tabs |
+| `portal.mjs` | A customer portal: site users, tickets in Dynamic Apps, Functions, WebSockets, community chat |
+| `crawl.mjs <person> <workspace>` | Every console screen on a desktop and a 360px phone, for one person's rights |
+
+Run from the repo root after `. ~/.config/dcms-loadtest.env`: `node loadtest/journeys/bakery.mjs`. The people and
+their passwords are kept in `fixtures/journey-cast.json`, screenshots in `runs/journeys/`; git ignores both.

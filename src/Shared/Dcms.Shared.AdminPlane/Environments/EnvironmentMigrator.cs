@@ -417,6 +417,10 @@ public sealed partial class EnvironmentMigrator(
                 .Where(m => m.EnvironmentId == target.Id && ids.Contains(m.MigrationId) && m.AppliedAt >= started && m.RolledBackAt == null)
                 .ToListAsync(CancellationToken.None));
         });
+        if (last == pending.Count - 1 && InGit(target))
+        {
+            await repository.CloseDeployRequestsAsync(await RepoNameAsync(target, ct), source.BranchName, target.BranchName, ct);
+        }
         return plans.Count;
     }
 

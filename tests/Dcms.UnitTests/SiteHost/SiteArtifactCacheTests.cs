@@ -49,6 +49,25 @@ public class SiteArtifactCacheTests
         (storage.Stats, storage.Gets).Should().Be((1, 1));
     }
 
+    [Theory]
+    [InlineData("about", true, 200)]
+    [InlineData("", true, 200)]
+    [InlineData("events/summer", true, 200)]  // events_@.html, the page for every event
+    [InlineData("nope", true, 404)]
+    [InlineData("nope", false, 200)]          // a single-page app routes it itself
+    public async Task A_missing_page_says_so_only_where_every_page_is_a_file(string path, bool everyPageIsAFile, int status)
+    {
+        var page = "<h1>hi</h1>"u8.ToArray();
+        var storage = new CountingStorage(new() { [$"{Build}/index.html"] = page, [$"{Build}/about.html"] = page, [$"{Build}/events_@.html"] = page });
+        using var cache = new SiteArtifactCache();
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+
+        await SiteHostEndpoints.ServeAsync(http, path, Build, cache, storage, Bucket, CancellationToken.None, everyPageIsAFile);
+
+        http.Response.StatusCode.Should().Be(status);
+        http.Response.ContentLength.Should().Be(page.Length, "the home page is still shown");
+    }
+
     [Fact]
     public async Task Candidates_and_the_index_fallback_resolve_once_and_misses_are_remembered()
     {

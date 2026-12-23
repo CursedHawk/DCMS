@@ -12,7 +12,7 @@ A channel has:
 | Setting | Values | Meaning |
 | --- | --- | --- |
 | `name` | `a-z0-9-` | The channel. A **keyed** channel is subscribed to per key: `chat/room-42`. |
-| `subscribe` | `public`, `signedIn`, `permission`, `self` | Who may subscribe. `permission` is the site permission `websockets:{app}:channel:{name}:subscribe`, granted with site roles (Users → Roles). `self` is a keyed channel whose key must be the caller's own id: a private stream per user. |
+| `subscribe` | `public`, `signedIn`, `permission`, `self` | Who may subscribe. `permission` is the site permission `websockets:{app}:channel:{name}:subscribe`, granted with site roles (Users → Roles). `self` is a keyed channel whose key must be the caller's own id (`(await api.siteUser()).id`, or `/.edge/site/me`): a private stream per user. |
 | `publish` | `none`, `subscribers`, `permission` | Who may publish **from a browser**. Functions and plugins always may. |
 | `raiseEvent` | bool | Also raise `websockets.message.received` for browser publishes, so `on.websocket` functions run. |
 | `schema` | JSON Schema | The payload type. Every message is checked against it; it types the site client and the Functions SDK. Absent: any JSON. |

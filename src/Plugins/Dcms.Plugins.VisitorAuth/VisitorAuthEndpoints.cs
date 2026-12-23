@@ -36,6 +36,10 @@ internal static class VisitorAuthEndpoints
             {
                 return Results.BadRequest(new { error = "Email and password are required." });
             }
+            if (body.Password.Length < MinPasswordLength)
+            {
+                return Results.BadRequest(new { error = $"Use a password of at least {MinPasswordLength} characters." });
+            }
             if (await db.Accounts.AnyAsync(a => a.Email == email, ct))
             {
                 return Results.Conflict(new { error = "An account with that email already exists." });
@@ -44,7 +48,15 @@ internal static class VisitorAuthEndpoints
             var account = new VisitorAccount { Id = Guid.NewGuid(), TenantId = context.TenantId, Email = email, DisplayName = body.DisplayName };
             account.PasswordHash = Hasher.HashPassword(account, body.Password);
             db.Accounts.Add(account);
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+            {
+                // Signed up twice at the same moment (a double click): the other one won.
+                return Results.Conflict(new { error = "An account with that email already exists." });
+            }
 
             try
             {
@@ -182,6 +194,9 @@ internal static class VisitorAuthEndpoints
         await db.SaveChangesAsync(ct);
         return new { accessToken = access, refreshToken = refresh.Token };
     }
+
+    /// <summary>For new accounts; the same as the console's own (identity).</summary>
+    private const int MinPasswordLength = 8;
 
     private sealed record AuthRequest(string? Email, string? Password, string? DisplayName);
     private sealed record RefreshRequest(string? RefreshToken);

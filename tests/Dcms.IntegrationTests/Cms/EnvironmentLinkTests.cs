@@ -48,7 +48,7 @@ public sealed class EnvironmentLinkTests(ContentFlowFixture fixture)
         var news = (await Ok(await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, prod,
             new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct), ct)).GetProperty("id").GetGuid();
         var item = (await Ok(await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/content", owner, prod,
-            new { pluginInstanceId = news, contentType = "post", slug = "hello", data = new { title = "From production" } }), ct), ct)).GetProperty("id").GetGuid();
+            new { pluginInstanceId = news, contentType = "post", slug = "hello", data = new { title = "From production", body = "<p>x</p>" } }), ct), ct)).GetProperty("id").GetGuid();
         await Ok(await admin.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{item}/publish", owner, prod), ct), ct);
 
         var dev = (await Ok(await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", owner, prod, new { name = "development", empty = true }), ct), ct))

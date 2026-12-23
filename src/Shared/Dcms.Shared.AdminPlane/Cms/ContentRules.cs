@@ -13,6 +13,21 @@ public static class ContentRules
         => catalog.Find(pluginId)?.ContentTypes.Any(t => t.Name == contentType) ?? false;
 
     /// <summary>
+    /// The required fields <paramref name="data"/> leaves empty. A draft may; what is published may not:
+    /// the site's API document promises readers those fields.
+    /// </summary>
+    public static List<string> MissingRequired(JsonElement? data, IPluginCatalog catalog, string pluginId, string contentType)
+    {
+        var fields = catalog.Find(pluginId)?.ContentTypes.FirstOrDefault(t => t.Name == contentType)?.Fields ?? [];
+        return [.. fields.Where(f => f.Required && Empty(data, f.Name)).Select(f => f.Name)];
+
+        static bool Empty(JsonElement? data, string name) =>
+            data is not { ValueKind: JsonValueKind.Object } o || !o.TryGetProperty(name, out var value)
+            || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || (value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
+    }
+
+    /// <summary>
     /// Rewrites each declared rich-text string field of <paramref name="data"/> through
     /// <see cref="HtmlContentSanitizer"/>. Returns the original element when the content type is
     /// unknown, declares no rich-text field, or nothing needed changing — so an unchanged save

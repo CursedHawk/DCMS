@@ -324,6 +324,7 @@ public static partial class PreviewAuthentication
             {
                 available = target.SignInAvailable,
                 signedIn = session is not null,
+                id = session?.Subject,
                 name = session?.Name,
                 email = session?.Email,
                 groups = session?.Groups ?? [],

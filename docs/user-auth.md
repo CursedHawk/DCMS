@@ -97,7 +97,7 @@ What stays true however it is configured:
   **Signed-in user**, each with *Accounts: Site users*; Visitor Authentication's forms are the same
   components with *Visitor accounts* ([mode-d-builder.md](mode-d-builder.md#signing-in)).
 - Custom code: `window.dcms.user.current()`, `.signIn(returnUrl)`, `.signOut()`.
-- The site API client: `api.siteUser()`, `api.siteSignInUrl()`, `api.siteSignOutUrl()`,
+- The site API client: `api.siteUser()` (their `id`, name, email and groups), `api.siteSignInUrl()`, `api.siteSignOutUrl()`,
   `api.siteAccess(paths)`; `ApiError.signInRequired` for a session that ended under an open app.
 - A role permission from the site: the generated client's `api.{user-auth instance}.access.check({ permission })`
   and `.listPermissions()` (`users.access@1`).

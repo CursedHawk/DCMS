@@ -458,8 +458,8 @@ public static class SiteAuthentication
             var session = auth.SitesEnabled ? await CurrentAsync(context, gate, auth) : null;
             context.Response.Headers.CacheControl = "no-store";
             return Results.Ok(session is null
-                ? new { signedIn = false, name = (string?)null, email = (string?)null, groups = Array.Empty<Guid>() }
-                : new { signedIn = true, name = session.Name, email = session.Email, groups = session.Groups.ToArray() });
+                ? new { signedIn = false, id = (string?)null, name = (string?)null, email = (string?)null, groups = Array.Empty<Guid>() }
+                : new { signedIn = true, id = (string?)session.Subject, name = session.Name, email = session.Email, groups = session.Groups.ToArray() });
         });
     }
 

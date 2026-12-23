@@ -180,6 +180,27 @@ public sealed class PluginDataSetEndpointsTests(ContentFlowFixture fixture)
         return await res.Content.ReadFromJsonAsync<JsonElement>(ct);
     }
 
+    [DockerFact]
+    public async Task Writers_of_content_see_the_apps_and_only_the_settings_their_forms_need()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var admin = fixture.Admin.CreateClient();
+        var (tenant, owner) = await SiteAsync(ct);
+        (await admin.SendAsync(AdminReq(HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
+            body: new { pluginId = "events", slug = "gigs", name = "Gigs", config = """{"rosterSlug":"crew","title":"Our gigs"}""" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        async Task<string?> ConfigAsync(Guid who) => (await JsonAsync(admin, AdminReq(HttpMethod.Get, "/api/admin/plugins/instances", who, tenant), ct))
+            .EnumerateArray().Single(i => i.GetProperty("slug").GetString() == "gigs").GetProperty("config").GetString();
+
+        (await ConfigAsync(owner)).Should().Contain("Our gigs");
+        var writer = await AddMemberAsync(admin, owner, tenant, ["content:read", "content:write"], ct);
+        (await ConfigAsync(writer)).Should().Be("""{"rosterSlug":"crew"}""", "the line-up is picked from that roster; the rest is the app's managers'");
+
+        var librarian = await AddMemberAsync(admin, owner, tenant, ["media:read"], ct);
+        (await admin.SendAsync(AdminReq(HttpMethod.Get, "/api/admin/plugins/instances", librarian, tenant), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private async Task<Guid> AddMemberAsync(HttpClient admin, Guid owner, string tenant, string[] permissions, CancellationToken ct)
     {
         var roleRes = await admin.SendAsync(AdminReq(HttpMethod.Post, "/api/admin/roles", owner, tenant,

@@ -33,8 +33,14 @@ public sealed class PreviewVisitorTests(ContentFlowFixture fixture)
             return req;
         }
 
+        (await app.Admin.SendAsync(Preview(HttpMethod.Post, "/register", body: new { email = "pre@view.test", password = "a" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "one letter is no password");
         var register = await app.Admin.SendAsync(Preview(HttpMethod.Post, "/register", body: new { email = "pre@view.test", password = "correct horse battery staple" }), ct);
         register.StatusCode.Should().Be(HttpStatusCode.OK, await register.Content.ReadAsStringAsync(ct));
+        var twice = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => app.Admin.SendAsync(
+            Preview(HttpMethod.Post, "/register", body: new { email = "twice@view.test", password = "correct horse battery staple" }), ct)));
+        twice.Select(r => r.StatusCode).Order().Should().Equal(
+            [HttpStatusCode.OK, HttpStatusCode.Conflict, HttpStatusCode.Conflict, HttpStatusCode.Conflict], "a double click makes one account and no server error");
         var token = (await register.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("accessToken").GetString()!;
 
         var me = await app.Admin.SendAsync(Preview(HttpMethod.Get, "/me", token), ct);

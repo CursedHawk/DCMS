@@ -292,6 +292,7 @@ public static class ContentEndpoints
             {
                 return Results.BadRequest(new { error = "Nothing to publish." });
             }
+            if (await IncompleteAsync(item, db, catalog, ct) is { } incomplete) return incomplete;
             var instance = await db.PluginInstances.FirstOrDefaultAsync(p => p.Id == item.PluginInstanceId, ct);
 
             item.PublishedVersionId = item.CurrentDraftVersionId;
@@ -345,6 +346,7 @@ public static class ContentEndpoints
             {
                 return Results.BadRequest(new { error = "Nothing to schedule." });
             }
+            if (await IncompleteAsync(item, db, catalog, ct) is { } incomplete) return incomplete;
 
             // One pending schedule per item. Re-scheduling used to stack a second row,
             // so the item published twice — at the old time with the old version, then
@@ -512,6 +514,18 @@ public static class ContentEndpoints
     /// (SEC-13), resolving the item's plugin id from its instance first. Everything else in the
     /// payload — plain text, numbers, refs, admin-defined custom values — is left untouched.
     /// </summary>
+    /// <summary>The refusal when the draft about to be published leaves a required field empty, else null.</summary>
+    private static async Task<IResult?> IncompleteAsync(ContentItem item, CmsDbContext db, IPluginCatalog catalog, CancellationToken ct)
+    {
+        var pluginId = await db.PluginInstances.AsNoTracking().Where(p => p.Id == item.PluginInstanceId).Select(p => p.PluginId).FirstOrDefaultAsync(ct);
+        var draft = item.Versions.FirstOrDefault(v => v.Id == item.CurrentDraftVersionId)?.DataJson;
+        if (pluginId is null || draft is null) return null;
+        using var data = JsonDocument.Parse(draft);
+        var missing = ContentRules.MissingRequired(data.RootElement, catalog, pluginId, item.ContentType);
+        return missing.Count == 0 ? null
+            : Results.BadRequest(new { error = $"Fill in {string.Join(", ", missing)} before publishing.", missing });
+    }
+
     private static async Task<JsonElement?> SanitizeRichTextAsync(
         JsonElement? data, CmsDbContext db, IPluginCatalog catalog,
         Guid pluginInstanceId, string contentType, CancellationToken ct)

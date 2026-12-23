@@ -37,7 +37,8 @@ public static class SiteHostEndpoints
             {
                 http.Response.Headers["X-Robots-Tag"] = "noindex";
             }
-            return await ServeAsync(http, path, route.ArtifactPrefix, cache, storage, storageOptions.Value.SitesBucket, ct);
+            return await ServeAsync(http, path, route.ArtifactPrefix, cache, storage, storageOptions.Value.SitesBucket, ct,
+                everyPageIsAFile: route.RenderMode == Dcms.Shared.Data.Sites.SiteRenderMode.StaticPrerender);
         });
 
         return app;
@@ -66,7 +67,7 @@ public static class SiteHostEndpoints
     /// </summary>
     internal static async Task<IResult> ServeAsync(
         HttpContext http, string? path, string artifactPrefix, SiteArtifactCache cache,
-        IObjectStorage storage, string bucket, CancellationToken ct)
+        IObjectStorage storage, string bucket, CancellationToken ct, bool everyPageIsAFile = false)
     {
         var candidates = CandidatesFor(path);
         var isAsset = !string.IsNullOrWhiteSpace(path) && Path.HasExtension(path);
@@ -74,6 +75,12 @@ public static class SiteHostEndpoints
         if (entry.Key is null)
         {
             return Results.NotFound();
+        }
+        // A single-page app routes the path itself. A prerendered site has a file for every page it has, so
+        // the home page standing in for a missing one says so: search engines would list it as a copy.
+        if (everyPageIsAFile && !candidates.Contains(entry.Key[(artifactPrefix.Length + 1)..]))
+        {
+            http.Response.StatusCode = StatusCodes.Status404NotFound;
         }
 
         var contentType = StaticSiteFiles.ContentTypeFor(candidates[0]);

@@ -13,4 +13,8 @@
     <ProjectReference Include="$(DcmsSrcRoot)Shared\Dcms.Shared.Storage\Dcms.Shared.Storage.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dcms.UnitTests" />
+  </ItemGroup>
+
 </Project>

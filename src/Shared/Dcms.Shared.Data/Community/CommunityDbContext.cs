@@ -1,3 +1,4 @@
+using Dcms.Shared.Audit.Redaction;
 using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Kernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -92,6 +93,8 @@ public sealed class CommunityMember : EnvironmentEntity
     public DateTimeOffset? MutedUntil { get; set; }
 }
 
+// The chat's own record: an audit entry per line would only repeat that one was written (its text is never kept there).
+[AuditIgnore]
 public sealed class CommunityMessage : EnvironmentEntity
 {
     public Guid ChannelId { get; set; }
@@ -109,6 +112,7 @@ public sealed class CommunityMessage : EnvironmentEntity
     public DateTimeOffset? DeletedAt { get; set; }
 }
 
+[AuditIgnore]
 public sealed class CommunityReaction : EnvironmentEntity
 {
     public Guid MessageId { get; set; }
@@ -119,6 +123,7 @@ public sealed class CommunityReaction : EnvironmentEntity
 }
 
 /// <summary>A file posted to a channel, in object storage under <see cref="StorageKey"/>.</summary>
+[AuditIgnore]
 public sealed class CommunityAttachment : EnvironmentEntity
 {
     public Guid ChannelId { get; set; }

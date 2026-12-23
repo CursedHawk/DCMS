@@ -1,3 +1,4 @@
+using Dcms.Shared.Audit.Redaction;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Data.Audit;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,8 @@ public enum ChatConversationStatus
 /// The visitor may be authenticated (VisitorId set) or anonymous (identified
 /// only by the client-supplied display name + the SignalR connection).
 /// </summary>
+// The chat's own record: an audit entry per line would only repeat that one was written (its text is never kept there).
+[AuditIgnore]
 public sealed class ChatConversation : EnvironmentEntity
 {
     public Guid? VisitorId { get; set; }
@@ -38,6 +41,7 @@ public sealed class ChatConversation : EnvironmentEntity
     public DateTimeOffset LastMessageAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+[AuditIgnore]
 public sealed class ChatMessage : EnvironmentEntity
 {
     public Guid ConversationId { get; set; }

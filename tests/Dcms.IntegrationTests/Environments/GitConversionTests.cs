@@ -1062,6 +1062,8 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         }
         (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/pending?branch=feature/reviewers", owner, slug), ct), ct))
             .EnumerateArray().Should().BeEmpty("taken, it is no longer pending");
+        (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/deploy-requests", owner, slug), ct), ct))
+            .EnumerateArray().Should().BeEmpty("deployed, the request is answered, and its approvals go with it");
     }
 
     private sealed class JobRun(Guid tenantId, CancellationToken ct) : Dcms.Shared.Jobs.IJobContext
@@ -1202,7 +1204,7 @@ public sealed class GitConversionTests(AdminApiFixture fixture) : IAsyncLifetime
         var news = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, dev,
             new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct), ct)).GetProperty("id").GetGuid();
         var post = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/content", owner, dev,
-            new { pluginInstanceId = news, contentType = "post", slug = "hello", data = new { title = "Hello" } }), ct), ct)).GetProperty("id").GetGuid();
+            new { pluginInstanceId = news, contentType = "post", slug = "hello", data = new { title = "Hello", body = "<p>x</p>" } }), ct), ct)).GetProperty("id").GetGuid();
         await Json(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{post}/publish", owner, dev), ct), ct);
 
         async Task<List<string>> Uncommitted() => [.. (await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", owner, dev), ct), ct))

@@ -152,6 +152,8 @@ export interface VisitorTokens {
 export type SiteAccess = 'allow' | 'signin' | 'forbidden' | 'unavailable';
 
 export interface SiteUser {
+  /** Their own id: the key of a WebSockets channel that is private to each user (`subscribe: self`). */
+  id: string;
   name: string | null;
   email: string | null;
   /** Their groups' ids in the tenant's directory. */

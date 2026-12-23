@@ -25,7 +25,7 @@ public sealed class ContentDeleteTests(ContentFlowFixture fixture)
         async Task<Guid> PostAsync(string slug)
         {
             var res = await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/content", app.Owner, app.Tenant,
-                body: new { pluginInstanceId = news, contentType = "post", slug, data = new { title = slug } }), ct);
+                body: new { pluginInstanceId = news, contentType = "post", slug, data = new { title = slug, body = "<p>x</p>" } }), ct);
             res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync(ct));
             return (await res.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
         }

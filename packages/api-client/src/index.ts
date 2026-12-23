@@ -255,7 +255,7 @@ export function createHttpCore(options: TenantClientOptions = {}): HttpCore {
         const res = await fetchImpl(url('/.edge/site/me'), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
         if (!res.ok) return null;
         const me = (await res.json()) as { signedIn: boolean } & SiteUser;
-        return me.signedIn ? { name: me.name, email: me.email, groups: me.groups ?? [] } : null;
+        return me.signedIn ? { id: me.id, name: me.name, email: me.email, groups: me.groups ?? [] } : null;
       } catch {
         return null;
       }

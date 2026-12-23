@@ -16,7 +16,8 @@ namespace Dcms.AdminApi.Environments.Config;
 /// past their checks.
 /// </summary>
 public sealed class ConfigRepository(
-    ForgejoClient forgejo, SiteGitService sites, IOptions<ForgejoOptions> options, TenancyDbContext db, IServiceProvider services)
+    ForgejoClient forgejo, SiteGitService sites, IOptions<ForgejoOptions> options, TenancyDbContext db, IServiceProvider services,
+    ILogger<ConfigRepository> logger)
 {
 
     private readonly ForgejoOptions _opts = options.Value;
@@ -268,6 +269,27 @@ public sealed class ConfigRepository(
     {
         var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
         return [.. (await forgejo.ListOpenPullsAsync(org, repo, ct)).Where(p => p.Base?.Ref == target)];
+    }
+
+    /// <summary>
+    /// Closes the requests a deployment has answered: all the source had is in the target. Left open,
+    /// one keeps its approvals, and a deployment rolled back could go out again on them. The deployment
+    /// is done by now, so failing to close is logged, not thrown.
+    /// </summary>
+    public async Task CloseDeployRequestsAsync(string fullName, string source, string target, CancellationToken ct)
+    {
+        try
+        {
+            var (org, repo) = (fullName[..fullName.IndexOf('/')], fullName[(fullName.IndexOf('/') + 1)..]);
+            foreach (var request in (await DeployRequestsAsync(fullName, target, ct)).Where(p => p.Head?.Ref == source))
+            {
+                await forgejo.ClosePullAsync(org, repo, request.Number, ct);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or ForgejoApiException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The deploy requests from {Source} into {Target} in {Repo} are deployed but could not be closed.", source, target, fullName);
+        }
     }
 
     /// <summary>What a platform approval's review says first: the approver's DCMS user id follows.</summary>

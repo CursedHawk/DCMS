@@ -21,6 +21,25 @@ namespace Dcms.AdminApi.Plugins;
 
 public static class PluginInstanceEndpoints
 {
+    /// <summary>
+    /// The part of an app's settings its content forms are drawn from: the fields its people added, and
+    /// the apps it is linked to. What someone who does not manage plugins gets of them.
+    /// </summary>
+    internal static string? FormConfig(string? config, PluginManifest? manifest)
+    {
+        if (config is null || manifest is null || System.Text.Json.Nodes.JsonNode.Parse(config) is not System.Text.Json.Nodes.JsonObject all)
+        {
+            return null;
+        }
+        var kept = manifest.ContentTypes.Select(t => t.CustomFields?.ConfigKey)
+            .Concat((manifest.Consumes ?? []).Select(c => c.BindingConfigKey)).ToHashSet();
+        foreach (var key in all.Select(p => p.Key).Where(k => !kept.Contains(k)).ToList())
+        {
+            all.Remove(key);
+        }
+        return all.ToJsonString();
+    }
+
     public static IEndpointRouteBuilder MapPluginEndpoints(this IEndpointRouteBuilder app)
     {
         // Catalog of installed plugins (manifests) for config forms + permission UI.
@@ -31,8 +50,17 @@ public static class PluginInstanceEndpoints
 
         app.MapGet("/api/admin/plugins/instances", async (
             CmsDbContext db, Dcms.Shared.Data.Platform.PlatformDbContext platform, PluginRegistry registry,
-            System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+            System.Security.Claims.ClaimsPrincipal user, CurrentUser me, ITenantContext tenant,
+            Dcms.Shared.Security.Authorization.IPermissionResolver permissions, CancellationToken ct) =>
         {
+            // Writing content and building pages start from this list too; an app's settings stay its managers'.
+            var held = me.IsSuperAdmin || tenant.TenantId is not { } tenantId
+                ? new HashSet<string>() : await permissions.GetPermissionsAsync(tenantId, me.RequireUserId(), ct);
+            var manages = me.IsSuperAdmin || held.Contains(PlatformPermissions.PluginsManage);
+            if (!manages && !held.Contains(PlatformPermissions.ContentRead) && !held.Contains(PlatformPermissions.SiteEdit))
+            {
+                return Results.Forbid();
+            }
             // An agent reads an app's settings only where its AI tools are on, as the assistant does (dcms.plugins@1).
             var agent = user.IsAgent();
             var instances = await db.PluginInstances
@@ -64,11 +92,12 @@ public static class PluginInstanceEndpoints
                 .Where(r => olderMajors.Contains(r.PluginId)).ToListAsync(ct);
             return Results.Ok(instances.Select(i => new
             {
-                i.id, i.pluginId, i.slug, i.name, i.description, i.enabled, i.aiToolsEnabled, i.pluginVersion, i.disabledForUpgrade, i.config,
+                i.id, i.pluginId, i.slug, i.name, i.description, i.enabled, i.aiToolsEnabled, i.pluginVersion, i.disabledForUpgrade,
+                config = manages ? i.config : FormConfig(i.config, registry.Find(i.pluginId)),
                 supportEndsAt = releases.Where(r => r.PluginId == i.pluginId && !string.IsNullOrEmpty(i.pluginVersion) && r.Major == PluginVersions.Major(i.pluginVersion))
                     .OrderByDescending(r => r.Minor).ThenByDescending(r => r.Patch).FirstOrDefault()?.SupportEnds,
             }));
-        }).RequirePermission(PlatformPermissions.PluginsManage)
+        }).RequireAuthorization()
           .Cli("plugins.list", "The plugin instances (apps) installed in this workspace, enabled or not.", CliRisk.Read);
 
         // Install, configure, enable: PluginInstanceService, shared with dcms.plugins@1.

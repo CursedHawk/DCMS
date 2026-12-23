@@ -440,14 +440,14 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
             await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{id}/publish", ws.Owner, ws.Dev), ct), ct);
             return id;
         }
-        var about = await PublishAsync("about", new { title = "About us" });
+        var about = await PublishAsync("about", new { title = "About us", body = "<p>x</p>" });
         var file = new ByteArrayContent(Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
         file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
         var upload = Req(HttpMethod.Post, "/api/admin/media", ws.Owner, ws.Prod);
         upload.Content = new MultipartFormDataContent { { file, "file", "cover.png" } };
         var cover = (await JsonAsync(await client.SendAsync(upload, ct), ct)).GetProperty("id").GetGuid();
-        await PublishAsync("hello", new { title = "Hello", related = about.ToString(), coverImage = cover.ToString() });
+        await PublishAsync("hello", new { title = "Hello", body = "<p>x</p>", related = about.ToString(), coverImage = cover.ToString() });
 
         var changes = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/changes", ws.Owner, ws.Dev), ct), ct))
             .EnumerateArray().ToList();
@@ -881,7 +881,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
             new { kind = "content", itemKey = (string?)"news/post/notice", mode = "local" },
         }), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
         Task<HttpResponseMessage> Post(string slug) => client.SendAsync(Req(HttpMethod.Post, "/api/admin/content", ws.Owner, ws.Prod,
-            new { pluginInstanceId = news, contentType = "post", slug, data = new { title = slug } }), ct);
+            new { pluginInstanceId = news, contentType = "post", slug, data = new { title = slug, body = "<p>x</p>" } }), ct);
         (await Post("hello")).StatusCode.Should().Be(HttpStatusCode.Conflict, "production's content comes from deployments");
         var notice = (await JsonAsync(await Post("notice"), ct)).GetProperty("id").GetGuid();
         (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{notice}/publish", ws.Owner, ws.Prod), ct))
@@ -890,7 +890,7 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
         {
             new { kind = "content", itemKey = (string?)null, mode = "managed" },
         }), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/content/{notice}", ws.Owner, ws.Prod, new { data = new { title = "changed" } }), ct))
+        (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/content/{notice}", ws.Owner, ws.Prod, new { data = new { title = "changed", body = "<p>x</p>" } }), ct))
             .StatusCode.Should().Be(HttpStatusCode.Conflict, "an item the pipeline owns is not edited directly");
         (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{notice}/unpublish", ws.Owner, ws.Prod), ct))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
