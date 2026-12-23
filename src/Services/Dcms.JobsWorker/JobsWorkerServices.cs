@@ -29,11 +29,12 @@ public static class JobsWorkerServices
         .AddSweeps(configuration)
         .AddPluginWork();
 
-    /// <summary>The job ledger's two lanes (ADR 0024), their housekeeping, and the admin plane's own job handlers.</summary>
+    /// <summary>The job ledger's lanes (ADR 0024), their housekeeping, and the admin plane's own job handlers.</summary>
     public static IServiceCollection AddJobLanes(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddJobLedgerHousekeeping();
         services.AddJobConsumer(configuration, JobLanes.Tenant, defaultConcurrency: 4);
+        services.AddJobConsumer(configuration, JobLanes.Copy, defaultConcurrency: 2);
         // The platform's own work (no tenant), on its own lane, so a backlog of tenant imports
         // never stands in front of a platform purge.
         services.AddJobConsumer(configuration, JobLanes.Platform, defaultConcurrency: 2);

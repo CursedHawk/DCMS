@@ -174,6 +174,12 @@ public static class JobLanes
     public const string Platform = "platform";
 
     /// <summary>
+    /// A tenant's copies of whole environments, which take minutes: on a lane of their own, so
+    /// everyone else's two-second jobs (a commit, a deployment) do not wait behind them.
+    /// </summary>
+    public const string Copy = "copy";
+
+    /// <summary>
     /// A job made of jobs, run by nobody: its status and progress are rolled up from its
     /// children by the ledger (a Drive import of twelve files is one group of twelve downloads).
     /// </summary>

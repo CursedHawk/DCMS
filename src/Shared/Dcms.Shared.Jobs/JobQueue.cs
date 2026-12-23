@@ -70,7 +70,7 @@ public sealed record JobSource(string Name);
 public static class JobDispatch
 {
     /// <summary>The lanes a job worker drains. Every other lane is a queue of its own.</summary>
-    public static bool IsDispatched(string lane) => lane is JobLanes.Tenant or JobLanes.Platform;
+    public static bool IsDispatched(string lane) => lane is JobLanes.Tenant or JobLanes.Platform or JobLanes.Copy;
 
     /// <summary>
     /// Publishes the run request. A failure is logged, not thrown: the row is already committed,

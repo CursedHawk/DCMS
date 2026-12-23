@@ -1195,6 +1195,38 @@ public class SolutionTests(AdminApiFixture fixture) : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task An_environment_made_again_under_a_deleted_ones_name_starts_afresh()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Dcms.IntegrationTests.Jobs.QueuedJobs.Client(_host);
+        var ws = await WorkspaceAsync(client, ct);
+        var site = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/sites", ws.Owner, ws.Prod, new { name = "Careers", renderMode = "StaticPrerender" }), ct), ct)).GetProperty("id").GetGuid();
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/sites/{site}/git/provision", ws.Owner, ws.Prod), ct)).EnsureSuccessStatusCode();
+        await Engine(m => m.CutAsync(ws.ProdEnv, "Careers", null, ws.Owner, null, ct));
+        async Task<TenantEnvironment> MakeAsync(bool empty)
+        {
+            var id = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments", ws.Owner, ws.Prod, new { name = "again", empty }), ct), ct)).GetProperty("id").GetGuid();
+            var (target, source) = (await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, id), await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, ws.ProdId));
+            await Engine(m => empty ? m.StartEmptyAsync(target, source, ct) : m.CopyAsync(target, source, ct));
+            await EnvironmentTarget.OpenAsync(_host.Services, ws.Prod);
+            return await EnvironmentTarget.LoadAsync(_host.Services, ws.ProdId, id);
+        }
+        var heads = new List<string?>();
+        foreach (var empty in new[] { false, true, false })
+        {
+            var made = await MakeAsync(empty);
+            heads.Add(made.HeadCommit);
+            // Work of its own, so what is left behind is not simply behind the next one.
+            await RoleAsync(client, ws, $"{ws.Prod}/again", $"only-{heads.Count}", ["content:read"], ct);
+            await Engine(m => m.CutAsync(made, "Own work", null, ws.Owner, null, ct));
+            (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/environments/{made.Id}", ws.Owner, ws.Prod), ct)).EnsureSuccessStatusCode();
+        }
+        heads.Should().OnlyHaveUniqueItems().And.NotContainNulls();
+        await MakeAsync(empty: false);
+        (await RolesAsync(client, ws, $"{ws.Prod}/again", ct)).Should().NotContain(r => r.StartsWith("only-"));
+    }
+
+    [DockerFact]
     public async Task A_limit_holds_against_many_asking_at_once()
     {
         var ct = TestContext.Current.CancellationToken;

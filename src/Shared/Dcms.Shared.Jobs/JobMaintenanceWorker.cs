@@ -101,7 +101,7 @@ public sealed class JobMaintenanceWorker(
         var now = DateTimeOffset.UtcNow;
         var queuedBefore = now - RedispatchAfter;
         var lost = await db.Jobs.IgnoreTenantFilter().AsNoTracking()
-            .Where(j => (j.Lane == JobLanes.Tenant || j.Lane == JobLanes.Platform)
+            .Where(j => (j.Lane == JobLanes.Tenant || j.Lane == JobLanes.Platform || j.Lane == JobLanes.Copy)
                         && ((j.Status == JobStatus.Queued && j.UpdatedAt < queuedBefore)
                             || (j.Status == JobStatus.Running && j.LeaseUntil < now)))
             .OrderBy(j => j.UpdatedAt)
@@ -130,7 +130,7 @@ public sealed class JobMaintenanceWorker(
         var silent = await db.Jobs.IgnoreTenantFilter().AsNoTracking()
             // Groups are excluded: they change only when a child does, and a child that went
             // silent is failed here itself, which then settles its group.
-            .Where(j => j.Lane != JobLanes.Tenant && j.Lane != JobLanes.Platform && j.Lane != JobLanes.Group
+            .Where(j => j.Lane != JobLanes.Tenant && j.Lane != JobLanes.Platform && j.Lane != JobLanes.Copy && j.Lane != JobLanes.Group
                         && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running)
                         && j.UpdatedAt < before)
             .Select(j => new { j.Id, j.TenantId, j.Status })

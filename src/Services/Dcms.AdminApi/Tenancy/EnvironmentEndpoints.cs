@@ -3,6 +3,7 @@ using Dcms.AdminApi.Environments;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
+using Dcms.Shared.Data.Jobs;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Jobs;
@@ -274,6 +275,7 @@ public static class EnvironmentEndpoints
                     EnvironmentJobKinds.Copy, tenantId, new EnvironmentCopyPayload(source.Id, scopes, Empty: body.Empty == true),
                     "jobs.kinds.environmentCopy.title", new { environment = name },
                     RequiredPermission: PlatformPermissions.EnvironmentsManage, MaxAttempts: 1,
+                    Lane: body.Empty == true ? JobLanes.Tenant : JobLanes.Copy,
                     LinkPath: "/settings/environments") { EnvironmentId = created.Id }, ct);
             }
 

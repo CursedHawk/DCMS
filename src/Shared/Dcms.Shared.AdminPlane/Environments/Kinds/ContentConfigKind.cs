@@ -103,6 +103,9 @@ public sealed class ContentConfigKind(CmsDbContext db, IPluginCatalog catalog, D
         Outbox(tenantId, Subjects.ContentPublished, new ContentPublished(Guid.NewGuid(), DateTimeOffset.UtcNow,
             tenantId, item.PluginInstanceId, item.Id, item.ContentType, item.Slug));
         await db.SaveChangesAsync(ct);
+        // Every save looks through all that is tracked: kept, the thousandth item costs a thousand times
+        // the first (2026-12-23: 2,100 posts into a new environment took eleven minutes).
+        db.ChangeTracker.Clear();
     }
 
     private void Outbox<T>(Guid tenantId, string subject, T evt) =>
