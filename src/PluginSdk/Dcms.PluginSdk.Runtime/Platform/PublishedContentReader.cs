@@ -15,12 +15,14 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromHours(24);
 
+    // The slug is whatever a visitor asked for, so it comes last and each kind of entry has its own
+    // letters before it: no slug can name another kind's key.
     public static string ItemKey(Guid tenantId, Guid instanceId, string type, string slug)
         => $"t:{tenantId}:c:{instanceId}:{type}:{slug}";
 
     /// <summary>The same item with its Markdown rendered (<see cref="RenderedContent"/>); goes when the item does.</summary>
     public static string RenderedItemKey(Guid tenantId, Guid instanceId, string type, string slug)
-        => ItemKey(tenantId, instanceId, type, slug) + ":html";
+        => $"t:{tenantId}:ch:{instanceId}:{type}:{slug}";
 
     public static string GenKey(Guid tenantId, Guid instanceId)
         => $"t:{tenantId}:c:{instanceId}:gen";
@@ -56,7 +58,7 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
         IReadOnlyCollection<Guid>? onlyIds = null, Func<JsonElement, JsonElement>? render = null)
     {
         var generation = await cache.GetAsync<long?>(GenKey(tenantId, instanceId), ct) ?? 0;
-        var listKey = $"t:{tenantId}:c:{instanceId}:{contentType}:list:g{generation}:p{page}:s{pageSize}{(render is null ? "" : ":html")}";
+        var listKey = $"t:{tenantId}:cl:{instanceId}:{contentType}:g{generation}:p{page}:s{pageSize}{(render is null ? "" : ":html")}";
         var cacheable = onlyIds is null;
 
         var cached = cacheable ? await cache.GetAsync<CachedPage>(listKey, ct) : null;

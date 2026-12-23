@@ -67,6 +67,12 @@ public class ContentDeliveryTests(ContentFlowFixture fixture)
             return (json.TryGetProperty("items", out var items) ? items[0] : json).GetProperty("data");
         }
 
+        // Nobody can hide an item by asking for one whose slug spells another cache entry.
+        foreach (var guess in new[] { "bread:html", "list:g0:p1:s20", "list:g1:p1:s20" })
+        {
+            (await content.SendAsync(TenantReq(slug, $"/api/news/article/{guess}"), ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
         // Twice each: what the first answer put in the cache must not answer the other form.
         for (var i = 0; i < 2; i++)
         {
