@@ -450,29 +450,32 @@ public sealed partial class SiteGitService(
         IReadOnlyDictionary<string, string> draft, CancellationToken ct)
     {
         var (org, repo) = Split(repoFullName);
-        var baseTree = await forgejo.ReadTreeAsync(org, repo, baseSha, ct);
-        var headTree = await forgejo.ReadTreeAsync(org, repo, head, ct);
+        var baseTree = await forgejo.TreeShasAsync(org, repo, baseSha, ct);
+        var headTree = await forgejo.TreeShasAsync(org, repo, head, ct);
 
-        var merged = new Dictionary<string, string>(headTree, StringComparer.Ordinal);
+        var merged = new Dictionary<string, string>(StringComparer.Ordinal);
         var conflicts = new List<MergeFile>();
+        // Only what differs is fetched: a file the branch left alone is as the draft has it.
+        async Task<string?> TextAsync(string? sha) => sha is null ? null : await forgejo.BlobTextAsync(org, repo, sha, ct);
 
-        var paths = baseTree.Keys
-            .Union(headTree.Keys, StringComparer.Ordinal)
-            .Union(draft.Keys, StringComparer.Ordinal);
-        foreach (var path in paths)
+        foreach (var path in baseTree.Keys.Union(headTree.Keys, StringComparer.Ordinal).Union(draft.Keys, StringComparer.Ordinal))
         {
-            baseTree.TryGetValue(path, out var b);
-            headTree.TryGetValue(path, out var h);
-            draft.TryGetValue(path, out var d);
-
-            if (d == b) continue;              // user didn't touch it → keep HEAD's version
-            if (h != b && h != d)              // both sides changed it, differently → conflict
+            var (b, h, d) = (baseTree.GetValueOrDefault(path), headTree.GetValueOrDefault(path), draft.GetValueOrDefault(path));
+            // Compared as text when the ids differ: a binary file is held as text that does not read back to its bytes.
+            var before = d is not null && b is not null && BlobSha(d) == b ? d : await TextAsync(b);
+            if (d == before)                       // user didn't touch it → keep HEAD's version
             {
-                conflicts.Add(new MergeFile(path, h, d, b));
+                if ((h == b ? d : await TextAsync(h)) is { } kept) merged[path] = kept;
                 continue;
             }
-            if (d is null) merged.Remove(path); // user deleted it (branch didn't touch it)
-            else merged[path] = d;              // user's version is safe on top of HEAD
+            var theirs = h == b ? before : await TextAsync(h);
+            if (h != b && theirs != d)             // both sides changed it, differently → conflict
+            {
+                conflicts.Add(new MergeFile(path, theirs, d, before));
+                if (theirs is not null) merged[path] = theirs;
+                continue;
+            }
+            if (d is not null) merged[path] = d;   // user's version (or deletion) is safe on top of HEAD
         }
 
         return new ReconcileResult(merged, conflicts);

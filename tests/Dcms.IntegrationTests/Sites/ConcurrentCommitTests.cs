@@ -117,4 +117,29 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
         var clash = () => GitAsync(g => g.CommitTreeAsync(repo, "main", new Dictionary<string, string>(before) { ["theirs.txt"] = "also mine" }, "clash", null, null, head, ct));
         (await clash.Should().ThrowAsync<ForgejoApiException>()).Which.BranchMoved.Should().BeTrue();
     }
+
+    [DockerFact]
+    public async Task A_draft_on_a_moved_branch_keeps_both_sides_and_names_only_real_clashes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, _, repo) = await SiteAsync();
+        Task<(string? Sha, bool)> TreeAsync(string message, params (string Path, string Text)[] files) => GitAsync(g =>
+            g.CommitTreeAsync(repo, "main", files.ToDictionary(f => f.Path, f => f.Text), message, null, null, null, ct));
+        var (start, _) = await TreeAsync("base", ("same", "0"), ("mine", "0"), ("theirs", "0"), ("both", "0"), ("agreed", "0"), ("i-delete", "0"), ("they-delete", "0"), ("clash-delete", "0"));
+        var (head, _) = await TreeAsync("theirs", ("same", "0"), ("mine", "0"), ("theirs", "t"), ("both", "t"), ("agreed", "x"), ("i-delete", "0"), ("clash-delete", "t"), ("they-add", "t"));
+        var draft = new Dictionary<string, string>
+        {
+            ["same"] = "0", ["mine"] = "m", ["theirs"] = "0", ["both"] = "m", ["agreed"] = "x", ["they-delete"] = "0", ["i-add"] = "m",
+        };
+
+        var (merged, conflicts) = await GitAsync(g => g.ReconcileAsync(repo, head!, start!, draft, ct));
+        conflicts.Select(c => (c.Path, c.ReleaseContent, c.BranchContent, c.BaseContent)).Should().BeEquivalentTo(new[]
+        {
+            ("both", "t", "m", "0"), ("clash-delete", "t", (string?)null, "0"),
+        });
+        merged.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["same"] = "0", ["mine"] = "m", ["theirs"] = "t", ["both"] = "t", ["agreed"] = "x", ["clash-delete"] = "t", ["they-add"] = "t", ["i-add"] = "m",
+        });
+    }
 }

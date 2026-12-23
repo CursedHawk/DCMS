@@ -55,14 +55,14 @@ export function SolutionCatalog() {
               <span>{e.version}</span>
               {e.publisher ? <span className="text-muted-foreground">by {e.publisher}</span> : null}
               <span className="flex-1" />
-              {e.notes ? <p className="basis-full whitespace-pre-wrap text-xs text-muted-foreground">{e.notes}</p> : null}
               <span className="text-xs text-muted-foreground">{date(e.publishedAt)}</span>
               {write ? (
                 <Button size="icon" variant="ghost" aria-label={`Withdraw ${e.uniqueName} ${e.version}`} disabled={m.withdraw.isPending}
                   onClick={() => m.withdraw.mutate(e, { onError: (err) => toastApiError(err, t) })}>
-                  <Trash2 aria-hidden />
+                  <Trash2 className="h-4 w-4" aria-hidden />
                 </Button>
               ) : null}
+              {e.notes ? <p className="basis-full whitespace-pre-wrap text-xs text-muted-foreground">{e.notes}</p> : null}
             </div>
           ))}
         </CardContent>
@@ -81,7 +81,7 @@ export function SolutionCatalog() {
             <Input id="catalog-file" type="file" accept=".zip" onChange={(ev) => setFile(ev.target.files?.[0] ?? null)} />
           </div>
           <Button type="submit" disabled={!file || m.publish.isPending}>
-            <Upload aria-hidden />
+            <Upload className="h-4 w-4" aria-hidden />
             Publish
           </Button>
         </form>
@@ -149,7 +149,7 @@ function FromWorkspace() {
           </SelectContent>
         </Select>
         <Button type="submit" disabled={!chosen || m.fromWorkspace.isPending || status === 'Running' || status === 'Queued'}>
-          <Send aria-hidden />
+          <Send className="h-4 w-4" aria-hidden />
           Publish
         </Button>
       </div>

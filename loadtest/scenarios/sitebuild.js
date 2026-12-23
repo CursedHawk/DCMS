@@ -1,4 +1,4 @@
-// Site builds: rebuild a site's release tree and wait for the build to succeed.
+// Site builds: publish a change to a site and wait for its build to succeed.
 //
 // RUN THIS ALONE. SitePublishConsumer's concurrency is DCMS_BUILD_CONCURRENCY (default 1),
 // and a Mode B build gets a sandbox container with DCMS_BUILD_CPUS=2 and DCMS_BUILD_MEM=2g
@@ -108,24 +108,35 @@ export default function () {
   const auth = adminHeaders(tenant);
   const siteId = site.siteId;
 
+  // A tree built before is copied, not built (ADR 0045), so a git-backed site gets a file no
+  // build has seen: written and committed here, off the clock, then published. The publish
+  // merges into release, and the push's webhook queues the build under that commit.
+  const json = { headers: { ...auth, 'Content-Type': 'application/json' } };
+  let query = '';
+  if (mode !== 'StaticFiles') {
+    const branch = http.get(`${BASE}/api/admin/sites/${siteId}/git`, { ...json, tags: { step: 'prepare', mode } }).json('branch');
+    query = `?branch=${encodeURIComponent(branch)}`;
+    http.get(`${BASE}/api/admin/sites/${siteId}/ide${query}`, { ...json, tags: { step: 'prepare', mode } });   // a branch is opened before it is written
+    const path = `loadtest/${__VU}-${__ITER}-${Date.now()}.txt`;
+    const steps = [
+      http.patch(`${BASE}/api/admin/sites/${siteId}/ide/files${query}`, JSON.stringify({ put: { [path]: { content: path, baseHash: null } } }),
+        { headers: { ...json.headers, ...writeKey() }, tags: { step: 'prepare', mode } }),
+      http.post(`${BASE}/api/admin/sites/${siteId}/git/commit`, JSON.stringify({ branch, targetBranch: null, newBranch: null, message: path }),
+        { headers: { ...json.headers, ...writeKey() }, tags: { step: 'prepare', mode } }),
+    ];
+    if (!check(steps, { 'change committed': (all) => all.every((r) => r.status < 300) })) return;
+  }
+
   const startedAt = Date.now();
-
-  // For the git-backed modes this is `POST .../builds`, which rebuilds the current release
-  // tree and returns a build id. Publishing instead would try to merge a source branch into
-  // release, find nothing to merge on the second iteration, and return `upToDate` with no
-  // build at all -- so the scenario would measure one build and then nothing.
-  const url = mode === 'StaticFiles'
-    ? `${BASE}/api/admin/sites/${siteId}/publish`
-    : `${BASE}/api/admin/sites/${siteId}/builds`;
-
-  const requested = http.post(url, '{}', {
-    headers: { ...auth, ...writeKey(), 'Content-Type': 'application/json' },
+  const requested = http.post(`${BASE}/api/admin/sites/${siteId}/publish${query}`, '{}', {
+    headers: { ...json.headers, ...writeKey() },
     tags: { step: 'publish', mode },
   });
   if (!check(requested, { 'build accepted': (r) => r.status === 200 || r.status === 202 })) return;
 
   const buildId = requested.json('buildId');
-  if (!buildId) { failedBuilds.add(1); return; }
+  const sha = requested.json('sha');
+  if (!buildId && !sha) { failedBuilds.add(1); return; }
 
   for (;;) {
     if (Date.now() - startedAt > GIVE_UP_MS) { stuck.add(1); break; }
@@ -135,7 +146,7 @@ export default function () {
     });
     if (builds.status !== 200) { sleep(POLL_MS / 1000); continue; }
 
-    const build = (builds.json() || []).find((b) => b.id === buildId);
+    const build = (builds.json() || []).find((b) => (buildId ? b.id === buildId : b.gitCommitSha === sha));
     if (build?.status === 'Succeeded') {
       const ms = Date.now() - startedAt;
       publishToLive.add(ms);

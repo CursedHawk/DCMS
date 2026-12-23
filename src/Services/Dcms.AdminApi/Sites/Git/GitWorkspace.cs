@@ -139,6 +139,24 @@ public static class GitWorkspaces
     /// <summary>How often a commit is worked out again when others keep committing first.</summary>
     private const int CommitAttempts = 10;
 
+    /// <summary>One commit at a time per branch in this process. Striped: unrelated branches may now and then share a turn.</summary>
+    private static class CommitTurns
+    {
+        private static readonly SemaphoreSlim[] Stripes = [.. Enumerable.Range(0, 256).Select(_ => new SemaphoreSlim(1, 1))];
+
+        public static async Task<IDisposable> TakeAsync(string branch, CancellationToken ct)
+        {
+            var stripe = Stripes[(uint)string.GetHashCode(branch, StringComparison.Ordinal) % Stripes.Length];
+            await stripe.WaitAsync(ct);
+            return new Turn(stripe);
+        }
+
+        private sealed class Turn(SemaphoreSlim stripe) : IDisposable
+        {
+            public void Dispose() => stripe.Release();
+        }
+    }
+
     /// <summary>
     /// Saves the draft as one more version of it. False when it was saved by someone else since it was
     /// read (<see cref="SiteDraft.Version"/>): it is read again, for the caller to redo its change.
@@ -354,7 +372,9 @@ public static class GitWorkspaces
         IReadOnlyDictionary<string, string> toCommit;
         string? sha;
 
-        // Worked out on one head of the branch, and again when someone's commit lands first.
+        // Commits to one branch take turns here, so they do not keep overtaking each other; another
+        // replica or a `git push` still can, and then this is worked out again on the new head.
+        using var turn = await CommitTurns.TakeAsync($"{ws.RepoFullName}@{target}", ct);
         for (var attempt = 1; ; attempt++)
         {
             toCommit = draftFiles;
