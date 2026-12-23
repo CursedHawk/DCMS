@@ -1,11 +1,12 @@
 using System.Reflection;
 
-namespace Dcms.SiteBuilder.Runtime;
+namespace Dcms.SiteHost.Runtime;
 
 /// <summary>
 /// The Mode A client hydration script, embedded at build time and loaded once.
-/// Uploaded to every Mode A build at /_dcms/hydrate.js (see SitePublishConsumer);
-/// the prerendered pages reference it to populate data-bound placeholders.
+/// Served to every Mode A site at /_dcms/hydrate.js, whatever its build was made with: a fix in it
+/// reaches a site nobody publishes again. The prerendered pages reference it to populate
+/// data-bound placeholders.
 /// </summary>
 public static class HydrateRuntime
 {
@@ -14,7 +15,7 @@ public static class HydrateRuntime
     private static byte[] Load()
     {
         var assembly = typeof(HydrateRuntime).Assembly;
-        const string name = "Dcms.SiteBuilder.Runtime.hydrate.js";
+        const string name = "Dcms.SiteHost.Runtime.hydrate.js";
         using var stream = assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException(
                 $"Embedded hydration runtime '{name}' not found. Available: {string.Join(", ", assembly.GetManifestResourceNames())}");

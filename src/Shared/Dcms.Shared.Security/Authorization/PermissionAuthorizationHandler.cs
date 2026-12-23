@@ -1,5 +1,8 @@
+using Dcms.Shared.Audit;
 using Dcms.Shared.Kernel.Abstractions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.Shared.Security.Authorization;
 
@@ -37,6 +40,10 @@ public sealed class PermissionAuthorizationHandler(
         if (requirement.IsMetBy(permissions))
         {
             context.Succeed(requirement);
+        }
+        else if ((context.Resource as HttpContext)?.RequestServices.GetService<AuditScope>() is { } scope)
+        {
+            scope.MissingPermission = requirement.Permission; // the refusal says so
         }
     }
 }

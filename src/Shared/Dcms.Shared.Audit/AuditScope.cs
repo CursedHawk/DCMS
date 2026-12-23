@@ -71,6 +71,9 @@ public sealed class AuditScope
     /// <summary>The permission key that gated the endpoint, read from PermissionMetadata.</summary>
     public string? Permission { get; set; }
 
+    /// <summary>The permission the caller turned out not to hold, when that is why they are refused.</summary>
+    public string? MissingPermission { get; set; }
+
     /// <summary>
     /// True once anything has been recorded explicitly in this scope. Drives the middleware's
     /// generic fallback record: a mutating request that recorded nothing gets a coarse entry

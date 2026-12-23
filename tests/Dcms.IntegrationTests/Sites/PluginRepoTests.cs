@@ -306,6 +306,18 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         (await _forgejo.GetJsonAsync($"/api/v1/repos/{careers.Repo}/collaborators/site-editor/permission"))
             .GetProperty("permission").GetString().Should().Be("write");
 
+        // So can somebody who joins now, from the moment they accept.
+        var joiner = Guid.NewGuid();
+        await _forgejo.CreateUserAsync("joiner", $"member-{joiner:N}@dcms.test");
+        var roles = await Json(await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", slug, Guid.Empty, superAdmin: true), ct), ct);
+        var ownerRole = roles.EnumerateArray().Single(r => r.GetProperty("name").GetString() == "Owner").GetProperty("id").GetString();
+        var token = (await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations", slug, Guid.Empty,
+            new { email = $"member-{joiner:N}@dcms.test", roleIds = new[] { ownerRole } }, superAdmin: true), ct), ct)).GetProperty("token").GetString();
+        await Json(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations/accept", slug, joiner,
+            new { token }, email: $"member-{joiner:N}@dcms.test"), ct), ct);
+        (await _forgejo.GetJsonAsync($"/api/v1/repos/{careers.Repo}/collaborators/joiner/permission"))
+            .GetProperty("permission").GetString().Should().Be("write");
+
         // Renamed, its repository follows; a name another repository has takes the next one.
         var renamed = await Json(await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/sites/{careers.Id}", slug, Guid.Empty,
             new { name = "Jobs board" }, superAdmin: true), ct), ct);

@@ -335,7 +335,17 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         {
             access.Channel.LastMessageAt = now;
         }
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (joined is not null && ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            // Two first messages at once: the other one joined them.
+            db.Entry(joined).State = EntityState.Detached;
+            joined = null;
+            await db.SaveChangesAsync(ct);
+        }
 
         var dto = ChatDtos.Message(message, me, [], files.Select(f => ChatDtos.Attachment(app, f)).ToList());
         if (joined is not null)

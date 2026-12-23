@@ -3,7 +3,7 @@
  *
  * A plugin component is published as an inert placeholder element carrying its
  * type, its props and its bindings as attributes. The already-deployed client
- * runtime (src/Services/Dcms.SiteBuilder/Runtime/hydrate.js) walks
+ * runtime (src/Services/Dcms.SiteHost/Runtime/hydrate.js) walks
  * `[data-dcms-component]`, fetches each binding from the tenant delivery API and
  * renders the result in place — so emitting exactly this shape from the builder
  * means the publish pipeline needs no plugin-specific code at all.

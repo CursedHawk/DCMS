@@ -536,7 +536,7 @@ dependency whose regex database has to be kept current. Bots are **classified, n
 dropped** — "how much of this is real traffic" is a question the dashboard should
 answer, and silently discarding them makes totals unexplainable.
 
-The site runtime (`SiteBuilder/Runtime/hydrate.js`) now also reports:
+The site runtime (`SiteHost/Runtime/hydrate.js`) now also reports:
 
 - the path **including its query string** — that is where `utm_*` lives, and it was
   being cut off by `location.pathname`, so campaign attribution could never work;

@@ -60,7 +60,7 @@ export default tseslint.config(
   {
     // The runtime shipped inside every published site. Plain browser JS by design — it runs
     // before any bundle and cannot assume a module system.
-    files: ['src/Services/Dcms.SiteBuilder/Runtime/*.js'],
+    files: ['src/Services/Dcms.SiteHost/Runtime/*.js'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {

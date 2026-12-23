@@ -388,7 +388,10 @@ admin, whose rights hide missing permissions. Browsers are real (Playwright). Ev
 | --- | --- |
 | `bakery.mjs` | A small business: team, site, blog, scheduled posts, forms, visitor accounts, live chat |
 | `studio.mjs` | A team with development and production: approvals, deploy requests, rollback, two tabs |
-| `portal.mjs` | A customer portal: site users, tickets in Dynamic Apps, Functions, WebSockets, community chat |
+| `portal.mjs` | A customer portal: site users, tickets in Dynamic Apps, Functions, WebSockets |
+| `git.mjs` | A developer with their own editor: clone, push, a colleague's change, a conflict, and who may not reach the code |
+| `cli.mjs` | `dcms` as ordinary members use it: browser sign-in, a refused deploy, a solution from one company to another, revoking |
+| `apps.mjs` | Every content app written by an editor and read by a visitor; a community chat and its moderator |
 | `crawl.mjs <person> <workspace>` | Every console screen on a desktop and a 360px phone, for one person's rights |
 
 Run from the repo root after `. ~/.config/dcms-loadtest.env`: `node loadtest/journeys/bakery.mjs`. The people and

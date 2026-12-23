@@ -16,7 +16,7 @@ const DISMISSED_KEY = 'dcms.storage-notice';
  *
  * Hosted tenant sites are the opposite case: their only storage is analytics, so
  * there the runtime asks first and records nothing until told yes (see
- * SiteBuilder/Runtime/hydrate.js).
+ * SiteHost/Runtime/hydrate.js).
  */
 export function StorageNotice() {
   const { t } = useTranslation();

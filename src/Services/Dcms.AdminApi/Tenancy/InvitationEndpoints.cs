@@ -183,7 +183,8 @@ public static class InvitationEndpoints
         app.MapPost("/api/admin/invitations/accept", async (
             AcceptInvitationRequest body, CurrentUser me, TenancyDbContext db,
             NotificationPublisher notifications,
-            TenancyPermissionResolver permissions, IEventPublisher events, ITenantLimits limits, CancellationToken ct) =>
+            TenancyPermissionResolver permissions, IEventPublisher events, ITenantLimits limits,
+            Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             var userId = me.RequireUserId();
             var hash = HashToken(body.Token);
@@ -255,6 +256,8 @@ public static class InvitationEndpoints
             await permissions.InvalidateAsync(tenantId, userId, ct);
             await events.PublishAsync(Subjects.MembershipChanged,
                 new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, userId), ct);
+            // The repositories their roles open are theirs to clone now, not at the next hourly sweep.
+            await repoAccess.ReconcileUserAsync(tenantId, userId, membership.Email, ct);
 
             // Raised here rather than off membership.changed, because that event carries only
             // (tenant, user) — it cannot say which invitation was accepted or by which email,

@@ -34,6 +34,12 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
         var ada = await PersonAsync(site, "ada", ct);
         var bob = await PersonAsync(site, "bob", ct);
 
+        // The first message joins its writer; several first ones at once are all said.
+        var lobby = await ChannelAsync(site, "lobby", CommunityChannelKind.Public, ct);
+        var eager = await Task.WhenAll(Enumerable.Range(0, 6).Select(n =>
+            Send(site, HttpMethod.Post, $"/chat/channels/{lobby}/messages", ada.Token, new { body = $"hi {n}" }, ct)));
+        eager.Select(r => r.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.OK);
+
         var channels = await Ok(await Send(site, HttpMethod.Get, "/chat/channels", ada.Token, ct: ct), ct);
         channels.EnumerateArray().Should().ContainSingle(c => c.GetProperty("id").GetGuid() == general && !c.GetProperty("joined").GetBoolean());
 

@@ -2,7 +2,7 @@
  * What a data-bound component looks like once its content arrives.
  *
  * This is the same set of layouts the published runtime draws
- * (src/Services/Dcms.SiteBuilder/Runtime/hydrate.js) — cards, tiles, rows,
+ * (src/Services/Dcms.SiteHost/Runtime/hydrate.js) — cards, tiles, rows,
  * feature bands, article, media players, downloads — implemented here so the
  * canvas can show real tenant content instead of an empty grey box. An author
  * choosing "Tiles" should see tiles, and the preview should be wrong in no way
@@ -292,6 +292,15 @@ export function expandLink(
  * mapping means "no link", and outranks all of them — it is the only way to say
  * a card must not be clickable.
  */
+/**
+ * A link that would run as script instead of leading somewhere becomes none: writing content is not
+ * writing code. Mirrors safeUrl() in hydrate.js.
+ */
+export function safeUrl(url: string): string {
+  // The URL parser skips control characters and spaces, so they are skipped here too.
+  return /^(javascript|vbscript):/i.test(url.replace(/[^!-\uffff]+/g, '')) ? '' : url;
+}
+
 function linkFor(item: PreviewItem, fields: Record<string, unknown>, props: PreviewProps): string | undefined {
   if (props.linkField === FIELD_NONE) return undefined;
   if (props.linkField) {
@@ -318,7 +327,7 @@ function slotsOf(item: PreviewItem, props: PreviewProps): Slots {
     title: title == null ? undefined : String(title),
     body: bodyText,
     image: mediaUrl(slot(fields, props.imageField, IMAGE_KEYS)),
-    link,
+    link: link && safeUrl(link),
     media: mediaUrl(slot(fields, undefined, MEDIA_KEYS)),
     meta: meta == null ? undefined : formatMeta(meta),
     tags: tagsOf(slot(fields, props.tagsField, TAG_KEYS)),

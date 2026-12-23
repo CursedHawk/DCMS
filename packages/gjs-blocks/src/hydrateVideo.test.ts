@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const HYDRATE = readFileSync(resolve(here, '../../../src/Services/Dcms.SiteBuilder/Runtime/hydrate.js'), 'utf8');
+const HYDRATE = readFileSync(resolve(here, '../../../src/Services/Dcms.SiteHost/Runtime/hydrate.js'), 'utf8');
 
 afterEach(() => {
   vi.unstubAllGlobals();

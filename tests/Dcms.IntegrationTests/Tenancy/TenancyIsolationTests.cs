@@ -112,6 +112,8 @@ public class TenancyIsolationTests(AdminApiFixture fixture)
         // Member lacks RolesManage → forbidden. This also warms the perm cache.
         var beforeUpgrade = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", invitee, tenantSlug: slug), ct);
         beforeUpgrade.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await beforeUpgrade.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("detail").GetString()
+            .Should().Contain("roles:manage", "they can ask their owner for it");
 
         // Find the invitee's membership and grant the Owner role.
         var membersRes = await client.SendAsync(Req(HttpMethod.Get, "/api/admin/members", owner, tenantSlug: slug), ct);

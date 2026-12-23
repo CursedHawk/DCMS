@@ -15,7 +15,7 @@ import {
   propSource,
   type BindTarget,
 } from '@dcms/gjs-schema';
-import { fieldsOf, formatMeta, mediaUrl, readField, truncate, type PreviewItem } from './preview';
+import { fieldsOf, formatMeta, mediaUrl, readField, safeUrl, truncate, type PreviewItem } from './preview';
 
 /**
  * The renderer for tenant-authored components.
@@ -29,7 +29,7 @@ import { fieldsOf, formatMeta, mediaUrl, readField, truncate, type PreviewItem }
  * only binding that trusts its value.
  *
  * **This module and `renderCustom` in
- * `src/Services/Dcms.SiteBuilder/Runtime/hydrate.js` are two implementations of
+ * `src/Services/Dcms.SiteHost/Runtime/hydrate.js` are two implementations of
  * one algorithm** — the runtime ships dependency-free ES5 to every published
  * site, this runs in the admin bundle — so a change to either belongs in both.
  * `runtimeParity.test.ts` reads the runtime as text and fails if they stop
@@ -201,6 +201,33 @@ function pruneEmptyMarkers(root: HTMLElement, isEmpty: boolean): void {
   }
 }
 
+const SAFE_TAGS =
+  /^(P|BR|HR|SPAN|DIV|H[1-6]|STRONG|B|EM|I|U|S|STRIKE|DEL|INS|MARK|SUB|SUP|SMALL|BLOCKQUOTE|PRE|CODE|UL|OL|LI|A|IMG|FIGURE|FIGCAPTION|TABLE|THEAD|TBODY|TFOOT|TR|TH|TD|CAPTION|COLGROUP|COL)$/;
+const SAFE_ATTRS =
+  /^(href|title|target|rel|src|alt|width|height|colspan|rowspan|class|dir|start|type|reversed)$/;
+
+/**
+ * Item HTML, rebuilt from the elements and attributes rich text may have: the server cleans rich text,
+ * but not Markdown or a tenant's own long texts, and the canvas lives in the console. No `id`: an item must not
+ * pose as one of the page's own data blocks. Rebuilt node by node from an inert document, never patched up as text. Mirrors cleanInto() in hydrate.js.
+ */
+function cleanInto(target: HTMLElement, html: string): void {
+  const copy = (from: Node, to: Node) => {
+    for (const n of Array.from(from.childNodes)) {
+      if (n.nodeType === Node.TEXT_NODE) to.appendChild(document.createTextNode(n.nodeValue ?? ''));
+      if (n.nodeType !== Node.ELEMENT_NODE || !SAFE_TAGS.test((n as Element).tagName)) continue;
+      const el = document.createElement((n as Element).tagName);
+      for (const { name, value } of Array.from((n as Element).attributes)) {
+        if (SAFE_ATTRS.test(name)) el.setAttribute(name, name === 'href' || name === 'src' ? safeUrl(value) : value);
+      }
+      copy(n, el);
+      to.appendChild(el);
+    }
+  };
+  target.textContent = '';
+  copy(new DOMParser().parseFromString(html, 'text/html').body, target);
+}
+
 /**
  * Fill every bound element under `root`.
  *
@@ -294,7 +321,9 @@ function applyBind(
       el.textContent = text;
       break;
     case 'html':
-      el.innerHTML = text;
+      // A `@prop` is the page author's own; anything else is what somebody typed into an item.
+      if (propSource(parsed.source)) el.innerHTML = text;
+      else cleanInto(el, text);
       break;
     case 'style:background-image':
       el.style.backgroundImage = text ? `url("${text.replace(/"/g, '%22')}")` : '';
@@ -303,7 +332,7 @@ function applyBind(
       if (text) el.classList.add(...text.split(/\s+/).filter(Boolean));
       break;
     default:
-      el.setAttribute(parsed.target, text);
+      el.setAttribute(parsed.target, parsed.target === 'href' || parsed.target === 'src' ? safeUrl(text) : text);
       break;
   }
 }

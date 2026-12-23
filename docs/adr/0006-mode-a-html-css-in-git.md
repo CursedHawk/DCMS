@@ -50,7 +50,7 @@ Four decisions follow from the format:
 
 2. **Data-bound components keep the placeholder contract already in production.**
    `data-dcms-component` / `-props` / `-bindings`, read by
-   `src/Services/Dcms.SiteBuilder/Runtime/hydrate.js`. What the canvas holds is
+   `src/Services/Dcms.SiteHost/Runtime/hydrate.js`. What the canvas holds is
    byte-for-byte what is committed and what hydrates — there is no editor-only
    representation to translate at publish time.
 

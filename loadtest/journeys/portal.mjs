@@ -66,7 +66,7 @@ await step('the function is written, built and live', async () => {
 export default defineFunction({
   description: "Answers a new ticket and tells everyone looking.",
   triggers: [on.row("desk.tickets").created()],
-  uses: { contracts: ["websockets.channels@1"] },
+  uses: { contracts: ["websockets.channels@1"], tables: { "desk.tickets": ["update"] } },
   async handler(input: { id: string; record: { subject: string } }, ctx) {
     await ctx.db.desk.tickets.update(input.id, { status: "answered", answer: "We are on it: " + input.record.subject });
     await ctx.plugins.live.websocketsChannels.send({ channel: "news", payload: { text: "answered " + input.record.subject } });
@@ -104,21 +104,15 @@ await step('Bob sees nothing of Ann\'s, and cannot open or change it', async () 
 await step('a function for signed-in people knows who asks', async () => { equal((await as(ann, 'GET', '/api/code/fn/whoami')).json?.email, ann.email); equal((await as(null, 'GET', '/api/code/fn/whoami')).status, 401); equal((await as(ann, 'POST', '/api/code/fn/whoami', {})).status, 405); });
 await step('one for partners takes a key, until the key is withdrawn', async () => {
   equal((await as(null, 'POST', '/api/code/fn/partner', {})).status, 401, 'no key');
-  const key = await o.post('/plugins/code/api-keys', { name: `Partner ${run}` }); const secret = key.key ?? key.token ?? key.secret;
+  const key = await o.post('/plugins/code/_functions/keys', { name: `Partner ${run}` }); const secret = key.key ?? key.token ?? key.secret;
   const with_ = { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: '{}' };
   const r = await fetch(`${SITE}/api/code/fn/partner`, with_); equal(r.status, 200, `with the key ${Object.keys(key)}`);
-  await o.del(`/plugins/code/api-keys/${key.id}`); await until('withdrawn', async () => (await fetch(`${SITE}/api/code/fn/partner`, with_)).status === 401, 30);
+  await o.del(`/plugins/code/_functions/keys/${key.id}`); await until('withdrawn', async () => (await fetch(`${SITE}/api/code/fn/partner`, with_)).status === 401, 30);
 });
 await step('a private channel is only its owner\'s', async () => {
   const me = await as(ann, 'GET', '/.edge/site/me'); const id = me.json?.id; expect(id, `the site is not told her id: ${Object.keys(me.json ?? {})}`);
   const a = listen(ann, 'live', 'mine', id), b = listen(bob, 'live', 'mine', id), s = listen(null, 'live', 'mine', id); await until('answers', () => a.answers.length && b.answers.length && s.answers.length, 15);
   for (const x of [a, b, s]) x.close(); expect(a.answers[0] === 'ok', { ann: a.answers, me: me.json }); expect(b.answers[0] !== 'ok' && s.answers[0] !== 'ok', { bob: b.answers, stranger: s.answers });
-});
-
-section('community chat');
-await step('two guests talk in a public room, and an HTML message stays text', async () => {
-  const guest = async (n) => { const r = await as(null, 'POST', '/api/x-chat/chat/guest', { name: `${n} ${run}` }); expect(r.status < 300, `guest: ${r.status} ${r.text.slice(0, 200)}`); return r.json; };
-  const g = await guest('Kim'); return JSON.stringify(g).slice(0, 160);
 });
 
 section('signing out');

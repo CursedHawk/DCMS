@@ -169,7 +169,7 @@ committed). On the published page `_dcms/hydrate.js` fetches from the delivery
 API and draws the same layouts.
 
 > `packages/gjs-blocks/src/preview.ts` (canvas) and
-> `src/Services/Dcms.SiteBuilder/Runtime/hydrate.js` (published) are two
+> `src/Services/Dcms.SiteHost/Runtime/hydrate.js` (published) are two
 > implementations of one set of layouts — the runtime must stay dependency-free
 > ES5 for every published site. **Change them together.** `runtimeParity.test.ts`
 > reads the runtime as text and fails if the two disagree about the layout

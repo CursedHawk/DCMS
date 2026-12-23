@@ -80,6 +80,13 @@ public class SitePublishTests(SitePublishFixture fixture)
             return html.Contains("Welcome Visitor");
         }, TimeSpan.FromSeconds(30));
 
+        // The pages' own script comes from site-host, not from the build: a fix in it reaches every site.
+        var script = new HttpRequestMessage(HttpMethod.Get, "/_dcms/hydrate.js");
+        script.Headers.Host = hostname;
+        var runtime = await hostClient.SendAsync(script, ct);
+        runtime.Content.Headers.ContentType!.MediaType.Should().Be("text/javascript");
+        (await runtime.Content.ReadAsStringAsync(ct)).Should().Contain("dcms-components");
+
         // The build was a job on the ledger under its own id, and site-builder's reports over the
         // bus carried it through to Succeeded (ADR 0024).
         await PollUntil(async () =>

@@ -43,7 +43,7 @@ import { CHAT_ATTR, LIVE_CHAT_ATTR, interactiveSpecs } from './specs/interactive
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const HYDRATE = resolve(here, '../../../src/Services/Dcms.SiteBuilder/Runtime/hydrate.js');
+const HYDRATE = resolve(here, '../../../src/Services/Dcms.SiteHost/Runtime/hydrate.js');
 const runtime = readFileSync(HYDRATE, 'utf8');
 const ASSEMBLER = resolve(here, '../../../src/Services/Dcms.SiteBuilder/StaticSiteAssembler.cs');
 const assembler = readFileSync(ASSEMBLER, 'utf8');

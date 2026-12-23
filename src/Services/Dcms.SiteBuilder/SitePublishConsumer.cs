@@ -11,7 +11,6 @@ using Dcms.Shared.Jobs;
 using Dcms.Shared.Messaging;
 using Dcms.Shared.Storage;
 using Dcms.Shared.Telemetry;
-using Dcms.SiteBuilder.Runtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NATS.Client.JetStream;
@@ -348,12 +347,6 @@ public sealed class SitePublishConsumer(
             await storage.PutAsync(Bucket, $"{artifactPrefix}/{file.FileName}", stream, file.Content.Length, file.ContentType, ct);
             await StoredAsync(job, ++stored, total, ct);
         }
-
-        // The pages reference /_dcms/hydrate.js (it populates data-bound/plugin
-        // placeholders client-side). Ship the runtime with every Mode A build.
-        var hydrate = HydrateRuntime.Bytes;
-        await using var hydrateStream = new MemoryStream(hydrate);
-        await storage.PutAsync(Bucket, $"{artifactPrefix}/_dcms/hydrate.js", hydrateStream, hydrate.Length, "text/javascript", ct);
     }
 
     /// <summary>A Mode D build's page list, which site-host makes its sitemap.xml from (#343).</summary>

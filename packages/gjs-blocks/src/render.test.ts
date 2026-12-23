@@ -139,6 +139,19 @@ describe('renderTemplate', () => {
     expect(render('<div data-dcms-bind="html:body"></div>', [item])).toContain('<em>yes</em>');
   });
 
+  it('never runs what an item says as script', () => {
+    const item: PreviewItem = {
+      data: {
+        body: '<h2 id="x" onclick="x()">Hi</h2><img src=x onerror="alert(1)"><svg><script>alert(2)</script></svg><iframe srcdoc="x"></iframe><a href="java\tscript:alert(3)">go</a>',
+        link: ' JavaScript:alert(4)',
+      },
+    };
+    const html = render('<div data-dcms-bind="html:body"></div>', [item]);
+    expect(html).toContain('<h2>Hi</h2><img src="x"><a href="">go</a>');
+    expect(html).not.toMatch(/onclick|onerror|script|iframe/i);
+    expect(render('<a data-dcms-bind="href:link">x</a>', [item])).not.toMatch(/javascript/i);
+  });
+
   it('formats a date in a text slot and leaves one in an href alone', () => {
     const item: PreviewItem = { data: { publishedAt: '2025-03-04T00:00:00Z' } };
     expect(render('<span data-dcms-bind="text:publishedAt"></span>', [item])).not.toContain('2025-03-04T');

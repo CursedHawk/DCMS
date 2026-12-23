@@ -37,8 +37,14 @@ public static class SiteHostEndpoints
             {
                 http.Response.Headers["X-Robots-Tag"] = "noindex";
             }
+            var prerendered = route.RenderMode == Dcms.Shared.Data.Sites.SiteRenderMode.StaticPrerender;
+            if (prerendered && path == "_dcms/hydrate.js")
+            {
+                http.Response.Headers.CacheControl = "public, max-age=60";
+                return Results.Bytes(Runtime.HydrateRuntime.Bytes, "text/javascript; charset=utf-8");
+            }
             return await ServeAsync(http, path, route.ArtifactPrefix, cache, storage, storageOptions.Value.SitesBucket, ct,
-                everyPageIsAFile: route.RenderMode == Dcms.Shared.Data.Sites.SiteRenderMode.StaticPrerender);
+                everyPageIsAFile: prerendered);
         });
 
         return app;

@@ -67,6 +67,36 @@
     });
   }
 
+  // A link that would run as script instead of leading somewhere: writing content is not writing code.
+  // The URL parser skips control characters and spaces, so they are skipped here too.
+  function safeUrl(url) {
+    return /^(javascript|vbscript):/i.test(String(url).replace(/[^!-\uffff]+/g, '')) ? '' : url;
+  }
+
+  // Item HTML, rebuilt from the elements and attributes rich text may have, less `id`: an item must not
+  // pose as one of the page's own #dcms-* data blocks (the list of the server's
+  // HtmlContentSanitizer, which cleans rich text but not Markdown or a tenant's own long texts).
+  // Rebuilt node by node from an inert document, never patched up as text. Mirrors cleanInto() in render.ts.
+  var SAFE_TAGS = /^(P|BR|HR|SPAN|DIV|H[1-6]|STRONG|B|EM|I|U|S|STRIKE|DEL|INS|MARK|SUB|SUP|SMALL|BLOCKQUOTE|PRE|CODE|UL|OL|LI|A|IMG|FIGURE|FIGCAPTION|TABLE|THEAD|TBODY|TFOOT|TR|TH|TD|CAPTION|COLGROUP|COL)$/;
+  var SAFE_ATTRS = /^(href|title|target|rel|src|alt|width|height|colspan|rowspan|class|dir|start|type|reversed)$/;
+  function cleanInto(target, html) {
+    function copy(from, to) {
+      for (var n = from.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3) to.appendChild(document.createTextNode(n.data));
+        if (n.nodeType !== 1 || !SAFE_TAGS.test(n.tagName)) continue;
+        var el = document.createElement(n.tagName);
+        for (var i = 0; i < n.attributes.length; i++) {
+          var a = n.attributes[i];
+          if (SAFE_ATTRS.test(a.name)) el.setAttribute(a.name, a.name === 'href' || a.name === 'src' ? safeUrl(a.value) : a.value);
+        }
+        copy(n, el);
+        to.appendChild(el);
+      }
+    }
+    target.textContent = '';
+    copy(new DOMParser().parseFromString(html, 'text/html').body, target);
+  }
+
   function parseJSON(value, fallback) {
     if (!value) return fallback;
     try {
@@ -244,7 +274,7 @@
     var body = slot(d, props.bodyField, BODY_KEYS);
     var meta = slot(d, props.metaField, META_KEYS);
     var title = slot(d, props.titleField, TITLE_KEYS);
-    var link = linkFor(item, d, props);
+    var link = safeUrl(linkFor(item, d, props));
     return {
       title: title == null ? '' : String(title),
       body: body == null ? '' : truncate(String(body), Number(props.excerptLength || 0) || 0),
@@ -638,12 +668,14 @@
     if (prefix || suffix) text = prefix + text + suffix;
 
     if (parsed.target === 'text') el.textContent = text;
-    else if (parsed.target === 'html') el.innerHTML = text;
+    // A `@prop` is the page author's own; anything else is what somebody typed into an item.
+    else if (parsed.target === 'html' && parsed.source.charAt(0) === '@') el.innerHTML = text;
+    else if (parsed.target === 'html') cleanInto(el, text);
     else if (parsed.target === 'style:background-image') el.style.backgroundImage = 'url("' + text.replace(/"/g, '%22') + '")';
     else if (parsed.target === 'class') {
       var classes = text.split(/\s+/);
       for (var i = 0; i < classes.length; i++) if (classes[i]) el.className += ' ' + classes[i];
-    } else el.setAttribute(parsed.target, text);
+    } else el.setAttribute(parsed.target, parsed.target === 'href' || parsed.target === 'src' ? safeUrl(text) : text);
   }
 
   function passesCondition(el, ctx, props) {

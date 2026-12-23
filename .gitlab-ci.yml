@@ -294,7 +294,7 @@ sonarqube:
       /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN"
       /d:sonar.exclusions="**/node_modules/**,**/dist/**,**/Migrations/**,**/*.g.cs,loadtest/**,benchmarks/**"
       /d:sonar.test.inclusions="**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx,e2e/**"
-      /d:sonar.coverage.exclusions="**/*.config.*,**/test/**,e2e/**,scripts/**,tests/**,samples/**,src/Tools/**,src/Services/Dcms.SiteBuilder/Runtime/*.js,src/Plugins/*/Site/*.js,src/Services/Dcms.ScriptRunner/*.js,src/Services/Dcms.ScriptRunner.CSharp/**"
+      /d:sonar.coverage.exclusions="**/*.config.*,**/test/**,e2e/**,scripts/**,tests/**,samples/**,src/Tools/**,src/Services/Dcms.SiteHost/Runtime/*.js,src/Plugins/*/Site/*.js,src/Services/Dcms.ScriptRunner/*.js,src/Services/Dcms.ScriptRunner.CSharp/**"
       /d:sonar.cs.vscoveragexml.reportsPaths="tests/*/TestResults/*/*.xml"
       /d:sonar.cs.vstest.reportsPaths="tests/*/TestResults/*.trx"
       /d:sonar.javascript.lcov.reportPaths="$LCOV"

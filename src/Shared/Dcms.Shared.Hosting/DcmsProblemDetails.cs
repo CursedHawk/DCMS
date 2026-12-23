@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
@@ -122,6 +123,13 @@ public static class DcmsProblemDetailsExtensions
             // so a rate-limited caller can quote an id too. Those are the reports that most
             // often arrive with nothing else to go on.
             context.ProblemDetails.Extensions.TryAdd("traceId", Activity.Current?.TraceId.ToString());
+
+            // "Forbidden" alone leaves a member guessing which right to ask their owner for.
+            if (context.ProblemDetails.Status == StatusCodes.Status403Forbidden
+                && context.HttpContext.RequestServices.GetService<AuditScope>()?.MissingPermission is { } permission)
+            {
+                context.ProblemDetails.Detail ??= $"This needs the permission {permission}.";
+            }
 
             var requestId = context.HttpContext.Response.Headers[AuditMiddleware.CorrelationHeader].ToString();
             if (!string.IsNullOrEmpty(requestId))
