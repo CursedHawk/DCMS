@@ -391,6 +391,8 @@ admin, whose rights hide missing permissions. Browsers are real (Playwright). Ev
 | `portal.mjs` | A customer portal: site users, tickets in Dynamic Apps, Functions, WebSockets |
 | `git.mjs` | A developer with their own editor: clone, push, a colleague's change, a conflict, and who may not reach the code |
 | `cli.mjs` | `dcms` as ordinary members use it: browser sign-in, a refused deploy, a solution from one company to another, revoking |
+| `change.mjs` | two people changing one app at once, each in a preview: a conflict, a decision, previews gone after landing |
+| `video.mjs` | a video from upload to a visitor's player, odd sizes and very short clips, a broken file |
 | `apps.mjs` | Every content app written by an editor and read by a visitor; a community chat and its moderator |
 | `crawl.mjs <person> <workspace>` | Every console screen on a desktop and a 360px phone, for one person's rights |
 

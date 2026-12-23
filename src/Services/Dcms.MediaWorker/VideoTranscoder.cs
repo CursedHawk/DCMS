@@ -5,6 +5,9 @@ using FFMpegCore.Enums;
 
 namespace Dcms.MediaWorker;
 
+/// <summary>One quality of a video, as the playlist announces it.</summary>
+public sealed record Rendition(int Width, int Height, int Bandwidth);
+
 public sealed record HlsFile(string Name, string LocalPath, string ContentType);
 
 public sealed record VideoTranscodeResult(
@@ -13,7 +16,7 @@ public sealed record VideoTranscodeResult(
     string PosterPath);
 
 /// <summary>
-/// Produces an HLS ladder (1080/720/480, skipping heights above the source) with
+/// Produces an HLS ladder (the source's own height up to 1080, then 720 and 480 below it) with
 /// 6-second H.264/AAC segments, a hand-written master playlist, and a poster
 /// frame. Each rendition is a separate ffmpeg pass for predictable output.
 /// </summary>
@@ -34,41 +37,50 @@ public sealed class VideoTranscoder
         Directory.CreateDirectory(hlsDir);
 
         var probe = await FFProbe.AnalyseAsync(inputFile, cancellationToken: ct);
-        var sourceHeight = probe.PrimaryVideoStream?.Height ?? 1080;
+        var video = probe.PrimaryVideoStream;
+        var (width, height) = (video?.Width ?? 1920, video?.Height ?? 1080);
+        if (video is not null && video.Rotation % 180 != 0) (width, height) = (height, width); // a phone held upright
 
-        // Never upscale, but always produce at least one rendition: the first rung, scaled down to
-        // the source if need be. Decided up front so progress has a denominator.
-        var planned = Ladder.Select(l => l.Height)
-            .Where((height, index) => index == 0 || height <= sourceHeight)
-            .ToList();
-
-        var produced = new List<int>();
-        foreach (var height in planned)
+        // Decided up front so progress has a denominator.
+        var planned = Plan(width, height);
+        for (var i = 0; i < planned.Count; i++)
         {
-            var target = Math.Min(height, sourceHeight);
-            var done = produced.Count;
-            await TranscodeRenditionAsync(inputFile, hlsDir, height, target, probe.Duration,
+            var done = i;
+            await TranscodeRenditionAsync(inputFile, hlsDir, planned[i].Height, probe.Duration,
                 percent => progress?.Invoke((done + Math.Clamp(percent, 0, 100) / 100.0) / planned.Count), ct);
-            produced.Add(height);
         }
 
-        WriteMasterPlaylist(hlsDir, produced);
+        WriteMasterPlaylist(hlsDir, planned);
 
+        // A second in, or halfway through a clip that is over by then.
         var poster = Path.Combine(workDir, "poster.jpg");
-        await FFMpeg.SnapshotAsync(inputFile, poster, captureTime: TimeSpan.FromSeconds(1), cancellationToken: ct);
+        var at = TimeSpan.FromSeconds(Math.Min(1, probe.Duration.TotalSeconds / 2));
+        await FFMpeg.SnapshotAsync(inputFile, poster, captureTime: at, cancellationToken: ct);
 
         var files = Directory.GetFiles(hlsDir)
             .Select(p => new HlsFile(Path.GetFileName(p), p, ContentTypeFor(p)))
             .ToList();
 
-        return new VideoTranscodeResult(files, produced, poster);
+        return new VideoTranscodeResult(files, planned.Select(r => r.Height).ToList(), poster);
+    }
+
+    /// <summary>What to make of a source this size: never larger than it, never the same size twice.
+    /// Sizes are even, which H.264 requires.</summary>
+    public static IReadOnlyList<Rendition> Plan(int width, int height)
+    {
+        var top = Math.Max(2, Math.Min(Ladder[0].Height, height) / 2 * 2);
+        return Ladder.Select(l => l.Height).Where(h => h < top).Prepend(top)
+            .Select(h => new Rendition(
+                Math.Max(2, (int)Math.Round((double)width * h / height / 2) * 2), h,
+                Ladder.Last(l => l.Height >= h || l == Ladder[0]).Bandwidth))
+            .ToList();
     }
 
     private static async Task TranscodeRenditionAsync(
-        string input, string hlsDir, int label, int targetHeight, TimeSpan duration, Action<double> percent, CancellationToken ct)
+        string input, string hlsDir, int height, TimeSpan duration, Action<double> percent, CancellationToken ct)
     {
-        var playlist = Path.Combine(hlsDir, $"r{label}.m3u8");
-        var segmentPattern = Path.Combine(hlsDir, $"r{label}_%03d.ts");
+        var playlist = Path.Combine(hlsDir, $"r{height}.m3u8");
+        var segmentPattern = Path.Combine(hlsDir, $"r{height}_%03d.ts");
 
         await FFMpegArguments
             .FromFileInput(input)
@@ -77,7 +89,8 @@ public sealed class VideoTranscoder
                 .WithConstantRateFactor(21)
                 .WithAudioCodec("aac")
                 .WithAudioBitrate(128)
-                .WithCustomArgument($"-vf scale=-2:{targetHeight}")
+                .WithCustomArgument($"-vf scale=-2:{height}")
+                .WithCustomArgument("-pix_fmt yuv420p") // browsers play no other H.264, and phones record HDR
                 .WithCustomArgument("-hls_time 6")
                 .WithCustomArgument("-hls_playlist_type vod")
                 .WithCustomArgument($"-hls_segment_filename \"{segmentPattern}\"")
@@ -87,15 +100,13 @@ public sealed class VideoTranscoder
             .ProcessAsynchronously();
     }
 
-    private static void WriteMasterPlaylist(string hlsDir, IReadOnlyList<int> heights)
+    private static void WriteMasterPlaylist(string hlsDir, IReadOnlyList<Rendition> renditions)
     {
         var sb = new StringBuilder();
         sb.AppendLine("#EXTM3U");
         sb.AppendLine("#EXT-X-VERSION:3");
-        foreach (var height in heights)
+        foreach (var (width, height, bandwidth) in renditions)
         {
-            var bandwidth = Array.Find(Ladder, l => l.Height == height).Bandwidth;
-            var width = height * 16 / 9;
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
                 $"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}"));
             sb.AppendLine($"r{height}.m3u8");

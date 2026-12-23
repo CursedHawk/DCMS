@@ -7,6 +7,7 @@ using Dcms.Shared.Jobs;
 using Dcms.Shared.Messaging;
 using Dcms.Shared.Storage;
 using Dcms.Shared.Telemetry;
+using FFMpegCore.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NATS.Client.JetStream;
@@ -181,10 +182,14 @@ public abstract class MediaConsumerBase(
             context.Failed(ex.Message);
 
             logger.LogError(ex, "Failed processing asset {AssetId}", job.AssetId);
-            await MarkFailedAsync(job, ex.Message, ct);
+            // ffmpeg's own words are a page of build flags and a temp path; the log above keeps them.
+            var reason = ex is FFMpegException or FFProbeException
+                ? "The file could not be converted: it is damaged, or in a format that cannot be read."
+                : ex.Message;
+            await MarkFailedAsync(job, reason, ct);
             if (job.JobId is { } failed)
             {
-                await Reporter.FailedAsync(failed, job.TenantId, "jobs.error.mediaProcessing", ex.Message, ct);
+                await Reporter.FailedAsync(failed, job.TenantId, "jobs.error.mediaProcessing", reason, ct);
             }
 
             // The upload succeeded and the asset is unusable — a state the tenant will notice
