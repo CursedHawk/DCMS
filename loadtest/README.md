@@ -342,7 +342,7 @@ the bundle is reproducible and the reasoning is not. Each finding as `file:line`
 measurement that proves it, and the fix. A finding without a number is a guess; a number
 without a file is not actionable.
 
-Findings so far: [`2026-09-02`](findings/2026-09-02-vps1.md), [`2026-09-24`](findings/2026-09-24-vps1.md), [`2026-10-11` Dynamic Apps](findings/2026-10-11-vps1-dynamic-apps.md),
+Findings so far: [`2026-12-22` everything, environments and git](findings/2026-12-22-vps1.md), [`2026-09-02`](findings/2026-09-02-vps1.md), [`2026-09-24`](findings/2026-09-24-vps1.md), [`2026-10-11` Dynamic Apps](findings/2026-10-11-vps1-dynamic-apps.md),
 [`2026-09-26` stress/limits](findings/2026-09-26-vps1-stress.md), [`2026-10-21` full re-run + analytics + flow scripts](findings/2026-10-21-vps1.md), [`2026-10-23` cost per request](findings/2026-10-23-vps1-route-cost.md).
 
 ---
