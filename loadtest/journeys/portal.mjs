@@ -107,7 +107,7 @@ await step('one for partners takes a key, until the key is withdrawn', async () 
   const { key, secret } = await o.post('/plugins/code/_functions/keys', { name: `Partner ${run}` });
   const with_ = { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret }, body: '{}' };
   const r = await fetch(`${SITE}/api/code/fn/partner`, with_); equal(r.status, 200, 'with the key');
-  await o.del(`/plugins/code/_functions/keys/${key.id}`); await until('withdrawn', async () => (await fetch(`${SITE}/api/code/fn/partner`, with_)).status === 401, 30);
+  await o.del(`/plugins/code/_functions/keys/${key.id}`); await until('withdrawn', async () => (await fetch(`${SITE}/api/code/fn/partner`, with_)).status === 403, 30);
 });
 await step('a private channel is only its owner\'s', async () => {
   const me = await as(ann, 'GET', '/.edge/site/me'); const id = me.json?.id; expect(id, `the site is not told her id: ${Object.keys(me.json ?? {})}`);
