@@ -5,9 +5,6 @@
 //   relationships manyToOne (restrict, setNull, cascade, required), oneToOne, manyToMany
 //   public access read all / own / none, create-only, update/delete own, hidden fields
 //   row rules     a permission table (company_access) reached directly and through 2 hops
-//   flows         row.created/updated/deleted, relation.created, revision.published, flow.event,
-//                 form.submitted, user.invited, user.activated, schedule, manual, flow.invoke,
-//                 a self-retriggering flow that the cascade limit must stop
 
 const opts = (...values) => values.map((value) => ({ value, label: value.replaceAll('_', ' ') }));
 const f = (apiName, type = 'text', extra = {}) => ({ apiName, displayName: apiName.replaceAll('_', ' '), type, ...extra });
@@ -139,76 +136,6 @@ export const MODEL = [
   { op: 'create', type: 'view', value: { apiName: 'queue', displayName: 'Ticket queue', tableId: 'tickets', isDefault: true,
     columns: ['subject', 'priority', 'status', 'company'] } },
 
-  // ---------------------------------------------------------------- flows
-  { op: 'create', type: 'flow', value: { apiName: 'deal_won', displayName: 'Deal won',
-    trigger: { event: 'row.updated', tableId: 'deals', changedFields: ['stage'] },
-    condition: "row.stage == 'won' && previous.stage != 'won'",
-    steps: [
-      { id: 'company', action: 'records.lookup@1', input: { table: 'companies', id: '{{ row.company }}' } },
-      { id: 'stamp', action: 'records.update@1', input: { table: 'deals', id: '{{ row.id }}', values: { won_at: '{{ now() }}' } } },
-      { id: 'total', action: 'records.update@1', input: { table: 'companies', id: '{{ row.company }}',
-        // The version read in step `company`: a run that another beat reads again instead of overwriting its sum.
-        values: { total_won: '{{ coalesce(steps.company.total_won, 0) + coalesce(row.amount, 0) }}', version: '{{ steps.company.version }}' } } },
-      { id: 'note', action: 'records.create@1', input: { table: 'activities',
-        values: { subject: 'Won {{ row.title }}', kind: 'note', company: '{{ row.company }}', deal: '{{ row.id }}' } } },
-      { id: 'tell', action: 'dcms.notifications.raise@1', condition: 'row.amount >= 90000',
-        input: { title: 'Big deal won', body: '{{ row.title }} for {{ steps.company.name }}', severity: 'info' } },
-      { id: 'announce', action: 'event.publish@1', input: { name: 'deal_closed', payload: { deal: '{{ row.id }}', amount: '{{ row.amount }}' } } },
-    ] } },
-  { op: 'create', type: 'flow', value: { apiName: 'on_deal_closed', displayName: 'On deal closed', trigger: { event: 'flow.event.deal_closed' },
-    steps: [{ id: 'log', action: 'records.create@1', input: { table: 'audit_log',
-      values: { message: 'deal closed for {{ event.payload.amount }}', ref: '{{ event.payload.deal }}', level: 'info' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'deal_deleted', displayName: 'Deal deleted', trigger: { event: 'row.deleted', tableId: 'deals' },
-    steps: [{ id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'deal deleted', ref: '{{ row.id }}', level: 'warn' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'ticket_triage', displayName: 'Ticket triage', trigger: { event: 'row.created', tableId: 'tickets' },
-    condition: "row.priority == 'urgent' || row.priority == 'high'",
-    steps: [
-      { id: 'flag', action: 'records.update@1', input: { table: 'tickets', id: '{{ row.id }}', values: { escalated: true } } },
-      { id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'escalated {{ row.subject }}', ref: '{{ row.id }}', level: 'warn' } } },
-    ] } },
-  { op: 'create', type: 'flow', value: { apiName: 'activity_touch', displayName: 'Activity touches company', trigger: { event: 'row.created', tableId: 'activities' },
-    condition: "row.kind == 'meeting'",
-    steps: [{ id: 'touch', action: 'records.update@1', input: { table: 'companies', id: '{{ row.company }}', values: { last_activity_at: '{{ now() }}' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'lead_intake', displayName: 'Lead intake', trigger: { event: 'row.created', tableId: 'leads' },
-    steps: [
-      // A filter value may not be null (`isNull` exists for that), so only look when there is a name.
-      { id: 'match', action: 'records.query@1', condition: 'row.company_name != null',
-        input: { table: 'companies', filter: { field: 'name', op: 'eq', value: '{{ row.company_name }}' }, pageSize: 1 } },
-      { id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'lead {{ row.email }} matched {{ coalesce(steps.match.total, 0) }}', ref: '{{ row.id }}' } } },
-    ] } },
-  { op: 'create', type: 'flow', value: { apiName: 'form_to_lead', displayName: 'Form to lead', trigger: { event: 'form.submitted' },
-    condition: "event.payload.formName == 'lead'",
-    steps: [{ id: 'lead', action: 'records.create@1', input: { table: 'leads',
-      values: { email: '{{ event.payload.data.email }}', name: '{{ event.payload.data.name }}', message: '{{ event.payload.data.message }}', source: 'form' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'user_invited', displayName: 'User invited', trigger: { event: 'user.invited' },
-    steps: [{ id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'invited {{ event.payload.email }}', level: 'info' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'user_activated', displayName: 'User activated', trigger: { event: 'user.activated' },
-    steps: [{ id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'activated {{ event.payload.email }}', level: 'info' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'product_linked', displayName: 'Product linked', trigger: { event: 'relation.created', relationshipId: 'deals.products' },
-    steps: [{ id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'product linked', level: 'debug', ref: '{{ event.payload.sourceId }}' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'on_publish', displayName: 'On publish', trigger: { event: 'revision.published' },
-    steps: [{ id: 'log', action: 'records.create@1', input: { table: 'audit_log', values: { message: 'published', level: 'info' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'kpi_tick', displayName: 'KPI tick', trigger: { event: 'schedule', everyMinutes: 5 },
-    steps: [
-      { id: 'won', action: 'records.query@1', input: { table: 'deals', filter: { field: 'stage', op: 'eq', value: 'won' }, pageSize: 1 } },
-      { id: 'open', action: 'records.query@1', input: { table: 'tickets', filter: { field: 'status', op: 'eq', value: 'open' }, pageSize: 1 } },
-      { id: 'save_won', action: 'records.create@1', input: { table: 'kpi', values: { metric: 'deals_won', value: '{{ steps.won.total }}', at: '{{ now() }}' } } },
-      { id: 'save_open', action: 'records.create@1', input: { table: 'kpi', values: { metric: 'tickets_open', value: '{{ steps.open.total }}', at: '{{ now() }}' } } },
-    ] } },
-  { op: 'create', type: 'flow', value: { apiName: 'loop_bump', displayName: 'Loop bump (cascade limit)', trigger: { event: 'row.updated', tableId: 'loop_counter' },
-    steps: [{ id: 'again', action: 'records.update@1', input: { table: 'loop_counter', id: '{{ row.id }}', values: { bumps: '{{ row.bumps + 1 }}' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'recalc_company', displayName: 'Touch company', description: 'Run from the site by a role holding flow:recalc_company:run.',
-    steps: [
-      { id: 'company', action: 'records.lookup@1', input: { table: 'companies', id: '{{ input.company }}' } },
-      { id: 'touch', action: 'records.update@1', input: { table: 'companies', id: '{{ input.company }}', values: { last_activity_at: '{{ now() }}' } } },
-    ] } },
-  { op: 'create', type: 'flow', value: { apiName: 'chain', displayName: 'Chain (flow.invoke)',
-    steps: [{ id: 'go', action: 'flow.invoke@1', input: { flow: 'recalc_company', input: { company: '{{ input.company }}' } } }] } },
-  { op: 'create', type: 'flow', value: { apiName: 'digest_email', displayName: 'Digest email',
-    steps: [
-      { id: 'count', action: 'records.query@1', input: { table: 'deals', filter: { field: 'stage', op: 'eq', value: 'won' }, pageSize: 1 } },
-      { id: 'mail', action: 'dcms.email.send@1', input: { to: '{{ input.to }}', subject: 'DA stress digest', text: '{{ steps.count.total }} deals won' } },
-    ] } },
 ];
 
 /** A second change set, published later, so revisions, diff and rollback have something to compare. */

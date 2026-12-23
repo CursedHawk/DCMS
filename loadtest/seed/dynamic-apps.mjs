@@ -83,24 +83,6 @@ async function ensureModel(app) {
   return { state, timings };
 }
 
-/** Sorted-key JSON without nulls, so a flow compares equal however the server writes it (`"condition": null`). */
-const canonical = (v) => JSON.stringify(v, (_, x) => (x === null ? undefined
-  : x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
-
-/** Brings every fixture flow's steps and condition up to da-model.mjs, in one published change set. */
-async function ensureFlowsCurrent(app) {
-  const live = new Map((await app.get('/_model/published')).config.flows.map((f) => [f.apiName, f]));
-  const ops = MODEL.filter((o) => o.type === 'flow')
-    .filter((o) => canonical(o.value.steps) !== canonical(live.get(o.value.apiName)?.steps ?? null)
-      || (o.value.condition ?? null) !== (live.get(o.value.apiName)?.condition ?? null))
-    .map((o) => ({ op: 'update', type: 'flow', target: o.value.apiName, value: { steps: o.value.steps, condition: o.value.condition ?? null } }));
-  if (!ops.length) return;
-  const state = await app.get('/_model');
-  const applied = await app.post('/_model/draft/changes', { expectedHash: state.hash, operations: ops, description: 'DA stress: flows brought up to date' });
-  const published = await app.post('/_model/draft/publish', { expectedHash: applied.draft.hash });
-  log(`updated ${ops.length} flow(s) (${ops.map((o) => o.target).join(', ')}) in revision ${published.revision.number}`);
-}
-
 /** v2 goes on AFTER the data, so its publish reconciles against every imported row. */
 async function ensureModelV2(app) {
   const live = await app.get('/_model/published');
@@ -147,10 +129,10 @@ async function ensureRoles(users, groups) {
   const wanted = [
     { key: 'sales', name: 'Sales', bypass: false, group: 'Sales', permissions: [
       ...perm('companies', 'read'), ...perm('contacts', 'read'), ...perm('deals', 'read', 'create', 'update'),
-      ...perm('activities', 'read', 'create', 'update', 'delete'), 'dynamic-apps:crm:flow:recalc_company:run'] },
+      ...perm('activities', 'read', 'create', 'update', 'delete')] },
     { key: 'managers', name: 'Managers', bypass: true, group: 'Managers', permissions: [
       ...perm('companies', 'read', 'update'), ...perm('contacts', 'read', 'update'), ...perm('deals', 'read', 'create', 'update', 'delete'),
-      ...perm('activities', 'read', 'create', 'update', 'delete'), ...perm('tickets', 'read'), 'dynamic-apps:crm:flow:recalc_company:run'] },
+      ...perm('activities', 'read', 'create', 'update', 'delete'), ...perm('tickets', 'read')] },
   ];
   const existing = await users.get('/roles');
   for (const role of wanted) {
@@ -351,7 +333,6 @@ async function main() {
 
   const { N, timings } = await seedData(app, da.scale, signedIn);
   const v2 = await ensureModelV2(app);
-  await ensureFlowsCurrent(app);
 
   const sample = async (table) => ids(app, table, 200);
   const fixtures = {

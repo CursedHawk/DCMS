@@ -2,16 +2,15 @@
 // Checks every Dynamic Apps feature in the stress tenant, then pushes each documented limit and
 // measures what it costs. Run after seed/dynamic-apps.mjs; writes runs/da-probe-<ts>.json.
 //
-//   node loadtest/seed/dynamic-apps-probe.mjs --env vps1 [--only functional|limits|automation|scale]
+//   node loadtest/seed/dynamic-apps-probe.mjs --env vps1 [--only functional|limits|scale|model]
 //   node loadtest/seed/dynamic-apps-probe.mjs --env vps1 -e da.tenant=da-smoke
 //
 // Sections:
 //   functional  public API, OpenAPI/client, row rules per user, role bypass, own records, hidden and
-//               read-only fields, site flows, page gating, concurrency, drafts, revisions/rollback,
-//               relationship delete behaviours, uniqueness, forms -> flows, cascade limit, email
+//               read-only fields, page gating, concurrency, drafts, revisions/rollback,
+//               relationship delete behaviours, uniqueness
 //   limits      every hard cap answered as documented (page size, offset, predicates, change set,
-//               import, bulk, flow input, public write throttle)
-//   automation  a bulk stage change sets off a storm of chained flows; drain time and runs/s
+//               import, bulk, public write throttle)
 //   scale       latency of the expensive shapes at full data size: deep pages, counts, row rules
 //               narrow vs wide vs bypass, expand, search, publish over data, parallel imports
 
@@ -72,10 +71,6 @@ async function timed(n, fn) {
   return { p50: xs[Math.floor(n / 2)], p90: xs[Math.floor(n * 0.9)], max: xs.at(-1) };
 }
 
-async function runs(flow, status) {
-  const q = new URLSearchParams({ pageSize: '1', ...(flow ? { flow } : {}), ...(status ? { status } : {}) });
-  return (await call('GET', `/_automation/runs?${q}`)).body?.total ?? 0;
-}
 async function waitFor(fn, timeoutMs = 60_000, every = 1000) {
   const s = Date.now();
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() - s > timeoutMs) return null; await sleep(every); }
@@ -164,18 +159,9 @@ async function functional() {
     const id = c.body.id;
     const other = await site('GET', `/api/crm/data/tickets/${id}`, undefined, 'guest02');
     const mine = await site('GET', '/api/crm/data/tickets?pageSize=5', undefined, 'guest01');
-    const flagged = await waitFor(async () => (await call('GET', `/_records/tickets/${id}`)).body?.escalated === true, 60_000);
-    return other.status === 404 && mine.body.items.every((x) => !('internal_notes' in x)) && flagged || { ok: false, detail: `other ${other.status}, flagged ${flagged}` };
+    return other.status === 404 && mine.body.items.every((x) => !('internal_notes' in x)) || { ok: false, detail: `other ${other.status}` };
   });
   await check('read-only field refused from the site', async () => expect(await site('POST', '/api/crm/data/tickets', { subject: 'x', escalated: true }, 'guest01'), 400));
-  await check('site flow: sales01 may run recalc_company, guest01 403, anonymous 401', async () => {
-    const mine = (await companiesOf('sales01')).items[0];
-    const a = await site('POST', '/api/crm/flows/recalc_company/run', { input: { company: mine.id } }, 'sales01');
-    const b = await site('POST', '/api/crm/flows/recalc_company/run', { input: { company: mine.id } }, 'guest01');
-    const c = await site('POST', '/api/crm/flows/recalc_company/run', { input: { company: mine.id } });
-    return a.status === 202 && b.status === 403 && c.status === 401 || { ok: false, detail: `${a.status} ${b.status} ${c.status}` };
-  });
-  await check('site flow: input over 16 KB is 413', async () => expect(await site('POST', '/api/crm/flows/recalc_company/run', { input: { pad: 'x'.repeat(17_000) } }, 'sales01'), 413));
   await check('page gating: /portal sends anonymous visitors to sign-in, lets a user in', async () => {
     // As a browser asks: without Accept text/html the edge answers 401 problem+json instead.
     const html = { accept: 'text/html' };
@@ -205,14 +191,12 @@ async function functional() {
   });
   await check('relationships: deleting a company with deals is refused (restrict)', async () =>
     expect(await call('DELETE', `/_records/companies/${(await call('GET', `/_records/deals/${fx.ids.deals[5]}`)).body.company}`), 400, 409));
-  await check('relationships: deleting a deal cascades its activities, fires deal_deleted', async () => {
-    const before = await runs('deal_deleted');
+  await check('relationships: deleting a deal cascades its activities', async () => {
     const deal = (await call('POST', '/_records/deals', { title: `Probe deal ${Date.now()}`, company: fx.ids.companies[3], amount: 10 })).body;
     const act = (await call('POST', '/_records/activities', { subject: 'child', company: fx.ids.companies[3], deal: deal.id })).body;
     const del = await call('DELETE', `/_records/deals/${deal.id}`);
     const gone = await call('GET', `/_records/activities/${act.id}`);
-    const fired = await waitFor(async () => (await runs('deal_deleted')) > before, 60_000);
-    return del.status === 204 && gone.status === 404 && fired || { ok: false, detail: `${del.status} ${gone.status} ${fired}` };
+    return del.status === 204 && gone.status === 404 || { ok: false, detail: `${del.status} ${gone.status}` };
   });
   await check('relationships: deleting a contact clears deal.primary_contact (setNull)', async () => {
     const contact = (await call('POST', '/_records/contacts', { email: `probe${Date.now()}@example.com`, last_name: 'Probe' })).body;
@@ -238,39 +222,6 @@ async function functional() {
     return r.status === 200 && r.body.items.every((d) => d.company?.industry === 'software' && d.amount >= 50000) && s.body.total >= 1 || { ok: false, detail: r.text.slice(0, 200) };
   });
 
-  // ---- automation chains
-  await check('forms -> flow: a site form submission becomes a lead, then lead_intake runs', async () => {
-    const before = await runs('lead_intake', 'succeeded');
-    const r = await site('POST', '/api/contact/forms/lead', { email: 'form-probe@example.com', name: 'Form probe', message: 'hello' });
-    if (r.status >= 300) return { ok: false, detail: `${r.status} ${r.text.slice(0, 150)}` };
-    return !!await waitFor(async () => (await runs('form_to_lead', 'succeeded')) > 0 && (await runs('lead_intake', 'succeeded')) > before, 90_000);
-  });
-  await check('flow.invoke: chain runs recalc_company one level deeper', async () => {
-    const r = await call('POST', '/_automation/flows/chain/run', { input: { company: fx.ids.companies[0] } });
-    const run = await waitFor(async () => { const d = (await call('GET', `/_automation/runs/${r.body.runId}`)).body; return d?.chain?.length >= 2 && d.chain.every((x) => x.status === 'succeeded') ? d : null; }, 60_000);
-    return run && run.chain.map((x) => `${x.flow}@${x.depth}`).join(',') === 'chain@0,recalc_company@1' || { ok: false, detail: run?.chain };
-  });
-  await check('cascade limit: a self-retriggering flow is terminated', async () => {
-    const row = (await call('POST', '/_records/loop_counter', { name: `probe ${Date.now()}` })).body;
-    await call('PATCH', `/_records/loop_counter/${row.id}`, { name: 'go' });
-    const done = await waitFor(async () => (await call('GET', '/_automation/runs?flow=loop_bump&status=terminated&pageSize=1')).body.items[0], 90_000);
-    return done?.error?.includes('cascad') || { ok: false, detail: done };
-  });
-  await check('revision.published and relation.created flows ran', async () => (await runs('on_publish', 'succeeded')) > 0 && (await runs('product_linked', 'succeeded')) > 0);
-  await check('user.invited / user.activated flows ran for the site users', async () => {
-    const inv = await runs('user_invited', 'succeeded'), act = await runs('user_activated', 'succeeded');
-    return inv >= 12 && act >= 12 || { ok: false, detail: `invited ${inv}, activated ${act}` };
-  });
-  await check('email action: digest flow sends one email', async () => {
-    const r = await call('POST', '/_automation/flows/digest_email/run', { input: { to: profile.auth.username } });
-    const d = await waitFor(async () => { const x = (await call('GET', `/_automation/runs/${r.body.runId}`)).body; return ['succeeded', 'failed'].includes(x?.run?.status) ? x : null; }, 60_000);
-    return d?.run.status === 'succeeded' || { ok: false, detail: d?.run };
-  });
-  await check('failed run can be retried by hand', async () => {
-    const r = await call('POST', '/_automation/flows/recalc_company/run', { input: { company: '00000000-0000-0000-0000-000000000001' } });
-    const f = await waitFor(async () => (await call('GET', `/_automation/runs/${r.body.runId}`)).body?.run?.status === 'failed', 60_000);
-    return f && (await call('POST', `/_automation/runs/${r.body.runId}/retry`)).status === 202;
-  });
 }
 
 // ===================================================================== limits
@@ -313,124 +264,6 @@ async function limits() {
   });
   await check('signed-in site user shares the address allowance (no fresh budget)', async () =>
     expect(await site('POST', '/api/crm/data/tickets', { subject: 'after throttle' }, 'guest02'), 429));
-}
-
-// ===================================================================== automation storm
-const STATUSES = ['succeeded', 'skipped', 'failed', 'terminated', 'pending', 'running'];
-async function statuses(flows) {
-  const out = {};
-  for (const f of flows) { out[f] = {}; for (const st of STATUSES) out[f][st] = await runs(f, st); out[`${f}_total`] = await runs(f); }
-  return out;
-}
-const delta = (a, b) => Object.fromEntries(Object.entries(b).filter(([f]) => !f.endsWith('_total')).map(([f, x]) => [f, Object.fromEntries(STATUSES.map((st) => [st, x[st] - a[f][st]]).filter(([, v]) => v))]));
-const FLOWS = ['deal_won', 'on_deal_closed', 'activity_touch'];
-
-/**
- * Waits until `flow` has `expected` more runs than `base` (any status: the outbox must have routed
- * every event), then until nothing is pending or running. Records when the first and the last
- * expected run appeared (routing lag) and when the queue drained.
- */
-async function drain(started, label, flow, base, expected) {
-  const samples = [];
-  let firstAt = null, routedAt = null;
-  const ok = await waitFor(async () => {
-    const got = (await runs(flow)) - base;
-    const pending = await runs(null, 'pending') + await runs(null, 'running');
-    const sec = Math.round((Date.now() - started) / 1000);
-    samples.push({ s: sec, [flow]: got, pending });
-    if (got > 0 && firstAt === null) firstAt = Date.now() - started;
-    if (got >= expected && routedAt === null) routedAt = Date.now() - started;
-    if (samples.length % 10 === 0) console.log(`  ${label} t+${sec}s ${flow} ${got}/${expected}, pending/running ${pending}`);
-    return got >= expected && pending === 0;
-  }, 60 * 60_000, 2000);
-  return { completed: !!ok, firstRunMs: firstAt, allRoutedMs: routedAt, drainedMs: Date.now() - started, samples: samples.filter((_, i) => i % 5 === 0) };
-}
-
-async function wonCandidates(n) {
-  const out = [];
-  for (let page = 1; out.length < n; page++) {
-    const r = (await call('POST', '/_records/deals/query', { filter: { field: 'stage', op: 'nin', value: ['won'] }, select: ['id'], pageSize: 200, page })).body;
-    out.push(...r.items.map((x) => x.id)); if (r.items.length < 200) break;
-  }
-  return out.slice(0, n);
-}
-
-async function automation() {
-  console.log('\n== automation');
-
-  // 1. Import: does every imported row run its row-created flow?
-  await check('import: every imported urgent ticket is escalated by ticket_triage', async () => {
-    const tag = `imp${Date.now()}`;
-    const base = await runs('ticket_triage');
-    const r = await call('POST', '/_records/tickets/import?dryRun=false', { rows: Array.from({ length: 100 }, (_, i) => ({ subject: `${tag} ${i}`, priority: 'urgent' })) });
-    if (r.status !== 200) return { ok: false, detail: r.text.slice(0, 200) };
-    measure('importDrain', await drain(Date.now() - r.ms, 'import', 'ticket_triage', base, 100));
-    const escalated = (await call('POST', '/_records/tickets/query', { filter: { and: [{ field: 'subject', op: 'startsWith', value: tag }, { field: 'escalated', op: 'eq', value: true }] }, pageSize: 1 })).body.total;
-    measure('importFlowCoverage', { imported: 100, escalated });
-    return escalated === 100 || { ok: false, detail: `${escalated}/100 escalated; the rest hit "one action has already set off 20 flow runs"` };
-  });
-
-  // 2. Bulk storm: one bulk-update call is one action.
-  const bulkN = Math.min(500, Math.round(fx.counts.deals / 20));
-  let before = await statuses(FLOWS);
-  let s = Date.now();
-  const bulkIds = await wonCandidates(bulkN);
-  const b = await call('POST', '/_records/deals/bulk-update', { ids: bulkIds, values: { stage: 'won' } });
-  const bulkDrain = await drain(s, 'bulk', 'deal_won', before.deal_won_total, bulkIds.length);
-  const bulk = delta(before, await statuses(FLOWS));
-  measure('bulkStorm', { deals: bulkIds.length, bulkUpdateMs: b.ms, ...bulkDrain, runs: bulk });
-  await check('bulk update: every deal moved to won runs deal_won', async () =>
-    (bulk.deal_won?.succeeded ?? 0) === bulkIds.length || { ok: false, detail: bulk });
-
-  // 3. Per-record storm: one PATCH per deal (each its own action), 8 in flight. Worker throughput.
-  const n = Math.min(1000, Math.round(fx.counts.deals / 30));
-  const ids = await wonCandidates(n);
-  before = await statuses(FLOWS);
-  s = Date.now();
-  const patches = await pool(ids, 8, (id) => call('PATCH', `/_records/deals/${id}`, { stage: 'won' }));
-  const writeMs = Date.now() - s;
-  const stormDrain = await drain(s, 'storm', 'deal_won', before.deal_won_total, ids.length);
-  // on_deal_closed follows deal_won; let it finish too.
-  await drain(s, 'storm-tail', 'on_deal_closed', before.on_deal_closed_total, 0);
-  const totalMs = Date.now() - s;
-  const storm = delta(before, await statuses(FLOWS));
-  const ran = Object.values(storm).reduce((a, x) => a + (x.succeeded ?? 0) + (x.skipped ?? 0) + (x.failed ?? 0), 0);
-  measure('perRecordStorm', { deals: ids.length, patchErrors: patches.filter((r) => r.status !== 200).length, writeMs, drainMs: totalMs,
-    runsExecuted: ran, runsPerSec: +(ran / (totalMs / 1000)).toFixed(1), runs: storm, ...stormDrain });
-  await check('per-record storm: every deal_won ran, none failed', async () =>
-    (storm.deal_won?.succeeded ?? 0) === ids.length || { ok: false, detail: storm });
-  // 4. Contention: every deal of 10 companies won at once, so concurrent deal_won runs update the
-  // same company. Each must succeed, and each company's total must be the exact sum.
-  const base = 2000 + Math.floor(Date.now() / 1000) % 2900;
-  const names = Array.from({ length: 10 }, (_, k) => `Company ${String(base + k * 7).padStart(6, '0')}`);
-  const targets = (await call('POST', '/_records/companies/query', { filter: { field: 'name', op: 'in', value: names }, select: ['name', 'total_won'], pageSize: 10 })).body.items;
-  const contended = [];
-  for (const c of targets) {
-    const r = (await call('POST', '/_records/deals/query', { filter: { and: [{ field: 'company', op: 'eq', value: c.id }, { field: 'stage', op: 'ne', value: 'won' }] }, select: ['amount'], pageSize: 20 })).body;
-    contended.push(...r.items.map((d) => ({ ...d, company: c.id, before: Number(c.total_won ?? 0) })));
-  }
-  const failedBefore = await runs('deal_won', 'failed');
-  const cBase = await runs('deal_won');
-  const cs = Date.now();
-  await pool(contended, 8, (d) => call('PATCH', `/_records/deals/${d.id}`, { stage: 'won' }));
-  await drain(cs, 'contention', 'deal_won', cBase, contended.length);
-  const failedRuns = (await runs('deal_won', 'failed')) - failedBefore;
-  let wrong = 0;
-  for (const c of targets) {
-    const mine = contended.filter((d) => d.company === c.id);
-    const want = mine[0]?.before + mine.reduce((a, d) => a + Number(d.amount), 0);
-    const got = Number((await call('GET', `/_records/companies/${c.id}`)).body.total_won ?? 0);
-    if (mine.length && Math.abs(want - got) > 0.01) wrong++;
-  }
-  measure('contention', { companies: targets.length, deals: contended.length, failedRuns, companiesWithWrongTotal: wrong, ms: Date.now() - cs });
-  await check('contention: concurrent runs on one company all succeed and add up exactly', async () =>
-    failedRuns === 0 && wrong === 0 || { ok: false, detail: `${failedRuns} failed runs, ${wrong} wrong totals` });
-
-  await check('storm side effects: won_at stamped, companies totalled, audit rows written', async () => {
-    const d = (await call('GET', `/_records/deals/${ids[0]}?expand=company`)).body;
-    const audit = (await call('POST', '/_records/audit_log/query', { filter: { field: 'ref', op: 'eq', value: ids[0] }, pageSize: 5 })).body.total;
-    return d.won_at && d.company.total_won > 0 && audit >= 1 || { ok: false, detail: { won_at: d.won_at, total: d.company?.total_won, audit } };
-  });
 }
 
 // ===================================================================== scale
@@ -552,77 +385,7 @@ async function model() {
   measure('wideListSite', await timed(5, () => site('GET', '/api/limits/data/t000?pageSize=200')));
 }
 
-// ===================================================================== scripts
-// script.run@1 (ADR 0025): every step is a fresh Deno process in script-runner, two at a time
-// (ScriptRunner__MaxConcurrency), behind a 15 s client timeout. The table and flow are added to
-// `crm` on first use. 10 % of rows run a CPU-heavy script, to see whether a few slow scripts
-// holding both slots starve the rest.
-const SCRIPT_MODEL = [
-  { op: 'create', type: 'table', value: { apiName: 'script_jobs', displayName: 'Script job', primaryFieldId: 'label',
-    fields: [f('label', 'text', { required: true }), f('n', 'integer'), f('score', 'integer')] } },
-  { op: 'create', type: 'flow', value: { apiName: 'script_score', displayName: 'Score (script)',
-    trigger: { event: 'row.created', tableId: 'script_jobs' },
-    steps: [
-      { id: 'score', action: 'script.run@1', input: { language: 'ts', code: [
-        'export default function main(ctx: { row: { n: number } }) {',
-        '  let x = 0;',
-        '  for (let i = 0; i < ctx.row.n; i++) x = (x * 31 + i) % 1000003;',
-        '  return { score: x };',
-        '}'].join('\n') } },
-      { id: 'save', action: 'records.update@1', input: { table: 'script_jobs', id: '{{ row.id }}', values: { score: '{{ steps.score.score }}' } } },
-    ] } },
-];
-function f(apiName, type, extra = {}) { return { apiName, displayName: apiName, type, ...extra }; }
-
-async function scripts() {
-  console.log('\n== scripts (script.run@1)');
-  const live = (await call('GET', '/_model/published')).body.config;
-  if (!live.flows.some((x) => x.apiName === 'script_score')) {
-    const st = (await call('GET', '/_model')).body;
-    const applied = await call('POST', '/_model/draft/changes', { expectedHash: st.hash, operations: SCRIPT_MODEL, description: 'DA stress: script.run storm' });
-    if (applied.status !== 200) return check('scripts: model applied', async () => ({ ok: false, detail: applied.text.slice(0, 300) }));
-    const pub = await call('POST', '/_model/draft/publish', { expectedHash: applied.body.draft.hash });
-    console.log(`  script_score published (${pub.status})`);
-    await sleep(5000);
-  }
-  const scored = async (tag) => (await call('POST', '/_records/script_jobs/query',
-    { filter: { and: [{ field: 'label', op: 'startsWith', value: tag }, { field: 'score', op: 'isNull', value: false }] }, pageSize: 1 })).body?.total ?? 0;
-
-  // 1. Idle latency: one row at a time, create -> score written.
-  const one = [];
-  for (let i = 0; i < 10; i++) {
-    const tag = `one${Date.now()}`;
-    const s = Date.now();
-    await call('POST', '/_records/script_jobs', { label: tag, n: 1000 });
-    if (await waitFor(() => scored(tag), 60_000, 200)) one.push(Date.now() - s);
-  }
-  one.sort((a, b) => a - b);
-  measure('scriptIdleLatency', { n: one.length, p50: one[5], max: one.at(-1) });
-
-  // 2. Storm: one import of 1,000 rows (each row its own action), 10 % heavy.
-  for (const [label, heavyN] of [['light', 1000], ['heavy10pct', 300_000_000]]) {
-    const tag = `st${label}${Date.now()}`;
-    const rows = Array.from({ length: 1000 }, (_, i) => ({ label: `${tag} ${i}`, n: i % 10 === 0 ? heavyN : 1000 }));
-    const before = { ok: await runs('script_score', 'succeeded'), failed: await runs('script_score', 'failed'), terminated: await runs('script_score', 'terminated') };
-    const base = await runs('script_score');
-    const s = Date.now();
-    const r = await call('POST', '/_records/script_jobs/import?dryRun=false', { rows });
-    if (r.status !== 200) { await check(`scripts ${label}: import`, async () => ({ ok: false, detail: r.text.slice(0, 200) })); continue; }
-    const d = await drain(s, `scripts-${label}`, 'script_score', base, rows.length);
-    const after = { ok: await runs('script_score', 'succeeded'), failed: await runs('script_score', 'failed'), terminated: await runs('script_score', 'terminated') };
-    const delta = Object.fromEntries(Object.keys(after).map((k) => [k, after[k] - before[k]]));
-    measure(`scriptStorm_${label}`, { rows: rows.length, importMs: r.ms, runsPerSec: +(rows.length / (d.drainedMs / 1000)).toFixed(1),
-      scored: await scored(tag), ...delta, ...d });
-    // A heavy row runs ~2 s of CPU on purpose: it may end at the script time limit (terminated),
-    // never fail; every light row must be scored either way.
-    const heavy = heavyN === 1000 ? 0 : rows.length / 10;
-    await check(`scripts ${label}: no run fails, every light row is scored`, async () =>
-      delta.failed === 0 && delta.ok + delta.terminated === rows.length && (await scored(tag)) >= rows.length - heavy
-        || { ok: false, detail: delta });
-  }
-}
-
-const sections = { functional, limits, automation, scale, model, scripts };
+const sections = { functional, limits, scale, model };
 for (const [name, fn] of Object.entries(sections)) if (!only || only === name) await fn();
 
 report.finishedAt = new Date().toISOString();
