@@ -7,6 +7,7 @@ using Dcms.AdminApi.Sites.Git;
 using Dcms.IntegrationTests.Environments;
 using Dcms.IntegrationTests.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Dcms.IntegrationTests.Sites;
 
@@ -28,12 +29,12 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, Guid sub, string? tenant = null, object? body = null)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, Guid sub, string? tenant = null, object? body = null, bool superAdmin = true)
     {
         using var req = new HttpRequestMessage(method, url);
         req.Headers.Add("X-Test-Sub", sub.ToString());
         req.Headers.Add("X-Test-Email", $"{sub:N}@dcms.test");
-        req.Headers.Add("X-Test-Roles", "SuperAdmin");
+        if (superAdmin) req.Headers.Add("X-Test-Roles", "SuperAdmin");
         if (tenant is not null) EnvironmentTarget.Apply(req, tenant);
         if (body is not null) req.Content = JsonContent.Create(body);
         return await _client.SendAsync(req, TestContext.Current.CancellationToken);
@@ -84,6 +85,54 @@ public class ConcurrentCommitTests(AdminApiFixture fixture) : IAsyncLifetime
         }));
         var files = await GitAsync(g => g.ReadFilesAsync(repo, "main", TestContext.Current.CancellationToken));
         files.Keys.Where(k => k.StartsWith("notes/", StringComparison.Ordinal)).Should().HaveCount(15);
+    }
+
+    [DockerFact]
+    public async Task Writing_the_live_branch_takes_the_right_to_publish_and_the_working_one_the_right_to_edit()
+    {
+        var (slug, site, repo) = await SiteAsync();
+        var (editor, publisher) = (await MemberAsync(slug, "site:edit"), await MemberAsync(slug, "site:publish"));
+        Task<HttpResponseMessage> As(Guid who, HttpMethod method, string path, object? body = null) =>
+            SendAsync(method, $"/api/admin/sites/{site}/{path}", who, slug, body, superAdmin: false);
+
+        await OkAsync(As(editor, HttpMethod.Get, "ide?branch=main"));
+        await OkAsync(As(editor, HttpMethod.Patch, "ide/files?branch=main", new { put = new Dictionary<string, object> { ["a.txt"] = new { content = "a", baseHash = (string?)null } } }));
+        (await As(editor, HttpMethod.Post, "git/commit", new { branch = "main", targetBranch = "release", message = "straight to live" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await OkAsync(As(editor, HttpMethod.Post, "git/commit", new { branch = "main", message = "a" }));
+
+        // A publisher who may not edit settles a conflict onto live alone.
+        await GitAsync(g => g.CommitTreeAsync(repo, "release", new Dictionary<string, string> { ["a.txt"] = "hotfix" }, "hotfix", null, null, null, TestContext.Current.CancellationToken));
+        await OkAsync(As(publisher, HttpMethod.Post, "git/merge/resolve", new { head = "main", resolutions = new Dictionary<string, string> { ["a.txt"] = "both", ["not-in-conflict.txt"] = "x" } }));
+        var live = await GitAsync(g => g.ReadFilesAsync(repo, "release", TestContext.Current.CancellationToken));
+        live["a.txt"].Should().Be("both");
+        live.Should().NotContainKey("not-in-conflict.txt", "only what is in conflict is settled");
+        (await GitAsync(g => g.ReadFilesAsync(repo, "main", TestContext.Current.CancellationToken)))["a.txt"].Should().Be("a");
+    }
+
+    /// <summary>A member of the workspace whose only permission is <paramref name="permission"/>.</summary>
+    private async Task<Guid> MemberAsync(string slug, string permission)
+    {
+        var user = Guid.NewGuid();
+        await using var conn = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await conn.OpenAsync(TestContext.Current.CancellationToken);
+        await using var insert = conn.CreateCommand();
+        insert.CommandText = """
+            WITH t AS (SELECT "Id"::uuid FROM tenancy.tenants WHERE "Identifier" = @slug),
+            role AS (INSERT INTO tenancy.tenant_roles ("Id", "TenantId", "EnvironmentId", "Name", "IsSystem")
+                SELECT gen_random_uuid(), "Id", "Id", @permission, false FROM t RETURNING "Id"),
+            permission AS (INSERT INTO tenancy.tenant_role_permissions ("Id", "TenantId", "EnvironmentId", "TenantRoleId", "Permission")
+                SELECT gen_random_uuid(), t."Id", t."Id", role."Id", @permission FROM t, role),
+            member AS (INSERT INTO tenancy.tenant_memberships ("Id", "TenantId", "UserId", "Email", "CreatedAt")
+                SELECT gen_random_uuid(), "Id", @user, @email, now() FROM t RETURNING "Id")
+            INSERT INTO tenancy.member_roles ("Id", "TenantId", "EnvironmentId", "MembershipId", "TenantRoleId")
+            SELECT gen_random_uuid(), t."Id", t."Id", member."Id", role."Id" FROM t, member, role;
+            """;
+        insert.Parameters.AddWithValue("slug", slug);
+        insert.Parameters.AddWithValue("permission", permission);
+        insert.Parameters.AddWithValue("user", user);
+        insert.Parameters.AddWithValue("email", $"{user:N}@dcms.test");
+        await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return user;
     }
 
     [DockerFact]

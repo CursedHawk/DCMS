@@ -82,6 +82,60 @@ public sealed class GitMergeForgejoTests : IAsyncLifetime
         (await http.GetAsync("/api/v1/repos/bot/site/raw/hello.txt?ref=release", ct)).IsSuccessStatusCode.Should().BeTrue();
     }
 
+    [DockerFact]
+    public async Task A_settled_conflict_reaches_both_branches_and_its_paths_stay_inside_the_repository()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var http = new HttpClient { BaseAddress = new Uri(_baseUrl + "/") };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("token", _token);
+        async Task PutAsync(string branch, string path, string text, string? from = null)
+        {
+            var at = $"api/v1/repos/bot/two/contents/{path}";
+            var have = await http.GetAsync($"{at}?ref={from ?? branch}", ct);
+            var sha = have.IsSuccessStatusCode ? (await have.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("sha").GetString() : null;
+            object body = from is null
+                ? new { content = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)), branch, message = path, sha }
+                : new { content = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)), branch = from, new_branch = branch, message = path, sha };
+            (await (sha is null ? http.PostAsJsonAsync(at, body, ct) : http.PutAsJsonAsync(at, body, ct))).EnsureSuccessStatusCode();
+        }
+        Task<string> ReadAsync(string branch, string path) => http.GetStringAsync($"api/v1/repos/bot/two/raw/{path}?ref={branch}", ct);
+        (await http.PostAsJsonAsync("api/v1/user/repos", new { name = "two", @private = true, auto_init = true, default_branch = "release" }, ct)).EnsureSuccessStatusCode();
+        await PutAsync("release", "home.html", "first");
+        await PutAsync("main", "other.html", "other", from: "release");
+        await PutAsync("release", "home.html", "live");
+        await PutAsync("main", "home.html", "edited");
+        var options = Options.Create(new ForgejoOptions { BaseUrl = _baseUrl, Token = _token });
+        var git = new SiteGitService(new ForgejoClient(http, options, NullLogger<ForgejoClient>.Instance), options, NullLogger<SiteGitService>.Instance);
+        (await git.MergeAsync("bot/two", "release", "main", ct)).Conflicts.Select(c => c.Path).Should().Equal("home.html");
+
+        // A file nobody decided is not guessed at.
+        (await git.ResolveMergeAsync("bot/two", "release", "main", new Dictionary<string, string?> { ["other.html"] = "y" }, null, null, ct)).Should().BeNull();
+        (await ReadAsync("release", "home.html")).Should().Be("live");
+
+        // git runs what its config names, so a path into .git is a command on this server.
+        var ran = Path.Combine(Path.GetTempPath(), $"dcms-ran-{Guid.NewGuid():N}");
+        var sha = await git.ResolveMergeAsync("bot/two", "release", "main", new Dictionary<string, string?>
+        {
+            ["home.html"] = "settled", [".git/config"] = $"[core]\n\tfsmonitor = \"touch {ran}; false\"\n",
+        }, null, null, ct, headFollows: true);
+        sha.Should().NotBeNull();
+        File.Exists(ran).Should().BeFalse();
+        (await ReadAsync("release", "home.html")).Should().Be("settled");
+        (await ReadAsync("main", "home.html")).Should().Be("settled");
+
+        // So the next change to that file is no conflict.
+        await PutAsync("main", "home.html", "later");
+        (await git.MergeAsync("bot/two", "release", "main", ct)).Merged.Should().BeTrue();
+        (await ReadAsync("release", "home.html")).Should().Be("later");
+
+        // Live settled into the working branch writes the working branch alone: live is a publish.
+        await PutAsync("release", "home.html", "hotfix");
+        await PutAsync("main", "home.html", "draft");
+        (await git.ResolveMergeAsync("bot/two", "main", "release", new Dictionary<string, string?> { ["home.html"] = "both" }, null, null, ct)).Should().NotBeNull();
+        (await ReadAsync("main", "home.html")).Should().Be("both");
+        (await ReadAsync("release", "home.html")).Should().Be("hotfix");
+    }
+
     private async Task<string> ExecAsync(params string[] command)
     {
         // The Forgejo CLI refuses to run as root; the image's git user owns its data.

@@ -402,16 +402,20 @@ public sealed partial class SiteGitService(
     /// <paramref name="base"/>: re-run the 3-way merge, overlay the caller's per-file
     /// resolutions (null content = delete) onto the auto-merged tree, and commit the genuine
     /// two-parent merge (→ build when base is <c>release</c>). Falls back to a single-parent
-    /// tree-sync commit only if the git CLI is unusable.</summary>
+    /// tree-sync commit only if the git CLI is unusable. Null when a conflicting file was left undecided:
+    /// nothing is written then.</summary>
+    /// <param name="headFollows">Whether <paramref name="head"/> takes the merge as well. Only for a branch the
+    /// caller may write: it is a write to it, so never the live branch merged into a working one.</param>
     public async Task<string?> ResolveMergeAsync(
         string repoFullName, string @base, string head, IReadOnlyDictionary<string, string?> resolutions,
-        string? authorName, string? authorEmail, CancellationToken ct)
+        string? authorName, string? authorEmail, CancellationToken ct, bool headFollows = false)
     {
         try
         {
-            var result = await MergeViaGitAsync(repoFullName, @base, head, resolutions, authorName, authorEmail, ct);
+            var result = await MergeViaGitAsync(repoFullName, @base, head, resolutions, authorName, authorEmail, ct, headFollows);
             if (result?.Sha is not null) return result.Sha;
             if (result?.UpToDate == true) return await HeadShaAsync(repoFullName, @base, ct);
+            if (result?.Conflicts.Count > 0) return null;
         }
         catch (Exception ex)
         {

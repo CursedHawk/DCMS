@@ -184,7 +184,8 @@ public static class RepoEndpoints
             LiveBranch: binding.ReleaseBranch,
             Ownership: token => ownership ??= SharedRepoBranches.OwnershipAsync(
                 services.GetRequiredService<SitesDbContext>(), services.GetRequiredService<TenancyDbContext>(),
-                binding.TenantId, binding.EnvironmentId, binding.RepoFullName, binding.ReleaseBranch, siteId: null, token));
+                binding.TenantId, binding.EnvironmentId, binding.RepoFullName, binding.ReleaseBranch, siteId: null, token),
+            CanEdit: async () => (await authz.AuthorizeAsync(http.User, null, new PermissionRequirement(binding.EditPermission))).Succeeded);
         return await handle(binding, workspace);
     }
 

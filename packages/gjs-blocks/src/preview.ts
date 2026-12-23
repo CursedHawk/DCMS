@@ -204,7 +204,7 @@ export function mediaUrl(ref: unknown): string {
     return mediaUrl(record.id ?? record.assetId ?? '');
   }
   const value = String(ref);
-  return GUID.test(value) ? `/api/media/${value}/original` : value;
+  return GUID.test(value) ? `/api/media/${value}/original` : safeUrl(value);
 }
 
 /**

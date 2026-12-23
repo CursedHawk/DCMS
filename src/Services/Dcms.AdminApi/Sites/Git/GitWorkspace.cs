@@ -15,6 +15,7 @@ namespace Dcms.AdminApi.Sites.Git;
 /// <param name="Announce">Tells whoever has the workspace open that a branch moved: (branch, sha, message, author, actor).</param>
 /// <param name="AnnounceDraft">Tells the same account's other tabs that its draft moved; null where nobody listens.</param>
 /// <param name="RefuseRelease">Whether a commit or merge onto <c>release</c> is refused here (a deployment-managed environment, a missing permission).</param>
+/// <param name="CanEdit">Whether the caller may write working branches: a merge into release asks only for the right to publish.</param>
 public sealed record GitWorkspace(
     Guid Id,
     Guid TenantId,
@@ -24,7 +25,8 @@ public sealed record GitWorkspace(
     Func<DraftUpdate, CancellationToken, Task>? AnnounceDraft = null,
     Func<CancellationToken, Task<IResult?>>? RefuseRelease = null,
     string LiveBranch = SiteGitService.ReleaseBranch,
-    Func<CancellationToken, Task<BranchOwnership>>? Ownership = null)
+    Func<CancellationToken, Task<BranchOwnership>>? Ownership = null,
+    Func<Task<bool>>? CanEdit = null)
 {
     /// <summary>The effective branch of a request: the given one, else the workspace's default.</summary>
     public string Branch(string? branch) => string.IsNullOrWhiteSpace(branch) ? DefaultBranch : branch.Trim();
@@ -565,7 +567,12 @@ public static class GitWorkspaces
         if (@base == ws.LiveBranch && ws.RefuseRelease is { } refuse && await refuse(ct) is { } refused)
             return refused;
         var sha = await git.ResolveMergeAsync(
-            ws.RepoFullName, @base, body.Head!.Trim(), body.Resolutions ?? new Dictionary<string, string?>(), user.Name, user.Email, ct);
+            ws.RepoFullName, @base, body.Head!.Trim(), body.Resolutions ?? new Dictionary<string, string?>(), user.Name, user.Email, ct,
+            headFollows: @base == ws.LiveBranch && body.Head!.Trim() != @base && ws.CanEdit is { } canEdit && await canEdit());
+        if (sha is null)
+        {
+            return Results.Conflict(new { error = "Some conflicting files are not decided yet. Look at the conflicts again, then settle every one." });
+        }
         await ws.Announce(@base, sha, $"Merge {body.Head!.Trim()} into {@base}", user.Name ?? user.Email, user.UserId, ct);
         return Results.Ok(new { merged = true, sha });
     }

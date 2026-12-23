@@ -14,7 +14,9 @@ using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Messaging;
 using Dcms.Shared.Security;
+using Dcms.Shared.Security.Authorization;
 using Dcms.Shared.Storage;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -1092,17 +1094,23 @@ public static class SiteEndpoints
     private static GitWorkspace Workspace(Site site, SiteLiveUpdates live, IServiceProvider services, ITenantContext tenant)
     {
         Task<Dcms.AdminApi.Sites.Git.BranchOwnership>? ownership = null; // once per request
+        async Task<bool> MayAsync(string permission) =>
+            services.GetRequiredService<IHttpContextAccessor>().HttpContext is { } http
+            && (await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(http.User, null, new PermissionRequirement(permission))).Succeeded;
         return new(
             site.Id, site.TenantId, site.GitRepoFullName, site.GitDefaultBranch ?? Dcms.AdminApi.Sites.Git.SiteGitService.DefaultBranch,
             (branch, sha, message, author, actor, ct) => AnnounceCommitAsync(live, site, branch, sha, message, author, actor, ct),
             (update, ct) => live.DraftChangedAsync(site.TenantId, update, ct),
-            ct => Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct),
+            // Whatever lands on release is live, so a commit onto it takes the right to publish, as a merge does.
+            async ct => await Environments.EnvironmentManagedRefusal.RefuseIfManagedAsync(services, tenant, "sites", site.KeyAcrossEnvironments, ct)
+                ?? (await MayAsync(PlatformPermissions.SitePublish) ? null : Results.Forbid()),
             site.GitReleaseBranch,
             site.GitRepoFullName is { } repo
                 ? ct => ownership ??= Dcms.AdminApi.Sites.Git.SharedRepoBranches.OwnershipAsync(
                     services.GetRequiredService<SitesDbContext>(), services.GetRequiredService<TenancyDbContext>(),
                     site.TenantId, site.EnvironmentId, repo, site.GitReleaseBranch, site.Id, ct)
-                : null);
+                : null,
+            () => MayAsync(PlatformPermissions.SiteEdit));
     }
 
     /// <summary>A new repository's branches for the site's environment (ADR 0045): its own live and working branch.</summary>

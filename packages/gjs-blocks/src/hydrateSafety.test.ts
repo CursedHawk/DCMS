@@ -21,6 +21,7 @@ afterEach(() => {
 const data = {
   title: 'Slide',
   linkUrl: 'java\nscript:alert(1)',
+  file: ' javascript:alert(5)',
   body: '# Hello <b id="dcms-components">there</b> <img src=x onerror="alert(2)"><svg onload="alert(3)"></svg><a href="javascript:alert(4)" onclick="x()">go</a>',
 };
 
@@ -47,6 +48,12 @@ it('links nowhere rather than to a script', async () => {
   const el = await render('PostList');
   expect(el.textContent).toContain('Slide');
   expect(el.querySelector('[href]')).toBeNull();
+});
+
+it('downloads and plays nothing that is a script', async () => {
+  for (const type of ['DownloadList', 'AudioPlayer', 'VideoPlayer']) {
+    expect((await render(type)).innerHTML).not.toContain('script:');
+  }
 });
 
 it('rebuilds an item bound as HTML from what rich text may have', async () => {

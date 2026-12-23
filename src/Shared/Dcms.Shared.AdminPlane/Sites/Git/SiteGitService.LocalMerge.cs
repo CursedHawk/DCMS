@@ -1,3 +1,5 @@
+using System.Text;
+
 
 namespace Dcms.AdminApi.Sites.Git;
 
@@ -28,7 +30,7 @@ public sealed partial class SiteGitService
     private async Task<GitMergeResult?> MergeViaGitAsync(
         string repoFullName, string @base, string head,
         IReadOnlyDictionary<string, string?>? resolutions,
-        string? authorName, string? authorEmail, CancellationToken ct)
+        string? authorName, string? authorEmail, CancellationToken ct, bool headFollows = false)
     {
         if (!Enabled) return null;
         var (org, repo) = Split(repoFullName);
@@ -79,13 +81,23 @@ public sealed partial class SiteGitService
             }
             else
             {
-                // Resolve mode: overlay the user's decisions on top of the auto-merged tree.
-                ApplyResolutions(work, resolutions);
+                if (unmerged.Except(resolutions.Keys, StringComparer.Ordinal).ToList() is { Count: > 0 } open)
+                {
+                    return new GitMergeResult(UpToDate: false, Sha: null, Conflicts: [.. open.Select(path => new MergeFile(path, null, null, null))]);
+                }
+                // Only what is in conflict: the rest is the merge's own, not the caller's to rewrite.
+                await StageAsync(work, unmerged.ToDictionary(path => path, path => resolutions[path]), ct);
             }
 
-            await RunGitAsync(work, null, ct, "add", "-A");
             await RunGitAsync(work, env, ct, "commit", "-m", $"Merge {head} into {@base}");
             await RunGitAsync(work, null, ct, "push", "origin", "HEAD:" + @base);
+            if (headFollows)
+            {
+                // What was settled belongs to the branch it was written on too, or the next change to
+                // that file meets the same conflict again. Never forced: a branch that has moved on
+                // since keeps its own commits, and takes this with its next merge.
+                await RunGitRawAsync(work, null, ct, "push", "origin", "HEAD:refs/heads/" + head);
+            }
             var sha = (await RunGitAsync(work, null, ct, "rev-parse", "HEAD")).Trim();
             return new GitMergeResult(UpToDate: false, Sha: string.IsNullOrEmpty(sha) ? null : sha, Conflicts: []);
         }
@@ -242,41 +254,23 @@ public sealed partial class SiteGitService
         return result.ExitCode == 0 ? result.Stdout : null;
     }
 
-    /// <summary>Overlay per-file resolutions onto the working tree: write chosen content,
-    /// or delete when the resolution is null. Paths are validated to stay inside the clone.</summary>
-    private static void ApplyResolutions(string workDir, IReadOnlyDictionary<string, string?> resolutions)
+    /// <summary>
+    /// Stages what somebody decided for each file (null: deleted). The paths are theirs, so nothing is
+    /// written to disk: git refuses one that leaves the repository or enters <c>.git</c>, whose config
+    /// is commands it runs, and a link in the tree cannot send the write anywhere else.
+    /// </summary>
+    private async Task StageAsync(string workDir, IReadOnlyDictionary<string, string?> resolutions, CancellationToken ct)
     {
         foreach (var (path, content) in resolutions)
         {
-            var rel = SafeRelative(path);
-            if (rel is null) continue;
-            var full = Path.Combine(workDir, rel);
             if (content is null)
             {
-                if (File.Exists(full)) File.Delete(full);
+                await RunGitAsync(workDir, null, ct, "update-index", "--force-remove", "--", path);
+                continue;
             }
-            else
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                File.WriteAllText(full, content);
-            }
+            var blob = Encoding.ASCII.GetString(await Git.RunBytesAsync(workDir, null, Encoding.UTF8.GetBytes(content), ct, "hash-object", "-w", "--stdin")).Trim();
+            await RunGitAsync(workDir, null, ct, "update-index", "--add", "--cacheinfo", $"100644,{blob},{path}");
         }
-    }
-
-    /// <summary>Normalize a repo-relative path to a safe OS path, rejecting traversal,
-    /// absolute and drive-qualified inputs (mirrors the backend's entry-path rules).</summary>
-    private static string? SafeRelative(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        var value = raw.Replace('\\', '/').Trim().TrimStart('/');
-        var segments = new List<string>();
-        foreach (var seg in value.Split('/'))
-        {
-            if (seg is "" or ".") continue;
-            if (seg is ".." || seg.Contains(':')) return null;
-            segments.Add(seg);
-        }
-        return segments.Count == 0 ? null : string.Join(Path.DirectorySeparatorChar, segments);
     }
 
     private string CloneUrl(string org, string repo)

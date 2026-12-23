@@ -114,7 +114,7 @@
     if (Array.isArray(ref)) return ref.length ? mediaUrl(ref[0]) : '';
     if (typeof ref === 'object') ref = pick(ref, MEDIA_KEYS) || ref.id || ref.assetId || '';
     ref = String(ref);
-    return GUID.test(ref) ? '/api/media/' + ref + '/original' : ref;
+    return GUID.test(ref) ? '/api/media/' + ref + '/original' : safeUrl(ref);
   }
 
   // A library track plays from its AAC copy, not the original: a WAV is ten times the bytes
