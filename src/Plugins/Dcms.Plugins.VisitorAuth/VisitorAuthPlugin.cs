@@ -57,7 +57,8 @@ public sealed class VisitorAuthPlugin : IPlugin
             ContractProvision.Of<IVisitorProfiles, VisitorProfiles>(),
             ContractProvision.Of<IVisitorAccounts, VisitorAccounts>(),
         ],
-        consumes: [ContractRequirement.Of<IPluginEvents>()],
+        // The cache counts sign-in attempts per address and email.
+        consumes: [ContractRequirement.Of<IPluginEvents>(), ContractRequirement.Of<IPluginCache>()],
         dataSets:
         [
             DataSetDeclaration.Of<VisitorsDataSet>("visitors", "Visitors",

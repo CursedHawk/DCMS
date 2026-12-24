@@ -41,9 +41,14 @@ public static class TenantLimits
     public const string EmailsPerHour = "messaging.emailsPerHour";
     public const string WebSocketConnections = "messaging.webSocketConnections";
     public const string DataPublicWritesPerHour = "data.publicWritesPerHour";
+    public const string WebSocketConnectionsPerAddress = "messaging.webSocketConnectionsPerAddress";
+    public const string FormSubmissionsPerHour = "messaging.formSubmissionsPerHour";
+    public const string LiveChatMessagesPerMinute = "messaging.liveChatMessagesPerMinute";
+    public const string SiteSignInsPerMinute = "auth.siteSignInsPerMinute";
 
     public const string AiProviders = "ai.providers";
     public const string FunctionsPerApp = "functions.perApp";
+    public const string FunctionsHttpQueuedRuns = "functions.httpQueuedRuns";
     public const string FunctionApiKeys = "functions.apiKeysPerApp";
     public const string CustomDomains = "workspace.customDomains";
 
@@ -59,6 +64,7 @@ public static class TenantLimits
 
         new(FunctionsQueuedRuns, "Functions", "Queued runs at once", "Background runs (events, schedules, queues) running at the same time.", "runs", 2, 1, 16),
         new(FunctionsHttpRuns, "Functions", "HTTP runs at once", "Function calls over HTTP running at the same time, per server.", "runs", 4, 1, 32),
+        new(FunctionsHttpQueuedRuns, "Functions", "Queued HTTP runs", "Runs asked for over HTTP with ?async=1 that may wait at once; more are refused until some have run.", "runs", 200, 1, 10_000),
         new(FunctionsTimeoutSeconds, "Functions", "Longest run", "The most any one run may take; a function asking for more gets this.", "seconds", 300, 1, 300),
         new(FunctionsMemoryMb, "Functions", "Memory per run", "The most memory any one run may ask for.", "MB", 256, 32, 256),
         new(FunctionsKeepWarmMinutes, "Functions", "Keep warm, at most", "The longest an app may keep its functions loaded after the last call.", "minutes", 1440, 5, 1440),
@@ -82,6 +88,10 @@ public static class TenantLimits
         new(EmailsPerHour, "Messaging", "Emails per hour", "Emails each app may send in an hour.", "per hour", 1_000, 0, 100_000),
         new(WebSocketConnections, "Messaging", "Live connections", "Open WebSocket connections, per server.", "connections", 2_000, 0, 100_000),
         new(DataPublicWritesPerHour, "Messaging", "Public form writes per hour", "Records the public may write to a Dynamic Apps table, per address per hour.", "per hour", 120, 1, 100_000),
+        new(WebSocketConnectionsPerAddress, "Messaging", "Live connections per address", "Open WebSocket connections from one address, per server.", "connections", 50, 1, 100_000),
+        new(FormSubmissionsPerHour, "Messaging", "Form submissions per hour", "Submissions one address may send to a form in an hour.", "per hour", 30, 1, 100_000),
+        new(LiveChatMessagesPerMinute, "Messaging", "Live chat messages per minute", "Visitor messages one address may send in a minute, across all its conversations.", "per minute", 30, 1, 10_000),
+        new(SiteSignInsPerMinute, "Site sign-in", "Sign-in attempts per minute", "Visitor sign-in and sign-up attempts from one address in a minute; wrong passwords for one email get ten times it from everywhere together.", "per minute", 10, 1, 1_000),
 
         new(AnalyticsRetentionDays, "Retention", "Analytics events kept", "Raw page-view events are deleted after this; daily totals are kept.", "days", 90, 1, 3_650),
         new(FunctionRunRetentionDays, "Retention", "Function runs kept", "Finished function runs are deleted after this.", "days", 30, 1, 365),

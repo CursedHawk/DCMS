@@ -315,7 +315,6 @@ public static class AccountEndpoints
             ForgejoUserSync forgejo,
             IOpenIddictTokenManager tokens,
             IOpenIddictAuthorizationManager authorizations,
-            Dcms.Shared.Messaging.IEventPublisher events,
             [FromForm] string email,
             [FromForm] string token,
             [FromForm] string password,
@@ -346,7 +345,7 @@ public static class AccountEndpoints
 
             // SEC-05: a reset is a recovery from a lost/compromised password — kill any sessions
             // that were minted under the old one.
-            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, events, userManager, user, ct);
+            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, userManager, user, ct);
 
             return Results.Content(ResetDonePage(returnUrl), "text/html");
         }).WithAudit(AuditActions.PasswordResetCompleted, category: AuditCategory.Auth);

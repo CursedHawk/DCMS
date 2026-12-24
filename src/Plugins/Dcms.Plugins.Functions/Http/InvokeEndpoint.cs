@@ -5,6 +5,7 @@ using Dcms.Plugins.Functions.Build;
 using Dcms.Plugins.Functions.Runtime;
 using Dcms.PluginSdk.Runtime.Hosting;
 using Dcms.PluginSdk.Abstractions;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Security;
@@ -131,6 +132,20 @@ public static class InvokeEndpoint
         }
         if (body.Async)
         {
+            // Synchronous calls wait on a per-tenant gate; queued ones skipped it, so a script could
+            // pile up runs that the tenant's own event and schedule runs then waited behind (ADR 0042).
+            var backlog = await sp.GetRequiredService<ITenantLimits>().GetAsync(body.TenantId, TenantLimits.FunctionsHttpQueuedRuns, ct) ?? long.MaxValue;
+            const string kind = PluginTrackedJobs.KindPrefix + FunctionsPlugin.PluginId + ":" + RunJob.Name;
+            int queued;
+            using (RlsScope.Tenant(context.TenantId))
+            {
+                queued = await sp.GetRequiredService<Dcms.Shared.Data.Jobs.JobsDbContext>().Jobs.IgnoreTenantFilter()
+                    .CountAsync(j => j.TenantId == context.TenantId && j.Kind == kind && j.Status == Dcms.Shared.Data.Jobs.JobStatus.Queued, ct);
+            }
+            if (queued >= backlog)
+            {
+                return Results.Json(new { error = "Too many runs are waiting already; try again shortly." }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
             var ticket = await RunJob.EnqueueAsync(context, body.InstanceId, body.Function, input, dedupeKey: null, generation: 1, ct);
             return Results.Json(new { jobId = ticket.JobId }, statusCode: StatusCodes.Status202Accepted);
         }

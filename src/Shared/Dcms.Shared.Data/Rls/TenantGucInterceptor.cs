@@ -81,10 +81,18 @@ public sealed class TenantGucInterceptor(ILogger<TenantGucInterceptor> logger)
     /// <summary>
     /// For a raw command on a connection EF opened: puts the tenant in front of it, as the interceptor
     /// does for EF's own commands. Nothing when RLS is not enforced (the context has no interceptor).
+    /// The connection is then marked unknown: a raw command that fails or is canceled is never
+    /// reported here, and believing it applied would let the next command run under the old scope.
     /// </summary>
     public static void Prepare(DbContext db, DbCommand command)
-        => db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors?
-            .OfType<TenantGucInterceptor>().FirstOrDefault()?.Prefix(command, db);
+    {
+        if (db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors?
+                .OfType<TenantGucInterceptor>().FirstOrDefault() is { } interceptor)
+        {
+            interceptor.Prefix(command, db);
+            Forget(command.Connection);
+        }
+    }
 
     /// <summary>The command text as written, without what this interceptor put in front of it.</summary>
     public static string WithoutPrefix(string sql)
@@ -162,6 +170,15 @@ public sealed class TenantGucInterceptor(ILogger<TenantGucInterceptor> logger)
     }
 
     public override void CommandFailed(DbCommand command, CommandErrorEventData eventData) => Forget(command.Connection);
+
+    // A canceled command is reported here, not as failed; Postgres rolled its SETs back with it.
+    public override void CommandCanceled(DbCommand command, CommandEndEventData eventData) => Forget(command.Connection);
+
+    public override Task CommandCanceledAsync(DbCommand command, CommandEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Forget(command.Connection);
+        return Task.CompletedTask;
+    }
 
     public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
     {

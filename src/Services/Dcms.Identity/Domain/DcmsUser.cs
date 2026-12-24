@@ -39,4 +39,14 @@ public sealed class DcmsUser : IdentityUser<Guid>
     /// the Web IDE can prompt them to set a password or add an SSH key.
     /// </summary>
     public bool HasGitPassword { get; set; }
+
+    /// <summary>
+    /// When every session of this account was last ended (lock, password reset or change, sign-out
+    /// everywhere). Saved with the change itself, so announcing it to the admin plane, which revokes
+    /// the person's desktop agent tokens, cannot be lost (<see cref="SessionRevocationAnnouncer"/>).
+    /// </summary>
+    public DateTimeOffset? SessionsRevokedAt { get; set; }
+
+    /// <summary>Announcements of <see cref="SessionsRevokedAt"/> sent: one at once, one after every older access token expired.</summary>
+    public int SessionsRevokedAnnounced { get; set; }
 }

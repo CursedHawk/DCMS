@@ -473,10 +473,18 @@ public static class SiteAuthentication
     /// Inside the proxy pipeline, after the scrubbers: tells content-api (through site-host)
     /// which enterprise user this is, with their realm access token in its own header —
     /// <c>Authorization</c> stays the visitor's, so VisitorAuth keeps working alongside.
+    ///
+    /// <para>Only for the site's own pages on a write: the session cookie is SameSite=Lax, and tenant
+    /// sites under one registrable domain are same-site, so a page on another tenant's site could
+    /// otherwise post (a form, a multipart upload) as this site's signed-in user. Such a request
+    /// goes through anonymous, the rule <see cref="BffGuard.IsSameOrigin"/> applies to the console.</para>
     /// </summary>
     public static void UseSiteSessionForwarding(this IReverseProxyApplicationBuilder app) => app.Use(async (context, next) =>
     {
-        if (Session(context) is { } session)
+        var request = context.Request;
+        if (Session(context) is { } session
+            && BffGuard.IsSameOrigin(request.Method, request.Headers.Origin.ToString(), request.Headers["Sec-Fetch-Site"].ToString(),
+                BffGuard.OriginOf(request.Host.Value ?? string.Empty)))
         {
             context.Request.Headers[RealmTokenHeader] = session.AccessToken;
         }

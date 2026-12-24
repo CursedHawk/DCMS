@@ -5,11 +5,13 @@ using Dcms.Shared.Data.Chat;
 using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DynamicApps;
+using Dcms.Shared.Data.Edge;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.UserAuth;
 using Dcms.Shared.Data.Forms;
 using Dcms.Shared.Data.Jobs;
 using Dcms.Shared.Data.Media;
+using Dcms.Shared.Data.Notifications;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Data.Search;
 using Dcms.Shared.Data.Sites;
@@ -66,6 +68,8 @@ public class RlsCoverageTests
         new UserAuthDbContext(Options<UserAuthDbContext>()).WithTenant(Tenant),
         new AuditDbContext(Options<AuditDbContext>()),
         new JobsDbContext(Options<JobsDbContext>()).WithTenant(Tenant),
+        new NotificationsDbContext(Options<NotificationsDbContext>()).WithTenant(Tenant),
+        new EdgeDbContext(Options<EdgeDbContext>()),
     ];
 
     [Fact]

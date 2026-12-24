@@ -334,6 +334,9 @@ public static class InvitationEndpoints
     internal static async Task<(Invitation Invitation, string Token)> IssueAsync(
         TenancyDbContext db, IPlatformSettings settings, Guid tenantId, string email, IEnumerable<string> roleIds, CancellationToken ct)
     {
+        // Under the members lock: two invitations to one address at once (a double submit, two
+        // admins) each found nothing to replace, and both links stayed live with their own roles.
+        await using var exclusive = await db.Database.BeginExclusiveAsync($"members:{tenantId}", ct);
         var existing = await db.Invitations.IgnoreTenantFilter()
             .Where(i => i.TenantId == tenantId && i.Email == email && i.AcceptedAt == null)
             .ToListAsync(ct);
@@ -351,6 +354,7 @@ public static class InvitationEndpoints
         };
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
+        await exclusive.CommitAsync(ct);
         return (invitation, token);
     }
 

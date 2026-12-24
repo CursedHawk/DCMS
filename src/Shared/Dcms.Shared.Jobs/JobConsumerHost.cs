@@ -57,12 +57,16 @@ public sealed class JobConsumerHost(
                     FilterSubject = Subjects.JobRunLane(lane),
                     AckPolicy = ConsumerConfigAckPolicy.Explicit,
                     AckWait = AckWait,
-                    MaxAckPending = concurrency,
+                    // A retry waiting out its NAK backoff still counts as pending: with exactly
+                    // `concurrency`, a few failing jobs of one tenant held the shared lane for
+                    // minutes. The headroom lets other work through; Parallel bounds what runs,
+                    // MaxMsgs what is prefetched, and the ledger claim makes a spare delivery harmless.
+                    MaxAckPending = concurrency + 64,
                     MaxDeliver = -1,
                 }, stoppingToken);
 
                 await Parallel.ForEachAsync(
-                    consumer.ConsumeAsync<JobRunRequested>(cancellationToken: stoppingToken),
+                    consumer.ConsumeAsync<JobRunRequested>(opts: new NatsJSConsumeOpts { MaxMsgs = concurrency }, cancellationToken: stoppingToken),
                     new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = stoppingToken },
                     async (msg, _) => await HandleAsync(msg, stoppingToken));
             }

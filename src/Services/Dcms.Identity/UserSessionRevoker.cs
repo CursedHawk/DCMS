@@ -1,7 +1,6 @@
+using System.Security.Cryptography;
 using Dcms.Identity.Domain;
-using Dcms.Shared.Contracts.Events;
-using Dcms.Shared.Contracts.Messaging;
-using Dcms.Shared.Messaging;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using OpenIddict.Abstractions;
 
@@ -22,22 +21,37 @@ public static class UserSessionRevoker
     public static async Task RevokeAllAsync(
         IOpenIddictTokenManager tokens,
         IOpenIddictAuthorizationManager authorizations,
-        IEventPublisher events,
         UserManager<DcmsUser> users,
         DcmsUser user,
         CancellationToken ct = default)
     {
         await RevokeSubjectAsync(tokens, authorizations, await users.GetUserIdAsync(user), ct);
 
-        // Rotates the stamp so anything keyed on it — notably the interactive Identity cookie's
-        // validation — no longer matches, ending the interactive session too.
-        await users.UpdateSecurityStampAsync(user);
+        // Desktop agent tokens live in the admin plane, out of identity's reach. Saved with the
+        // stamp below and announced from there, so a broker outage cannot leave them working.
+        // Rotating the stamp ends the interactive session too (the cookie's validation is keyed on it).
+        var revokedAt = DateTimeOffset.UtcNow;
+        user.SessionsRevokedAt = revokedAt;
+        user.SessionsRevokedAnnounced = 0;
+        if ((await users.UpdateSecurityStampAsync(user)).Succeeded)
+        {
+            return;
+        }
 
-        // Desktop agent tokens live in the admin plane, out of identity's reach; they outlived a
-        // lock or a reset until this told jobs-worker to revoke them. A failed publish fails the
-        // request, so the operator sees it and retries rather than trusting a half-done lock.
-        await events.PublishAsync(Subjects.UserSessionsRevoked,
-            new UserSessionsRevoked(Guid.NewGuid(), DateTimeOffset.UtcNow, user.Id), ct);
+        // Refused, usually because another update of the row won its concurrency stamp, which left
+        // both the old stamp and no revocation. Written straight to the row instead, which cannot lose.
+        // Every caller is an audited endpoint (lock, reset, sign-out; AuditScope: no per-statement record).
+        var stamp = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
+        var concurrency = Guid.NewGuid().ToString();
+        var written = await users.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(u => u.SecurityStamp, stamp)
+            .SetProperty(u => u.ConcurrencyStamp, concurrency)
+            .SetProperty(u => u.SessionsRevokedAt, revokedAt)
+            .SetProperty(u => u.SessionsRevokedAnnounced, 0), ct);
+        if (written == 0)
+        {
+            throw new InvalidOperationException($"Ending the sessions of user {user.Id} could not be saved: the account is gone.");
+        }
     }
 
     /// <summary>

@@ -84,7 +84,9 @@ public sealed class DriveFileJob(
 
         await context.ReportAsync(file.Length, file.Length, "jobs.stages.saving");
         var result = await ingest.IngestAsync(file, file.Length, fileName, payload.FolderId, payload.UploadedBy, ct,
-            tenantId: context.TenantId, parentJobId: context.ParentId);
+            // The job's own id: a retry after the asset was stored (its completion failed, or the
+            // worker died before it) finds that asset instead of importing the file again.
+            tenantId: context.TenantId, parentJobId: context.ParentId, assetId: context.JobId);
         if (!result.Ok)
         {
             throw new JobFailedException("jobs.error.ingestRefused", result.Error);

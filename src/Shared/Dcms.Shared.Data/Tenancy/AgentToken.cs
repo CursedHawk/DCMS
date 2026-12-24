@@ -30,4 +30,11 @@ public sealed class AgentToken : TenantEntity
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? LastUsedAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>
+    /// When the access token that minted this was issued (its <c>iat</c>). A lock or reset revokes
+    /// every token minted from a session issued before it, including those minted after the
+    /// first sweep by an access token that had not yet expired.
+    /// </summary>
+    public DateTimeOffset? MintedWithTokenIssuedAt { get; set; }
 }

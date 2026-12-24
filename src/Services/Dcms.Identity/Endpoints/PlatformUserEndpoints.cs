@@ -121,7 +121,7 @@ public static class PlatformUserEndpoints
 
         group.MapPost("/users/{id:guid}/lock", async (
             Guid id, ClaimsPrincipal principal, UserManager<DcmsUser> users, IdentityDbContext db,
-            IOpenIddictTokenManager tokens, IOpenIddictAuthorizationManager authorizations, Dcms.Shared.Messaging.IEventPublisher events,
+            IOpenIddictTokenManager tokens, IOpenIddictAuthorizationManager authorizations,
             IAuditRecorder audit, Dcms.Identity.Forgejo.ForgejoUserSync forgejo, CancellationToken ct) =>
         {
             var user = await users.FindByIdAsync(id.ToString());
@@ -154,7 +154,7 @@ public static class PlatformUserEndpoints
             if (!result.Succeeded) return IdentityProblem(result);
 
             // SEC-05: locking only stops the next sign-in unless the live tokens are killed too.
-            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, events, users, user, ct);
+            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
             // Nor git: no administrator rights, no sign-in by password, SSH key or token.
             await forgejo.DemoteNowAsync(user, ct, block: true);
             // And a sync after it: retries a block that failed, and outlasts a sync that read the account
@@ -203,11 +203,11 @@ public static class PlatformUserEndpoints
         // Support (ADR 0043): end every session and token the account holds, without locking it.
         group.MapPost("/users/{id:guid}/sign-out", async (
             Guid id, UserManager<DcmsUser> users, IOpenIddictTokenManager tokens,
-            IOpenIddictAuthorizationManager authorizations, Dcms.Shared.Messaging.IEventPublisher events, IAuditRecorder audit, CancellationToken ct) =>
+            IOpenIddictAuthorizationManager authorizations, IAuditRecorder audit, CancellationToken ct) =>
         {
             var user = await users.FindByIdAsync(id.ToString());
             if (user is null) return Results.NotFound();
-            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, events, users, user, ct);
+            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
             audit.Declared?.Platform().About(id).With("email", user.Email);
             return Results.NoContent();
         }).WithAudit(AuditActions.PlatformUserSignedOut, category: AuditCategory.Auth);

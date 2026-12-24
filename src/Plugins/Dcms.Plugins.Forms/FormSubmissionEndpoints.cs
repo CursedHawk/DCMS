@@ -11,6 +11,7 @@ using Dcms.Shared.Security;
 using Dcms.Shared.Telemetry;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Dcms.Plugins.Forms;
@@ -36,6 +37,19 @@ internal static class FormSubmissionEndpoints
             {
                 return Results.NotFound();
             }
+
+            // Per address and form, per hour (ADR 0042): the general limiter let one address store
+            // hundreds a minute and spend the app's whole email allowance on them.
+            var perHour = await http.RequestServices.GetRequiredService<Dcms.Shared.Data.Tenancy.ITenantLimits>()
+                .GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.FormSubmissionsPerHour, ct) ?? long.MaxValue;
+            var address = Dcms.Shared.Security.ClientAddress.Of(http);
+            var used = await context.Contracts.Get<IPluginCache>().IncrementAsync(
+                new CacheIncrement($"submits:{instance.InstanceId:N}:{definition.Name}:ip:{address}", 1, 3600), ct);
+            if (used.Value > perHour)
+            {
+                return Results.Json(new { error = "Too many submissions from here for now; try again within the hour." }, statusCode: 429);
+            }
+
             if (body.ValueKind != JsonValueKind.Object)
             {
                 return Results.BadRequest(new { error = "Expected a JSON object." });

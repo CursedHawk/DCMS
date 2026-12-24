@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Jobs;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Data.Tenancy;
@@ -99,8 +100,17 @@ public sealed class MediaIngestService(
         CancellationToken ct,
         Guid? tenantId = null,
         Guid? parentJobId = null,
-        string? originSha256 = null)
+        string? originSha256 = null,
+        Guid? assetId = null)
     {
+        // A caller retrying the same work names the asset: what an earlier attempt stored is the
+        // answer, rather than a second copy counted twice against the quota.
+        if (assetId is { } given && (tenantId ?? tenant.TenantId) is { } forTenant
+            && await db.Assets.IgnoreTenantFilter().AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == given && a.TenantId == forTenant, ct) is { } stored)
+        {
+            return new Result(stored.Id, stored.Category, stored.ContentType, stored.Status, null);
+        }
         if (length <= 0) return Result.Failed("Empty file.");
         if (length > MaxUploadBytes) return Result.Failed(TooLarge);
         // The workspace's own limit (ADR 0042), under the platform's hard cap above.
@@ -166,15 +176,15 @@ public sealed class MediaIngestService(
             var effectiveTenantId = tenantId ?? tenant.TenantId!.Value;
             if (await OverQuotaAsync(effectiveTenantId, storeLength, ct) is { } full) return Result.Failed(full);
 
-            var assetId = Guid.NewGuid();
+            var newId = assetId ?? Guid.NewGuid();
             var key = StorageKeys.MediaOriginal(
-                effectiveTenantId, assetId, MediaFileExtensions.ToExtension(sniff.ContentType));
+                effectiveTenantId, newId, MediaFileExtensions.ToExtension(sniff.ContentType));
 
             storeStream.Position = 0;
             await storage.PutAsync(storageOptions.Value.MediaBucket, key, storeStream, storeLength, sniff.ContentType, ct);
 
             return await RecordAsync(
-                assetId, effectiveTenantId, sniff, key, storeLength, Convert.ToHexStringLower(digest),
+                newId, effectiveTenantId, sniff, key, storeLength, Convert.ToHexStringLower(digest),
                 fileName, folderId, createdBy, parentJobId, ct, originSha256);
         }
         finally

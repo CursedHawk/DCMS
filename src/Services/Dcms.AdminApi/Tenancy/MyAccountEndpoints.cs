@@ -133,7 +133,7 @@ public static class MyAccountEndpoints
                 // at once each saw the other above, and the workspace was left with none.
                 await using (var exclusive = await db.Database.BeginExclusiveAsync($"members:{membership.TenantId}", ct))
                 {
-                    if (membership.IsOwner && !await HasOtherOwnerAsync(db, membership, ct))
+                    if (await LeavesNoOwnerAsync(db, membership, ct))
                     {
                         return Results.Conflict(new
                         {
@@ -265,10 +265,15 @@ public static class MyAccountEndpoints
             .ToList();
     }
 
-    private static Task<bool> HasOtherOwnerAsync(TenancyDbContext db, MembershipView membership, CancellationToken ct) =>
-        db.Memberships.IgnoreTenantFilter().AnyAsync(m => m.TenantId == membership.TenantId
-            && m.Id != membership.MembershipId
-            && m.Roles.Any(r => r.Role!.IsSystem && r.Role.Name == TenantProvisioning.OwnerRole), ct);
+    /// <summary>Whether removing this membership now would leave its workspace with no Owner. Read
+    /// fresh, not from the list above: Owner may have been granted to them since.</summary>
+    private static async Task<bool> LeavesNoOwnerAsync(TenancyDbContext db, MembershipView membership, CancellationToken ct)
+    {
+        var owners = db.Memberships.IgnoreTenantFilter().Where(m => m.TenantId == membership.TenantId
+            && m.Roles.Any(r => r.Role!.IsSystem && r.Role.Name == TenantProvisioning.OwnerRole));
+        return await owners.AnyAsync(m => m.Id == membership.MembershipId, ct)
+            && !await owners.AnyAsync(m => m.Id != membership.MembershipId, ct);
+    }
 
     /// <summary>
     /// Deletes a membership and its role assignments. Role rows go first: they are a

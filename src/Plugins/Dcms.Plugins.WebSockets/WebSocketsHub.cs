@@ -50,6 +50,8 @@ public sealed class WebSocketsHub(
     // ponytail: per replica, so the real ceiling is cap × replicas; a Redis counter when
     // content-api runs replicas (nothing deploys them yet).
     private static readonly ConcurrentDictionary<Guid, int> ConnectionsPerTenant = new();
+    // Upgrades skip the rate limiter, so without this one address could hold the whole tenant cap.
+    private static readonly ConcurrentDictionary<(Guid Tenant, string Address), int> ConnectionsPerAddress = new();
 
     private ConnectionState State => (ConnectionState)Context.Items[StateKey]!;
 
@@ -83,8 +85,18 @@ public sealed class WebSocketsHub(
             Context.Abort();
             return;
         }
+        var address = Dcms.Shared.Security.ClientAddress.Of(http);
+        var perAddress = await limits.GetAsync(tenantId, TenantLimits.WebSocketConnectionsPerAddress, ct) ?? long.MaxValue;
+        if (ConnectionsPerAddress.AddOrUpdate((tenantId, address), 1, (_, n) => n + 1) > perAddress)
+        {
+            ConnectionsPerAddress.AddOrUpdate((tenantId, address), 0, (_, n) => n - 1);
+            ConnectionsPerTenant.AddOrUpdate(tenantId, 0, (_, n) => n - 1);
+            logger.LogWarning("WebSockets connection refused: an address is at tenant {TenantId}'s cap of {Cap} on this replica.", tenantId, perAddress);
+            Context.Abort();
+            return;
+        }
 
-        var state = new ConnectionState(tenantId, instance.EnvironmentId, instance.InstanceId, instance.Slug);
+        var state = new ConnectionState(tenantId, instance.EnvironmentId, instance.InstanceId, instance.Slug) { Address = address };
         Context.Items[StateKey] = state;
         try
         {
@@ -130,6 +142,11 @@ public sealed class WebSocketsHub(
         if (Context.Items.ContainsKey(StateKey))
         {
             ConnectionsPerTenant.AddOrUpdate(State.TenantId, 0, (_, n) => Math.Max(0, n - 1));
+            // Removed at zero, so the map holds only addresses with a socket open.
+            if (ConnectionsPerAddress.AddOrUpdate((State.TenantId, State.Address), 0, (_, n) => Math.Max(0, n - 1)) == 0)
+            {
+                ConnectionsPerAddress.TryRemove(KeyValuePair.Create((State.TenantId, State.Address), 0));
+            }
         }
         return base.OnDisconnectedAsync(exception);
     }
@@ -283,6 +300,9 @@ public sealed class ConnectionState(Guid tenantId, Guid environmentId, Guid inst
     public Guid EnvironmentId { get; } = environmentId;
     public Guid InstanceId { get; } = instanceId;
     public string Slug { get; } = slug;
+
+    /// <summary>The client's address, counted against the per-address connection cap.</summary>
+    public string Address { get; init; } = "";
 
     /// <summary>The signed-in site user or visitor; null when anonymous.</summary>
     public Guid? UserId { get; set; }

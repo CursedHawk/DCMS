@@ -56,11 +56,15 @@ public sealed class EmailSendConsumer(
                         // and an ack timeout would send the same mail twice.
                         AckWait = TimeSpan.FromMinutes(2),
                         MaxDeliver = MaxDeliver,
-                        MaxAckPending = 2,
+                        // A send waiting out its retry backoff still counts as pending: with 2,
+                        // two failing mails held a password reset back for minutes. The loop is
+                        // serial anyway; MaxMsgs keeps the prefetch small.
+                        MaxAckPending = 64,
                     },
                     stoppingToken);
 
-                await foreach (var msg in consumer.ConsumeAsync<EmailRequested>(cancellationToken: stoppingToken))
+                await foreach (var msg in consumer.ConsumeAsync<EmailRequested>(
+                    opts: new NatsJSConsumeOpts { MaxMsgs = 2 }, cancellationToken: stoppingToken))
                 {
                     await HandleAsync(msg, stoppingToken);
                 }

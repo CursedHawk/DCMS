@@ -204,6 +204,8 @@ public static class AgentTokenEndpoints
                 Hint = AgentTokenAuthentication.HintOf(token),
                 CreatedAt = clock.GetUtcNow(),
                 ExpiresAt = clock.GetUtcNow().AddDays(days),
+                MintedWithTokenIssuedAt = long.TryParse(http.User.FindFirst("iat")?.Value, out var iat)
+                    ? DateTimeOffset.FromUnixTimeSeconds(iat) : null,
             };
             db.AgentTokens.Add(row);
             await db.SaveChangesAsync(ct);

@@ -100,6 +100,31 @@ public sealed class SessionRevocationTests : IAsyncLifetime
         (await SupportAsync($"/api/identity/users/{Guid.NewGuid()}/sign-out", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [DockerFact]
+    public async Task Ending_sessions_is_saved_even_when_another_update_of_the_account_won_the_row()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (userId, stampBefore) = await CreateUserWithLiveSessionAsync(password: null, ct);
+
+        // The account as a lock request read it, then changed underneath it by another request.
+        using var lockScope = _factory.Services.CreateScope();
+        var users = lockScope.ServiceProvider.GetRequiredService<UserManager<DcmsUser>>();
+        var stale = (await users.FindByIdAsync(userId))!;
+        using (var other = _factory.Services.CreateScope())
+        {
+            var otherUsers = other.ServiceProvider.GetRequiredService<UserManager<DcmsUser>>();
+            var fresh = (await otherUsers.FindByIdAsync(userId))!;
+            fresh.DisplayName = "Renamed meanwhile";
+            (await otherUsers.UpdateAsync(fresh)).Succeeded.Should().BeTrue();
+        }
+
+        await IdentityApp::Dcms.Identity.UserSessionRevoker.RevokeAllAsync(
+            lockScope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>(),
+            lockScope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>(), users, stale, ct);
+
+        await AssertSessionEndedAsync(userId, stampBefore, ct);
+    }
+
     private Task<HttpResponseMessage> SupportAsync(string path, CancellationToken ct)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, path);
@@ -162,8 +187,14 @@ public sealed class SessionRevocationTests : IAsyncLifetime
 
     private async Task AssertSessionEndedAsync(string userId, string? stampBefore, CancellationToken ct)
     {
-        // The admin plane is told, so the user's desktop agent tokens are revoked too.
-        _published.Events.OfType<UserSessionsRevoked>().Should().Contain(e => e.UserId.ToString() == userId);
+        // The admin plane is told (by the announcer, from the saved intent), so the user's desktop
+        // agent tokens are revoked too.
+        for (var deadline = DateTime.UtcNow.AddSeconds(15);
+             !_published.Events.OfType<UserSessionsRevoked>().Any(e => e.UserId.ToString() == userId) && DateTime.UtcNow < deadline;)
+        {
+            await Task.Delay(200, ct);
+        }
+        _published.Events.OfType<UserSessionsRevoked>().Should().Contain(e => e.UserId.ToString() == userId && e.RevokedAt != default);
         using var scope = _factory.Services.CreateScope();
         var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
         var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();

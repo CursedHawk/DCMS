@@ -31,6 +31,11 @@ public sealed class AuditChainWriter(
     private static readonly TimeSpan IdlePollInterval = TimeSpan.FromSeconds(2);
     private const int BatchSize = 200;
 
+    // Chained records whose fan-out failed stayed unpublished for good: nothing selected them again,
+    // so Loki and the other sinks had gaps. True at start (a crash between the chain commit and the
+    // publish leaves some) and after a failure; cleared once a catch-up pass finds nothing left.
+    private volatile bool fanOutBehind = true;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -39,6 +44,10 @@ public sealed class AuditChainWriter(
             try
             {
                 drained = await DrainBatchAsync(stoppingToken);
+                if (fanOutBehind && drained == 0)
+                {
+                    fanOutBehind = !await CatchUpFanOutAsync(stoppingToken);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -138,21 +147,43 @@ public sealed class AuditChainWriter(
         }
     }
 
+    /// <summary>Publishes chained records an earlier fan-out missed; true when none are left.</summary>
+    private async Task<bool> CatchUpFanOutAsync(CancellationToken cancellationToken)
+    {
+        using var rls = RlsScope.Platform();
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        var serializer = scope.ServiceProvider.GetRequiredService<AuditEventSerializer>();
+        var rows = await db.Outbox
+            .Where(o => o.AppliedAt != null && o.PublishedAt == null)
+            .OrderBy(o => o.Id)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        var decoded = rows
+            .Select(r => (Row: r, Event: TryDecode(r, serializer)))
+            .Where(d => d.Event is not null)
+            .Select(d => (d.Row, d.Event!))
+            .ToList();
+        return await FanOutAsync(db, decoded, cancellationToken) && rows.Count < BatchSize;
+    }
+
     /// <summary>
-    /// Best-effort publish to the AUDIT stream. Runs after the chain append has committed, so a
-    /// failure here costs external sinks some freshness and costs the audit log nothing.
+    /// Publish to the AUDIT stream. Runs after the chain append has committed, so a failure here
+    /// costs external sinks some freshness and costs the audit log nothing: what it missed is
+    /// published by <see cref="CatchUpFanOutAsync"/>. False when a publish failed.
     /// </summary>
-    private async Task FanOutAsync(
+    private async Task<bool> FanOutAsync(
         AuditDbContext db,
         List<(AuditOutboxMessage Row, AuditEvent Event)> decoded,
         CancellationToken cancellationToken)
     {
         if (decoded.Count == 0)
         {
-            return;
+            return true;
         }
 
         var published = 0;
+        var complete = true;
         foreach (var (row, @event) in decoded)
         {
             try
@@ -168,6 +199,8 @@ public sealed class AuditChainWriter(
                     ex,
                     "Audit fan-out to the AUDIT stream failed for event {EventId}; the record is already chained.",
                     @event.EventId);
+                fanOutBehind = true;
+                complete = false;
                 break;
             }
         }
@@ -176,5 +209,6 @@ public sealed class AuditChainWriter(
         {
             await db.SaveChangesAsync(cancellationToken);
         }
+        return complete;
     }
 }

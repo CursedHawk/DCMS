@@ -52,6 +52,7 @@ internal static class ChatFlow
     private const int ConversationsPerAddressPerHour = 20;
     private static readonly ConcurrentDictionary<Guid, Window> MessageWindows = new();
     private static readonly ConcurrentDictionary<string, Window> ConversationWindows = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Window> AddressMessageWindows = new(StringComparer.Ordinal);
 
     private sealed class Window(DateTimeOffset start)
     {
@@ -63,6 +64,13 @@ internal static class ChatFlow
 
     /// <summary>False when this address opened too many conversations within the hour.</summary>
     public static bool AdmitConversation(string address) => Admit(ConversationWindows, address, TimeSpan.FromHours(1), ConversationsPerAddressPerHour);
+
+    /// <summary>
+    /// False when this address writes too quickly across all its conversations: per conversation
+    /// alone, twenty conversations let one address schedule four hundred AI replies a minute.
+    /// </summary>
+    public static bool AdmitAddressMessage(string address, long perMinute) =>
+        Admit(AddressMessageWindows, address, TimeSpan.FromMinutes(1), (int)Math.Min(perMinute, int.MaxValue));
 
     /// <summary>False when the visitor writes too quickly into this conversation.</summary>
     public static bool AdmitVisitorMessage(Guid conversationId) => Admit(MessageWindows, conversationId, TimeSpan.FromMinutes(1), VisitorMessagesPerMinute);

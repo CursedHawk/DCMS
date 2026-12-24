@@ -7,6 +7,7 @@ using Dcms.Shared.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Dcms.Plugins.LiveChat;
@@ -32,7 +33,7 @@ internal static class ChatSiteEndpoints
         endpoints.MapPost("/chat/conversations", async (
             StartBody? body, HttpContext http, IPluginContext context, CancellationToken ct) =>
         {
-            if (!ChatFlow.AdmitConversation(http.Connection.RemoteIpAddress?.ToString() ?? "unknown"))
+            if (!ChatFlow.AdmitConversation(Dcms.Shared.Security.ClientAddress.Of(http)))
             {
                 return Results.Problem("Too many conversations from this address; try again later.", statusCode: StatusCodes.Status429TooManyRequests);
             }
@@ -46,7 +47,10 @@ internal static class ChatSiteEndpoints
             Guid conversationId, MessageBody body, HttpContext http, IPluginContext context,
             ChatBotResponder bot, ILogger<LiveChatPlugin> logger, CancellationToken ct) =>
         {
-            if (!ChatFlow.AdmitVisitorMessage(conversationId))
+            var perAddress = await http.RequestServices.GetRequiredService<Dcms.Shared.Data.Tenancy.ITenantLimits>()
+                .GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.LiveChatMessagesPerMinute, ct) ?? long.MaxValue;
+            if (!ChatFlow.AdmitVisitorMessage(conversationId)
+                || !ChatFlow.AdmitAddressMessage(Dcms.Shared.Security.ClientAddress.Of(http), perAddress))
             {
                 return Results.Problem("You're sending messages too quickly. Please wait a moment.", statusCode: StatusCodes.Status429TooManyRequests);
             }
@@ -58,7 +62,7 @@ internal static class ChatSiteEndpoints
             // The assistant answers, unless a human agent has taken the conversation over.
             bot.Trigger(context.TenantId, sent.EnvironmentId, conversationId, body.Body.Trim());
             return Results.Ok(sent.Dto);
-        }).PermissionExempt("The visitor's own conversation, addressed by its unguessable id; capped per conversation.")
+        }).PermissionExempt("The visitor's own conversation, addressed by its unguessable id; capped per conversation and per address.")
           .SkipAudit("Each message is the stored chat line itself; a record per line would only copy the transcript.");
 
         endpoints.MapGet("/chat/conversations/{conversationId:guid}/messages", async (

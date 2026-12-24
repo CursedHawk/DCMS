@@ -11,6 +11,7 @@ using Dcms.Shared.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Dcms.Plugins.VisitorAuth;
@@ -25,13 +26,55 @@ internal static class VisitorAuthEndpoints
 {
     private static readonly PasswordHasher<VisitorAccount> Hasher = new();
 
+    /// <summary>
+    /// Sign-in and sign-up attempts per minute (ADR 0042), checked before the password hash: only the
+    /// general limiter applied, so one address could try hundreds of passwords a minute against one
+    /// account and keep the CPU busy hashing them. Every attempt counts against its address; only
+    /// failed passwords (<see cref="FailedSignInAsync"/>) count against an email, from that address
+    /// and from everywhere together (ten times the limit), so nobody can lock a person out of their
+    /// own account by sending their address with requests that never get as far as a password.
+    /// </summary>
+    private static async Task<bool> TooManyAttemptsAsync(HttpContext http, IPluginContext context, string? email, CancellationToken ct)
+    {
+        var perMinute = await http.RequestServices.GetRequiredService<Dcms.Shared.Data.Tenancy.ITenantLimits>()
+            .GetAsync(context.TenantId, Dcms.Shared.Data.Tenancy.TenantLimits.SiteSignInsPerMinute, ct) ?? long.MaxValue;
+        var cache = context.Contracts.Get<IPluginCache>();
+        var address = ClientAddress.Of(http);
+        if ((await cache.IncrementAsync(new CacheIncrement($"signin:ip:{address}", 1, 60), ct)).Value > perMinute)
+        {
+            return true;
+        }
+        if (string.IsNullOrEmpty(email))
+        {
+            return false;
+        }
+        // By 0: read the failure counts without adding to them.
+        var fromHere = await cache.IncrementAsync(new CacheIncrement($"signin:failed:{email}:{address}", 0, 60), ct);
+        var anywhere = await cache.IncrementAsync(new CacheIncrement($"signin:failed:{email}", 0, 60), ct);
+        return fromHere.Value > perMinute || anywhere.Value > 10 * perMinute;
+    }
+
+    private static async Task FailedSignInAsync(HttpContext http, IPluginContext context, string email, CancellationToken ct)
+    {
+        var cache = context.Contracts.Get<IPluginCache>();
+        await cache.IncrementAsync(new CacheIncrement($"signin:failed:{email}:{ClientAddress.Of(http)}", 1, 60), ct);
+        await cache.IncrementAsync(new CacheIncrement($"signin:failed:{email}", 1, 60), ct);
+    }
+
+    private static IResult TooMany() =>
+        Results.Json(new { error = "Too many attempts; wait a minute and try again." }, statusCode: StatusCodes.Status429TooManyRequests);
+
     public static void Map(IPluginEndpointBuilder endpoints)
     {
         endpoints.MapPost("/register", async (
-            AuthRequest body, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens,
+            AuthRequest body, HttpContext http, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens,
             ILogger<VisitorTokenService> logger, CancellationToken ct) =>
         {
             var email = body.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (await TooManyAttemptsAsync(http, context, email: null, ct))
+            {
+                return TooMany();
+            }
             if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(body.Password))
             {
                 return Results.BadRequest(new { error = "Email and password are required." });
@@ -73,13 +116,18 @@ internal static class VisitorAuthEndpoints
           .PermissionExempt("Anonymous by design: a site visitor creating their own account.");
 
         endpoints.MapPost("/login", async (
-            AuthRequest body, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens, CancellationToken ct) =>
+            AuthRequest body, HttpContext http, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens, CancellationToken ct) =>
         {
             var email = body.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (await TooManyAttemptsAsync(http, context, email, ct))
+            {
+                return TooMany();
+            }
             var account = await db.Accounts.FirstOrDefaultAsync(a => a.Email == email, ct);
             if (account is null ||
                 Hasher.VerifyHashedPassword(account, account.PasswordHash, body.Password ?? string.Empty) == PasswordVerificationResult.Failed)
             {
+                await FailedSignInAsync(http, context, email, ct);
                 return Results.Unauthorized();
             }
             return Results.Ok(await IssueAsync(db, tokens, context.TenantId, account, ct));

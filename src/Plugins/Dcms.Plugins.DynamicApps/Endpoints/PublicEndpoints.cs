@@ -150,7 +150,7 @@ internal static class PublicEndpoints
             // staff, and one address still cannot write without bound through many accounts.
             var cache = context.Contracts.Get<IPluginCache>();
             var app = context.Instance!.InstanceId.ToString("N");
-            var address = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var address = Dcms.Shared.Security.ClientAddress.Of(http);
             async Task<long> Count(string key) => (await cache.IncrementAsync(new CacheIncrement(key, 1, 3600), ct)).Value;
             var holder = records.Members.Count > 0 && context.Contracts.TryGet<IUserIdentity>() is { } identity
                 ? (await identity.GetCurrentAsync(ct)).User?.Id

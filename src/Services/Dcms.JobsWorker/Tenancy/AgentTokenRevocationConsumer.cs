@@ -1,3 +1,4 @@
+using Dcms.Shared.Audit;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data;
@@ -43,7 +44,8 @@ public sealed class AgentTokenRevocationConsumer(
                     {
                         if (msg.Data is { } evt)
                         {
-                            await RevokeAsync(evt.UserId, stoppingToken);
+                            // An announcement from before RevokedAt existed: it was sent when the revocation happened.
+                            await RevokeAsync(evt.UserId, evt.RevokedAt == default ? evt.OccurredAt : evt.RevokedAt, stoppingToken);
                         }
                         await msg.AckAsync(cancellationToken: stoppingToken);
                     }
@@ -66,16 +68,47 @@ public sealed class AgentTokenRevocationConsumer(
         }
     }
 
+    /// <summary>
+    /// Every token minted from a session issued no later than <paramref name="revokedAt"/>: those
+    /// from before it, and those an access token from before it minted afterwards (identity
+    /// announces again once all of those have expired). A token minted from a sign-in after the
+    /// revocation stays. One with no recorded issue time counts as old while one could have minted it.
+    /// </summary>
     // shortcut: admin-api caches a token's grant per process for 30s, so a revoke bites within that.
-    internal async Task<int> RevokeAsync(Guid userId, CancellationToken ct)
+    internal async Task<int> RevokeAsync(Guid userId, DateTimeOffset revokedAt, CancellationToken ct)
     {
         // The person's tokens across every tenant (ADR 0015), as the account-deletion path does.
         using var rls = RlsScope.Platform();
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var audit = scope.ServiceProvider.GetRequiredService<IAuditRecorder>();
         var now = clock.GetUtcNow();
-        return await db.AgentTokens.IgnoreTenantFilter()
-            .Where(t => t.UserId == userId && t.RevokedAt == null)
+        var unknownUntil = revokedAt + UserSessionsRevoked.OldTokensOutlive;
+        var targets = await db.AgentTokens.IgnoreTenantFilter().AsNoTracking()
+            .Where(t => t.UserId == userId && t.RevokedAt == null
+                        && (t.MintedWithTokenIssuedAt != null ? t.MintedWithTokenIssuedAt <= revokedAt : t.CreatedAt <= unknownUntil))
+            .Select(t => new { t.Id, t.TenantId, t.Name })
+            .ToListAsync(ct);
+        if (targets.Count == 0)
+        {
+            return 0;
+        }
+
+        var ids = targets.Select(t => t.Id).ToList();
+        var revoked = await db.AgentTokens.IgnoreTenantFilter()
+            .Where(t => ids.Contains(t.Id) && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        // One record per token, in its own workspace's log, like a revoke from the console.
+        foreach (var token in targets)
+        {
+            audit.Record(AuditActions.AgentTokenRevoked)
+                .InTenant(token.TenantId)
+                .For("agent_token", token.Id, token.Name)
+                .About(userId)
+                .As(AuditCategory.Auth)
+                .With("reason", "sessions-ended");
+        }
+        await audit.FlushAsync(ct);
+        return revoked;
     }
 }

@@ -66,7 +66,7 @@ public static partial class SiteEndpoints
         // Throttled per address and per app: anyone may call, and a function costs a sandbox.
         var cache = context.Contracts.Get<IPluginCache>();
         var minute = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
-        var address = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var address = Dcms.Shared.Security.ClientAddress.Of(http);
         async Task<long> Count(string key) => (await cache.IncrementAsync(new CacheIncrement($"fn:{instance.InstanceId:N}:{key}:{minute}", 1, 120), ct)).Value;
         // Per app: the workspace's limit (ADR 0042).
         var perApp = await http.RequestServices.GetRequiredService<ITenantLimits>()

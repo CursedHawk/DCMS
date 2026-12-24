@@ -55,7 +55,7 @@ public static class MetaSocial
         // still costs a database lookup, so the endpoint gets its own named limiter.
         services.AddRateLimiter(limiter => limiter.AddPolicy(MetaOAuthEndpoints.CallbackRateLimitPolicy, http =>
             RateLimitPartition.GetFixedWindowLimiter(
-                http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                Dcms.Shared.Security.ClientAddress.Of(http),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
 
         // Absent credentials mean the feature simply does not offer itself -- same shape as

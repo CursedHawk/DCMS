@@ -135,6 +135,8 @@ public sealed class FormsPlugin : IPlugin
             ContractRequirement.Of<IPluginEmail>(),
             ContractRequirement.Of<IPluginNotifications>(),
             ContractRequirement.Of<IPluginEvents>(),
+            // Counts submissions per address and form.
+            ContractRequirement.Of<IPluginCache>(),
             // Links a submission to the signed-in visitor and prefills fields when present.
             ContractRequirement.Of<IVisitorIdentity>(optional: true),
         ],

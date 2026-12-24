@@ -150,6 +150,45 @@ public class TenantGucInterceptorTests(AdminApiFixture fixture)
         }
     }
 
+    [DockerFact]
+    public async Task A_canceled_command_or_a_failed_raw_one_does_not_leave_a_tenant_the_database_forgot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b) = await TwoTenantsAsync(ct);
+        var tenant = new SettableTenant { TenantId = a };
+        await using var db = Context(tenant, AppConnection());
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            (await TenantIdsAsync(db, ct)).Should().BeEquivalentTo([a]);
+
+            // Canceled, not failed: EF reports it on another hook, and the SETs roll back with it.
+            tenant.TenantId = b;
+            using (var soon = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                soon.CancelAfter(TimeSpan.FromMilliseconds(300));
+                var canceled = () => db.Database.ExecuteSqlRawAsync("SELECT pg_sleep(5)", soon.Token);
+                await canceled.Should().ThrowAsync<Exception>();
+            }
+            (await TenantIdsAsync(db, ct)).Should().BeEquivalentTo([b]);
+
+            // A prepared raw command that fails is never reported to the interceptor at all.
+            tenant.TenantId = a;
+            await using (var raw = db.Database.GetDbConnection().CreateCommand())
+            {
+                raw.CommandText = "SELECT 1/0";
+                TenantGucInterceptor.Prepare(db, raw);
+                var failing = () => raw.ExecuteScalarAsync(ct);
+                await failing.Should().ThrowAsync<PostgresException>();
+            }
+            (await TenantIdsAsync(db, ct)).Should().BeEquivalentTo([a]);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     private static async Task<List<Guid>> RawTenantIdsAsync(TenancyDbContext db, bool prepare, CancellationToken ct)
     {
         await using var command = db.Database.GetDbConnection().CreateCommand();

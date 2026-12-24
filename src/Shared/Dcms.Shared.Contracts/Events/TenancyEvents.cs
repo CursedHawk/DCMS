@@ -75,12 +75,22 @@ public sealed record MembershipChanged(
 
 /// <summary>
 /// Identity ended every session of a platform user (lock, password reset or change, sign-out
-/// everywhere): the admin plane revokes their desktop agents' tokens too, which identity cannot see.
+/// everywhere) at <paramref name="RevokedAt"/>: the admin plane revokes their desktop agents' tokens
+/// too, which identity cannot see. Announced twice (at once, and once every access token issued
+/// before it has expired), so handling must be idempotent.
 /// </summary>
 public sealed record UserSessionsRevoked(
     Guid EventId,
     DateTimeOffset OccurredAt,
-    Guid UserId) : IDcmsEvent
+    Guid UserId,
+    DateTimeOffset RevokedAt = default) : IDcmsEvent
 {
     public int Version => 1;
+
+    /// <summary>
+    /// When every access token issued before a revocation is surely refused: the platform's longest
+    /// lifetime (auth.accessTokenMinutes, 60), plus JwtBearer's default clock skew (5), plus slack.
+    /// Identity announces again after it; an agent token with no recorded issue time counts as old until then.
+    /// </summary>
+    public static readonly TimeSpan OldTokensOutlive = TimeSpan.FromMinutes(70);
 }
