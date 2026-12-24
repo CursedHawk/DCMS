@@ -134,6 +134,17 @@ internal static class AnalyticsIngestEndpoints
         IEventPublisher events, Guid tenantId, string? type, string? path, string? referrer, string? sessionId,
         JsonElement? props, RequestFacts facts, CancellationToken ct, Guid? siteId = null, string? hostname = null)
     {
+        // Anonymous input, cut to its columns here: an oversized beacon filled the shared JetStream
+        // store, and one the database refuses was redelivered forever, holding a consumer slot.
+        type = Fit(type, 64);
+        path = Fit(path, 1024);
+        referrer = Fit(referrer, 1024);
+        sessionId = Fit(sessionId, 128);
+        if (props is { } p && p.GetRawText() is var raw && (raw.Length > MaxPropsChars || raw.Contains("\\u0000")))
+        {
+            props = null;
+        }
+
         var utm = UtmFacts.FromPath(path);
         var evt = new AnalyticsEvent(
             DateTimeOffset.UtcNow,
@@ -164,6 +175,16 @@ internal static class AnalyticsIngestEndpoints
             ? null
             : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes(sessionId)))[..16];
+
+    internal const int MaxPropsChars = 4096;
+
+    /// <summary>At most <paramref name="max"/> characters, without NULs (Postgres text refuses them).</summary>
+    internal static string? Fit(string? value, int max)
+    {
+        if (value is null) return null;
+        if (value.Contains('\0')) value = value.Replace("\0", string.Empty);
+        return value.Length > max ? value[..max] : value;
+    }
 
     private sealed record CollectRequest(string? Type, string? Path, string? Referrer, string? SessionId, JsonElement? Props);
 }

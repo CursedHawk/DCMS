@@ -46,18 +46,22 @@ public sealed class AckHeartbeat : IAsyncDisposable
             using var timer = new PeriodicTimer(interval);
             while (await timer.WaitForNextTickAsync(ct))
             {
-                await beat(ct);
+                try
+                {
+                    await beat(ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Never fail the job over a failed beat, and never stop beating: one failure
+                    // (a NATS reconnect) used to end every later beat, and AckWait then handed the
+                    // still-running job to a second worker.
+                    logger.LogDebug(ex, "JetStream progress ack failed; trying again next tick.");
+                }
             }
         }
         catch (OperationCanceledException)
         {
             // The work finished (or the host is stopping). Expected.
-        }
-        catch (Exception ex)
-        {
-            // Never fail the job over a failed heartbeat. The worst case is the redelivery this
-            // exists to prevent, and every handler that uses it already tolerates one.
-            logger.LogDebug(ex, "JetStream progress ack failed; the message may be redelivered.");
         }
     }
 

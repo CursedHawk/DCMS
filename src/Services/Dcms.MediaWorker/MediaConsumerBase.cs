@@ -4,6 +4,7 @@ using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Jobs;
+using Dcms.Shared.Media;
 using Dcms.Shared.Messaging;
 using Dcms.Shared.Storage;
 using Dcms.Shared.Telemetry;
@@ -157,11 +158,20 @@ public abstract class MediaConsumerBase(
         activity?.SetTag("dcms.media.asset_id", job.AssetId.ToString());
         activity?.SetTag("dcms.media.category", job.Category.ToString());
 
+        var assets = scope.ServiceProvider.GetRequiredService<MediaDbContext>().Assets.IgnoreTenantFilter();
         var started = Stopwatch.GetTimestamp();
         var succeeded = false;
 
         try
         {
+            // A redelivery after success (a lost ack): running again would re-sanitize the original,
+            // hit the variant index and mark a finished asset Failed.
+            // shortcut: if the first run's media.processed publish failed, that notice is not resent.
+            if (await assets.AnyAsync(a => a.Id == job.AssetId && a.Status == MediaStatus.Ready, ct))
+            {
+                await msg.AckAsync(cancellationToken: ct);
+                return;
+            }
             if (job.JobId is { } jobId)
             {
                 await Reporter.StartedAsync(jobId, job.TenantId, ProgressScale, "jobs.stages.converting", ct);
@@ -181,25 +191,41 @@ public abstract class MediaConsumerBase(
             // without this a failed transcode counts as a successfully handled message.
             context.Failed(ex.Message);
 
-            logger.LogError(ex, "Failed processing asset {AssetId}", job.AssetId);
-            // ffmpeg's own words are a page of build flags and a temp path; the log above keeps them.
-            var reason = ex is FFMpegException or FFProbeException
-                ? "The file could not be converted: it is damaged, or in a format that cannot be read."
-                : ex.Message;
-            await MarkFailedAsync(job, reason, ct);
-            if (job.JobId is { } failed)
+            // A storage or database blip (a deploy rolling a container) is retried; only a file that
+            // cannot be read, or the last delivery, fails the asset. Never one already Ready.
+            var badFile = ex is FFMpegException or FFProbeException or MediaSanitizationException or NetVips.VipsException;
+            if (!badFile && (msg.Metadata?.NumDelivered ?? 1) < MaxDeliverLimit)
             {
-                await Reporter.FailedAsync(failed, job.TenantId, "jobs.error.mediaProcessing", reason, ct);
+                logger.LogWarning(ex, "Processing asset {AssetId} failed; will retry.", job.AssetId);
+                await msg.NakAsync(delay: TimeSpan.FromSeconds(30), cancellationToken: ct);
             }
+            else if (await assets.AnyAsync(a => a.Id == job.AssetId && a.Status == MediaStatus.Ready, ct))
+            {
+                logger.LogError(ex, "Asset {AssetId} is ready but finishing it failed; left ready.", job.AssetId);
+                await msg.AckAsync(cancellationToken: ct);
+            }
+            else
+            {
+                logger.LogError(ex, "Failed processing asset {AssetId}", job.AssetId);
+                // ffmpeg's own words are a page of build flags and a temp path; the log above keeps them.
+                var reason = ex is FFMpegException or FFProbeException
+                    ? "The file could not be converted: it is damaged, or in a format that cannot be read."
+                    : ex.Message;
+                await MarkFailedAsync(job, reason, ct);
+                if (job.JobId is { } failed)
+                {
+                    await Reporter.FailedAsync(failed, job.TenantId, "jobs.error.mediaProcessing", reason, ct);
+                }
 
-            // The upload succeeded and the asset is unusable — a state the tenant will notice
-            // and ask about, and one nothing else records.
-            audit.Record(AuditActions.MediaProcessingFailed)
-                .For("media_asset", job.AssetId)
-                .As(AuditCategory.System)
-                .Failed(ex.Message);
+                // The upload succeeded and the asset is unusable — a state the tenant will notice
+                // and ask about, and one nothing else records.
+                audit.Record(AuditActions.MediaProcessingFailed)
+                    .For("media_asset", job.AssetId)
+                    .As(AuditCategory.System)
+                    .Failed(ex.Message);
 
-            await msg.AckAsync(cancellationToken: ct); // recorded; don't redeliver poison messages
+                await msg.AckAsync(cancellationToken: ct); // recorded; don't redeliver poison messages
+            }
         }
 
         metrics.MediaProcessed(

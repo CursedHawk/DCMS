@@ -132,12 +132,10 @@ public sealed record UtmFacts(string? Source, string? Medium, string? Campaign)
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(path[q..]);
         string? Get(string key) =>
             query.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v)
-                ? Truncate(v.ToString().Trim(), 128)
+                ? AnalyticsIngestEndpoints.Fit(v.ToString().Trim(), 128)
                 : null;
         return new UtmFacts(Get("utm_source"), Get("utm_medium"), Get("utm_campaign"));
     }
-
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }
 
 public static class ReferrerFacts

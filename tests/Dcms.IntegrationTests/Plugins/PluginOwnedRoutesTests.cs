@@ -145,6 +145,43 @@ public sealed class PluginOwnedRoutesTests(ContentFlowFixture fixture)
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// A beacon the database would refuse (a NUL, a decoded <c>%00</c>, an oversized field) used
+    /// to be redelivered forever; it is trimmed at ingest and stored like any other.
+    /// </summary>
+    [DockerFact]
+    public async Task A_malformed_beacon_is_trimmed_and_stored_not_redelivered_forever()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = Guid.NewGuid();
+        var tenant = "poison-" + Guid.NewGuid().ToString("N")[..8];
+        var admin = fixture.Admin.CreateClient();
+        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, "", "SuperAdmin",
+            new { slug = tenant, name = tenant, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
+            body: new { pluginId = "analytics", slug = "stats", name = "Stats", config = "{}" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var beacon = Site(tenant, "/api/collect", new
+        {
+            path = "/bad\0page?utm_source=%00x",
+            sessionId = new string('s', 500),
+            referrer = "https://elsewhere.example/" + new string('r', 2000),
+            props = new { blob = new string('p', 10_000) },
+        });
+        (await fixture.Content.CreateClient().SendAsync(beacon, ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var paths = new List<string>();
+        for (var deadline = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < deadline && paths.Count == 0; await Task.Delay(250, ct))
+        {
+            var res = await admin.SendAsync(Req(HttpMethod.Get, "/api/admin/analytics?days=1", owner, tenant), ct);
+            paths = (await res.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("topPaths").EnumerateArray()
+                .Select(p => p.GetProperty("path").GetString()!).ToList();
+        }
+        paths.Should().Equal("/badpage?utm_source=%00x"); // stored, the NUL taken out
+    }
+
     [DockerFact]
     public async Task Each_environment_sees_its_own_sites_traffic()
     {

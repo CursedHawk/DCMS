@@ -315,6 +315,7 @@ public static class AccountEndpoints
             ForgejoUserSync forgejo,
             IOpenIddictTokenManager tokens,
             IOpenIddictAuthorizationManager authorizations,
+            Dcms.Shared.Messaging.IEventPublisher events,
             [FromForm] string email,
             [FromForm] string token,
             [FromForm] string password,
@@ -345,7 +346,7 @@ public static class AccountEndpoints
 
             // SEC-05: a reset is a recovery from a lost/compromised password — kill any sessions
             // that were minted under the old one.
-            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, userManager, user, ct);
+            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, events, userManager, user, ct);
 
             return Results.Content(ResetDonePage(returnUrl), "text/html");
         }).WithAudit(AuditActions.PasswordResetCompleted, category: AuditCategory.Auth);
@@ -394,7 +395,13 @@ public static class AccountEndpoints
                     : Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }
 
-            // New user: the platform decides whether there may be one (ADR 0043).
+            // New user: the account is created with the email confirmed, so Google must have proved it.
+            if (!GoogleVerifiedEmail(info))
+            {
+                return Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
+            }
+
+            // The platform decides whether there may be one (ADR 0043).
             if (await SignupGate.CheckAsync(settings, db, email ?? string.Empty, ct) is not SignupRefusal.None and var refused)
             {
                 return Results.Redirect($"/account/login?error=signup-{refused.ToString().ToLowerInvariant()}&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
@@ -419,7 +426,8 @@ public static class AccountEndpoints
             CancellationToken ct) =>
         {
             var info = await signInManager.GetExternalLoginInfoAsync();
-            if (info is null)
+            // Posted directly, not only via the callback: the new account trusts this email as confirmed.
+            if (info is null || !GoogleVerifiedEmail(info))
             {
                 return Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }

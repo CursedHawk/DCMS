@@ -129,14 +129,28 @@ public static class MyAccountEndpoints
 
             foreach (var membership in memberships)
             {
+                // Rechecked under the workspace's members lock: two Owners deleting their accounts
+                // at once each saw the other above, and the workspace was left with none.
+                await using (var exclusive = await db.Database.BeginExclusiveAsync($"members:{membership.TenantId}", ct))
+                {
+                    if (membership.IsOwner && !await HasOtherOwnerAsync(db, membership, ct))
+                    {
+                        return Results.Conflict(new
+                        {
+                            error = "Transfer or delete the workspaces you own before deleting your account.",
+                            workspaces = new[] { new { membership.TenantId, membership.Slug, membership.Name } },
+                        });
+                    }
+                    await RemoveMembershipAsync(db, membership.MembershipId, ct);
+                    await exclusive.CommitAsync(ct);
+                }
+
                 audit.Record(AuditActions.MemberLeft)
                     .InTenant(membership.TenantId)
                     .For("membership", membership.MembershipId, me.Email)
                     .About(userId)
                     .With("workspace", membership.Slug)
                     .With("reason", "account-deleted");
-
-                await RemoveMembershipAsync(db, membership.MembershipId, ct);
                 await permissions.InvalidateAsync(membership.TenantId, userId, ct);
                 await events.PublishAsync(Subjects.MembershipChanged,
                     new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, membership.TenantId, userId), ct);
@@ -250,6 +264,11 @@ public static class MyAccountEndpoints
                 m.IsOwner && ownerCounts.GetValueOrDefault(m.TenantId) <= 1))
             .ToList();
     }
+
+    private static Task<bool> HasOtherOwnerAsync(TenancyDbContext db, MembershipView membership, CancellationToken ct) =>
+        db.Memberships.IgnoreTenantFilter().AnyAsync(m => m.TenantId == membership.TenantId
+            && m.Id != membership.MembershipId
+            && m.Roles.Any(r => r.Role!.IsSystem && r.Role.Name == TenantProvisioning.OwnerRole), ct);
 
     /// <summary>
     /// Deletes a membership and its role assignments. Role rows go first: they are a

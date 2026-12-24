@@ -311,10 +311,14 @@ public sealed class PluginJobConsumer(
                     // Unlimited at the server: a deferral is a delivery too, so the give-up rule
                     // lives in HandleAsync, which can tell the two apart.
                     MaxDeliver = -1,
-                    MaxAckPending = 4,
+                    // A job waiting out its NAK delay (NotBefore, failure backoff) still counts as
+                    // pending: with 4, four delayed jobs of one tenant stopped every plugin job for
+                    // up to a day. The loop is serial; MaxMsgs bounds the prefetch instead.
+                    MaxAckPending = 1000,
                 }, stoppingToken);
 
-                await foreach (var msg in consumer.ConsumeAsync<PluginJobRequested>(cancellationToken: stoppingToken))
+                await foreach (var msg in consumer.ConsumeAsync<PluginJobRequested>(
+                    opts: new NatsJSConsumeOpts { MaxMsgs = 4 }, cancellationToken: stoppingToken))
                 {
                     await HandleAsync(msg, stoppingToken);
                 }

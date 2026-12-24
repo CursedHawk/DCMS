@@ -84,7 +84,8 @@ export function renderTemplate(
   props: Record<string, unknown> = {},
   options: RenderOptions = {},
 ): string {
-  const holder = doc.createElement('div');
+  // An inert document: in the canvas's own, an `<img onerror>` in the template would fire while rendering.
+  const holder = doc.implementation.createHTMLDocument('').createElement('div');
   holder.innerHTML = template;
 
   // A template's root is usually the component's own wrapper, which the

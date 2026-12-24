@@ -54,6 +54,8 @@ public static class Subjects
     public const string PlatformSettingsChanged = "platform.settings.changed";
     public const string PluginInstanceChanged = "plugin.instance.changed";
     public const string MembershipChanged = "membership.changed";
+    /// <summary><see cref="Events.UserSessionsRevoked"/>, on TENANCY under `membership.>`.</summary>
+    public const string UserSessionsRevoked = "membership.sessions-revoked";
 
     /// <summary>
     /// An operator asked for a managed certificate to be reissued. On the TENANCY stream, whose

@@ -178,6 +178,13 @@ ensure_stream MEDIA_EVENTS "media.processed,media.failed"            limits
 ensure_stream SITES        "site.publish.>"                          work
 ensure_stream SITES_EVENTS "site.published,site.build.failed,site.settings.changed" limits
 ensure_stream ANALYTICS    "analytics.>"                             limits
+# Anonymous beacons: capped, so a flood discards its own oldest hits instead of filling the
+# store every other stream publishes into. Converged on an existing stream, like AUDIT's age.
+ANALYTICS_MAX_BYTES=268435456
+if [ "$(nats --server "$NATS_URL" stream info ANALYTICS -j | jq -r '.config.max_bytes')" != "$ANALYTICS_MAX_BYTES" ]; then
+  echo "  capping ANALYTICS at $ANALYTICS_MAX_BYTES bytes"
+  nats --server "$NATS_URL" stream edit ANALYTICS --max-bytes "$ANALYTICS_MAX_BYTES" -f
+fi
 # CHAT (chat.>) is no longer provisioned: chat messages are the LiveChat plugin's own events
 # on PLUGIN_EVENTS. A stream left on an existing server holds nothing new and ages out.
 ensure_stream EMAIL        "email.>"                                 work

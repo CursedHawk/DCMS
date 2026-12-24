@@ -3,6 +3,7 @@ import { regionsForPage, type RegionEntry } from '@dcms/gjs-schema';
 import type { Editor } from 'grapesjs';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { inertMarkup } from '../inertMarkup';
 import { useBuilder } from '../store';
 import { CHROME_ATTR, CHROME_EVENT } from './chrome';
 
@@ -145,7 +146,7 @@ function chromeNode(
 
   const content = doc.createElement('div');
   content.className = 'dcms-chrome-content';
-  content.innerHTML = region.html;
+  content.innerHTML = inertMarkup(region.html);
   host.appendChild(content);
 
   const badge = doc.createElement('button');

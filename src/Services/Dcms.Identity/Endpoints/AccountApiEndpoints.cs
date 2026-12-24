@@ -46,7 +46,7 @@ public static class AccountApiEndpoints
         // password, which propagates to Forgejo so it works for git immediately.
         group.MapPost("/password", async (
             ClaimsPrincipal principal, UserManager<DcmsUser> users, ForgejoUserSync forgejo,
-            IOpenIddictTokenManager tokens, IOpenIddictAuthorizationManager authorizations,
+            IOpenIddictTokenManager tokens, IOpenIddictAuthorizationManager authorizations, Dcms.Shared.Messaging.IEventPublisher events,
             SetPasswordRequest body, CancellationToken ct) =>
         {
             var user = await FindUserAsync(principal, users);
@@ -74,7 +74,7 @@ public static class AccountApiEndpoints
             // SEC-05: a password change must invalidate sessions minted under the old one — a
             // stolen refresh token stays valid otherwise. The caller re-authenticates via silent
             // renew.
-            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
+            await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, events, users, user, ct);
             return Results.NoContent();
         }).WithAudit(AuditActions.PasswordChanged, category: AuditCategory.Auth);
 

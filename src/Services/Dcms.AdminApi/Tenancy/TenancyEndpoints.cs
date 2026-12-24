@@ -457,6 +457,9 @@ public static class TenancyEndpoints
             Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId!.Value;
+            // The Owner count below and the delete are one step: two Owners each removing the other
+            // both saw one left, and the workspace kept none. Same lock as invitation accept.
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"members:{tenantId}", ct);
             var membership = await db.Memberships.Include(m => m.Roles)
                 .FirstOrDefaultAsync(m => m.Id == membershipId, ct);
             if (membership is null)
@@ -494,6 +497,7 @@ public static class TenancyEndpoints
 
                 db.MemberRoles.Remove(assignment);
                 await db.SaveChangesAsync(ct);
+                await exclusive.CommitAsync(ct);
                 await permissions.InvalidateAsync(tenantId, membership.UserId, ct);
                 await events.PublishAsync(Subjects.MembershipChanged,
                     new MembershipChanged(Guid.NewGuid(), DateTimeOffset.UtcNow, tenantId, membership.UserId), ct);
@@ -516,6 +520,8 @@ public static class TenancyEndpoints
             Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId!.Value;
+            // Count of other Owners and the delete under one lock, as in the role removal above.
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"members:{tenantId}", ct);
             var membership = await db.Memberships.Include(m => m.Roles)
                 .FirstOrDefaultAsync(m => m.Id == membershipId, ct);
             if (membership is null)
@@ -555,6 +561,7 @@ public static class TenancyEndpoints
             db.MemberRoles.RemoveRange(membership.Roles);
             db.Memberships.Remove(membership);
             await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
 
             await permissions.InvalidateAsync(tenantId, userId, ct);
             await events.PublishAsync(Subjects.MembershipChanged,

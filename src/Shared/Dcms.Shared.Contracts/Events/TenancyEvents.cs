@@ -72,3 +72,15 @@ public sealed record MembershipChanged(
 {
     public int Version => 1;
 }
+
+/// <summary>
+/// Identity ended every session of a platform user (lock, password reset or change, sign-out
+/// everywhere): the admin plane revokes their desktop agents' tokens too, which identity cannot see.
+/// </summary>
+public sealed record UserSessionsRevoked(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    Guid UserId) : IDcmsEvent
+{
+    public int Version => 1;
+}

@@ -1,4 +1,7 @@
 using Dcms.Identity.Domain;
+using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Contracts.Messaging;
+using Dcms.Shared.Messaging;
 using Microsoft.AspNetCore.Identity;
 using OpenIddict.Abstractions;
 
@@ -19,6 +22,7 @@ public static class UserSessionRevoker
     public static async Task RevokeAllAsync(
         IOpenIddictTokenManager tokens,
         IOpenIddictAuthorizationManager authorizations,
+        IEventPublisher events,
         UserManager<DcmsUser> users,
         DcmsUser user,
         CancellationToken ct = default)
@@ -28,6 +32,12 @@ public static class UserSessionRevoker
         // Rotates the stamp so anything keyed on it — notably the interactive Identity cookie's
         // validation — no longer matches, ending the interactive session too.
         await users.UpdateSecurityStampAsync(user);
+
+        // Desktop agent tokens live in the admin plane, out of identity's reach; they outlived a
+        // lock or a reset until this told jobs-worker to revoke them. A failed publish fails the
+        // request, so the operator sees it and retries rather than trusting a half-done lock.
+        await events.PublishAsync(Subjects.UserSessionsRevoked,
+            new UserSessionsRevoked(Guid.NewGuid(), DateTimeOffset.UtcNow, user.Id), ct);
     }
 
     /// <summary>

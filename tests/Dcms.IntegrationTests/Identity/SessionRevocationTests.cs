@@ -1,7 +1,10 @@
 extern alias IdentityApp;
 using System.Net;
 using System.Net.Http.Json;
+using System.Collections.Concurrent;
 using Dcms.IntegrationTests.Tenancy;
+using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Messaging;
 using IdentityApp::Dcms.Identity.Domain;
 using IdentityApp::Dcms.Identity.Endpoints;
 using Microsoft.AspNetCore.Authentication;
@@ -30,6 +33,7 @@ public sealed class SessionRevocationTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = TestPostgres.Build();
     private WebApplicationFactory<IdentityApp::Program> _factory = null!;
+    private readonly RecordingPublisher _published = new();
 
     public async ValueTask InitializeAsync()
     {
@@ -45,6 +49,8 @@ public sealed class SessionRevocationTests : IAsyncLifetime
                 config.AddInMemoryCollection(new Dictionary<string, string?> { ["Nats:Url"] = "nats://localhost:4222" }));
             builder.ConfigureTestServices(services =>
             {
+                // No NATS here: what identity announces is recorded instead.
+                services.AddSingleton<IEventPublisher>(_published);
                 services.AddAuthentication()
                     .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
                 // Re-registering a policy by name replaces it; these run after the app's own.
@@ -156,6 +162,8 @@ public sealed class SessionRevocationTests : IAsyncLifetime
 
     private async Task AssertSessionEndedAsync(string userId, string? stampBefore, CancellationToken ct)
     {
+        // The admin plane is told, so the user's desktop agent tokens are revoked too.
+        _published.Events.OfType<UserSessionsRevoked>().Should().Contain(e => e.UserId.ToString() == userId);
         using var scope = _factory.Services.CreateScope();
         var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
         var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
@@ -188,5 +196,17 @@ public sealed class SessionRevocationTests : IAsyncLifetime
             await _factory.DisposeAsync();
         }
         await _postgres.DisposeAsync();
+    }
+
+    private sealed class RecordingPublisher : IEventPublisher
+    {
+        public ConcurrentQueue<object> Events { get; } = new();
+
+        public ValueTask PublishAsync<T>(string subject, T @event, CancellationToken ct = default, string? messageId = null)
+            where T : IDcmsEvent
+        {
+            Events.Enqueue(@event);
+            return ValueTask.CompletedTask;
+        }
     }
 }

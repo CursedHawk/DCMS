@@ -103,10 +103,36 @@ public sealed class GoogleAccountLinkTests : IAsyncLifetime
         (await GoogleLoginsAsync()).Should().BeEmpty();
     }
 
-    private async Task<HttpClient> GoogleReturnedAsync(bool verified, CancellationToken ct)
+    [DockerFact]
+    public async Task Unverified_google_email_never_creates_an_account()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string stranger = "nobody-yet@example.test";
+        var browser = await GoogleReturnedAsync(verified: false, ct, stranger);
+
+        using var callback = await browser.GetAsync("/account/external/callback?returnUrl=/sites", ct);
+        callback.Headers.Location!.OriginalString.Should().StartWith("/account/login?error=external");
+
+        // Posting the create form directly is refused the same way.
+        using var login = await browser.GetAsync("/account/login", ct);
+        var token = Regex.Match(await login.Content.ReadAsStringAsync(ct), """name="__RequestVerificationToken" value="([^"]+)""").Groups[1].Value;
+        using var forced = await browser.PostAsync("/account/external/complete", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["username"] = "squatter",
+            ["returnUrl"] = "/sites",
+            ["__RequestVerificationToken"] = token,
+        }), ct);
+        forced.Headers.Location!.OriginalString.Should().StartWith("/account/login?error=external");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<DcmsUser>>();
+        (await users.FindByEmailAsync(stranger)).Should().BeNull("an address Google never proved must not become a confirmed account");
+    }
+
+    private async Task<HttpClient> GoogleReturnedAsync(bool verified, CancellationToken ct, string email = Email)
     {
         var browser = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
-        (await browser.GetAsync($"/test/google-returned?verified={verified}", ct)).EnsureSuccessStatusCode();
+        (await browser.GetAsync($"/test/google-returned?verified={verified}&email={Uri.EscapeDataString(email)}", ct)).EnsureSuccessStatusCode();
         return browser;
     }
 
@@ -144,7 +170,7 @@ public sealed class GoogleAccountLinkTests : IAsyncLifetime
                 var principal = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim(ClaimTypes.NameIdentifier, GoogleKey),
-                        new Claim(ClaimTypes.Email, Email),
+                        new Claim(ClaimTypes.Email, http.Request.Query["email"].FirstOrDefault() ?? Email),
                         // As the JSON claim action maps Google's boolean.
                         new Claim("email_verified", http.Request.Query["verified"] == "True" ? "True" : "False"),
                     ], "Google"));

@@ -42,6 +42,8 @@ internal sealed class AnalyticsConsumer(
                     {
                         AckPolicy = ConsumerConfigAckPolicy.Explicit,
                         MaxAckPending = MaxConcurrency,
+                        // A hit that keeps failing is dropped, not retried forever in a slot.
+                        MaxDeliver = 5,
                     },
                     stoppingToken);
 
@@ -60,10 +62,16 @@ internal sealed class AnalyticsConsumer(
                             }
                             await msg.AckAsync(cancellationToken: ct);
                         }
+                        catch (Npgsql.PostgresException ex) when (ex.SqlState.StartsWith("22", StringComparison.Ordinal))
+                        {
+                            // Data the database refuses is refused on every delivery too.
+                            logger.LogWarning(ex, "Analytics batch refused by the database; dropped.");
+                            await msg.AckTerminateAsync(cancellationToken: ct);
+                        }
                         catch (Exception ex) when (!ct.IsCancellationRequested)
                         {
                             logger.LogWarning(ex, "Analytics batch failed; will redeliver.");
-                            await msg.NakAsync(cancellationToken: ct);
+                            await msg.NakAsync(delay: TimeSpan.FromSeconds(5), cancellationToken: ct);
                         }
                     });
             }

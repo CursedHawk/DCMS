@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Component, Editor } from 'grapesjs';
 import { useEffect, useRef } from 'react';
 import { fetchContentWithDraft } from '../../content/api';
+import { inertMarkup } from '../inertMarkup';
 import { usePluginInstances, type PluginInstance } from '../../plugins/api';
 import { CHROME_ATTR, CHROME_EVENT } from '../panels/chrome';
 import { rewriteMediaUrls, resolveMedia } from '../panels/media';
@@ -299,7 +300,7 @@ function tenantComponent(type: string | undefined) {
  * every DOM mutation inside the canvas, so an unconditional write would loop.
  */
 function write(el: HTMLElement, html: string): string[] {
-  const { html: painted, pending } = rewriteMediaUrls(html);
+  const { html: painted, pending } = rewriteMediaUrls(inertMarkup(html));
   if (el.innerHTML !== painted) el.innerHTML = painted;
   return pending;
 }
