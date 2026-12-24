@@ -115,7 +115,10 @@ public static class GitWorkspaces
             // The branch moved without this draft (a deployment, a colleague, a `git push`). A
             // draft with no edits of its own follows it; one with edits stays, and committing
             // reconciles them onto the new head.
-            var based = await git.ReadFilesAsync(ws.RepoFullName, draft.BaseSha, ct);
+            // The commit it started from may be gone with a repository made again: then only a draft
+            // that is what the branch has now can follow it.
+            var based = await git.ReadBaseAsync(ws.RepoFullName, draft.BaseSha, ct)
+                ?? await git.ReadFilesAsync(ws.RepoFullName, head, ct);
             if (based.Count == 1 && based.ContainsKey("README.md")) based = new Dictionary<string, string>(); // seeded as empty, above
             if (SiteFileMap.Parse(draft.DefinitionJson) is var mine && mine.Count == based.Count
                 && mine.All(f => based.TryGetValue(f.Key, out var v) && v == f.Value))

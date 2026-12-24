@@ -181,6 +181,9 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         var (org, name) = (first.RepoFullName.Split('/')[0], first.RepoFullName.Split('/')[1]);
         using var scope = host.Services.CreateScope();
         var forgejo = scope.ServiceProvider.GetRequiredService<Dcms.AdminApi.Sites.Git.ForgejoClient>();
+        var at = $"/api/admin/repos/{first.Id}";
+        var owner = await SeedMemberAsync(tenantId, "Owner", ct);
+        var ide = await Json(await client.SendAsync(Req(HttpMethod.Get, $"{at}/ide", slug, owner), ct), ct);
         await forgejo.DeleteRepoAsync(org, name, ct);
 
         var again = await EnsureAsync();
@@ -190,6 +193,23 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         (await git.ReadFilesAsync(again.RepoFullName, "release", ct)).Keys.Should().Equal("README.md");
         (await _forgejo!.GetJsonAsync($"/api/v1/repos/{again.RepoFullName}/branch_protections/release"))
             .GetProperty("push_whitelist_usernames").EnumerateArray().Select(u => u.GetString()).Should().Equal("bot");
+
+        // A draft from before stands on a commit the new repository does not have: it still opens, as it
+        // was, and committing it asks about what differs and keeps what it does not know.
+        await git.CommitTreeAsync(again.RepoFullName, "main",
+            new Dictionary<string, string> { ["functions/hello.ts"] = "restored\n", ["lib/new.ts"] = "new\n" }, "Restored", null, null, null, ct);
+        ide = await Json(await client.SendAsync(Req(HttpMethod.Get, $"{at}/ide", slug, owner), ct), ct);
+        ide.GetProperty("files").GetProperty("functions/hello.ts").GetString().Should().Be("export const v = 1;\n");
+        (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/environments/code-status", slug, owner), ct)).EnsureSuccessStatusCode();
+        var asked = await client.SendAsync(Req(HttpMethod.Post, $"{at}/git/commit", slug, owner, new { message = "Mine" }), ct);
+        asked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await asked.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("files").EnumerateArray().Single()
+            .GetProperty("path").GetString().Should().Be("functions/hello.ts");
+        (await client.SendAsync(Req(HttpMethod.Post, $"{at}/git/commit", slug, owner, new { message = "Mine", resolve = "mine" }), ct))
+            .EnsureSuccessStatusCode();
+        var main = await git.ReadFilesAsync(again.RepoFullName, "main", ct);
+        main["functions/hello.ts"].Should().Be("export const v = 1;\n");
+        main["lib/new.ts"].Should().Be("new\n");
     }
 
     [DockerFact]

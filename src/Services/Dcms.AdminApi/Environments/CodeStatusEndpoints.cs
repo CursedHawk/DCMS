@@ -42,7 +42,7 @@ public static class CodeStatusEndpoints
                 {
                     if (!trees.TryGetValue((repo, draft.BaseSha!), out var committed))
                     {
-                        trees[(repo, draft.BaseSha!)] = committed = await git.ReadFilesAsync(repo, draft.BaseSha!, ct);
+                        trees[(repo, draft.BaseSha!)] = committed = await git.ReadBaseAsync(repo, draft.BaseSha!, ct) ?? [];
                     }
                     var files = SiteFileMap.Parse(draft.DefinitionJson);
                     if (files.Count != committed.Count || files.Any(f => !committed.TryGetValue(f.Key, out var c) || c != f.Value))

@@ -202,6 +202,19 @@ public sealed partial class SiteGitService(
         return forgejo.ReadTreeAsync(org, repo, reference, ct);
     }
 
+    /// <summary>
+    /// The files of the commit a draft started from; null when the repository no longer has it (a
+    /// repository made again, a rewritten branch). Forgejo answers an unknown commit with 400 or 404.
+    /// </summary>
+    public async Task<Dictionary<string, string>?> ReadBaseAsync(string repoFullName, string baseSha, CancellationToken ct)
+    {
+        try { return await ReadFilesAsync(repoFullName, baseSha, ct); }
+        catch (HttpRequestException e) when (IsUnknownCommit(e)) { return null; }
+    }
+
+    private static bool IsUnknownCommit(HttpRequestException e) =>
+        e.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.NotFound;
+
     /// <summary>Head commit sha of a branch (or null if missing).</summary>
     public Task<string?> HeadShaAsync(string repoFullName, string branch, CancellationToken ct)
     {
@@ -429,7 +442,11 @@ public sealed partial class SiteGitService(
         IReadOnlyDictionary<string, string> draft, CancellationToken ct)
     {
         var (org, repo) = Split(repoFullName);
-        var baseTree = await forgejo.TreeShasAsync(org, repo, baseSha, ct);
+        // A base the repository no longer has says nothing of who changed what: taken as empty, every
+        // file the two sides hold differently is a conflict to decide, and none of the branch's is dropped.
+        Dictionary<string, string> baseTree;
+        try { baseTree = await forgejo.TreeShasAsync(org, repo, baseSha, ct); }
+        catch (HttpRequestException e) when (IsUnknownCommit(e)) { baseTree = []; }
         var headTree = await forgejo.TreeShasAsync(org, repo, head, ct);
 
         var merged = new Dictionary<string, string>(StringComparer.Ordinal);
