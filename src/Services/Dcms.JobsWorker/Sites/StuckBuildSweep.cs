@@ -1,3 +1,4 @@
+using Dcms.Shared.Audit;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Data;
@@ -31,6 +32,8 @@ public sealed class StuckBuildSweep(IServiceScopeFactory scopes, IEventPublisher
         var now = DateTimeOffset.UtcNow;
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
+        // Each ended build is announced and reported on the jobs ledger: no per-statement record as well.
+        using var quiet = scope.ServiceProvider.GetRequiredService<AuditScope>().SuppressBulkCapture();
         var (building, queued) = (now - Building, now - Queued);
         var stuck = db.Builds.IgnoreTenantFilter().Where(b =>
             (b.Status == SiteBuildStatus.Building && b.CreatedAt < building) || (b.Status == SiteBuildStatus.Queued && b.CreatedAt < queued));

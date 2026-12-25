@@ -158,7 +158,10 @@ if [ "$DO_ROLLBACK" = 1 ]; then
   PREVIOUS="$DEPLOY_STATE_DIR/images.previous.yml"
   [ -f "$PREVIOUS" ] || die "no previous deployment recorded at $PREVIOUS"
   log "Rolling back to the previously deployed digests"
-  exec "$0" --env "$ENVIRONMENT" --images "$PREVIOUS" --timeout "$HEALTH_TIMEOUT"
+  # A copy: recording this deploy rewrites images.previous.yml, and compose reads the overlay again
+  # at every call, so rolling from that file itself put the bad images straight back.
+  cp "$PREVIOUS" "$DEPLOY_STATE_DIR/images.rollback.yml"
+  exec "$0" --env "$ENVIRONMENT" --images "$DEPLOY_STATE_DIR/images.rollback.yml" --timeout "$HEALTH_TIMEOUT"
 fi
 
 # ---------------------------------------------------------------------------
@@ -679,10 +682,12 @@ fi
 if [ -n "$IMAGES_FILE" ]; then
   mkdir -p "$DEPLOY_STATE_DIR"
   CURRENT="$DEPLOY_STATE_DIR/images.current.yml"
+  UNPROVEN="$DEPLOY_STATE_DIR/images.unproven" # there until the current set passes the health gate
   # Only rotate when the incoming set actually differs, so a repeated deploy of
   # the same digests does not overwrite the last genuinely different version
   # and leave --rollback pointing at what is already running.
-  if [ -f "$CURRENT" ] && ! cmp -s "$CURRENT" "$IMAGES_FILE"; then
+  # Nor when the current set never passed its health gate: rolling back must reach one that did.
+  if [ -f "$CURRENT" ] && [ ! -f "$UNPROVEN" ] && ! cmp -s "$CURRENT" "$IMAGES_FILE"; then
     cp "$CURRENT" "$DEPLOY_STATE_DIR/images.previous.yml"
   fi
   # ...and skip the copy entirely when the overlay handed to us IS the recorded one.
@@ -693,6 +698,7 @@ if [ -n "$IMAGES_FILE" ]; then
   if [ ! "$IMAGES_FILE" -ef "$CURRENT" ]; then
     cp "$IMAGES_FILE" "$CURRENT"
   fi
+  touch "$UNPROVEN"
 fi
 
 # ---------------------------------------------------------------------------
@@ -830,5 +836,7 @@ if [ ${#FAILED[@]} -gt 0 ]; then
   fi
   exit 1
 fi
+
+[ -z "$IMAGES_FILE" ] || rm -f "$UNPROVEN"
 
 log "Deploy complete"

@@ -117,6 +117,25 @@ public sealed class AuditChainTests : IAsyncLifetime
         result.Valid.Should().BeTrue(result.Reason);
     }
 
+    /// <summary>One value longer than its column made Postgres refuse the batch, and the drain retry it for ever.</summary>
+    [DockerFact]
+    public async Task A_record_longer_than_its_columns_is_cut_and_still_verifies()
+    {
+        var file = new string('f', 255) + "\U0001F600" + new string('f', 300); // the cut falls inside the emoji
+        var wide = Event("media.uploaded") with
+        {
+            Actor = new AuditActor(ActorKind.User, Guid.NewGuid(), null, new string('a', 244) + "@example.test", AuditAttribution.Direct),
+            ResourceLabel = file,
+        };
+
+        (await _appender.AppendAsync([wide, Event("site.created")])).Should().Be(2);
+
+        var stored = await _db.Events.AsNoTracking().OrderBy(e => e.Seq).FirstAsync();
+        (stored.ActorDisplay!.Length, stored.ResourceLabel).Should().Be((200, new string('f', 255)));
+        var result = await _verifier.VerifySegmentAsync(Tenant, AuditChainAppender.PeriodOf(wide.OccurredAt));
+        result.Valid.Should().BeTrue(result.Reason);
+    }
+
     [DockerFact]
     public async Task Appended_records_form_a_verifiable_chain()
     {

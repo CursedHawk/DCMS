@@ -135,7 +135,7 @@ internal static class VisitorAuthEndpoints
           .PermissionExempt("Anonymous by design: the password check is the gate.");
 
         endpoints.MapPost("/refresh", async (
-            RefreshRequest body, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens, CancellationToken ct) =>
+            RefreshRequest body, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens, AuditScope audit, CancellationToken ct) =>
         {
             var hash = VisitorTokenService.HashToken(body.RefreshToken ?? string.Empty);
             var stored = await db.RefreshTokens.AsNoTracking()
@@ -150,6 +150,7 @@ internal static class VisitorAuthEndpoints
                 return Results.Unauthorized();
             }
             // Rotate. One conditional update, so of two uses at once only one gets a session.
+            using var quiet = audit.SuppressBulkCapture(); // exempt from the record, as the route says below
             var now = DateTimeOffset.UtcNow;
             if (await db.RefreshTokens.Where(t => t.Id == stored.Id && t.RevokedAt == null)
                     .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct) == 0)

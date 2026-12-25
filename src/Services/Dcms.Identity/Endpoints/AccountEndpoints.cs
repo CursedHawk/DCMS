@@ -111,7 +111,11 @@ public static class AccountEndpoints
             [FromForm] string? returnUrl,
             CancellationToken ct) =>
         {
-            var result = await signInManager.PasswordSignInAsync(email, password, isPersistent: false, lockoutOnFailure: true);
+            // By email, not by username: an account made with Google has a username of its own.
+            var user = await userManager.FindByEmailAsync(email);
+            var result = user is null
+                ? Microsoft.AspNetCore.Identity.SignInResult.Failed
+                : await signInManager.PasswordSignInAsync(user, password, isPersistent: false, lockoutOnFailure: true);
             // An unconfirmed account (IsNotAllowed) gets the same answer as a wrong password. Telling
             // it apart only for the right password was a password check outside the lockout, so
             // unlimited guessing (F202); the error offers the confirmation link to everyone instead.
@@ -120,7 +124,6 @@ public static class AccountEndpoints
                 // A lockout is a different story from a wrong password — one is a user who
                 // mistyped, the other is a pattern worth looking at — so they are separate
                 // actions rather than one event with a flag.
-                var failed = await userManager.FindByEmailAsync(email);
                 var entry = audit.Declare(result.IsLockedOut ? AuditActions.LoginLockedOut : AuditActions.LoginFailed)
                     .Platform()
                     .As(AuditCategory.Auth, result.IsLockedOut ? AuditSeverity.Warning : AuditSeverity.Notice)
@@ -128,9 +131,9 @@ public static class AccountEndpoints
                     // against unknown addresses are exactly what an investigator looks for.
                     .With("email", email)
                     .Failed(result.IsLockedOut ? "locked-out" : "invalid-credentials");
-                if (failed is not null)
+                if (user is not null)
                 {
-                    entry.About(failed.Id);
+                    entry.About(user.Id);
                 }
 
                 // Counted as well as recorded. The audit entry answers "who tried"; this
@@ -153,17 +156,13 @@ public static class AccountEndpoints
             // needed on a mirror that is already current -- every path that CHANGES a
             // credential syncs inline -- so the common sign-in now does neither.
             // See ForgejoUserSync.DeferLoginResyncAsync for when it does still fire.
-            var user = await userManager.FindByEmailAsync(email);
-            if (user is not null) await forgejo.DeferLoginResyncAsync(user, password, ct);
+            await forgejo.DeferLoginResyncAsync(user!, password, ct);
 
-            var success = audit.Declare(AuditActions.LoginSucceeded)
+            audit.Declare(AuditActions.LoginSucceeded)
                 .Platform()
                 .As(AuditCategory.Auth)
-                .With("method", "password");
-            if (user is not null)
-            {
-                success.About(user.Id);
-            }
+                .With("method", "password")
+                .About(user!.Id);
 
             metrics.Login("password", "succeeded");
 
@@ -387,10 +386,10 @@ public static class AccountEndpoints
             // An account already owns this email → offer to add Google to it. Emails are
             // unique, so creating a second account would only fail further on.
             var email = info.Principal.FindFirstValue(ClaimTypes.Email);
-            if (!string.IsNullOrEmpty(email) && await userManager.FindByEmailAsync(email) is not null)
+            if (!string.IsNullOrEmpty(email) && await userManager.FindByEmailAsync(email) is { } existing)
             {
                 return GoogleVerifiedEmail(info)
-                    ? Results.Content(LinkExternalPage(returnUrl, email, error: null, CsrfField(http, antiforgery)), "text/html")
+                    ? Results.Content(LinkExternalPage(returnUrl, email, await LinkNeedsPasswordAsync(userManager, existing), error: null, CsrfField(http, antiforgery)), "text/html")
                     : Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }
 
@@ -442,6 +441,11 @@ public static class AccountEndpoints
             {
                 return Results.Content(CompleteExternalPage(returnUrl, email, username, "Please choose a username.", CsrfField(http, antiforgery)), "text/html");
             }
+            // An address as a username would keep its owner from registering with it.
+            if (username.Contains('@'))
+            {
+                return Results.Content(CompleteExternalPage(returnUrl, email, username, "A username cannot contain @.", CsrfField(http, antiforgery)), "text/html");
+            }
             if (await userManager.FindByNameAsync(username) is not null)
             {
                 return Results.Content(CompleteExternalPage(returnUrl, email, username, "That username is already taken.", CsrfField(http, antiforgery)), "text/html");
@@ -480,6 +484,7 @@ public static class AccountEndpoints
             HttpContext http, IAntiforgery antiforgery,
             UserManager<DcmsUser> userManager,
             SignInManager<DcmsUser> signInManager,
+            [FromForm] string? password,
             [FromForm] string? returnUrl) =>
         {
             var info = await signInManager.GetExternalLoginInfoAsync();
@@ -490,10 +495,17 @@ public static class AccountEndpoints
                 return Results.Redirect($"/account/login?error=external&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
             }
 
+            var needsPassword = await LinkNeedsPasswordAsync(userManager, user);
+            if (needsPassword && !await userManager.CheckPasswordAsync(user, password ?? string.Empty))
+            {
+                return Results.Content(LinkExternalPage(returnUrl, user.Email!, needsPassword, "That is not this account's password.", CsrfField(http, antiforgery)), "text/html");
+            }
+
+            user.EmailConfirmed = true; // Google has verified the address. Saved with the login.
             var link = await userManager.AddLoginAsync(user, info);
             if (!link.Succeeded)
             {
-                return Results.Content(LinkExternalPage(returnUrl, user.Email!, FirstError(link), CsrfField(http, antiforgery)), "text/html");
+                return Results.Content(LinkExternalPage(returnUrl, user.Email!, needsPassword, FirstError(link), CsrfField(http, antiforgery)), "text/html");
             }
 
             await signInManager.SignInAsync(user, isPersistent: false);
@@ -507,6 +519,14 @@ public static class AccountEndpoints
     // proved it owns; linking on one of those would hand over whoever's account has it here.
     private static bool GoogleVerifiedEmail(ExternalLoginInfo info) =>
         string.Equals(info.Principal.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whoever registered this account never proved the address is theirs, so it may be a stranger's,
+    /// made to share it with the owner once they come by with Google. The password tells them apart;
+    /// the owner of the address who does not have it resets it by email, which shuts the stranger out.
+    /// </summary>
+    private static async Task<bool> LinkNeedsPasswordAsync(UserManager<DcmsUser> userManager, DcmsUser user) =>
+        !user.EmailConfirmed && await userManager.HasPasswordAsync(user);
 
     /// <summary>Configured here, and not switched off by the platform (ADR 0043).</summary>
     private static async Task<bool> GoogleEnabledAsync(SignInManager<DcmsUser> signInManager)
@@ -740,9 +760,16 @@ public static class AccountEndpoints
         return Layout("DCMS — Choose a username", body);
     }
 
-    private static string LinkExternalPage(string? returnUrl, string email, string? error, string csrf)
+    private static string LinkExternalPage(string? returnUrl, string email, bool askPassword, string? error, string csrf)
     {
         var errorBlock = error is null ? string.Empty : ErrorBlock(error);
+        var passwordBlock = askPassword
+            ? $$"""
+              <label for="password">Password of that account</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+              <p class="alt"><a href="/account/forgot-password{{QueryReturn(returnUrl)}}">Not yours, or forgotten? Set a new password by email</a></p>
+              """
+            : string.Empty;
         var body = $$"""
             <form method="post" action="/account/external/link">
               {{csrf}}
@@ -750,7 +777,8 @@ public static class AccountEndpoints
               <p class="lead">An account for <strong>{{Enc(email)}}</strong> already exists. Do you want to add Google as a way to sign in to it?</p>
               {{errorBlock}}
               <input type="hidden" name="returnUrl" value="{{Enc(returnUrl)}}" />
-              <button type="submit" autofocus>Yes, connect Google</button>
+              {{passwordBlock}}
+              <button type="submit" {{(askPassword ? "" : "autofocus")}}>Yes, connect Google</button>
               <p class="alt"><a href="/account/login{{QueryReturn(returnUrl)}}">No, back to sign in</a></p>
             </form>
             """;

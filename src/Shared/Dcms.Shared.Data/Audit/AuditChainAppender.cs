@@ -94,6 +94,7 @@ public sealed class AuditChainAppender(
         }
 
         var row = ToRow(@event, chainKey, period, head.Seq + 1, occurredAt);
+        FitColumns(row);
         row.PrevHash = head.Seq == 0 ? null : head.LastHash;
         row.HashVersion = AuditCanonicalizer.CurrentVersion;
         row.Hash = AuditCanonicalizer.ComputeHash(row, row.PrevHash, key);
@@ -171,6 +172,23 @@ public sealed class AuditChainAppender(
     {
         var utc = occurredAt.ToUniversalTime();
         return new DateOnly(utc.Year, utc.Month, 1);
+    }
+
+    /// <summary>
+    /// Cuts every text to what its column holds, before the hash is taken over it. Names, file names
+    /// and headers arrive as long as a person made them, and one value Postgres refuses would stop
+    /// the drain for every tenant: it retries the same batch, oldest first, for ever.
+    /// </summary>
+    private void FitColumns(AuditEventRow row)
+    {
+        foreach (var property in db.Model.FindEntityType(typeof(AuditEventRow))!.GetProperties())
+        {
+            if (property.GetMaxLength() is { } max && property.PropertyInfo?.GetValue(row) is string text && text.Length > max)
+            {
+                // Never half a surrogate pair, which cannot be encoded.
+                property.PropertyInfo.SetValue(row, text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)]);
+            }
+        }
     }
 
     /// <summary>

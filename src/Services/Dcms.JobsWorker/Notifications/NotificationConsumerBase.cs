@@ -70,6 +70,8 @@ public abstract class NotificationConsumerBase<TEvent>(
                 {
                     FilterSubject = Subject,
                     AckPolicy = ConsumerConfigAckPolicy.Explicit,
+                    // One that keeps failing is dropped, not retried for ever.
+                    MaxDeliver = 5,
                 };
 
                 // DeliverPolicy is immutable once a durable exists, and sending it on an update
@@ -127,7 +129,7 @@ public abstract class NotificationConsumerBase<TEvent>(
         {
             logger.LogWarning(ex, "{Durable} failed handling a message; will redeliver.", DurableName);
             metrics.MessageHandled(Stream, Subject, succeeded: false, started.Elapsed);
-            await msg.NakAsync(cancellationToken: ct);
+            await msg.NakAsync(delay: TimeSpan.FromSeconds(30), cancellationToken: ct);
         }
     }
 

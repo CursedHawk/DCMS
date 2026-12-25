@@ -48,7 +48,8 @@ public sealed class ContentCacheInvalidator(
                     catch (Exception ex)
                     {
                         logger.LogWarning(ex, "Failed handling content cache invalidation; will redeliver.");
-                        await msg.NakAsync(cancellationToken: stoppingToken);
+                        // Waits, but never gives up: a dropped one would leave old content in the cache.
+                        await msg.NakAsync(delay: TimeSpan.FromSeconds(5), cancellationToken: stoppingToken);
                     }
                 }
             }

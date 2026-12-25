@@ -110,10 +110,12 @@ public class ContentApiUnderRlsTests(ContentFlowFixture fixture)
         await InstanceAsync(slug, owner, "search", "find", "{}", ct);
         var blog = await InstanceAsync(slug, owner, "blog", "news", "{}", ct);
         var word = "zebra" + Guid.NewGuid().ToString("N")[..6];
+        // More distinct words than Postgres accepts in one search vector (1 MB): indexed as far as fits.
+        var body = word + " " + string.Join(' ', Enumerable.Range(0, 150_000).Select(i => $"w{i:x7}"));
         var admin = fixture.Admin.CreateClient();
 
         var created = await admin.SendAsync(AdminReq(HttpMethod.Post, "/api/admin/content", owner, slug,
-            new { pluginInstanceId = blog, contentType = "post", slug = "indexed", data = new { title = word, body = word } }), ct);
+            new { pluginInstanceId = blog, contentType = "post", slug = "indexed", data = new { title = word, body } }), ct);
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var itemId = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
         (await admin.SendAsync(AdminReq(HttpMethod.Post, $"/api/admin/content/{itemId}/publish", owner, slug), ct))

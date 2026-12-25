@@ -74,7 +74,16 @@ public sealed class GoogleAccountLinkTests : IAsyncLifetime
         page.Should().Contain("Connect Google?", "an existing account must not be sent to the create-account form");
         (await GoogleLoginsAsync()).Should().BeEmpty("asking is not linking");
 
-        using var yes = await LinkAsync(browser, page, ct);
+        // The account's email was never confirmed, so a stranger may have made it, with a password
+        // of theirs: connecting it takes that password.
+        foreach (var wrong in new[] { null, "not-the-password-1A" })
+        {
+            using var refused = await LinkAsync(browser, page, ct, wrong);
+            (await refused.Content.ReadAsStringAsync(ct)).Should().Contain("not this account");
+            (await GoogleLoginsAsync()).Should().BeEmpty();
+        }
+
+        using var yes = await LinkAsync(browser, page, ct, Password);
         yes.StatusCode.Should().Be(HttpStatusCode.Found);
         yes.Headers.Location!.OriginalString.Should().Be("/sites");
         (await GoogleLoginsAsync()).Should().ContainSingle(l => l.ProviderKey == GoogleKey);
@@ -84,6 +93,47 @@ public sealed class GoogleAccountLinkTests : IAsyncLifetime
         using var signIn = await later.GetAsync("/account/external/callback?returnUrl=/sites", ct);
         signIn.StatusCode.Should().Be(HttpStatusCode.Found);
         signIn.Headers.Location!.OriginalString.Should().Be("/sites");
+    }
+
+    /// <summary>A Google account's username is its own choice, so signing in goes by the email — and it cannot be an email.</summary>
+    [DockerFact]
+    public async Task An_account_made_with_google_signs_in_with_its_email_and_password()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string email = "grace@example.test";
+        var browser = await GoogleReturnedAsync(verified: true, ct, email);
+        async Task<HttpResponseMessage> CompleteAsync(string username)
+        {
+            using var form = await browser.GetAsync("/account/external/callback?returnUrl=/sites", ct);
+            return await browser.PostAsync("/account/external/complete", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["username"] = username,
+                ["returnUrl"] = "/sites",
+                ["__RequestVerificationToken"] = Antiforgery(await form.Content.ReadAsStringAsync(ct)),
+            }), ct);
+        }
+
+        using var squat = await CompleteAsync("someone-else@example.test");
+        (await squat.Content.ReadAsStringAsync(ct)).Should().Contain("cannot contain @");
+        using var made = await CompleteAsync("grace");
+        made.StatusCode.Should().Be(HttpStatusCode.Found);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<DcmsUser>>();
+            (await users.AddPasswordAsync((await users.FindByEmailAsync(email))!, Password)).Succeeded.Should().BeTrue();
+        }
+
+        var fresh = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+        using var login = await fresh.GetAsync("/account/login", ct);
+        using var signedIn = await fresh.PostAsync("/account/login", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["email"] = email,
+            ["password"] = Password,
+            ["returnUrl"] = "/sites",
+            ["__RequestVerificationToken"] = Antiforgery(await login.Content.ReadAsStringAsync(ct)),
+        }), ct);
+        signedIn.Headers.Location!.OriginalString.Should().Be("/sites");
     }
 
     [DockerFact]
@@ -136,15 +186,18 @@ public sealed class GoogleAccountLinkTests : IAsyncLifetime
         return browser;
     }
 
-    private static Task<HttpResponseMessage> LinkAsync(HttpClient browser, string page, CancellationToken ct)
+    private static Task<HttpResponseMessage> LinkAsync(HttpClient browser, string page, CancellationToken ct, string? password = null)
     {
-        var token = Regex.Match(page, """name="__RequestVerificationToken" value="([^"]+)""").Groups[1].Value;
         return browser.PostAsync("/account/external/link", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["returnUrl"] = "/sites",
-            ["__RequestVerificationToken"] = token,
+            ["password"] = password ?? "",
+            ["__RequestVerificationToken"] = Antiforgery(page),
         }), ct);
     }
+
+    private static string Antiforgery(string page) =>
+        Regex.Match(page, """name="__RequestVerificationToken" value="([^"]+)""").Groups[1].Value;
 
     private async Task<IList<UserLoginInfo>> GoogleLoginsAsync()
     {

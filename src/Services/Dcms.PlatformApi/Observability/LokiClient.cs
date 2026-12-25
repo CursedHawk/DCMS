@@ -55,6 +55,12 @@ public sealed class LokiClient(HttpClient http)
             throw new ArgumentException("Refusing an empty selector: {} would match every stream in Loki.");
         }
 
+        // Any of these could end the selector, or comment out the exclusions appended below.
+        if (inner.AsSpan().IndexOfAny("{}#") >= 0)
+        {
+            throw new ArgumentException("A stream selector cannot contain {, } or # inside its braces.");
+        }
+
         var exclusions = string.Join(", ", ProtectedCategories.Select(c => $"category!=\"{c}\""));
         return $"{{{inner}, {exclusions}}}";
     }

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Dcms.Identity.Data;
+using Dcms.Shared.Audit;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Messaging;
@@ -83,7 +84,7 @@ public enum RealmSignIn
 /// minted from. The one place realm rows are read, so no query forgets its tenant.
 /// </summary>
 public sealed class RealmStore(IdentityDbContext db, IPasswordHasher<RealmUser> hasher, IDataProtectionProvider protection, TimeProvider clock,
-    IEventPublisher events, ILogger<RealmStore> logger)
+    IEventPublisher events, AuditScope audit, ILogger<RealmStore> logger)
 {
     public const string RealmClaim = "realm";
     public const string GroupsClaim = "groups";
@@ -137,7 +138,21 @@ public sealed class RealmStore(IdentityDbContext db, IPasswordHasher<RealmUser> 
             hasher.HashPassword(new RealmUser(), password);
             return (RealmSignIn.Failed, null);
         }
-        if (IsLockedOut(user))
+        // Counted before the password is checked, in one statement: many guesses sent at once would
+        // otherwise all read the same count and all be checked. A right password clears it below.
+        var now = clock.GetUtcNow();
+        var until = now.Add(LockoutDuration);
+        int counted;
+        using (audit.SuppressBulkCapture()) // the sign-in route records the attempt
+        {
+            counted = await db.RealmUsers
+                .Where(u => u.TenantId == tenantId && u.Id == user.Id && (u.LockoutEnd == null || u.LockoutEnd <= now))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(u => u.LockoutEnd, u => u.AccessFailedCount + 1 >= MaxFailedAttempts ? until : u.LockoutEnd)
+                    .SetProperty(u => u.AccessFailedCount, u => u.AccessFailedCount + 1 >= MaxFailedAttempts ? 0 : u.AccessFailedCount + 1), ct);
+        }
+        await db.Entry(user).ReloadAsync(ct);
+        if (counted == 0)
         {
             return (RealmSignIn.LockedOut, user);
         }
@@ -154,15 +169,7 @@ public sealed class RealmStore(IdentityDbContext db, IPasswordHasher<RealmUser> 
         }
         if (!verified || user.Status != RealmUserStatus.Active)
         {
-            if (++user.AccessFailedCount >= MaxFailedAttempts)
-            {
-                user.AccessFailedCount = 0;
-                user.LockoutEnd = clock.GetUtcNow().Add(LockoutDuration);
-                await db.SaveChangesAsync(ct);
-                return (RealmSignIn.LockedOut, user);
-            }
-            await db.SaveChangesAsync(ct);
-            return (RealmSignIn.Failed, user);
+            return (IsLockedOut(user) ? RealmSignIn.LockedOut : RealmSignIn.Failed, user);
         }
         user.AccessFailedCount = 0;
         user.LockoutEnd = null;

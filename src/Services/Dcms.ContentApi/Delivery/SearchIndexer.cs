@@ -28,6 +28,11 @@ public sealed class SearchIndexer(
 {
     private const string DurableName = "content-api-search-indexer";
 
+    // Postgres refuses a text whose search vector passes 1 MB, and the title's column holds 512. This
+    // much of a body (some 30,000 words) fits in any script; what lies beyond it is not found.
+    private const int MaxTitle = 512;
+    private const int MaxBody = 200_000;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -36,7 +41,8 @@ public sealed class SearchIndexer(
             {
                 var consumer = await jetStream.CreateOrUpdateConsumerAsync(
                     Streams.Cms,
-                    new ConsumerConfig(DurableName) { AckPolicy = ConsumerConfigAckPolicy.Explicit },
+                    // An item that keeps failing is dropped, not retried for ever; its next publish tries again.
+                    new ConsumerConfig(DurableName) { AckPolicy = ConsumerConfigAckPolicy.Explicit, MaxDeliver = 5 },
                     stoppingToken);
 
                 await foreach (var msg in consumer.ConsumeAsync<IndexEvent>(cancellationToken: stoppingToken))
@@ -54,7 +60,7 @@ public sealed class SearchIndexer(
                     catch (Exception ex)
                     {
                         logger.LogWarning(ex, "Search index update failed; will redeliver.");
-                        await msg.NakAsync(cancellationToken: stoppingToken);
+                        await msg.NakAsync(delay: TimeSpan.FromSeconds(30), cancellationToken: stoppingToken);
                     }
                 }
             }
@@ -183,8 +189,12 @@ public sealed class SearchIndexer(
                 }
             }
         }
-        return (title, body.ToString());
+        return (Cut(title, MaxTitle), Cut(body.ToString(), MaxBody));
     }
+
+    // Never half a surrogate pair, which cannot be encoded.
+    private static string Cut(string text, int max) =>
+        text.Length <= max ? text : text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)];
 
     private sealed record IndexEvent(Guid TenantId, Guid PluginInstanceId, Guid ContentItemId, string ContentType, string Slug);
 }

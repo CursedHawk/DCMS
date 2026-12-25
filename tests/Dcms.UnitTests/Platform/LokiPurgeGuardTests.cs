@@ -54,6 +54,16 @@ public class LokiPurgeGuardTests
     }
 
     [Theory]
+    [InlineData("{service=\"admin-api\"} # }")]
+    [InlineData("{service=\"admin-api\" # }")]
+    [InlineData("{service=\"admin-api\"} or {service=\"identity\"}")]
+    public void Guard_refuses_a_selector_that_could_cut_its_exclusions_off(string selector)
+    {
+        var act = () => LokiClient.Guard(selector);
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
     [InlineData("{category=\"audit\"}")]
     [InlineData("{service=\"admin-api\", category=\"audit\"}")]
     [InlineData("{category=\"security\"}")]

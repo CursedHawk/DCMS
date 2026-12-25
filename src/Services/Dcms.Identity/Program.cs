@@ -377,6 +377,7 @@ builder.Services.AddHttpClient<Dcms.Identity.Forgejo.ForgejoAdminClient>((sp, cl
 builder.Services.AddScoped<Dcms.Identity.Forgejo.ForgejoUserSync>();
 builder.Services.AddHostedService<Dcms.Identity.Forgejo.ForgejoSyncWorker>();
 builder.Services.AddHostedService<Dcms.Identity.SessionRevocationAnnouncer>();
+builder.Services.AddHostedService<Dcms.Identity.TokenPruner>();
 
 // Password-reset links are queued, not sent: email-worker owns SMTP, so a slow or
 // unreachable relay costs a retry there instead of a hanging forgot-password POST.

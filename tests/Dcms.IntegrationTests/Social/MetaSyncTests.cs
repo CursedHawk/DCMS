@@ -7,6 +7,7 @@ using Dcms.Plugins.Meta.Core;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Data.Social;
+using Dcms.Shared.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Dcms.Shared.Data.Rls;
@@ -136,6 +137,37 @@ public class MetaSyncTests(AdminApiFixture fixture)
         (await AssetExistsAsync(ownUpload, ct)).Should().BeTrue("an admin's own upload is not the sync's to delete");
     }
 
+    /// <summary>
+    /// Media is mirrored once per account, so two feeds of one account share it: the smaller feed's
+    /// trim leaves what the other still shows, and the last to let go takes the files along.
+    /// </summary>
+    [DockerFact]
+    public async Task A_trim_leaves_the_pictures_another_feed_of_the_account_still_shows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Client();
+        var small = await ConnectedInstanceAsync(client, ct, maxPosts: 3, feedSize: 12);
+        var large = small with { InstanceId = await InstanceAsync(client, small.Owner, small.Slug, small.ConnectionId, "large", 12, ct) };
+        await SyncAsync(client, small, ct);
+        await SyncAsync(client, large, ct);
+        var shared = await AssetOfAsync(large, "m1", ct);
+        var other = await AssetOfAsync(large, "m10", ct); // starts like m1, and is another post
+
+        await SetMaxPostsAsync(client, small, 1, ct);
+        await SyncAsync(client, small, ct);
+        (await AssetExistsAsync(shared, ct)).Should().BeTrue("the other feed still shows it");
+
+        await SetMaxPostsAsync(client, large, 11, ct); // m11 goes, m10 stays
+        await SyncAsync(client, large, ct);
+        (await AssetExistsAsync(other, ct)).Should().BeTrue();
+        (await StoredFilesAsync(shared, ct)).Should().BeGreaterThan(0);
+
+        await SetMaxPostsAsync(client, large, 1, ct);
+        await SyncAsync(client, large, ct);
+        (await AssetExistsAsync(shared, ct)).Should().BeFalse("nobody shows it any more");
+        (await StoredFilesAsync(shared, ct)).Should().Be(0, "its files go with it");
+    }
+
     [DockerFact]
     public async Task An_item_the_admin_unpublished_stays_hidden_across_a_sync()
     {
@@ -232,20 +264,39 @@ public class MetaSyncTests(AdminApiFixture fixture)
                          && c.GetProperty("accountUsername").GetString() == "acmebakery")
             .GetProperty("id").GetGuid();
 
+        return new Tenant(owner, slug, connectionId, await InstanceAsync(client, owner, slug, connectionId, "feed", maxPosts, ct));
+    }
+
+    private static async Task<Guid> InstanceAsync(
+        HttpClient client, Guid owner, string tenant, Guid connectionId, string slug, int maxPosts, CancellationToken ct)
+    {
         var create = await client.SendAsync(Req(
-            HttpMethod.Post, "/api/admin/plugins/instances", owner, slug,
+            HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
             body: new
             {
                 pluginId = InstagramPlugin.PluginId,
-                slug = "feed",
-                name = "Feed",
+                slug,
+                name = slug,
                 config = Config(connectionId, maxPosts),
             }), ct);
         create.EnsureSuccessStatusCode();
-
-        var instanceId = (await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
-        return new Tenant(owner, slug, connectionId, instanceId);
+        return (await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
     }
+
+    private async Task<int> StoredFilesAsync(Guid assetId, CancellationToken ct)
+    {
+        var count = 0;
+        var storage = fixture.Factory.Services.GetRequiredService<IObjectStorage>();
+        var bucket = fixture.Factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<StorageOptions>>().Value.MediaBucket;
+        await foreach (var key in storage.ListKeysAsync(bucket, "", ct))
+        {
+            if (key.Contains(assetId.ToString(), StringComparison.Ordinal)) count++;
+        }
+        return count;
+    }
+
+    private async Task<Guid> AssetOfAsync(Tenant t, string post, CancellationToken ct) =>
+        Guid.Parse((await ItemDataAsync(t, post, ct)).GetProperty("media").GetString()!);
 
     /// <summary>Reels are off throughout: these tests are about feed posts and retention.</summary>
     private static string Config(Guid connectionId, int maxPosts) => JsonSerializer.Serialize(new Dictionary<string, object>

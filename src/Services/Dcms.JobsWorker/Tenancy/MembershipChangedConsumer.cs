@@ -51,7 +51,8 @@ public sealed class MembershipChangedConsumer(
                     catch (Exception ex)
                     {
                         logger.LogWarning(ex, "Failed handling membership.changed; will redeliver.");
-                        await msg.NakAsync(cancellationToken: stoppingToken);
+                        // Waits, but never gives up: a dropped one would leave old permissions in the cache.
+                        await msg.NakAsync(delay: TimeSpan.FromSeconds(5), cancellationToken: stoppingToken);
                     }
                 }
             }

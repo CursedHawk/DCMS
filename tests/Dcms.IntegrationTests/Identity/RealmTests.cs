@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using IdentityApp::Dcms.Identity.Realms;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.IntegrationTests.Identity;
 
@@ -129,6 +130,26 @@ public sealed class RealmTests(IdentityAppFixture fixture)
         }
         (await PasswordSignInAsync(Browser(), a.Slug, email, Password, ct)).Should().Contain("error=1", "locked, even with the right password");
         (await UserAsync(a, userId, ct)).GetProperty("lockedOut").GetBoolean().Should().BeTrue();
+    }
+
+    [DockerFact]
+    public async Task Wrong_passwords_sent_at_once_are_all_counted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = await RealmAsync(ct);
+        var email = $"{Guid.NewGuid():N}@corp.test";
+        var (_, invite) = await InviteAsync(a, email, ct);
+        await AcceptAsync(Browser(), invite, ct);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
+        {
+            using var scope = fixture.Factory.Services.CreateScope();
+            var (result, _) = await scope.ServiceProvider.GetRequiredService<RealmStore>()
+                .PasswordSignInAsync(a.TenantId, email, "wrong password!", ct);
+            return result;
+        }));
+
+        results.Count(r => r == RealmSignIn.Failed).Should().Be(RealmStore.MaxFailedAttempts - 1, "the fifth locks, and the rest are not even checked");
     }
 
     [DockerFact]

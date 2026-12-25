@@ -6,8 +6,10 @@ using Dcms.Shared.Audit;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Data.Social;
+using Dcms.Shared.Storage;
 using Dcms.Shared.Vault;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Dcms.Shared.Data.Rls;
 
 using Dcms.Shared.Data;
@@ -29,6 +31,8 @@ public sealed class MetaFeedSyncService(
     MetaMediaMirror mirror,
     ITransitEncryptor encryptor,
     IAuditRecorder audit,
+    IObjectStorage storage,
+    IOptions<StorageOptions> storageOptions,
     ILogger<MetaFeedSyncService> logger)
 {
     public sealed record SyncOutcome(int Created, int Updated, int Trimmed, int PagesFetched, string? Error)
@@ -40,7 +44,7 @@ public sealed class MetaFeedSyncService(
     public async Task<SyncOutcome> SyncInstanceAsync(PluginInstance instance, IPluginMedia media, CancellationToken ct)
     {
         // One instance, one tenant, whether a timer or the sync-now button asked (ADR 0015). The
-        // media lookup in TrimAsync names no tenant; this is what keeps it inside this one.
+        // media lookup in ReleaseMediaAsync names no tenant; this is what keeps it inside this one.
         using var rls = RlsScope.Tenant(instance.TenantId);
         var settings = MetaFeedSettings.Read(instance.ConfigJson);
         if (settings is null)
@@ -104,7 +108,8 @@ public sealed class MetaFeedSyncService(
         var trimmed = await TrimAsync(instance, settings, ct);
 
         await cms.SaveChangesAsync(ct);
-        return new SyncOutcome(created, updated, trimmed, harvest.PagesFetched, null);
+        await ReleaseMediaAsync(instance.TenantId, trimmed, ct);
+        return new SyncOutcome(created, updated, trimmed.Count, harvest.PagesFetched, null);
     }
 
     /// <summary>
@@ -186,13 +191,9 @@ public sealed class MetaFeedSyncService(
     }
 
     /// <summary>
-    /// Archives sync-owned items beyond the cap and releases the media they held.
-    ///
-    /// <para>Only assets recorded in <c>meta_media_map</c> are deleted. That table is the
-    /// ownership record, and without it a retention sweep would be free to collect an admin's
-    /// own uploads on the way past.</para>
+    /// Removes sync-owned items beyond the cap and returns their external ids. The caller saves.
     /// </summary>
-    private async Task<int> TrimAsync(
+    private async Task<List<string>> TrimAsync(
         PluginInstance instance, MetaFeedSettings settings, CancellationToken ct)
     {
         var caps = instance.PluginId == MetaPlugins.InstagramId
@@ -203,35 +204,63 @@ public sealed class MetaFeedSyncService(
             }
             : new Dictionary<string, int> { [MetaPlugins.FacebookPost] = settings.MaxPosts };
 
-        var trimmed = 0;
-
+        var trimmed = new List<string>();
         foreach (var (contentType, cap) in caps)
         {
-            var stale = await SyncedContent.TrimAsync(cms, instance.TenantId, instance.Id, contentType, cap, ct);
-            trimmed += stale.Count;
-
-            foreach (var slug in stale)
-            {
-                var owned = await social.MediaMap.IgnoreTenantFilter()
-                    .Where(m => m.TenantId == instance.TenantId
-                                && m.ExternalMediaId.StartsWith(slug))
-                    .ToListAsync(ct);
-
-                foreach (var map in owned)
-                {
-                    var asset = await media.Assets.IgnoreTenantFilter()
-                        .FirstOrDefaultAsync(a => a.Id == map.MediaAssetId, ct);
-                    if (asset is not null) media.Assets.Remove(asset);
-                    social.MediaMap.Remove(map);
-                }
-            }
-        }
-
-        if (trimmed > 0)
-        {
-            await media.SaveChangesAsync(ct);
-            await social.SaveChangesAsync(ct);
+            trimmed.AddRange(await SyncedContent.TrimAsync(cms, instance.TenantId, instance.Id, contentType, cap, ct));
         }
         return trimmed;
+    }
+
+    /// <summary>
+    /// Deletes the mirrored media of trimmed posts, rows and stored files, once their items are gone.
+    ///
+    /// <para>Only assets recorded in <c>meta_media_map</c> are deleted. That table is the
+    /// ownership record, and without it a retention sweep would be free to collect an admin's
+    /// own uploads on the way past.</para>
+    /// </summary>
+    private async Task ReleaseMediaAsync(Guid tenantId, List<string> trimmed, CancellationToken ct)
+    {
+        // Mirrored once per connection, so another feed of the same account may still show the post.
+        var shown = await cms.ContentItems.IgnoreTenantFilter()
+            .Where(c => c.TenantId == tenantId && trimmed.Contains(c.Slug))
+            .Select(c => c.Slug)
+            .ToListAsync(ct);
+
+        var deleted = new List<Guid>();
+        foreach (var postId in trimmed.Except(shown))
+        {
+            // The post's own file, and its poster and carousel files ("{postId}:...").
+            var owned = await social.MediaMap.IgnoreTenantFilter()
+                .Where(m => m.TenantId == tenantId
+                            && (m.ExternalMediaId == postId || m.ExternalMediaId.StartsWith(postId + ":")))
+                .ToListAsync(ct);
+
+            foreach (var map in owned)
+            {
+                var asset = await media.Assets.IgnoreTenantFilter()
+                    .FirstOrDefaultAsync(a => a.Id == map.MediaAssetId, ct);
+                if (asset is not null)
+                {
+                    media.Assets.Remove(asset);
+                    deleted.Add(asset.Id);
+                }
+                social.MediaMap.Remove(map);
+            }
+        }
+        await media.SaveChangesAsync(ct);
+        await social.SaveChangesAsync(ct);
+
+        foreach (var assetId in deleted)
+        {
+            try
+            {
+                await storage.DeletePrefixAsync(storageOptions.Value.MediaBucket, StorageKeys.MediaAssetPrefix(tenantId, assetId), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not delete the stored files of mirrored media {AssetId}.", assetId);
+            }
+        }
     }
 }

@@ -95,15 +95,12 @@ public sealed class ChatBotResponder(
         }
 
         // A human agent reply takes the conversation over — the bot goes quiet.
-        if (config.HumanHandoff)
+        async Task<bool> HumanTookOverAsync() => config.HumanHandoff && await chat.Messages.IgnoreTenantFilter()
+            .AnyAsync(m => m.TenantId == tenantId && m.ConversationId == conversationId
+                           && m.Sender == ChatSender.Agent, ct);
+        if (await HumanTookOverAsync())
         {
-            var humanReplied = await chat.Messages.IgnoreTenantFilter()
-                .AnyAsync(m => m.TenantId == tenantId && m.ConversationId == conversationId
-                               && m.Sender == ChatSender.Agent, ct);
-            if (humanReplied)
-            {
-                return;
-            }
+            return;
         }
 
         var history = await chat.Messages.IgnoreTenantFilter()
@@ -133,6 +130,12 @@ public sealed class ChatBotResponder(
         if (reply.Length > 8000)
         {
             reply = reply[..8000];
+        }
+
+        // Again: the answer took seconds, and someone may have stepped in meanwhile.
+        if (await HumanTookOverAsync())
+        {
+            return;
         }
 
         await ChatFlow.PostAsync(sp, tenantId, conversationId, reply, ChatSender.Bot, null, logger, ct);

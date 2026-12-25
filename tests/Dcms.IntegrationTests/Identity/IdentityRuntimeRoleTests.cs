@@ -1,7 +1,10 @@
+extern alias IdentityApp;
 using System.Net;
 using Dcms.Shared.Audit;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
+using TokenPruner = IdentityApp::Dcms.Identity.TokenPruner;
 
 namespace Dcms.IntegrationTests.Identity;
 
@@ -42,6 +45,30 @@ public sealed class IdentityRuntimeRoleTests(IdentityAppFixture fixture)
 
         ((long)(await query.ExecuteScalarAsync(ct))!).Should().BeGreaterThan(0,
             "identity's audit records reach the outbox under dcms_identity");
+    }
+
+    /// <summary>The daily cleanup: a long expired token goes, one that still works stays however old it is.</summary>
+    [DockerFact]
+    public async Task Expired_tokens_are_deleted_and_live_ones_kept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = fixture.Factory.Services.CreateScope();
+        var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
+        var subject = Guid.NewGuid().ToString();
+        var now = DateTimeOffset.UtcNow;
+        async Task<string> TokenAsync(DateTimeOffset expires) => (await tokens.GetIdAsync(await tokens.CreateAsync(new OpenIddictTokenDescriptor
+        {
+            Subject = subject, Status = OpenIddictConstants.Statuses.Valid, Type = OpenIddictConstants.TokenTypeHints.AccessToken,
+            CreationDate = now.AddDays(-20), ExpirationDate = expires,
+        }, ct), ct))!;
+        await TokenAsync(now.AddDays(-19));
+        var live = await TokenAsync(now.AddDays(1));
+
+        await ActivatorUtilities.CreateInstance<TokenPruner>(fixture.Factory.Services).PruneAsync(ct);
+
+        var left = new List<string?>();
+        await foreach (var token in tokens.FindBySubjectAsync(subject, ct)) left.Add(await tokens.GetIdAsync(token, ct));
+        left.Should().Equal(live);
     }
 
     /// <summary>
