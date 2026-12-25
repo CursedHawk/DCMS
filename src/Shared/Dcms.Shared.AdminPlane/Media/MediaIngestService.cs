@@ -243,7 +243,17 @@ public sealed class MediaIngestService(
         // it is refused, the row and its audit record roll back together and the stored object
         // is removed. The worker may see the job a moment before the commit lands; the image
         // consumer, the only one that reads the row first, waits for it.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await WorkspaceStorage.BeginRecordingAsync(db.Database, tenantId, ct);
+        // Again, now that no other upload can record: another may have taken the space meanwhile.
+        if (await OverQuotaAsync(tenantId, sizeBytes, ct) is { } full)
+        {
+            // A retry shares its key with the attempt before it, which may have been recorded.
+            if (!await db.Assets.IgnoreTenantFilter().AnyAsync(a => a.Id == assetId && a.TenantId == tenantId, ct))
+            {
+                await storage.DeleteAsync(storageOptions.Value.MediaBucket, key, CancellationToken.None);
+            }
+            return Result.Failed(full);
+        }
         db.Assets.Add(asset);
         await db.SaveChangesAsync(ct);
 
@@ -301,8 +311,6 @@ public sealed class MediaIngestService(
     /// Renditions are not known yet and are not reserved for, so the worker can carry a tenant a
     /// little past its cap; the next upload is what gets refused.
     /// </summary>
-    // ponytail: check-then-insert, so two uploads racing at the edge of the cap can both pass;
-    // a per-tenant advisory lock around check + RecordAsync if that overshoot ever matters.
     private async Task<string?> OverQuotaAsync(Guid tenantId, long incoming, CancellationToken ct)
     {
         var quota = await QuotaBytesAsync(tenantId, ct);

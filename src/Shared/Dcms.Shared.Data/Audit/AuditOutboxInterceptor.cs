@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Dcms.Shared.Audit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -167,14 +168,23 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
 /// helper so the options live in one place: the payload is read back by the chain writer, and
 /// a mismatch between how it is written and how it is read would corrupt the chain silently.
 /// </summary>
-public sealed class AuditEventSerializer
+public sealed partial class AuditEventSerializer
 {
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = false,
     };
 
-    public string Serialize(AuditEvent @event) => JsonSerializer.Serialize(@event, Options);
+    // An escaped null character; not the text "\u0000", whose backslash is itself escaped.
+    [GeneratedRegex(@"(?<!\\)((?:\\\\)*)\\u0000")]
+    private static partial Regex NullCharacter();
+
+    /// <summary>
+    /// The record as jsonb can hold it. Postgres refuses a null character, and with it the whole
+    /// record, so one shows as the replacement character instead.
+    /// </summary>
+    public string Serialize(AuditEvent @event) =>
+        NullCharacter().Replace(JsonSerializer.Serialize(@event, Options), @"$1\uFFFD");
 
     public AuditEvent? Deserialize(string json) => JsonSerializer.Deserialize<AuditEvent>(json, Options);
 }

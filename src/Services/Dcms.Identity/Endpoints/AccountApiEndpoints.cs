@@ -142,6 +142,15 @@ public static class AccountApiEndpoints
                 });
             }
 
+            // Held until the account is gone, so another SuperAdmin cannot be removed meanwhile.
+            await using var exclusive = await users.IsInRoleAsync(user, GlobalRoles.SuperAdmin)
+                ? await PlatformUserEndpoints.BeginSuperAdminChangeAsync(db, ct)
+                : null;
+            if (exclusive is not null && await PlatformUserEndpoints.IsLastSuperAdminAsync(db, userId, ct))
+            {
+                return Results.Conflict(new { error = "You are the last SuperAdmin. Make someone else one before deleting your account." });
+            }
+
             var logger = loggerFactory.CreateLogger("AccountDeletion");
 
             // Forgejo first: once the identity row is gone we no longer know which
@@ -173,6 +182,8 @@ public static class AccountApiEndpoints
                     result.Errors.FirstOrDefault()?.Description ?? "Could not delete the account.",
                     statusCode: 500);
             }
+
+            if (exclusive is not null) await exclusive.CommitAsync(ct);
 
             logger.LogWarning("Account {UserId} deleted at the user's request.", userId);
 

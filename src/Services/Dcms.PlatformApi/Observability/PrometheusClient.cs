@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Dcms.PlatformApi.Observability;
 
@@ -11,8 +12,29 @@ namespace Dcms.PlatformApi.Observability;
 /// authorization — anything that can reach it on the compose network can do anything — so the
 /// control is entirely on this side of the call.</para>
 /// </summary>
-public sealed class PrometheusClient(HttpClient http, ILogger<PrometheusClient> logger)
+public sealed partial class PrometheusClient(HttpClient http, ILogger<PrometheusClient> logger)
 {
+    [GeneratedRegex("""
+        ^\s*(?<metric>[a-zA-Z_:][a-zA-Z0-9_:]*)?\s*
+        (\{\s*((?<label>[a-zA-Z_][a-zA-Z0-9_]*\s*(=~|!~|!=|=)\s*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|`[^`]*`))\s*(,\s*|(?=\})))*\})?\s*\z
+        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture)]
+    private static partial Regex Selector();
+
+    [GeneratedRegex("""^\w+\s*=(?!~)(?!\s*(""|''|``)\z)""")]
+    private static partial Regex ExactValue();
+
+    /// <summary>
+    /// True when a matcher names a metric or gives one label an exact value. A pattern or a "not"
+    /// alone (<c>{job=~".*"}</c>, <c>{job!="x"}</c>) can select every series, and so can an empty
+    /// value, which matches every series without that label. What this cannot read, it refuses.
+    /// </summary>
+    public static bool NamesItsSeries(string matcher)
+    {
+        var selector = Selector().Match(matcher);
+        return selector.Success
+               && (selector.Groups["metric"].Success || selector.Groups["label"].Captures.Any(l => ExactValue().IsMatch(l.Value)));
+    }
+
     /// <summary>
     /// One instant query. <c>Reachable</c> is false only when Prometheus could not answer.
     ///

@@ -139,11 +139,12 @@ public static class PlatformPurgeEndpoints
             }
 
             // {__name__=~".+"} and friends match everything. Prometheus will happily do it.
-            if (body.Matchers.Any(IsUnboundedMatcher))
+            if (!body.Matchers.All(PrometheusClient.NamesItsSeries))
             {
                 return Problem(
-                    "That matcher selects every series.",
-                    "Name the metric or the label you meant. A matcher that selects everything "
+                    "That matcher could select every series.",
+                    "Name the metric, or give one label an exact value, e.g. up or {job=\"edge\"}. "
+                    + "A pattern alone is not enough: a matcher that selects everything "
                     + "deletes the platform's entire metric history, including the series the "
                     + "alerts fire on.");
             }
@@ -214,20 +215,6 @@ public static class PlatformPurgeEndpoints
         .AuditExempt("Records PlatformLogsPurged itself before acting, so refusals and partial failures survive.");
 
         return app;
-    }
-
-    /// <summary>
-    /// A matcher with no metric name and no equality constraint selects the whole database.
-    /// Checked here because Prometheus will not check it for us.
-    /// </summary>
-    private static bool IsUnboundedMatcher(string matcher)
-    {
-        var inner = matcher.Trim().TrimStart('{').TrimEnd('}').Trim();
-        if (inner.Length == 0) return true;
-
-        // `__name__=~".+"` or `__name__=~".*"` — the canonical "everything" matchers.
-        var normalised = inner.Replace(" ", string.Empty);
-        return normalised is "__name__=~\".+\"" or "__name__=~\".*\"" or "__name__!=\"\"";
     }
 
     private static async Task RecordRefusalAsync(

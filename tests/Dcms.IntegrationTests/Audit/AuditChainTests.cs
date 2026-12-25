@@ -46,6 +46,25 @@ public sealed class AuditChainTests : IAsyncLifetime
         await _postgres.DisposeAsync();
     }
 
+    [DockerFact]
+    public async Task A_null_character_does_not_cost_the_record()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var serializer = new AuditEventSerializer();
+        var @event = Event("form.submitted") with
+        {
+            Metadata = new Dictionary<string, object?> { ["value"] = "a\0\0b\\\0", ["typed"] = @"a \u0000 b \\u0000" },
+        };
+
+        _db.Outbox.Add(new AuditOutboxMessage { EventId = @event.EventId, OccurredAt = @event.OccurredAt, PayloadJson = serializer.Serialize(@event) });
+        await _db.SaveChangesAsync(ct);
+
+        var stored = await _db.Outbox.AsNoTracking().SingleAsync(o => o.EventId == @event.EventId, ct);
+        var metadata = serializer.Deserialize(stored.PayloadJson)!.Metadata;
+        metadata["value"]!.ToString().Should().Be("a\uFFFD\uFFFDb\\\uFFFD");
+        metadata["typed"]!.ToString().Should().Be(@"a \u0000 b \\u0000", "text that only looks like one stays as typed");
+    }
+
     /// <summary>
     /// The round trip, with payloads that storage is tempted to rewrite.
     ///

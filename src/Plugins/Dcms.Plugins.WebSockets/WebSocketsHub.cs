@@ -76,8 +76,10 @@ public sealed class WebSocketsHub(
             return;
         }
 
-        // Per replica: the workspace's limit (ADR 0042).
+        // Per replica: the workspace's limits (ADR 0042). Both read before anything is counted: one
+        // that fails must not leave a connection counted that never opened.
         var cap = await limits.GetAsync(tenantId, TenantLimits.WebSocketConnections, ct) ?? long.MaxValue;
+        var perAddress = await limits.GetAsync(tenantId, TenantLimits.WebSocketConnectionsPerAddress, ct) ?? long.MaxValue;
         if (ConnectionsPerTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1) > cap)
         {
             ConnectionsPerTenant.AddOrUpdate(tenantId, 0, (_, n) => n - 1);
@@ -86,7 +88,6 @@ public sealed class WebSocketsHub(
             return;
         }
         var address = Dcms.Shared.Security.ClientAddress.Of(http);
-        var perAddress = await limits.GetAsync(tenantId, TenantLimits.WebSocketConnectionsPerAddress, ct) ?? long.MaxValue;
         if (ConnectionsPerAddress.AddOrUpdate((tenantId, address), 1, (_, n) => n + 1) > perAddress)
         {
             ConnectionsPerAddress.AddOrUpdate((tenantId, address), 0, (_, n) => n - 1);
@@ -119,7 +120,16 @@ public sealed class WebSocketsHub(
 
         if (state.UserId is { } userId)
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, ChannelGroups.User(state.TenantId, state.EnvironmentId, state.Slug, userId), ct);
+            try
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, ChannelGroups.User(state.TenantId, state.EnvironmentId, state.Slug, userId), ct);
+            }
+            catch
+            {
+                // SignalR does not call OnDisconnectedAsync for a connection that failed here.
+                Uncount();
+                throw;
+            }
         }
         await base.OnConnectedAsync();
     }
@@ -139,16 +149,21 @@ public sealed class WebSocketsHub(
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
-        if (Context.Items.ContainsKey(StateKey))
+        Uncount();
+        return base.OnDisconnectedAsync(exception);
+    }
+
+    private void Uncount()
+    {
+        if (Context.Items.Remove(StateKey, out var counted) && counted is ConnectionState state)
         {
-            ConnectionsPerTenant.AddOrUpdate(State.TenantId, 0, (_, n) => Math.Max(0, n - 1));
+            ConnectionsPerTenant.AddOrUpdate(state.TenantId, 0, (_, n) => Math.Max(0, n - 1));
             // Removed at zero, so the map holds only addresses with a socket open.
-            if (ConnectionsPerAddress.AddOrUpdate((State.TenantId, State.Address), 0, (_, n) => Math.Max(0, n - 1)) == 0)
+            if (ConnectionsPerAddress.AddOrUpdate((state.TenantId, state.Address), 0, (_, n) => Math.Max(0, n - 1)) == 0)
             {
-                ConnectionsPerAddress.TryRemove(KeyValuePair.Create((State.TenantId, State.Address), 0));
+                ConnectionsPerAddress.TryRemove(KeyValuePair.Create((state.TenantId, state.Address), 0));
             }
         }
-        return base.OnDisconnectedAsync(exception);
     }
 
     /// <summary>Start receiving a channel's messages (of one key, for a keyed channel).</summary>

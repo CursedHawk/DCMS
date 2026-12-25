@@ -44,6 +44,20 @@ public class StorageQuotaTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task Uploads_sent_at_once_cannot_all_take_the_last_free_space()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (tenantId, owner, slug) = await TenantAsync(client, ct);
+        (await SetQuotaAsync(client, tenantId, Png.Length, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => UploadAsync(client, owner, slug, ct)));
+
+        answers.Count(a => a.StatusCode == HttpStatusCode.Created).Should().Be(1, "there is room for one");
+        answers.Count(a => a.StatusCode == HttpStatusCode.BadRequest).Should().Be(7);
+    }
+
+    [DockerFact]
     public async Task Only_the_console_sets_the_cap()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -219,7 +219,7 @@ public sealed partial class ForgejoUserSync
         // A platform super-administrator administers the git server too, and sees every repository;
         // nobody else does (repository access is granted per workspace and site).
         // and a locked account cannot use git at all.
-        var locked = OperatorLocked(user);
+        var locked = OperatorLocked(user.LockoutEnd);
         await _admin.SetAccessAsync(user.ForgejoUsername!, !locked && await IsSuperAdminAsync(user.Id, ct), locked, ct);
 
         user.ForgejoSyncedAt = DateTimeOffset.UtcNow;
@@ -233,7 +233,7 @@ public sealed partial class ForgejoUserSync
     /// </summary>
     private static readonly DateTimeOffset OperatorLockedAfter = new(9000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private static bool OperatorLocked(DcmsUser user) => user.LockoutEnd > OperatorLockedAfter;
+    internal static bool OperatorLocked(DateTimeOffset? lockoutEnd) => lockoutEnd > OperatorLockedAfter;
 
     /// <summary>A SuperAdmin an operator has not locked: only they administer the git server.</summary>
     private IQueryable<Guid> GitAdmins() =>

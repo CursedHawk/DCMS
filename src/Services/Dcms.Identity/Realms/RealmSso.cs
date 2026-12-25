@@ -77,6 +77,23 @@ public static class RealmSso
     public static async Task<RealmUser?> ResolveAsync(IdentityDbContext db, RealmStore store, RealmProvider provider, ExternalIdentity external,
         RealmUser? invited, CancellationToken ct)
     {
+        try
+        {
+            return await ResolveOnceAsync(db, store, provider, external, invited, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // The same person signing in twice at once: the other one saved the account, link or
+            // groups first. Read again, this is an ordinary sign-in to what it saved.
+            db.ChangeTracker.Clear();
+            var again = invited is null ? null : await store.FindUserAsync(provider.TenantId, invited.Id, ct);
+            return await ResolveOnceAsync(db, store, provider, external, again, ct);
+        }
+    }
+
+    private static async Task<RealmUser?> ResolveOnceAsync(IdentityDbContext db, RealmStore store, RealmProvider provider, ExternalIdentity external,
+        RealmUser? invited, CancellationToken ct)
+    {
         var tenantId = provider.TenantId;
         var activated = false;
         var login = await db.RealmLogins.FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Provider == provider.Key && l.ProviderKey == external.Key, ct);

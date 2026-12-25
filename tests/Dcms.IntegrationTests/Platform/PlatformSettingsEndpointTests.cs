@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dcms.IntegrationTests.Tenancy;
+using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Messaging;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -58,6 +60,25 @@ public sealed class PlatformSettingsEndpointTests(AdminApiFixture fixture)
         (await Put(client, new { values = new Dictionary<string, object?> { [Key] = null } }, ct))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await Setting(client, ct)).GetProperty("value").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [DockerFact]
+    public async Task A_saved_setting_is_no_error_when_it_cannot_be_announced()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var platform = Host();
+        await using var muted = platform.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IEventPublisher, NoBroker>()));
+        var client = muted.CreateClient();
+
+        (await Put(client, new { values = new Dictionary<string, object?> { [Key] = "Saved." } }, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Setting(client, ct)).GetProperty("value").GetString().Should().Be("Saved.");
+        (await Put(client, new { values = new Dictionary<string, object?> { [Key] = null } }, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    private sealed class NoBroker : IEventPublisher
+    {
+        public ValueTask PublishAsync<T>(string subject, T @event, CancellationToken ct = default, string? messageId = null)
+            where T : IDcmsEvent => throw new InvalidOperationException("no broker");
     }
 
     private WebApplicationFactory<PlatformApiApp::Program> Host() =>

@@ -88,9 +88,12 @@ public static class ChatFiles
         var services = flow.Services;
         var db = flow.Db;
         await SweepOrphansAsync(flow, me.Id, ct);
-        if (await WorkspaceStorage.UsedAsync(services.GetRequiredService<MediaDbContext>(), db, app.TenantId, ct) + file.Length > await QuotaAsync(services, app, ct))
+        async Task<bool> FitsAsync() =>
+            await WorkspaceStorage.UsedAsync(services.GetRequiredService<MediaDbContext>(), db, app.TenantId, ct) + file.Length <= await QuotaAsync(services, app, ct);
+        var full = new ChatProblem(507, "This site has used all of its storage.");
+        if (!await FitsAsync())
         {
-            throw new ChatProblem(507, "This site has used all of its storage.");
+            throw full;
         }
 
         var attachment = new CommunityAttachment
@@ -101,9 +104,18 @@ public static class ChatFiles
         };
         attachment.StorageKey = KeyOf(app, attachment.Id);
         await using var body = file.OpenReadStream();
-        await services.GetRequiredService<IObjectStorage>().PutAsync(Bucket(services), attachment.StorageKey, body, file.Length, type, ct);
+        var storage = services.GetRequiredService<IObjectStorage>();
+        await storage.PutAsync(Bucket(services), attachment.StorageKey, body, file.Length, type, ct);
+        await using var recording = await WorkspaceStorage.BeginRecordingAsync(db.Database, app.TenantId, ct);
+        // Again, now that no other upload can record: another may have taken the space meanwhile.
+        if (!await FitsAsync())
+        {
+            await storage.DeleteAsync(Bucket(services), attachment.StorageKey, CancellationToken.None);
+            throw full;
+        }
         db.Attachments.Add(attachment);
         await db.SaveChangesAsync(ct);
+        await recording.CommitAsync(ct);
         return ChatDtos.Attachment(app, attachment);
     }
 

@@ -56,7 +56,7 @@ public static class PlatformSettingsEndpoints
 
         group.MapPut("", async (
             Update body, ClaimsPrincipal user, PlatformDbContext db, IEventPublisher events,
-            IAuditRecorder audit, CancellationToken ct) =>
+            IAuditRecorder audit, ILoggerFactory loggers, CancellationToken ct) =>
         {
             var values = body.Values ?? [];
             foreach (var (key, value) in values)
@@ -96,8 +96,16 @@ public static class PlatformSettingsEndpoints
                 .With("changes", changes);
             await db.SaveChangesAsync(ct);
             // Every process reloads now; one that misses this does within a minute.
-            await events.PublishAsync(Subjects.PlatformSettingsChanged,
-                new PlatformSettingsChanged(Guid.NewGuid(), now, [.. changes.Keys]), ct);
+            try
+            {
+                await events.PublishAsync(Subjects.PlatformSettingsChanged,
+                    new PlatformSettingsChanged(Guid.NewGuid(), now, [.. changes.Keys]), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Saved already: an error here would tell the operator it was not.
+                loggers.CreateLogger(typeof(PlatformSettingsEndpoints)).LogWarning(ex, "Could not announce changed platform settings; processes pick them up within a minute.");
+            }
             return Results.NoContent();
         })
         .RequirePlatformPermission(PlatformConsolePermissions.SettingsManage)

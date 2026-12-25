@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Collections.Concurrent;
 using Dcms.IntegrationTests.Tenancy;
 using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Messaging;
 using IdentityApp::Dcms.Identity.Domain;
 using IdentityApp::Dcms.Identity.Endpoints;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
@@ -123,6 +125,64 @@ public sealed class SessionRevocationTests : IAsyncLifetime
             lockScope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>(), users, stale, ct);
 
         await AssertSessionEndedAsync(userId, stampBefore, ct);
+    }
+
+    [DockerFact]
+    public async Task SuperAdmins_removing_each_other_at_once_leave_one()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, _) = await CreateUserWithLiveSessionAsync(password: null, ct);
+        var (b, _) = await CreateUserWithLiveSessionAsync(password: null, ct);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            // Tables admin-api creates, not identity: a refusal is recorded before it is answered,
+            // and deleting an account counts its workspaces.
+            var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+            await audit.Database.MigrateAsync(ct);
+            await audit.Database.ExecuteSqlRawAsync("""CREATE SCHEMA IF NOT EXISTS tenancy; CREATE TABLE tenancy.tenant_memberships ("UserId" uuid)""", ct);
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<DcmsUser>>();
+            foreach (var seeded in await users.GetUsersInRoleAsync(GlobalRoles.SuperAdmin))
+            {
+                (await users.RemoveFromRoleAsync(seeded, GlobalRoles.SuperAdmin)).Succeeded.Should().BeTrue();
+            }
+        }
+        foreach (var id in new[] { a, b })
+        {
+            (await AsAsync(HttpMethod.Post, $"/api/identity/users/{id}/roles", Guid.NewGuid().ToString(), ct, new { role = GlobalRoles.SuperAdmin }))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        for (var round = 0; round < 3; round++)
+        {
+            var locks = await Task.WhenAll(
+                AsAsync(HttpMethod.Post, $"/api/identity/users/{a}/lock", b, ct), AsAsync(HttpMethod.Post, $"/api/identity/users/{b}/lock", a, ct));
+            locks.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.NoContent, HttpStatusCode.BadRequest], "one of the two must stay usable: " + string.Join(" | ", await Task.WhenAll(locks.Select(r => r.Content.ReadAsStringAsync(ct)))));
+            foreach (var id in new[] { a, b })
+            {
+                (await AsAsync(HttpMethod.Post, $"/api/identity/users/{id}/unlock", a, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            }
+        }
+
+        var path = $"/roles/{GlobalRoles.SuperAdmin}";
+        var revoked = await Task.WhenAll(
+            AsAsync(HttpMethod.Delete, $"/api/identity/users/{a}{path}", b, ct), AsAsync(HttpMethod.Delete, $"/api/identity/users/{b}{path}", a, ct));
+        revoked.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.NoContent, HttpStatusCode.BadRequest]);
+
+        // Whoever is left cannot delete the account out from under the platform either.
+        var last = revoked[0].StatusCode == HttpStatusCode.NoContent ? b : a;
+        (await AsAsync(HttpMethod.Delete, "/account/api/me", last, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var other = last == a ? b : a;
+        (await AsAsync(HttpMethod.Post, $"/api/identity/users/{other}/roles", last, ct, new { role = GlobalRoles.SuperAdmin })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AsAsync(HttpMethod.Delete, "/account/api/me", last, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent, "someone else is SuperAdmin now");
+        (await AsAsync(HttpMethod.Get, $"/api/identity/users/{last}", other, ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private Task<HttpResponseMessage> AsAsync(HttpMethod method, string path, string sub, CancellationToken ct, object? body = null)
+    {
+        var req = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        req.Headers.Add("X-Test-Sub", sub);
+        req.Headers.Add("X-Test-Roles", GlobalRoles.SuperAdmin);
+        return _factory.CreateClient().SendAsync(req, ct);
     }
 
     private Task<HttpResponseMessage> SupportAsync(string path, CancellationToken ct)

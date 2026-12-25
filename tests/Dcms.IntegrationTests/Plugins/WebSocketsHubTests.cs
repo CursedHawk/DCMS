@@ -7,6 +7,10 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Dcms.IntegrationTests.Cms;
 using Dcms.Plugins.WebSockets;
+using Dcms.Shared.Data.Tenancy;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.IntegrationTests.Plugins;
 
@@ -81,6 +85,33 @@ public sealed class WebSocketsHubTests(ContentFlowFixture fixture)
         (await ok.InvokeAsync("Subscribe", ct, "news", null)).Should().BeNull();
     }
 
+    [DockerFact]
+    public async Task A_connection_whose_limits_could_not_be_read_is_not_counted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, tenant, _) = await TenantWithInstanceAsync(ct);
+        await using var host = fixture.Content.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<ITenantLimits, FailsOnce>()));
+
+        var failed = async () => await Hub.ConnectAsync(fixture, tenant, "a.example", "https://a.example", ct, host: host);
+        await failed.Should().ThrowAsync<Exception>("the address limit could not be read");
+
+        await using var ok = await Hub.ConnectAsync(fixture, tenant, "a.example", "https://a.example", ct, host: host);
+        (await ok.InvokeAsync("Subscribe", ct, "news", null)).Should().BeNull("the workspace's one connection is still free");
+    }
+
+    /// <summary>One connection per workspace, and the first look at the address limit fails.</summary>
+    private sealed class FailsOnce : ITenantLimits
+    {
+        private int _asked;
+
+        public Task<long?> GetAsync(Guid tenantId, string key, CancellationToken ct) => key switch
+        {
+            TenantLimits.WebSocketConnections => Task.FromResult<long?>(1),
+            TenantLimits.WebSocketConnectionsPerAddress when Interlocked.Increment(ref _asked) == 1 => throw new InvalidOperationException("database away"),
+            _ => Task.FromResult<long?>(null),
+        };
+    }
+
     private static async Task<string?> RetryAsync(Func<Task<string?>> call, CancellationToken ct)
     {
         // The enabled-instance cache may answer a moment longer than the database.
@@ -135,9 +166,9 @@ public sealed class WebSocketsHubTests(ContentFlowFixture fixture)
         private Hub(WebSocket socket) => this.socket = socket;
 
         public static async Task<Hub> ConnectAsync(ContentFlowFixture fixture, string tenant, string? siteHost, string origin,
-            CancellationToken ct, string instance = "rt", string? token = null)
+            CancellationToken ct, string instance = "rt", string? token = null, WebApplicationFactory<Program>? host = null)
         {
-            var client = fixture.Content.Server.CreateWebSocketClient();
+            var client = (host ?? fixture.Content).Server.CreateWebSocketClient();
             client.ConfigureRequest = r =>
             {
                 r.Headers["X-Dcms-Tenant"] = tenant;

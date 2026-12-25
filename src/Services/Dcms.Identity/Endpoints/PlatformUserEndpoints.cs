@@ -4,8 +4,10 @@ using Dcms.Identity.Data;
 using Dcms.Identity.Domain;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
+using Dcms.Shared.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
 
 namespace Dcms.Identity.Endpoints;
@@ -134,6 +136,7 @@ public static class PlatformUserEndpoints
                     "Locking yourself out of the console that unlocks accounts is a one-way door.", ct);
             }
 
+            await using var exclusive = await BeginSuperAdminChangeAsync(db, ct);
             if (await IsLastSuperAdminAsync(db, id, ct))
             {
                 return await RefuseAsync(audit, AuditActions.PlatformUserLocked, id, user.Email,
@@ -152,6 +155,7 @@ public static class PlatformUserEndpoints
 
             var result = await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
             if (!result.Succeeded) return IdentityProblem(result);
+            await exclusive.CommitAsync(ct);
 
             // SEC-05: locking only stops the next sign-in unless the live tokens are killed too.
             await UserSessionRevoker.RevokeAllAsync(tokens, authorizations, users, user, ct);
@@ -263,6 +267,7 @@ public static class PlatformUserEndpoints
             var user = await users.FindByIdAsync(id.ToString());
             if (user is null) return Results.NotFound();
 
+            await using var exclusive = await BeginSuperAdminChangeAsync(db, ct);
             // Two guards, and both are about the same failure: a platform with no operator.
             if (string.Equals(role, GlobalRoles.SuperAdmin, StringComparison.Ordinal))
             {
@@ -284,12 +289,10 @@ public static class PlatformUserEndpoints
             if (!await users.IsInRoleAsync(user, role)) return Results.NoContent();
 
             var result = await users.RemoveFromRoleAsync(user, role);
-            if (result.Succeeded)
-            {
-                if (role == Dcms.Identity.Domain.GlobalRoles.SuperAdmin) await forgejo.DemoteNowAsync(user, ct);
-                await forgejo.DeferAsync(user, null, ct);
-            }
             if (!result.Succeeded) return IdentityProblem(result);
+            await exclusive.CommitAsync(ct);
+            if (role == Dcms.Identity.Domain.GlobalRoles.SuperAdmin) await forgejo.DemoteNowAsync(user, ct);
+            await forgejo.DeferAsync(user, null, ct);
 
             audit.Declared?.Platform().About(id)
                 .With("email", user.Email)
@@ -304,25 +307,24 @@ public static class PlatformUserEndpoints
     private static Guid? SelfId(ClaimsPrincipal principal) =>
         Guid.TryParse(principal.FindFirst("sub")?.Value, out var id) ? id : null;
 
-    /// <summary>
-    /// True when <paramref name="id"/> holds SuperAdmin and nobody else does.
-    ///
-    /// <para>Counted rather than assumed, and counted at the moment of the change. Two
-    /// concurrent revocations could still race past this — the honest fix is a constraint the
-    /// database cannot express, so the compensating control is that both are audited and
-    /// either can be undone by the break-glass path (a direct role insert), which is the same
-    /// path that seeded the first SuperAdmin.</para>
-    /// </summary>
-    private static async Task<bool> IsLastSuperAdminAsync(IdentityDbContext db, Guid id, CancellationToken ct)
-    {
-        var roleId = await db.Roles
-            .Where(r => r.Name == GlobalRoles.SuperAdmin)
-            .Select(r => r.Id)
-            .FirstOrDefaultAsync(ct);
-        if (roleId == Guid.Empty) return false;
+    /// <summary>One change at a time to who is SuperAdmin, across replicas: two at once would each count the other.</summary>
+    internal static Task<IDbContextTransaction> BeginSuperAdminChangeAsync(IdentityDbContext db, CancellationToken ct) =>
+        db.Database.BeginExclusiveAsync("superadmins", ct);
 
-        var holders = await db.UserRoles.Where(ur => ur.RoleId == roleId).Select(ur => ur.UserId).ToListAsync(ct);
-        return holders.Contains(id) && holders.Count <= 1;
+    /// <summary>
+    /// True when <paramref name="id"/> holds SuperAdmin and nobody else who can sign in does. Asked
+    /// inside <see cref="BeginSuperAdminChangeAsync"/>. An account an operator locked does not count;
+    /// one locked for minutes by wrong passwords does, or anyone could block these actions by guessing.
+    /// </summary>
+    internal static async Task<bool> IsLastSuperAdminAsync(IdentityDbContext db, Guid id, CancellationToken ct)
+    {
+        var holders = await (from ur in db.UserRoles
+                             join r in db.Roles on ur.RoleId equals r.Id
+                             join u in db.Users on ur.UserId equals u.Id
+                             where r.Name == GlobalRoles.SuperAdmin
+                             select new { u.Id, u.LockoutEnd }).ToListAsync(ct);
+        return holders.Any(h => h.Id == id)
+               && !holders.Any(h => h.Id != id && !Dcms.Identity.Forgejo.ForgejoUserSync.OperatorLocked(h.LockoutEnd));
     }
 
     /// <summary>

@@ -250,13 +250,17 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
             db.Attachments.Add(new CommunityAttachment
             {
                 Id = Guid.NewGuid(), TenantId = site.TenantId, EnvironmentId = RlsScope.EnvironmentOverride!.Value, ChannelId = general, UploaderId = ada.Id,
-                FileName = "huge.bin", ContentType = "text/plain", StorageKey = "x", Size = Dcms.Shared.Data.Tenancy.Tenant.DefaultStorageQuotaBytes,
+                FileName = "huge.bin", ContentType = "text/plain", StorageKey = "x",
+                // Room for exactly one more dot.png beside the one above.
+                Size = Dcms.Shared.Data.Tenancy.Tenant.DefaultStorageQuotaBytes - 2 * png.Length,
             });
             await db.SaveChangesAsync(ct);
         }
-        (await Upload(site, general, ada, png, "dot.png", "image/png", ct)).StatusCode.Should().Be(HttpStatusCode.InsufficientStorage);
+        var atOnce = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Upload(site, general, ada, png, "dot.png", "image/png", ct)));
+        atOnce.Count(r => r.IsSuccessStatusCode).Should().Be(1, "uploads at once cannot all take the last free space");
+        atOnce.Count(r => r.StatusCode == HttpStatusCode.InsufficientStorage).Should().Be(23);
         var library = await Ok(await fixture.Admin.CreateClient().SendAsync(AdminReq(HttpMethod.Get, "/api/admin/media/usage", site.Owner, site.Tenant), ct), ct);
-        library.GetProperty("totalBytes").GetInt64().Should().BeGreaterThan(library.GetProperty("quotaBytes").GetInt64());
+        library.GetProperty("totalBytes").GetInt64().Should().Be(library.GetProperty("quotaBytes").GetInt64());
 
         var bobs = (await Ok(await Send(site, HttpMethod.Get, $"/chat/channels/{general}/messages", ada.Token, ct: ct), ct))
             .EnumerateArray().First(m => m.GetProperty("body").GetString() == "one").GetProperty("id").GetGuid();

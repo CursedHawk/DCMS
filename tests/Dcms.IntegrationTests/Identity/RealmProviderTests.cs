@@ -123,6 +123,34 @@ public sealed class RealmProviderTests(IdentityAppFixture fixture) : IDisposable
     }
 
     [DockerFact]
+    public async Task Signing_in_for_the_first_time_twice_at_once_is_one_account_and_no_error()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var realm = await RealmAsync(ct);
+        var staff = await GroupAsync(realm, "Staff", ct);
+        await ProviderAsync(realm, "corp", new
+        {
+            kind = "oidc", displayName = "Corp", clientId = "c", clientSecret = "s", issuer = _idp.Issuer,
+            provisioning = "allowedDomains", allowedDomains = new[] { "corp.test" }, groupClaim = "groups",
+            groupMappings = new Dictionary<string, Guid> { ["staff"] = staff },
+        }, ct);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var email = $"{Guid.NewGuid():N}@corp.test";
+            var who = new ExternalIdentity($"new-{round}", email, true, "Pat", ["staff"]);
+            var users = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
+            {
+                using var scope = Factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var provider = await db.RealmProviders.AsNoTracking().SingleAsync(p => p.TenantId == realm.TenantId && p.Key == "corp", ct);
+                return await RealmSso.ResolveAsync(db, scope.ServiceProvider.GetRequiredService<RealmStore>(), provider, who, null, ct);
+            }));
+            users.Select(u => u!.Id).Distinct().Should().ContainSingle();
+        }
+    }
+
+    [DockerFact]
     public async Task Secrets_go_in_and_never_come_back_out()
     {
         var ct = TestContext.Current.CancellationToken;
