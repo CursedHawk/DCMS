@@ -41,8 +41,7 @@ public sealed class SearchIndexer(
             {
                 var consumer = await jetStream.CreateOrUpdateConsumerAsync(
                     Streams.Cms,
-                    // An item that keeps failing is dropped, not retried for ever; its next publish tries again.
-                    new ConsumerConfig(DurableName) { AckPolicy = ConsumerConfigAckPolicy.Explicit, MaxDeliver = 5 },
+                    new ConsumerConfig(DurableName) { AckPolicy = ConsumerConfigAckPolicy.Explicit },
                     stoppingToken);
 
                 await foreach (var msg in consumer.ConsumeAsync<IndexEvent>(cancellationToken: stoppingToken))
@@ -60,6 +59,7 @@ public sealed class SearchIndexer(
                     catch (Exception ex)
                     {
                         logger.LogWarning(ex, "Search index update failed; will redeliver.");
+                        // Waits, but never gives up: a dropped unpublish would leave the item findable.
                         await msg.NakAsync(delay: TimeSpan.FromSeconds(30), cancellationToken: stoppingToken);
                     }
                 }

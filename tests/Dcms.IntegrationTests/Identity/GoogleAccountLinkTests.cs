@@ -95,6 +95,25 @@ public sealed class GoogleAccountLinkTests : IAsyncLifetime
         signIn.Headers.Location!.OriginalString.Should().Be("/sites");
     }
 
+    /// <summary>Wrong passwords count towards the lock here too, and a locked account is not signed in by connecting Google.</summary>
+    [DockerFact]
+    public async Task Connecting_google_counts_wrong_passwords_and_respects_the_lock()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var browser = await GoogleReturnedAsync(verified: true, ct);
+        using var prompt = await browser.GetAsync("/account/external/callback?returnUrl=/sites", ct);
+        var page = await prompt.Content.ReadAsStringAsync(ct);
+        for (var i = 0; i < 5; i++)
+        {
+            using var wrong = await LinkAsync(browser, page, ct, "not-the-password-1A");
+        }
+
+        using var locked = await LinkAsync(browser, page, ct, Password);
+
+        locked.Headers.Location!.OriginalString.Should().StartWith("/account/login?error=1");
+        (await GoogleLoginsAsync()).Should().BeEmpty("locked, even with the right password");
+    }
+
     /// <summary>A Google account's username is its own choice, so signing in goes by the email — and it cannot be an email.</summary>
     [DockerFact]
     public async Task An_account_made_with_google_signs_in_with_its_email_and_password()

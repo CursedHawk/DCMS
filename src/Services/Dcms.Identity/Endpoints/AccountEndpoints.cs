@@ -484,6 +484,7 @@ public static class AccountEndpoints
             HttpContext http, IAntiforgery antiforgery,
             UserManager<DcmsUser> userManager,
             SignInManager<DcmsUser> signInManager,
+            IAuditRecorder audit,
             [FromForm] string? password,
             [FromForm] string? returnUrl) =>
         {
@@ -496,8 +497,16 @@ public static class AccountEndpoints
             }
 
             var needsPassword = await LinkNeedsPasswordAsync(userManager, user);
+            // The sign-in below does not look at a lock, an operator's or one after wrong passwords.
+            if (await userManager.IsLockedOutAsync(user))
+            {
+                audit.Declare(AuditActions.LoginLockedOut).Platform().As(AuditCategory.Auth, AuditSeverity.Warning).About(user.Id).Failed("locked-out");
+                return Results.Redirect($"/account/login?error=1&returnUrl={Uri.EscapeDataString(returnUrl ?? "/")}");
+            }
             if (needsPassword && !await userManager.CheckPasswordAsync(user, password ?? string.Empty))
             {
+                await userManager.AccessFailedAsync(user);
+                audit.Declare(AuditActions.LoginFailed).Platform().As(AuditCategory.Auth, AuditSeverity.Notice).About(user.Id).Failed("invalid-credentials");
                 return Results.Content(LinkExternalPage(returnUrl, user.Email!, needsPassword, "That is not this account's password.", CsrfField(http, antiforgery)), "text/html");
             }
 
