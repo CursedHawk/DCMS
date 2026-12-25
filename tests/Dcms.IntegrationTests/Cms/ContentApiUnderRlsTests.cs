@@ -164,10 +164,37 @@ public class ContentApiUnderRlsTests(ContentFlowFixture fixture)
         (await SearchTotalAsync(slug, kept, ct)).Should().Be(1, "the item is still published");
     }
 
-    private async Task<Guid> PublishPostAsync(HttpClient admin, string slug, Guid owner, Guid blog, string postSlug, string word, CancellationToken ct)
+    /// <summary>
+    /// A text Postgres refuses even cut short (three-byte letters in hyphenated words, each indexed
+    /// whole and in parts) is left out and done with; retried, it would come back for ever.
+    /// </summary>
+    [DockerFact]
+    public async Task An_item_that_cannot_be_indexed_is_left_out_and_not_retried()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (slug, owner, _) = await TenantAsync(ct);
+        await InstanceAsync(slug, owner, "search", "find", "{}", ct);
+        var blog = await InstanceAsync(slug, owner, "blog", "news", "{}", ct);
+        var admin = fixture.Admin.CreateClient();
+        var (refused, later) = ("gnu" + Guid.NewGuid().ToString("N")[..6], "emu" + Guid.NewGuid().ToString("N")[..6]);
+        static char Letter(int i) => (char)(0x4E00 + i % 20_000);
+        var body = string.Join(' ', Enumerable.Range(0, 40_000).Select(i => $"{Letter(i)}{Letter(i / 7)}-{Letter(i * 3)}{Letter(i / 11)}"));
+
+        await PublishPostAsync(admin, slug, owner, blog, "refused", refused, ct, body);
+        await PublishPostAsync(admin, slug, owner, blog, "later", later, ct);
+
+        (await SearchTotalAsync(slug, later, ct)).Should().Be(1);
+        (await SearchTotalAsync(slug, refused, ct, seconds: 1)).Should().Be(0);
+        var consumer = await fixture.Content.Services.GetRequiredService<INatsJSContext>()
+            .GetConsumerAsync(Streams.Cms, "content-api-search-indexer", ct);
+        consumer.Info.NumAckPending.Should().Be(0, "nothing waits for another try");
+    }
+
+    private async Task<Guid> PublishPostAsync(HttpClient admin, string slug, Guid owner, Guid blog, string postSlug, string word, CancellationToken ct,
+        string? body = null)
     {
         var created = await admin.SendAsync(AdminReq(HttpMethod.Post, "/api/admin/content", owner, slug,
-            new { pluginInstanceId = blog, contentType = "post", slug = postSlug, data = new { title = word, body = word } }), ct);
+            new { pluginInstanceId = blog, contentType = "post", slug = postSlug, data = new { title = word, body = body ?? word } }), ct);
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var itemId = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
         (await admin.SendAsync(AdminReq(HttpMethod.Post, $"/api/admin/content/{itemId}/publish", owner, slug), ct))
@@ -175,11 +202,11 @@ public class ContentApiUnderRlsTests(ContentFlowFixture fixture)
         return itemId;
     }
 
-    /// <summary>Hits for <paramref name="word"/>, polled until there are some or 20 s pass.</summary>
-    private async Task<int> SearchTotalAsync(string slug, string word, CancellationToken ct)
+    /// <summary>Hits for <paramref name="word"/>, polled until there are some or the time is up.</summary>
+    private async Task<int> SearchTotalAsync(string slug, string word, CancellationToken ct, int seconds = 20)
     {
         var content = fixture.Content.CreateClient();
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(seconds);
         var total = 0;
         while (DateTime.UtcNow < deadline && total == 0)
         {

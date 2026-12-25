@@ -52,7 +52,17 @@ public sealed class SearchIndexer(
                         {
                             // In the environment the content was published in (ADR 0028).
                             using var environment = msg.Scope(e.TenantId);
-                            await HandleAsync(e, stoppingToken);
+                            try
+                            {
+                                await HandleAsync(e, index: true, stoppingToken);
+                            }
+                            catch (Exception ex) when (IsRefusedData(ex))
+                            {
+                                // Refused on every delivery too, so not one to retry. Out of the index, rather
+                                // than findable by the text of a version that is no longer the published one.
+                                logger.LogWarning(ex, "Content item {ContentItemId} cannot be indexed for search.", e.ContentItemId);
+                                await HandleAsync(e, index: false, stoppingToken);
+                            }
                         }
                         await msg.AckAsync(cancellationToken: stoppingToken);
                     }
@@ -85,7 +95,7 @@ public sealed class SearchIndexer(
     /// or a late unpublish deleting an item that has since been republished. So both subjects
     /// re-read the item, under a per-item lock held until the write commits.</para>
     /// </summary>
-    private async Task HandleAsync(IndexEvent e, CancellationToken ct)
+    private async Task HandleAsync(IndexEvent e, bool index, CancellationToken ct)
     {
         // The event's tenant, for the database too: the plugin-instance, item and version lookups
         // below go by id alone, and this is what keeps them inside that tenant (ADR 0015).
@@ -100,7 +110,7 @@ public sealed class SearchIndexer(
 
         var doc = await search.Documents.IgnoreTenantFilter()
             .FirstOrDefaultAsync(d => d.TenantId == e.TenantId && d.ContentItemId == e.ContentItemId, ct);
-        if (await PublishedAsync(cms, e, ct) is not { } published)
+        if (!index || await PublishedAsync(cms, e, ct) is not { } published)
         {
             if (doc is not null)
             {
@@ -166,7 +176,7 @@ public sealed class SearchIndexer(
         using var doc = JsonDocument.Parse(dataJson);
         var root = doc.RootElement;
 
-        string Get(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+        string Get(string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString() ?? string.Empty
             : string.Empty;
 
@@ -191,6 +201,11 @@ public sealed class SearchIndexer(
         }
         return (Cut(title, MaxTitle), Cut(body.ToString(), MaxBody));
     }
+
+    /// <summary>Postgres refused the values themselves (22: data exception, 54: a limit such as the vector's 1 MB).</summary>
+    private static bool IsRefusedData(Exception ex) =>
+        (ex as Npgsql.PostgresException ?? ex.InnerException as Npgsql.PostgresException)?.SqlState is { } state
+        && (state.StartsWith("22", StringComparison.Ordinal) || state.StartsWith("54", StringComparison.Ordinal));
 
     // Never half a surrogate pair, which cannot be encoded.
     private static string Cut(string text, int max) =>
