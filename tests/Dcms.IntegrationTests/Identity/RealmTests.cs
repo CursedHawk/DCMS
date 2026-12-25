@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using IdentityApp::Dcms.Identity.Realms;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -141,15 +142,28 @@ public sealed class RealmTests(IdentityAppFixture fixture)
         var (_, invite) = await InviteAsync(a, email, ct);
         await AcceptAsync(Browser(), invite, ct);
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
+        var hasher = new CountingHasher();
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
         {
             using var scope = fixture.Factory.Services.CreateScope();
-            var (result, _) = await scope.ServiceProvider.GetRequiredService<RealmStore>()
+            await ActivatorUtilities.CreateInstance<RealmStore>(scope.ServiceProvider, hasher)
                 .PasswordSignInAsync(a.TenantId, email, "wrong password!", ct);
-            return result;
         }));
 
-        results.Count(r => r == RealmSignIn.Failed).Should().Be(RealmStore.MaxFailedAttempts - 1, "the fifth locks, and the rest are not even checked");
+        // Not the answers: a guess counted before the lock can already see it, and says "locked" too.
+        hasher.Checked.Should().Be(RealmStore.MaxFailedAttempts, "the fifth locks, and the rest are not even checked");
+    }
+
+    private sealed class CountingHasher : PasswordHasher<RealmUser>
+    {
+        private int _checked;
+        public int Checked => _checked;
+
+        public override PasswordVerificationResult VerifyHashedPassword(RealmUser user, string hashedPassword, string providedPassword)
+        {
+            Interlocked.Increment(ref _checked);
+            return base.VerifyHashedPassword(user, hashedPassword, providedPassword);
+        }
     }
 
     [DockerFact]
