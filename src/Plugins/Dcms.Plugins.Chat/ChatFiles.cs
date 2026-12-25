@@ -105,17 +105,36 @@ public static class ChatFiles
         attachment.StorageKey = KeyOf(app, attachment.Id);
         await using var body = file.OpenReadStream();
         var storage = services.GetRequiredService<IObjectStorage>();
-        await storage.PutAsync(Bucket(services), attachment.StorageKey, body, file.Length, type, ct);
-        await using var recording = await WorkspaceStorage.BeginRecordingAsync(db.Database, app.TenantId, ct);
-        // Again, now that no other upload can record: another may have taken the space meanwhile.
-        if (!await FitsAsync())
+        try
         {
-            await storage.DeleteAsync(Bucket(services), attachment.StorageKey, CancellationToken.None);
-            throw full;
+            await storage.PutAsync(Bucket(services), attachment.StorageKey, body, file.Length, type, ct);
+            await using var recording = await WorkspaceStorage.BeginRecordingAsync(db.Database, app.TenantId, ct);
+            // Again, now that no other upload can record: another may have taken the space meanwhile.
+            if (!await FitsAsync())
+            {
+                throw full;
+            }
+            db.Attachments.Add(attachment);
+            await db.SaveChangesAsync(ct);
+            await recording.CommitAsync(ct);
         }
-        db.Attachments.Add(attachment);
-        await db.SaveChangesAsync(ct);
-        await recording.CommitAsync(ct);
+        catch
+        {
+            // Refused, failed or canceled: a file without its row would count against nobody's storage.
+            try
+            {
+                if (!await db.Attachments.In(app).AnyAsync(a => a.Id == attachment.Id, CancellationToken.None))
+                {
+                    await storage.DeleteAsync(Bucket(services), attachment.StorageKey, CancellationToken.None);
+                }
+            }
+            catch (Exception ex)
+            {
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ChatFiles))
+                    .LogWarning(ex, "Deleting unrecorded chat file {Key} failed.", attachment.StorageKey);
+            }
+            throw;
+        }
         return ChatDtos.Attachment(app, attachment);
     }
 

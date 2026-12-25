@@ -3,6 +3,7 @@ using System.Text.Json;
 using Dcms.Identity.Data;
 using Dcms.Identity.Domain;
 using Dcms.Shared.Audit;
+using Dcms.Shared.Data;
 using Dcms.Shared.Audit.Http;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -77,6 +78,7 @@ public static class RealmSso
     public static async Task<RealmUser?> ResolveAsync(IdentityDbContext db, RealmStore store, RealmProvider provider, ExternalIdentity external,
         RealmUser? invited, CancellationToken ct)
     {
+        var stamp = invited?.SecurityStamp;
         try
         {
             return await ResolveOnceAsync(db, store, provider, external, invited, ct);
@@ -87,7 +89,7 @@ public static class RealmSso
             // groups first. Read again, this is an ordinary sign-in to what it saved.
             db.ChangeTracker.Clear();
             var again = invited is null ? null : await store.FindUserAsync(provider.TenantId, invited.Id, ct);
-            return await ResolveOnceAsync(db, store, provider, external, again, ct);
+            return await ResolveOnceAsync(db, store, provider, external, again?.SecurityStamp == stamp ? again : null, ct);
         }
     }
 
@@ -96,6 +98,13 @@ public static class RealmSso
     {
         var tenantId = provider.TenantId;
         var activated = false;
+        // An invitation works once: one sign-in at a time uses it, while the stamp it was made for stands.
+        await using var accepting = invited is null ? null : await db.Database.BeginExclusiveAsync($"realm-invite:{invited.Id}", ct);
+        if (invited is not null
+            && await db.RealmUsers.Where(u => u.Id == invited.Id).Select(u => u.SecurityStamp).FirstOrDefaultAsync(ct) != invited.SecurityStamp)
+        {
+            invited = null;
+        }
         var login = await db.RealmLogins.FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Provider == provider.Key && l.ProviderKey == external.Key, ct);
         RealmUser? user = login is null ? null : await store.FindUserAsync(tenantId, login.UserId, ct);
 
@@ -147,6 +156,10 @@ public static class RealmSso
             user.DisplayName = name;
         }
         await db.SaveChangesAsync(ct);
+        if (accepting is not null)
+        {
+            await accepting.CommitAsync(ct);
+        }
         if (activated)
         {
             await store.ActivatedAsync(user, ct);

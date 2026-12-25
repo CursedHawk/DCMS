@@ -264,6 +264,12 @@ public static class PlatformUserEndpoints
             UserManager<DcmsUser> users, IdentityDbContext db,
             IAuditRecorder audit, Dcms.Identity.Forgejo.ForgejoUserSync forgejo, CancellationToken ct) =>
         {
+            // By its exact name: Identity finds a role in any case, and the guards below would not.
+            if (!GlobalRoles.All.Contains(role, StringComparer.Ordinal))
+            {
+                return Problem("Unknown global role.", $"Valid roles are: {string.Join(", ", GlobalRoles.All)}.");
+            }
+
             var user = await users.FindByIdAsync(id.ToString());
             if (user is null) return Results.NotFound();
 

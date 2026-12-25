@@ -183,11 +183,21 @@ public sealed class MediaIngestService(
                 effectiveTenantId, newId, MediaFileExtensions.ToExtension(sniff.ContentType));
 
             storeStream.Position = 0;
-            await storage.PutAsync(storageOptions.Value.MediaBucket, key, storeStream, storeLength, sniff.ContentType, ct);
+            try
+            {
+                await storage.PutAsync(storageOptions.Value.MediaBucket, key, storeStream, storeLength, sniff.ContentType, ct);
 
-            return await RecordAsync(
-                newId, effectiveTenantId, sniff, key, storeLength, Convert.ToHexStringLower(digest),
-                fileName, folderId, createdBy, parentJobId, ct, originSha256);
+                var result = await RecordAsync(
+                    newId, effectiveTenantId, sniff, key, storeLength, Convert.ToHexStringLower(digest),
+                    fileName, folderId, createdBy, parentJobId, ct, originSha256);
+                if (!result.Ok) await DiscardAsync(newId, effectiveTenantId, key);
+                return result;
+            }
+            catch
+            {
+                await DiscardAsync(newId, effectiveTenantId, key);
+                throw;
+            }
         }
         finally
         {
@@ -208,6 +218,23 @@ public sealed class MediaIngestService(
     {
         using var stream = new MemoryStream(bytes, writable: false);
         return await IngestAsync(stream, bytes.Length, fileName, folderId, createdBy, ct, tenantId);
+    }
+
+    /// <summary>
+    /// Removes a stored original that was not recorded, which nobody's storage would count: refused,
+    /// failed, or canceled by the caller. Kept when a row names it (an earlier attempt's, or a commit
+    /// whose answer was lost). Never throws: the caller's own error is the one worth reporting.
+    /// </summary>
+    private async Task DiscardAsync(Guid assetId, Guid tenantId, string key)
+    {
+        try
+        {
+            if (!await db.Assets.IgnoreTenantFilter().AnyAsync(a => a.Id == assetId && a.TenantId == tenantId, CancellationToken.None))
+            {
+                await storage.DeleteAsync(storageOptions.Value.MediaBucket, key, CancellationToken.None);
+            }
+        }
+        catch { /* orphaned original; nothing references it */ }
     }
 
     private async Task<Result> RecordAsync(
@@ -245,15 +272,7 @@ public sealed class MediaIngestService(
         // consumer, the only one that reads the row first, waits for it.
         await using var tx = await WorkspaceStorage.BeginRecordingAsync(db.Database, tenantId, ct);
         // Again, now that no other upload can record: another may have taken the space meanwhile.
-        if (await OverQuotaAsync(tenantId, sizeBytes, ct) is { } full)
-        {
-            // A retry shares its key with the attempt before it, which may have been recorded.
-            if (!await db.Assets.IgnoreTenantFilter().AnyAsync(a => a.Id == assetId && a.TenantId == tenantId, ct))
-            {
-                await storage.DeleteAsync(storageOptions.Value.MediaBucket, key, CancellationToken.None);
-            }
-            return Result.Failed(full);
-        }
+        if (await OverQuotaAsync(tenantId, sizeBytes, ct) is { } full) return Result.Failed(full);
         db.Assets.Add(asset);
         await db.SaveChangesAsync(ct);
 
@@ -283,11 +302,6 @@ public sealed class MediaIngestService(
                 // Nothing will ever run it: say so on the ledger rather than leaving it queued.
                 await ledger.ApplyReportAsync(new JobStateReported(Guid.NewGuid(), DateTimeOffset.UtcNow, job.Id, tenantId,
                     nameof(JobStatus.Failed), null, null, null, "jobs.error.enqueueFailed", null, null), CancellationToken.None);
-                await tx.RollbackAsync(CancellationToken.None);
-                // An object left behind costs bytes; masking why the publish failed costs the
-                // diagnosis. The publish error is the one that propagates.
-                try { await storage.DeleteAsync(storageOptions.Value.MediaBucket, key, CancellationToken.None); }
-                catch { /* orphaned original; nothing references it */ }
                 throw;
             }
         }

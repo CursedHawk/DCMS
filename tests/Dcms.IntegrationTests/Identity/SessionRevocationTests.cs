@@ -168,8 +168,9 @@ public sealed class SessionRevocationTests : IAsyncLifetime
             AsAsync(HttpMethod.Delete, $"/api/identity/users/{a}{path}", b, ct), AsAsync(HttpMethod.Delete, $"/api/identity/users/{b}{path}", a, ct));
         revoked.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.NoContent, HttpStatusCode.BadRequest]);
 
-        // Whoever is left cannot delete the account out from under the platform either.
+        // Nor by another spelling of the role, nor by deleting the account.
         var last = revoked[0].StatusCode == HttpStatusCode.NoContent ? b : a;
+        (await AsAsync(HttpMethod.Delete, $"/api/identity/users/{last}/roles/superadmin", Guid.NewGuid().ToString(), ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await AsAsync(HttpMethod.Delete, "/account/api/me", last, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
         var other = last == a ? b : a;
         (await AsAsync(HttpMethod.Post, $"/api/identity/users/{other}/roles", last, ct, new { role = GlobalRoles.SuperAdmin })).StatusCode.Should().Be(HttpStatusCode.NoContent);

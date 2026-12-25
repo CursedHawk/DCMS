@@ -151,6 +151,34 @@ public sealed class RealmProviderTests(IdentityAppFixture fixture) : IDisposable
     }
 
     [DockerFact]
+    public async Task One_invitation_used_by_two_people_at_once_lets_one_in()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var realm = await RealmAsync(ct);
+        await ProviderAsync(realm, "corp", new { kind = "oidc", displayName = "Corp", clientId = "c", clientSecret = "s", issuer = _idp.Issuer }, ct);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var userId = await InviteAsync(realm, $"{Guid.NewGuid():N}@corp.test", ct);
+            var invite = await InviteTokenAsync(realm, userId, ct);
+            // Both have opened the link before either finishes.
+            using var bothIn = new Barrier(2);
+            var users = await Task.WhenAll(Enumerable.Range(0, 2).Select(i => Task.Run(async () =>
+            {
+                using var scope = Factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var store = scope.ServiceProvider.GetRequiredService<RealmStore>();
+                var provider = await db.RealmProviders.AsNoTracking().SingleAsync(p => p.TenantId == realm.TenantId && p.Key == "corp", ct);
+                var invited = await store.FromInviteAsync(realm.TenantId, invite, ct);
+                invited.Should().NotBeNull();
+                bothIn.SignalAndWait(ct);
+                return await RealmSso.ResolveAsync(db, store, provider, new ExternalIdentity($"p-{round}-{i}", null, false, "Pat", []), invited, ct);
+            }, ct)));
+            users.Count(u => u is not null).Should().Be(1);
+        }
+    }
+
+    [DockerFact]
     public async Task Secrets_go_in_and_never_come_back_out()
     {
         var ct = TestContext.Current.CancellationToken;

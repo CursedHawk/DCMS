@@ -2,6 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dcms.IntegrationTests.Tenancy;
+using Dcms.Shared.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Dcms.IntegrationTests.Media;
 
@@ -55,6 +59,39 @@ public class StorageQuotaTests(AdminApiFixture fixture)
 
         answers.Count(a => a.StatusCode == HttpStatusCode.Created).Should().Be(1, "there is room for one");
         answers.Count(a => a.StatusCode == HttpStatusCode.BadRequest).Should().Be(7);
+    }
+
+    [DockerFact]
+    public async Task An_upload_canceled_while_it_waits_leaves_no_file_behind()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (tenantId, owner, slug) = await TenantAsync(client, ct);
+        var storage = fixture.Factory.Services.GetRequiredService<IObjectStorage>();
+        var bucket = fixture.Factory.Services.GetRequiredService<IOptions<StorageOptions>>().Value.MediaBucket;
+        Task<long> StoredAsync() => storage.SizeOfPrefixAsync(bucket, $"tenants/{tenantId}/", ct);
+        async Task UntilAsync(Func<long, bool> done)
+        {
+            for (var i = 0; i < 100 && !done(await StoredAsync()); i++) await Task.Delay(100, ct);
+            done(await StoredAsync()).Should().BeTrue();
+        }
+
+        // Another upload of this workspace is recording, and takes its time.
+        await using var other = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await other.OpenAsync(ct);
+        await using var holding = await other.BeginTransactionAsync(ct);
+        await using (var take = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", other, holding))
+        {
+            take.Parameters.AddWithValue("key", $"storage:{tenantId}");
+            await take.ExecuteNonQueryAsync(ct);
+        }
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var upload = UploadAsync(client, owner, slug, cancel.Token);
+        await UntilAsync(stored => stored > 0);
+        await cancel.CancelAsync();
+        await ((Func<Task>)(() => upload)).Should().ThrowAsync<OperationCanceledException>();
+        await UntilAsync(stored => stored == 0);
     }
 
     [DockerFact]
