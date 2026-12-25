@@ -481,15 +481,20 @@ public static class SiteAuthentication
     /// </summary>
     public static void UseSiteSessionForwarding(this IReverseProxyApplicationBuilder app) => app.Use(async (context, next) =>
     {
+        ForwardSession(context, Session(context));
+        await next();
+    });
+
+    public static void ForwardSession(HttpContext context, SiteSession? session)
+    {
         var request = context.Request;
-        if (Session(context) is { } session
+        if (session is not null
             && BffGuard.IsSameOrigin(request.Method, request.Headers.Origin.ToString(), request.Headers["Sec-Fetch-Site"].ToString(),
                 BffGuard.OriginOf(request.Host.Value ?? string.Empty)))
         {
-            context.Request.Headers[RealmTokenHeader] = session.AccessToken;
+            request.Headers[RealmTokenHeader] = session.AccessToken;
         }
-        await next();
-    });
+    }
 }
 
 /// <summary>Site sessions in Redis, keyed by an opaque id the cookie carries; deleting the row is signing out.</summary>

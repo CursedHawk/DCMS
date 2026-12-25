@@ -85,7 +85,7 @@ public sealed class ApiConnectionsConfigKind(CmsDbContext db, IConfiguration con
             // The key this environment had stays only for the same origin and the same way of
             // sending it: a deployment re-pointing the connection must never carry the key along.
             if (wanted.AuthKind == "none" || row.AuthKind != wanted.AuthKind || row.AuthName != wanted.AuthName
-                || Origin(row.BaseUrl) != Origin(wanted.BaseUrl))
+                || Dcms.AdminApi.Connections.ApiConnectionRules.Origin(row.BaseUrl) != Dcms.AdminApi.Connections.ApiConnectionRules.Origin(wanted.BaseUrl))
             {
                 row.SecretCiphertext = null;
             }
@@ -96,7 +96,4 @@ public sealed class ApiConnectionsConfigKind(CmsDbContext db, IConfiguration con
         }
         await db.SaveChangesAsync(ct);
     }
-
-    private static string? Origin(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant() : null;
 }

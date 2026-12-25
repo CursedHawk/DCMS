@@ -340,6 +340,29 @@ public class AnthropicOpenAiBridgeTests
     }
 
     [Fact]
+    public void OpenAI_itself_is_sent_the_new_name_of_the_output_limit()
+    {
+        var body = new JsonObject { ["messages"] = new JsonArray(User("hi")), ["max_tokens"] = 100 };
+
+        var openAi = AnthropicOpenAiBridge.TranslateRequest(body.DeepClone().AsObject(), "o3", includeUsageOption: true, openAiItself: true);
+        openAi["max_completion_tokens"]!.GetValue<int>().Should().Be(100);
+        openAi["max_tokens"].Should().BeNull("a reasoning model answers 400 for it");
+        Translate(body)["max_tokens"]!.GetValue<int>().Should().Be(100);
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"message":"The server is overloaded","code":503}}""", "The server is overloaded")]
+    [InlineData("""{"error":"out of memory"}""", "out of memory")]
+    [InlineData("""{"error":{"code":500}}""", "stopped with an error")]
+    public void An_error_in_the_middle_of_an_answer_is_passed_on(string chunk, string said)
+    {
+        var translator = new OpenAiStreamTranslator();
+        translator.Feed("""{"choices":[{"delta":{"content":"Half an ans"}}]}""");
+
+        translator.Feed(chunk).Should().ContainSingle().Which.Should().StartWith("event: error\n").And.Contain(said);
+    }
+
+    [Fact]
     public void A_malformed_or_empty_chunk_is_ignored_rather_than_fatal()
     {
         // A keep-alive, the [DONE] sentinel and a truncated chunk are all things a provider

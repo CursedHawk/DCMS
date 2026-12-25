@@ -49,7 +49,8 @@ public sealed class AiCredentialScopeException(string message) : InvalidOperatio
 /// <para><b>Not picked:</b> the user's own settings take precedence, then the workspace's default
 /// provider, then the platform global defaults from Vault KV (Ai:Defaults:*). Each field
 /// (provider, model, base URL, API key) is resolved independently down that chain, so a user row
-/// overrides the workspace only where it sets a value.</para>
+/// overrides the workspace only where it sets a value -- but only from layers of the provider that
+/// was settled on: one vendor's key, model or address is never used with another.</para>
 ///
 /// <para>API keys are Vault Transit ciphertext, decrypted here at call time and never logged.</para>
 /// </summary>
@@ -98,17 +99,25 @@ public sealed class AiProviderResolver(
             workspace is { Provider: not AiProvider.Inherit } ? workspace.Provider :
             ParseProvider(config["Ai:Defaults:Provider"]);
 
+        // A layer set up for another vendor has nothing to lend this one: a member who picks OpenAI
+        // without a key must not have the workspace's Anthropic key sent there.
+        if (workspace is not null && workspace.Provider != AiProvider.Inherit && workspace.Provider != provider)
+        {
+            workspace = null;
+        }
+        var platformApplies = ParseProvider(config["Ai:Defaults:Provider"]) == provider;
+
         // ADR 0043: which kinds the platform offers at all.
         if (!settings.List(PlatformSettings.AiProviderKinds).Contains(provider.ToString(), StringComparer.Ordinal))
         {
             throw new AiCredentialScopeException($"{provider} AI is not offered on this platform. Choose another provider.");
         }
 
-        var platformModel = settings.Text(PlatformSettings.AiDefaultModel);
+        var platformModel = platformApplies ? settings.Text(PlatformSettings.AiDefaultModel) : null;
         var model = userSettings?.Model
                     ?? workspace?.Model
                     ?? (string.IsNullOrWhiteSpace(platformModel) ? null : platformModel)
-                    ?? config["Ai:Defaults:Model"]
+                    ?? (platformApplies ? config["Ai:Defaults:Model"] : null)
                     ?? DefaultModel(provider);
 
         // Blank is "unset", not "an empty base URL". The row stores whatever the settings
@@ -125,7 +134,7 @@ public sealed class AiProviderResolver(
         }
         else
         {
-            (baseUrl, baseUrlScope) = (config["Ai:Defaults:BaseUrl"], Scope.Platform);
+            (baseUrl, baseUrlScope) = (platformApplies ? config["Ai:Defaults:BaseUrl"] : null, Scope.Platform);
         }
 
         var keyScope = !string.IsNullOrEmpty(userSettings?.ApiKeyCiphertext) ? Scope.User
@@ -134,7 +143,8 @@ public sealed class AiProviderResolver(
 
         // A model on someone's own machine authenticates nothing: it is sent no key rather than
         // a broader one, and whoever chose its URL is who it is billed to (nobody, in money).
-        if (keyScope < baseUrlScope && !RequiresApiKey(provider))
+        // Nor does a hosted provider nobody gave a key for: the caller is told it needs one.
+        if ((!RequiresApiKey(provider) && keyScope < baseUrlScope) || (keyScope == Scope.Platform && !platformApplies))
         {
             return Attributed(new ResolvedCredentials(provider, model, baseUrl, string.Empty), baseUrlScope, workspace, userId);
         }

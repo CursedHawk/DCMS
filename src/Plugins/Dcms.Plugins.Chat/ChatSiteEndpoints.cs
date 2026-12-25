@@ -75,7 +75,7 @@ internal static class ChatSiteEndpoints
                 {
                     throw new ChatProblem(400, problem!);
                 }
-                ChatLimits.Admit($"guest:{http.Connection.RemoteIpAddress}", TimeSpan.FromHours(1), 10, "Too many guests from this address; try again later.");
+                ChatLimits.Admit($"guest:{ClientAddress.Of(http)}", TimeSpan.FromHours(1), 10, "Too many guests from this address; try again later.");
                 var guest = new ChatGuest(Guid.NewGuid(), name);
                 var db = http.RequestServices.GetRequiredService<CommunityDbContext>();
                 var me = await CommunityParticipants.EnsureAsync(db, app.TenantId, app.EnvironmentId, CommunityParticipantKind.Guest, guest.Id, name, ct);

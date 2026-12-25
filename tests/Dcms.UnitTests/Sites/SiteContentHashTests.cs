@@ -21,4 +21,16 @@ public class SiteContentHashTests
         SiteFileMap.ContentHash("""{"files":{"ab":"c"}}""").Should().NotBe(SiteFileMap.ContentHash("""{"files":{"a":"bc"}}"""));
         hash.Should().MatchRegex("^[0-9a-f]{64}$");
     }
+
+    [Theory]
+    [InlineData("src/pages/[...slug].tsx", true)]
+    [InlineData("notes..txt", true)]
+    [InlineData("../secrets", false)]
+    [InlineData("src/../../secrets", false)]
+    [InlineData("src\\..\\secrets", false)]
+    [InlineData("src/..", false)]
+    [InlineData("/etc/passwd", false)]
+    [InlineData(" ", false)]
+    public void A_path_may_hold_dots_but_never_climb_out(string path, bool safe) =>
+        SiteFileMap.IsSafePath(path).Should().Be(safe);
 }

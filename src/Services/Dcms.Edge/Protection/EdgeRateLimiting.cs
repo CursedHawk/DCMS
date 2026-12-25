@@ -132,5 +132,5 @@ public static class EdgeRateLimiting
     /// would be undone by reading it back a middleware later.</para>
     /// </summary>
     private static string ClientKey(HttpContext context)
-        => context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        => Dcms.Shared.Security.ClientAddress.Of(context);
 }

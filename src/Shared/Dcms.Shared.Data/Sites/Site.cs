@@ -120,6 +120,9 @@ public sealed class SitePublishBranch : EnvironmentEntity
 /// <summary>One publish attempt: an immutable snapshot of the definition and its rendered artifacts.</summary>
 public sealed class SiteBuild : EnvironmentEntity
 {
+    /// <summary>The build's log, beside its files in storage. site-host never serves it.</summary>
+    public const string LogFile = "_dcms-build.log";
+
     public Guid SiteId { get; set; }
     /// <summary>The publishing branch built (<see cref="SitePublishBranch"/>); null for release.</summary>
     public string? Branch { get; set; }

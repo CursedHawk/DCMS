@@ -145,7 +145,8 @@ public static class MediaEndpoints
             {
                 originalBytes,
                 variantBytes,
-                totalBytes = originalBytes + variantBytes,
+                // With the chat's files, which the cap counts too: the meter fills up when uploads stop.
+                totalBytes = tenant.TenantId is { } owner ? await ingest.UsedBytesAsync(owner, ct) : originalBytes + variantBytes,
                 // The cap totalBytes is measured against; uploads are refused once it is reached.
                 // A SuperAdmin with no workspace picked has no tenant, and nothing to count.
                 quotaBytes = tenant.TenantId is { } tenantId

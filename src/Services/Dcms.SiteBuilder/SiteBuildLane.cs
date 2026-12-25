@@ -32,13 +32,10 @@ namespace Dcms.SiteBuilder;
 /// the SITES stream is work-queue retention, and JetStream refuses overlapping filters on
 /// one.</param>
 /// <param name="Concurrency">Builds this lane runs at once.</param>
-/// <param name="WarnOnMessage">Log a warning for each message drained. Set only on the legacy
-/// lane, whose whole purpose is to stay empty.</param>
 public sealed record SiteBuildLane(
     string DurableName,
     string[] FilterSubjects,
-    int Concurrency,
-    bool WarnOnMessage = false)
+    int Concurrency)
 {
     /// <summary>
     /// Mode B. Concurrency 1 by default, and that is a decision: a Mode B sandbox holds half the
@@ -73,32 +70,7 @@ public sealed record SiteBuildLane(
         [Subjects.SitePublishRequestedStaticFiles],
         ConcurrencyFrom("DCMS_BUILD_CONCURRENCY_STATIC", 2));
 
-    /// <summary>
-    /// Drains the pre-split subject. Nothing publishes there any more; this exists so a
-    /// message written by an admin-api from before the split still gets built during the
-    /// rolling deploy that introduces it, instead of sitting in a work-queue stream that no
-    /// filter matches until the build reaper fails it and the author is told their publish
-    /// failed for no reason anyone can see.
-    ///
-    /// <para>Kept as its own lane rather than folded into <see cref="Git"/>, for a reason
-    /// worth writing down: the currently running <c>site-builder</c> durable already has
-    /// exactly this filter, so binding it under the same name updates it in place and the old
-    /// and new processes never disagree about who owns which subject. Adding the legacy
-    /// subject to a NEW durable's filter instead would overlap the old durable for as long as
-    /// both processes are alive — and a work-queue stream refuses overlapping filters, so
-    /// consumer creation would have failed in the middle of the deploy.</para>
-    ///
-    /// <para>Retire it a release after the split ships: there is a commented
-    /// <c>retire_consumer</c> line ready in infra/nats/provision-streams.sh. The warning below
-    /// is how you check whether it is still catching anything first.</para>
-    /// </summary>
-    public static SiteBuildLane Legacy() => new(
-        "site-builder",
-        [Subjects.SitePublishRequestedLegacy],
-        Concurrency: 1,
-        WarnOnMessage: true);
-
-    public static IEnumerable<SiteBuildLane> All() => [Git(), Prerender(), Static(), Legacy()];
+    public static IEnumerable<SiteBuildLane> All() => [Git(), Prerender(), Static()];
 
     private static int ConcurrencyFrom(string variable, int fallback) =>
         int.TryParse(Environment.GetEnvironmentVariable(variable), out var n) && n > 0 ? n : fallback;

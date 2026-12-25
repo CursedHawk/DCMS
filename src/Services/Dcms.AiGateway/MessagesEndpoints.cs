@@ -237,7 +237,8 @@ public static class MessagesEndpoints
         string baseUrl, JsonObject payload, string model, ResolvedCredentials creds)
     {
         var translated = AnthropicOpenAiBridge.TranslateRequest(
-            payload, model, includeUsageOption: creds.Provider is AiProvider.OpenAi);
+            payload, model, includeUsageOption: creds.Provider is AiProvider.OpenAi,
+            openAiItself: new Uri(baseUrl).Host.EndsWith(".openai.com", StringComparison.OrdinalIgnoreCase));
 
         var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
         {

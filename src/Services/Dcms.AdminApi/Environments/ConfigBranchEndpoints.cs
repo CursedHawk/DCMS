@@ -129,7 +129,7 @@ public static class ConfigBranchEndpoints
             long total = 0;
             foreach (var (path, content) in given)
             {
-                if (path.Length is 0 or > 400 || path.StartsWith('/') || path.Contains("..", StringComparison.Ordinal) || path.Contains('\\'))
+                if (path.Length > 400 || !Dcms.Shared.Data.Sites.SiteFileMap.IsSafePath(path) || path.Contains('\\'))
                     return Results.BadRequest(new { error = $"Not a repository path: {path}" });
                 byte[] bytes;
                 try

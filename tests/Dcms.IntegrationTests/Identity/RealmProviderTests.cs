@@ -132,6 +132,17 @@ public sealed class RealmProviderTests(IdentityAppFixture fixture) : IDisposable
         saved.GetProperty("callbackUrl").GetString().Should().StartWith(IdentityAppFixture.Issuer.TrimEnd('/') + "/realm/sso/");
         (await AdminAsync(HttpMethod.Get, $"/api/realms/{realm.TenantId}/providers", null, ct)).ToString().Should().NotContain("very-secret");
 
+        // The stored secret stays with the issuer it was entered for.
+        await ProviderAsync(realm, "own", new { kind = "oidc", displayName = "Own", clientId = "o", clientSecret = "s", issuer = "https://idp.test/a" }, ct);
+        await ProviderAsync(realm, "own", new { kind = "oidc", displayName = "Renamed", clientId = "o", issuer = "https://idp.test/a/" }, ct);
+        using (var moved = await AdminRequestAsync(HttpMethod.Put, $"/api/realms/{realm.TenantId}/providers/own",
+            new { kind = "oidc", displayName = "Own", clientId = "o", issuer = "https://evil.test/a" }, ct))
+        {
+            using var refusedMove = await Factory.CreateClient().SendAsync(moved, ct);
+            refusedMove.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await refusedMove.Content.ReadAsStringAsync(ct)).Should().Contain("secret again");
+        }
+
         // A tenant may not point identity at the platform's own network.
         // Nor at plain http, even though this host runs with Identity:AllowInsecureHttp for its own
         // listener: that flag no longer reaches tenant issuers (F303).

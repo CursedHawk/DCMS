@@ -405,7 +405,7 @@ public sealed class TenantDeleter(
             ("community.Reactions", () => community.Reactions.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("community.Attachments", () => community.Attachments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("community.Messages", () => community.Messages.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
-            ("community.Members", () => community.Members.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
+            ("community.Members", () => community.Members.IgnoreQueryFilters([QueryFilters.Tenant, CommunityDbContext.LeftFilter]).Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("community.Channels", () => community.Channels.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("community.Participants", () => community.Participants.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
 

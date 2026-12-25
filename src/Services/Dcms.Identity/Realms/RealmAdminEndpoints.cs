@@ -479,6 +479,12 @@ public static partial class RealmAdminEndpoints
             {
                 return "A client secret is required.";
             }
+            // The stored secret goes to the issuer's token endpoint, so a new issuer needs it typed in again.
+            if (string.IsNullOrEmpty(body.ClientSecret)
+                && (kind != existing!.Kind || (kind == RealmProviderKind.Oidc && body.Issuer?.Trim().TrimEnd('/') != existing.Issuer)))
+            {
+                return "The provider's kind or issuer changed: enter the client secret again.";
+            }
             if (body.ClientSecret?.Length > 2048)
             {
                 return "That client secret is too long.";

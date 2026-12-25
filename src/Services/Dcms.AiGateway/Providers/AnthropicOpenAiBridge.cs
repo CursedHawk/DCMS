@@ -34,7 +34,7 @@ public static class AnthropicOpenAiBridge
     /// it. So it is asked for where it is known to work and left off elsewhere, where the cost
     /// of being wrong is a metric rather than a failed request.
     /// </param>
-    public static JsonObject TranslateRequest(JsonObject anthropic, string model, bool includeUsageOption)
+    public static JsonObject TranslateRequest(JsonObject anthropic, string model, bool includeUsageOption, bool openAiItself = false)
     {
         var messages = new JsonArray();
 
@@ -119,7 +119,8 @@ public static class AnthropicOpenAiBridge
 
         if (anthropic["max_tokens"]?.GetValue<int>() is { } maxTokens)
         {
-            request["max_tokens"] = maxTokens;
+            // OpenAI's reasoning models refuse the old name; other servers may not know the new one.
+            request[openAiItself ? "max_completion_tokens" : "max_tokens"] = maxTokens;
         }
         if (anthropic["temperature"] is JsonValue temperature)
         {
@@ -263,6 +264,13 @@ public sealed class OpenAiStreamTranslator
             // A malformed chunk is the provider's problem, not a reason to tear down a stream
             // the reader is halfway through.
             return [];
+        }
+
+        // The provider gave up mid-answer. Said as an error, or the cut-off text reads as a finished turn.
+        if (chunk["error"] is { } error)
+        {
+            var reason = error is JsonObject detail ? detail["message"] : error;
+            return [ErrorFrame(reason?.ToString() is { Length: > 0 } said ? said : "The AI provider stopped with an error.")];
         }
 
         var frames = new List<string>();

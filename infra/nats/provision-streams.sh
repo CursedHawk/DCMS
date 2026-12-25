@@ -236,17 +236,15 @@ retire_consumer SITES site-host-cache
 # nothing pulling since). limits retention, so it pinned no data -- it only lied on dashboards.
 retire_consumer SITES_EVENTS site-host-cache
 
-# The pre-split publish subject. `site-builder` still binds site.publish.requested so that a
-# message written by an admin-api from before the queue split is still built during the
-# rolling deploy that introduces it -- a work-queue stream never delivers or removes a message
-# no filter matches, so without it that build would sit in Queued until the reaper failed it.
-#
-# UNCOMMENT ONE RELEASE AFTER THE SPLIT SHIPPED (2026-09-03), and delete the Legacy() lane in
-# src/Services/Dcms.SiteBuilder/SiteBuildLane.cs in the same change. That lane logs a warning
-# for every message it drains, so the logs answer "is anything still publishing there" before
-# you do.
-#
-# retire_consumer SITES site-builder
+# The publish queue before it was split by render mode (2026-09-03). Nothing publishes or binds it.
+retire_consumer SITES site-builder
+
+# Dynamic Apps' flows, which Functions replaced (ADR 0029): nothing pulls these, and their unread
+# messages showed on the dashboards as a backlog.
+retire_consumer PLUGIN_EVENTS admin-api-plugin-dynamic-apps-form-submitted
+retire_consumer PLUGIN_EVENTS admin-api-plugin-dynamic-apps-user-activated
+retire_consumer PLUGIN_EVENTS admin-api-plugin-dynamic-apps-user-invited
+retire_consumer PLUGIN_EVENTS admin-api-plugin-dynamic-apps-visitor-registered
 
 echo "JetStream provisioning complete."
 nats --server "$NATS_URL" stream ls

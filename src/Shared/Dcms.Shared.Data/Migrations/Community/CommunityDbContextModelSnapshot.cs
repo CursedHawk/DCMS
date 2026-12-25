@@ -187,6 +187,9 @@ namespace Dcms.Shared.Data.Migrations.Community
                     b.Property<DateTimeOffset>("LastReadAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("LeftAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("MutedUntil")
                         .HasColumnType("timestamp with time zone");
 

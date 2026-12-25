@@ -72,6 +72,25 @@ public sealed class SandboxTarTests : IDisposable
         (await File.ReadAllTextAsync(Path.Combine(dist, "assets", "app.js"), TestContext.Current.CancellationToken)).Should().Be("app");
     }
 
+    [Fact]
+    public async Task A_build_that_hands_back_too_much_is_refused()
+    {
+        using var tar = new MemoryStream();
+        using (var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            Add(writer, "dist/a.txt", "12345");
+            Add(writer, "dist/b.txt", "12345");
+        }
+        async Task<int> Extract(long max)
+        {
+            tar.Position = 0;
+            return await SandboxTar.ExtractFilesAsync(tar, Path.Combine(_root, "dist"), TestContext.Current.CancellationToken, max);
+        }
+
+        (await Extract(10)).Should().Be(2);
+        await FluentActions.Awaiting(() => Extract(9)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*too large*");
+    }
+
     private static void Add(TarWriter writer, string name, string content) =>
         writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
         {

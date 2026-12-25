@@ -2645,7 +2645,7 @@
     "recalculated": "Využití změřeno",
     "tooSoon": "Využití bylo změřeno před chvílí. Zkuste to znovu za pár minut.",
     "limit": "Limit úložiště",
-    "limitHint": "Limit úložiště počítá jen soubory médií. Vše ostatní je tu vidět, abyste věděli, kolik to stojí, ale nic dalšího omezené není.",
+    "limitHint": "Limit úložiště počítá jen soubory médií a chatu. Vše ostatní je tu vidět, abyste věděli, kolik to stojí, ale nic dalšího omezené není.",
     "rows_one": "{{count, number}} řádek",
     "rows_few": "{{count, number}} řádky",
     "rows_many": "{{count, number}} řádku",

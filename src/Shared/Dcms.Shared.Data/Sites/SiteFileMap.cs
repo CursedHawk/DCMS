@@ -70,7 +70,8 @@ public static class SiteFileMap
 
     public static bool IsSafePath(string path) =>
         !string.IsNullOrWhiteSpace(path) &&
-        !path.Contains("..", StringComparison.Ordinal) &&
+        // A whole segment only: "[...slug].tsx" is an ordinary file name.
+        !path.Split('/', '\\').Contains("..") &&
         !path.StartsWith('/') &&
         !Path.IsPathRooted(path);
 

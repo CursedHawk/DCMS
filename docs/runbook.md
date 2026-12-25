@@ -709,18 +709,6 @@ while every outward sign says the deploy went fine.
 so this is no longer a chore anybody has to remember. **When you delete a durable's binder
 or convert it to an ephemeral consumer, add a line there** — that is the whole procedure.
 
-The one entry today is `SITES/site-host-cache`: `site-host` used to bind a shared durable
-and now uses an ephemeral ordered consumer, so every replica sees every `site.published`
-rather than one replica seeing each.
-
-`SITES/site-builder` is queued behind it, commented out. It is the pre-split publish subject's
-lane: nothing publishes to `site.publish.requested` any more, but a message written by an
-admin-api from before the split still needs a consumer during the rolling deploy that
-introduces it — `SITES` is work-queue retention, so a message no filter matches is never
-delivered *and* never removed, and the build would sit in Queued until the reaper failed it.
-The lane logs a warning for every message it drains, so before uncommenting that line, check
-whether it has caught anything in the last release.
-
 ## Production profile
 
 Run **without** the dev override, and always with the full overlay set — a

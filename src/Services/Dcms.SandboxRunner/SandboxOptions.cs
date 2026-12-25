@@ -40,6 +40,13 @@ public sealed class SandboxOptions
 
     public static readonly TimeSpan MaxStepTimeout = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// The free space a step must leave on the host's disk, which Postgres shares: at most 8 GB used by
+    /// the step, and never the last 5 GB. Docker cannot cap a volume, and measuring the workspace could be
+    /// dodged (a deleted file still held open takes space no listing shows), so the disk itself is watched.
+    /// </summary>
+    public static long DiskFloor(long freeAtStart) => Math.Max(5L << 30, freeAtStart - (8L << 30));
+
     public string Image { get; private init; } = "";
     public string? Runtime { get; private init; }
     private string? Registry { get; init; }

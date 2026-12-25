@@ -123,6 +123,13 @@ public sealed class SandboxRunnerTests
         SandboxOptions.Invalid(new SandboxRunRequest(SandboxStep.Install, [], 60)).Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(29, 21)]
+    [InlineData(12, 5)]
+    [InlineData(3, 5)]
+    public void A_step_may_use_8_GB_and_never_the_last_5(long freeGb, long floorGb) =>
+        SandboxOptions.DiskFloor(freeGb << 30).Should().Be(floorGb << 30);
+
     [Fact]
     public async Task The_tree_is_rewritten_to_plain_files_owned_by_the_sandbox_user()
     {

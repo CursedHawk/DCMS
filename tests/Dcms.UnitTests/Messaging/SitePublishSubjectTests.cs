@@ -60,7 +60,6 @@ public class SitePublishSubjectTests
             Subjects.SitePublishRequestedStaticFiles,
             Subjects.SitePublishRequestedStaticPrerender,
             Subjects.SitePublishRequestedReactApp,
-            Subjects.SitePublishRequestedLegacy,
         ];
 
         all.Should().OnlyContain(s => s.StartsWith("site.publish.", StringComparison.Ordinal));

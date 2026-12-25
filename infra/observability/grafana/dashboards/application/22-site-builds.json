@@ -437,7 +437,7 @@
           "legendFormat": "{{consumer_name}}"
         }
       ],
-      "description": "site-builder-prerender carries Mode A, site-builder-git Mode B and site-builder-static Mode C, and they drain independently (Mode A shared the git lane until 2026-10-22, and waited behind React builds). Before the split all three shared one consumer, and because JetStream delivers in order a 340 ms bundle extract behind a running 30 s React build had a p95 of 34.8 seconds. A rising git lane beside a flat static lane is this working; both rising together means the host is short of capacity rather than the queue being mis-shaped. site-builder is the legacy pre-split lane and should stay at zero.",
+      "description": "site-builder-prerender carries Mode A, site-builder-git Mode B and site-builder-static Mode C, and they drain independently (Mode A shared the git lane until 2026-10-22, and waited behind React builds). Before the split all three shared one consumer, and because JetStream delivers in order a 340 ms bundle extract behind a running 30 s React build had a p95 of 34.8 seconds. A rising git lane beside a flat static lane is this working; both rising together means the host is short of capacity rather than the queue being mis-shaped.",
       "options": {
         "legend": {
           "displayMode": "list",

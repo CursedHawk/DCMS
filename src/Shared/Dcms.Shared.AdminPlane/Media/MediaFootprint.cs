@@ -12,7 +12,7 @@ namespace Dcms.AdminApi.Media;
 /// </summary>
 public static class MediaFootprint
 {
-    /// <summary>Originals and renditions: their sum is what the storage cap is measured against.</summary>
+    /// <summary>Originals and renditions. The storage cap also counts chat files: <see cref="WorkspaceStorage"/>.</summary>
     public static async Task<(long Originals, long Renditions)> OfAsync(MediaDbContext db, Guid tenantId, CancellationToken ct)
     {
         // rls: request tenant. Every caller ingests into the tenant the request is already
@@ -33,12 +33,4 @@ public static class MediaFootprint
             .Where(t => t.Id == tenantId.ToString())
             .Select(t => (long?)t.StorageQuotaBytes)
             .FirstOrDefaultAsync(ct) ?? Tenant.DefaultStorageQuotaBytes;
-
-    /// <summary>What the cap is measured against: the workspace's one media library.</summary>
-    public static async Task<long> WorkspaceUsedAsync(
-        MediaDbContext media, TenancyDbContext tenancy, Guid tenantId, CancellationToken ct)
-    {
-        var (originals, renditions) = await OfAsync(media, tenantId, ct);
-        return originals + renditions;
-    }
 }

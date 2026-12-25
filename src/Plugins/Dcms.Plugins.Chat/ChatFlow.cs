@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Dcms.Plugins.Chat.Api;
 using Dcms.Plugins.WebSockets.Api;
+using Dcms.Shared.Audit;
 using Dcms.Shared.Data.Community;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,8 +24,8 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
     public CommunityDbContext Db => db;
     public IServiceProvider Services => services;
 
-    /// <summary>A channel the caller may read, and their membership of it.</summary>
-    public sealed record Access(CommunityChannel Channel, CommunityMember? Member);
+    /// <summary>A channel the caller may read, their membership of it, and the mute they are under (which leaving does not end).</summary>
+    public sealed record Access(CommunityChannel Channel, CommunityMember? Member, DateTimeOffset? MutedUntil = null);
 
     private CommunityParticipant Me => caller.Me ?? throw new ChatProblem(401, "Sign in to take part.");
 
@@ -34,9 +35,8 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
     {
         var channel = await db.Channels.In(app).FirstOrDefaultAsync(c => c.Id == channelId && c.ArchivedAt == null, ct)
                       ?? throw ChatProblem.NotFound();
-        var member = caller.Me is { } me
-            ? await db.Members.In(app).FirstOrDefaultAsync(m => m.ChannelId == channelId && m.ParticipantId == me.Id, ct)
-            : null;
+        var row = caller.Me is { } me ? await MemberRowAsync(channelId, me.Id, ct) : null;
+        var member = row is { LeftAt: null } ? row : null;
         if (channel.Kind == CommunityChannelKind.Public)
         {
             if (!caller.IsUser && !caller.IsTeam && !(channel.AllowGuests && app.Settings.Guests != GuestAccess.Off))
@@ -49,8 +49,13 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
             // A private conversation is not acknowledged to anyone outside it.
             throw ChatProblem.NotFound();
         }
-        return new Access(channel, member);
+        return new Access(channel, member, row?.MutedUntil);
     }
+
+    /// <summary>Someone's row in a channel, also when they left it muted.</summary>
+    private Task<CommunityMember?> MemberRowAsync(Guid channelId, Guid participantId, CancellationToken ct) =>
+        db.Members.IgnoreQueryFilters([CommunityDbContext.LeftFilter]).In(app)
+            .FirstOrDefaultAsync(m => m.ChannelId == channelId && m.ParticipantId == participantId, ct);
 
     public bool Moderates(Access access) =>
         caller.IsTeam || caller.CanModerate || access.Member?.Role is CommunityMemberRole.Moderator or CommunityMemberRole.Owner;
@@ -242,7 +247,7 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         {
             throw new ChatProblem(403, "Guests cannot write here. Sign in to take part.");
         }
-        if (access.Member?.MutedUntil is { } muted && muted > DateTimeOffset.UtcNow && !caller.IsTeam)
+        if (access.MutedUntil is { } muted && muted > DateTimeOffset.UtcNow && !caller.IsTeam)
         {
             throw new ChatProblem(403, $"You are muted in this channel until {muted:u}.");
         }
@@ -304,12 +309,10 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
             parent = await db.Messages.In(app).FirstOrDefaultAsync(m => m.Id == pid && m.ChannelId == access.Channel.Id
                                                                         && m.ParentId == null && m.DeletedAt == null, ct)
                      ?? throw ChatProblem.NotFound("That message is gone.");
-            parent.ReplyCount++;
-            parent.LastReplyAt = now;
         }
 
         // Writing in a public channel joins it; the team writes without joining.
-        var joined = access.Member is null && !caller.IsTeam ? AddMember(access.Channel, me, CommunityMemberRole.Member) : null;
+        var joined = access.Member is null && !caller.IsTeam ? await JoinedAsync(access.Channel, me, ct) : null;
         if ((joined ?? access.Member) is { } mine)
         {
             mine.LastReadAt = now;
@@ -335,6 +338,14 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         {
             access.Channel.LastMessageAt = now;
         }
+        // Added in the database, not to the number read above: two replies at once would count as one.
+        await using var thread = parent is null ? null : await db.Database.BeginTransactionAsync(ct);
+        if (parent is not null)
+        {
+            using var _ = services.GetRequiredService<AuditScope>().SuppressBulkCapture();
+            await db.Messages.In(app).Where(m => m.Id == parent.Id).ExecuteUpdateAsync(
+                u => u.SetProperty(m => m.ReplyCount, m => m.ReplyCount + 1).SetProperty(m => m.LastReplyAt, now), ct);
+        }
         try
         {
             await db.SaveChangesAsync(ct);
@@ -345,6 +356,10 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
             db.Entry(joined).State = EntityState.Detached;
             joined = null;
             await db.SaveChangesAsync(ct);
+        }
+        if (thread is not null)
+        {
+            await thread.CommitAsync(ct);
         }
 
         var dto = ChatDtos.Message(message, me, [], files.Select(f => ChatDtos.Attachment(app, f)).ToList());
@@ -492,6 +507,18 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
 
     // ---- channels and members ------------------------------------------------------------------
 
+    /// <summary>Adds someone, or brings back the row they left behind, its mute with it.</summary>
+    private async Task<CommunityMember> JoinedAsync(CommunityChannel channel, CommunityParticipant who, CancellationToken ct)
+    {
+        if (await MemberRowAsync(channel.Id, who.Id, ct) is not { } row)
+        {
+            return AddMember(channel, who, CommunityMemberRole.Member);
+        }
+        row.LeftAt = null;
+        row.JoinedAt = row.LastReadAt = DateTimeOffset.UtcNow;
+        return row;
+    }
+
     private CommunityMember AddMember(CommunityChannel channel, CommunityParticipant who, CommunityMemberRole role)
     {
         var member = new CommunityMember
@@ -515,7 +542,7 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         {
             throw new ChatProblem(400, "The team takes part without joining.");
         }
-        var member = AddMember(access.Channel, Me, CommunityMemberRole.Member);
+        var member = await JoinedAsync(access.Channel, Me, ct);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -552,7 +579,15 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
             throw new ChatProblem(403, "The channel's owner cannot be removed.");
         }
         var person = await db.Participants.In(app).AsNoTracking().FirstAsync(p => p.Id == participantId, ct);
-        db.Members.Remove(member);
+        if (member.MutedUntil > DateTimeOffset.UtcNow)
+        {
+            // Deleting the row would end the mute: they could leave, write again and be heard.
+            (member.LeftAt, member.Role) = (DateTimeOffset.UtcNow, CommunityMemberRole.Member);
+        }
+        else
+        {
+            db.Members.Remove(member);
+        }
         await db.SaveChangesAsync(ct);
         var subjects = person.Kind == CommunityParticipantKind.User ? new[] { person.SubjectId } : [];
         await PushAsync(access.Channel, new { kind = "member.left", channelId, participantId }, ct, alsoTo: subjects);
@@ -582,7 +617,7 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         {
             return Member(existing, person);
         }
-        var member = AddMember(access.Channel, person, CommunityMemberRole.Member);
+        var member = await JoinedAsync(access.Channel, person, ct);
         await db.SaveChangesAsync(ct);
         var dto = Member(member, person);
         await PushAsync(access.Channel, new { kind = "member.joined", channelId, member = dto }, ct);

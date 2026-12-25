@@ -2,6 +2,7 @@ using System.Text.Json;
 using Dcms.AdminApi.Media;
 using Dcms.Shared.Audit.Http;
 using Dcms.Shared.Data.Cms;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Data.Tenancy;
@@ -30,27 +31,27 @@ public static class TenantUsageEndpoints
     public static IEndpointRouteBuilder MapTenantUsageEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/admin/usage", async (
-            ITenantContext tenant, TenancyDbContext db, MediaDbContext media, CancellationToken ct) =>
-                tenant.TenantId is { } id ? Results.Ok(await SnapshotAsync(id, db, media, ct)) : Results.NotFound())
+            ITenantContext tenant, TenancyDbContext db, MediaDbContext media, CommunityDbContext community, CancellationToken ct) =>
+                tenant.TenantId is { } id ? Results.Ok(await SnapshotAsync(id, db, media, community, ct)) : Results.NotFound())
             .RequirePermission(PlatformPermissions.TenantSettings)
             .Cli("usage.get", "The workspace's data and storage use per area, against its quotas.", CliRisk.Read);
 
         app.MapPost("/api/admin/usage/recalculate", async (
-            ITenantContext tenant, TenancyDbContext db, MediaDbContext media, TenantUsageMeasurer measurer,
+            ITenantContext tenant, TenancyDbContext db, MediaDbContext media, CommunityDbContext community, TenantUsageMeasurer measurer,
             HttpContext http, CancellationToken ct) =>
-                tenant.TenantId is { } id ? await RecalculateAsync(id, db, media, measurer, http, ct) : Results.NotFound())
+                tenant.TenantId is { } id ? await RecalculateAsync(id, db, media, community, measurer, http, ct) : Results.NotFound())
             .RequirePermission(PlatformPermissions.TenantSettings)
             .AuditExempt(RecalculateExempt)
             .Cli("usage.recalculate", "Counts the workspace's usage again now.", CliRisk.Safe);
 
         // Console only, like the storage limit: the tenant is named in the route, not the header.
         app.MapPost("/api/admin/tenants/{tenantId:guid}/usage/recalculate", async (
-            Guid tenantId, ConsoleCaller console, TenancyDbContext db, MediaDbContext media,
+            Guid tenantId, ConsoleCaller console, TenancyDbContext db, MediaDbContext media, CommunityDbContext community,
             TenantUsageMeasurer measurer, HttpContext http, CancellationToken ct) =>
         {
             if (!console.Allowed) return Results.Forbid();
             if (!await db.Tenants.AnyAsync(t => t.Id == tenantId.ToString(), ct)) return Results.NotFound();
-            return await RecalculateAsync(tenantId, db, media, measurer, http, ct);
+            return await RecalculateAsync(tenantId, db, media, community, measurer, http, ct);
         })
             .RequireAuthorization()
             .AuditExempt(RecalculateExempt)
@@ -98,7 +99,7 @@ public static class TenantUsageEndpoints
     }
 
     private static async Task<IResult> RecalculateAsync(
-        Guid tenantId, TenancyDbContext db, MediaDbContext media, TenantUsageMeasurer measurer,
+        Guid tenantId, TenancyDbContext db, MediaDbContext media, CommunityDbContext community, TenantUsageMeasurer measurer,
         HttpContext http, CancellationToken ct)
     {
         using var rls = RlsScope.Tenant(tenantId);
@@ -115,16 +116,10 @@ public static class TenantUsageEndpoints
         // ponytail: two clicks racing past the check both measure; the later write wins and both
         // are correct. A per-tenant advisory lock if measurements ever get expensive enough to matter.
         await measurer.MeasureAsync(tenantId, ct);
-        return Results.Ok(await SnapshotAsync(tenantId, db, media, ct));
+        return Results.Ok(await SnapshotAsync(tenantId, db, media, community, ct));
     }
 
-    private static async Task<long> MediaBytesAsync(MediaDbContext media, Guid tenantId, CancellationToken ct)
-    {
-        var (originals, renditions) = await MediaFootprint.OfAsync(media, tenantId, ct);
-        return originals + renditions;
-    }
-
-    private static async Task<object> SnapshotAsync(Guid tenantId, TenancyDbContext db, MediaDbContext media, CancellationToken ct)
+    private static async Task<object> SnapshotAsync(Guid tenantId, TenancyDbContext db, MediaDbContext media, CommunityDbContext community, CancellationToken ct)
     {
         using var rls = RlsScope.Tenant(tenantId);
         var usage = await db.Usage.IgnoreTenantFilter().AsNoTracking().FirstOrDefaultAsync(u => u.TenantId == tenantId, ct);
@@ -132,9 +127,9 @@ public static class TenantUsageEndpoints
         {
             measuredAt = usage?.MeasuredAt,
             totalBytes = usage?.TotalBytes ?? 0,
-            // The storage limit and what it counts (media files only), for the meter beside the breakdown.
+            // The storage limit and what it counts (media and chat files), for the meter beside the breakdown.
             quotaBytes = await MediaFootprint.QuotaAsync(db, tenantId, ct),
-            mediaBytes = await MediaBytesAsync(media, tenantId, ct),
+            mediaBytes = await WorkspaceStorage.UsedAsync(media, community, tenantId, ct),
             categories = JsonDocument.Parse(usage?.CategoriesJson ?? "[]").RootElement,
         };
     }

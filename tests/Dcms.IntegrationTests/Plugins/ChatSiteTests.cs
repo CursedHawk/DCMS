@@ -56,6 +56,14 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
             new { body = "in a thread", parentId = helloId }, ct), ct);
         reply.GetProperty("parentId").GetGuid().Should().Be(helloId);
 
+        // Replies at the same moment are all counted.
+        var busy = (await Ok(await Send(site, HttpMethod.Post, $"/chat/channels/{lobby}/messages", ada.Token, new { body = "busy" }, ct), ct)).GetProperty("id").GetGuid();
+        var replies = await Task.WhenAll(Enumerable.Range(0, 8).Select(n =>
+            Send(site, HttpMethod.Post, $"/chat/channels/{lobby}/messages", bob.Token, new { body = $"re {n}", parentId = busy }, ct)));
+        replies.Select(r => r.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.OK);
+        (await Ok(await Send(site, HttpMethod.Get, $"/chat/channels/{lobby}/messages", ada.Token, ct: ct), ct))
+            .EnumerateArray().First(m => m.GetProperty("id").GetGuid() == busy).GetProperty("replyCount").GetInt32().Should().Be(8);
+
         var page = await Ok(await Send(site, HttpMethod.Get, $"/chat/channels/{general}/messages", ada.Token, ct: ct), ct);
         var first = page.EnumerateArray().Should().ContainSingle().Subject;
         first.GetProperty("replyCount").GetInt32().Should().Be(1);
@@ -186,6 +194,19 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
             .GetProperty("mutedUntil").ValueKind.Should().NotBe(JsonValueKind.Null);
         (await Send(site, HttpMethod.Post, $"/chat/channels/{general}/messages", bob.Token, new { body = "let me" }, ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        // Leaving, or being removed, does not end a mute.
+        foreach (var leave in new[] { ("/leave", HttpMethod.Post, bob), ($"/members/{bob.Id}", HttpMethod.Delete, ada) })
+        {
+            (await Send(site, leave.Item2, $"/chat/channels/{general}{leave.Item1}", leave.Item3.Token, ct: ct)).IsSuccessStatusCode.Should().BeTrue();
+            (await Ok(await Send(site, HttpMethod.Get, $"/chat/channels/{general}/members", ada.Token, ct: ct), ct))
+                .EnumerateArray().Select(m => m.GetProperty("id").GetGuid()).Should().NotContain(bob.Id);
+            (await Send(site, HttpMethod.Post, $"/chat/channels/{general}/messages", bob.Token, new { body = "let me" }, ct))
+                .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await Send(site, HttpMethod.Post, $"/chat/channels/{general}/join", bob.Token, ct: ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            // Brought back by the owner, they are a member again, muted still.
+            (await Ok(await Send(site, HttpMethod.Post, $"/chat/channels/{general}/members", ada.Token, new { participantId = bob.Id }, ct), ct))
+                .GetProperty("mutedUntil").ValueKind.Should().NotBe(JsonValueKind.Null);
+        }
         await Ok(await Send(site, HttpMethod.Post, $"/chat/channels/{general}/members/{bob.Id}/mute", ada.Token, new { minutes = 0 }, ct), ct);
         await Ok(await Send(site, HttpMethod.Patch, $"/chat/channels/{general}", ada.Token, new { slowModeSeconds = 60, topic = "Be kind" }, ct), ct);
         await Ok(await Send(site, HttpMethod.Post, $"/chat/channels/{general}/messages", bob.Token, new { body = "one" }, ct), ct);
@@ -220,6 +241,22 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
         served.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
         served.Headers.GetValues("X-Content-Type-Options").Should().Contain("nosniff");
         (await served.Content.ReadAsByteArrayAsync(ct)).Should().Equal(png);
+
+        // The storage cap is the workspace's: another environment's chat files count, here and for the library.
+        using (var scope = fixture.Content.Services.CreateScope())
+        using (RlsScope.Environment(site.TenantId, Guid.NewGuid()))
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CommunityDbContext>();
+            db.Attachments.Add(new CommunityAttachment
+            {
+                Id = Guid.NewGuid(), TenantId = site.TenantId, EnvironmentId = RlsScope.EnvironmentOverride!.Value, ChannelId = general, UploaderId = ada.Id,
+                FileName = "huge.bin", ContentType = "text/plain", StorageKey = "x", Size = Dcms.Shared.Data.Tenancy.Tenant.DefaultStorageQuotaBytes,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        (await Upload(site, general, ada, png, "dot.png", "image/png", ct)).StatusCode.Should().Be(HttpStatusCode.InsufficientStorage);
+        var library = await Ok(await fixture.Admin.CreateClient().SendAsync(AdminReq(HttpMethod.Get, "/api/admin/media/usage", site.Owner, site.Tenant), ct), ct);
+        library.GetProperty("totalBytes").GetInt64().Should().BeGreaterThan(library.GetProperty("quotaBytes").GetInt64());
 
         var bobs = (await Ok(await Send(site, HttpMethod.Get, $"/chat/channels/{general}/messages", ada.Token, ct: ct), ct))
             .EnumerateArray().First(m => m.GetProperty("body").GetString() == "one").GetProperty("id").GetGuid();

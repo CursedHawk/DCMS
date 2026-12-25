@@ -52,6 +52,19 @@ public class ApiConnectionTests(ContentFlowFixture fixture)
         // The provider saw the key, in the header the tenant named, for each operation only.
         provider.Requests.Should().BeEquivalentTo(["/v1/events key=s3cret-key", "/v1/events?city=brno key=s3cret-key"]);
 
+        // Pointed at another server, the stored key does not go along: it has to be entered again.
+        await using (var elsewhere = await ProviderStub.StartAsync())
+        {
+            var moved = await admin.SendAsync(AdminReq(HttpMethod.Put, "/api/admin/connections/tickets", owner, slug, new
+            {
+                name = "Ticket shop", baseUrl = elsewhere.BaseUrl, authKind = "header", authName = "X-Api-Key",
+                operations = new[] { "/events" }, refreshMinutes = 30,
+            }), ct);
+            moved.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await moved.Content.ReadAsStringAsync(ct)).Should().Contain("enter the key again");
+            elsewhere.Requests.Should().BeEmpty();
+        }
+
         // Stored under the connection's own Transit key, never as plaintext.
         await using (var db = new NpgsqlConnection(fixture.PostgresConnectionString))
         {

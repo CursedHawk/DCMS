@@ -16,6 +16,10 @@ public static class SandboxTar
     private const UnixFileMode DirMode = (UnixFileMode)0b111_101_101;
     private const UnixFileMode FileMode = (UnixFileMode)0b110_100_100;
 
+    /// <summary>The most a build may hand back: it is copied to this service's disk, then kept in storage.</summary>
+    public const long MaxDistBytes = 1L << 30;
+    public const int MaxDistFiles = 20_000;
+
     public static async Task WriteAsync(string root, Stream output, CancellationToken ct)
     {
         await using var tar = new TarWriter(output, TarEntryFormat.Pax, leaveOpen: true);
@@ -41,10 +45,11 @@ public static class SandboxTar
     /// <paramref name="destination"/>, without the stream's top folder. What the build left there
     /// is untrusted: links, devices and any path that would leave the destination are skipped.
     /// </summary>
-    public static async Task<int> ExtractFilesAsync(Stream input, string destination, CancellationToken ct)
+    public static async Task<int> ExtractFilesAsync(Stream input, string destination, CancellationToken ct, long maxBytes = MaxDistBytes)
     {
         var root = Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var written = 0;
+        var bytes = 0L;
         await using var tar = new TarReader(input, leaveOpen: true);
         while (await tar.GetNextEntryAsync(copyData: false, ct) is { } entry)
         {
@@ -58,6 +63,11 @@ public static class SandboxTar
             if (!target.StartsWith(root, StringComparison.Ordinal))
             {
                 continue;
+            }
+            if ((bytes += entry.Length) > maxBytes || written >= MaxDistFiles)
+            {
+                throw new InvalidOperationException(
+                    $"The built site is too large: dist/ may hold at most {maxBytes >> 20} MB in {MaxDistFiles} files.");
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await using var file = File.Create(target);

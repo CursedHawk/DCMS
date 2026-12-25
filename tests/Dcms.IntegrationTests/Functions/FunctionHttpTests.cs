@@ -300,6 +300,19 @@ public sealed class FunctionHttpTests(ContentFlowFixture fixture, DenoBinary den
         later.StatusCode.Should().Be(HttpStatusCode.Accepted);
         (await later.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("jobId").GetGuid().Should().NotBeEmpty();
 
+        // No more may wait than the workspace's limit; the queue is its own events' and schedules' too.
+        (await adminClient.SendAsync(Req(HttpMethod.Put, $"/api/admin/tenants/{tenantId}/limits", owner, tenant: null,
+            new { overrides = new Dictionary<string, long> { [Dcms.Shared.Data.Tenancy.TenantLimits.FunctionsHttpQueuedRuns] = 1 } }, superAdmin: true), ct)).EnsureSuccessStatusCode();
+        using (var scope = fixture.Admin.Services.CreateScope())
+        using (RlsScope.Tenant(tenantId))
+        {
+            var ledger = scope.ServiceProvider.GetRequiredService<Dcms.Shared.Data.Jobs.JobsDbContext>();
+            // On a lane nobody drains, so it is still waiting when the call comes.
+            ledger.Jobs.Add(new() { Id = Guid.NewGuid(), TenantId = tenantId, Kind = $"plugin:{Dcms.Plugins.Functions.FunctionsPlugin.PluginId}:{RunJob.Name}", Lane = "test-idle" });
+            await ledger.SaveChangesAsync(ct);
+        }
+        (await Call(HttpMethod.Post, "/api/fn/fn/hello?async=1", new { name = "one too many" })).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
         // A body past the cap is refused before anything runs.
         var big = new HttpRequestMessage(HttpMethod.Post, "/api/fn/fn/hello") { Content = new StringContent(new string('x', SiteEndpoints.MaxBodyBytes + 1)) };
         big.Headers.Add("X-Dcms-Tenant", tenant);

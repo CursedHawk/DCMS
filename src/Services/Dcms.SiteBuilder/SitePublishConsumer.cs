@@ -85,10 +85,9 @@ public sealed class SitePublishConsumer(
                 var config = new ConsumerConfig(lane.DurableName)
                 {
                     AckPolicy = ConsumerConfigAckPolicy.Explicit,
-                    // Deliberately one more than MaxConcurrency: JetStream may hold the next
-                    // job ready while the current build runs, without ever handing out more
-                    // work than there are builders to take it.
-                    MaxAckPending = MaxConcurrency + 1,
+                    // No job handed out before a builder is free: one waiting here has no heartbeat, so
+                    // behind a build longer than AckWait it was redelivered and built again.
+                    MaxAckPending = MaxConcurrency,
                     AckWait = AckWait,
                     MaxDeliver = MaxDeliver,
                 };
@@ -139,14 +138,6 @@ public sealed class SitePublishConsumer(
             await msg.AckAsync(cancellationToken: ct);
             return;
         }
-        if (lane.WarnOnMessage)
-        {
-            logger.LogWarning(
-                "Build {BuildId} ({Mode}) arrived on the pre-split subject {Subject}. That means "
-                + "an admin-api older than the queue split published it — expected only during a "
-                + "rolling deploy. If this keeps appearing, something is still publishing there.",
-                job.BuildId, job.RenderMode, Subjects.SitePublishRequestedLegacy);
-        }
 
         // Renews this message's redelivery lease for as long as the build is running. Without
         // it the build outlives AckWait and JetStream hands the job to the next delivery while
@@ -175,13 +166,22 @@ public sealed class SitePublishConsumer(
 
         try
         {
-            await BuildAsync(job, serviceScope, ct);
+            if (!await BuildAsync(job, serviceScope, ct))
+            {
+                await msg.AckAsync(cancellationToken: ct);
+                return;
+            }
             audit.Record(AuditActions.SitePublished)
                 .For("site", job.SiteId)
                 .With("build_id", job.BuildId)
                 .With("render_mode", job.RenderMode);
             await msg.AckAsync(cancellationToken: ct);
             succeeded = true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The service is stopping. Not acked, so the next one builds it.
+            throw;
         }
         catch (Exception ex)
         {
@@ -190,12 +190,20 @@ public sealed class SitePublishConsumer(
             // propagate, so the consumer span has to be told separately or the message counter
             // records a failed build as a handled success.
             context.Failed(ex.Message);
+            if (IsTemporary(ex) && (msg.Metadata?.NumDelivered ?? 1) < MaxDeliver)
+            {
+                logger.LogWarning(ex, "Site build {BuildId} hit an outage; will retry.", job.BuildId);
+                await msg.NakAsync(delay: TimeSpan.FromSeconds(30), cancellationToken: ct);
+                return;
+            }
             logger.LogError(ex, "Site build {BuildId} failed", job.BuildId);
-            await FailAsync(job, ex.Message, ct);
-            audit.Record(AuditActions.SiteBuildFailed)
-                .For("site", job.SiteId)
-                .With("build_id", job.BuildId)
-                .Failed(ex.Message);
+            if (await FailAsync(job, ex.Message, ct))
+            {
+                audit.Record(AuditActions.SiteBuildFailed)
+                    .For("site", job.SiteId)
+                    .With("build_id", job.BuildId)
+                    .Failed(ex.Message);
+            }
             await msg.AckAsync(cancellationToken: ct);
         }
 
@@ -210,7 +218,14 @@ public sealed class SitePublishConsumer(
         await audit.FlushAsync(ct);
     }
 
-    private async Task BuildAsync(SitePublishRequested job, IServiceScope scope, CancellationToken ct)
+    /// <summary>Storage, the database, the broker or the sandbox being away (a deploy rolling a container), not anything wrong with the site.</summary>
+    public static bool IsTemporary(Exception ex) =>
+        ex is HttpRequestException or IOException or TimeoutException or System.Data.Common.DbException
+            or Minio.Exceptions.MinioException or NATS.Client.Core.NatsException
+        || (ex.InnerException is { } inner && IsTemporary(inner));
+
+    /// <summary>Builds, activates and announces; false when there was nothing to do.</summary>
+    private async Task<bool> BuildAsync(SitePublishRequested job, IServiceScope scope, CancellationToken ct)
     {
         var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
 
@@ -218,7 +233,15 @@ public sealed class SitePublishConsumer(
         if (build is null)
         {
             logger.LogWarning("Build {BuildId} not found; skipping.", job.BuildId);
-            return;
+            return false;
+        }
+        // Delivered again after it ended. Failed is final (its people were told); a build that went
+        // live may have stopped before it was announced.
+        if (build.Status == SiteBuildStatus.Failed) return false;
+        if (build.Status == SiteBuildStatus.Succeeded)
+        {
+            await AnnounceAsync(build, ct);
+            return true;
         }
         build.Status = SiteBuildStatus.Building;
         build.ContentHash ??= SiteFileMap.ContentHash(build.DefinitionSnapshotJson);
@@ -256,8 +279,8 @@ public sealed class SitePublishConsumer(
         if (build.IsAudit)
         {
             await db.SaveChangesAsync(ct);
-            await Reporter.SucceededAsync(build.Id, build.TenantId, null, ct);
-            return;
+            await AnnounceAsync(build, ct);
+            return true;
         }
 
         // BUG-03: resolve the site from the build, not the message, so a message pairing one
@@ -267,6 +290,10 @@ public sealed class SitePublishConsumer(
         // finishes after a manual rollback cannot overwrite a newer live artifact.
         //
         // A publishing branch's build (#277) advances that branch's pointer, never release's.
+        //
+        // One build of a site at a time from here: two that each looked before the other saved
+        // could leave the older one live.
+        await using var activation = await db.Database.BeginExclusiveAsync($"site-active:{build.SiteId}", ct);
         var site = await db.Sites.IgnoreTenantFilter().FirstOrDefaultAsync(s => s.Id == build.SiteId, ct);
         var target = site is null || build.Branch is null ? null
             : await db.PublishBranches.IgnoreTenantFilter()
@@ -298,9 +325,21 @@ public sealed class SitePublishConsumer(
             }
         }
         await db.SaveChangesAsync(ct);
+        await activation.CommitAsync(ct);
 
-        await events.PublishAsync(Subjects.SitePublished, new SitePublished(
-            Guid.NewGuid(), DateTimeOffset.UtcNow, build.TenantId, build.SiteId, build.Id, build.ArtifactPrefix, build.EnvironmentId), ct);
+        await AnnounceAsync(build, ct);
+        return true;
+    }
+
+    private async Task AnnounceAsync(SiteBuild build, CancellationToken ct)
+    {
+        if (!build.IsAudit)
+        {
+            await events.PublishAsync(Subjects.SitePublished, new SitePublished(
+                    Guid.NewGuid(), DateTimeOffset.UtcNow, build.TenantId, build.SiteId, build.Id, build.ArtifactPrefix, build.EnvironmentId), ct,
+                // One announcement a build, however often it is delivered.
+                messageId: $"site.published:{build.Id}");
+        }
         await Reporter.SucceededAsync(build.Id, build.TenantId, null, ct);
     }
 
@@ -490,7 +529,7 @@ public sealed class SitePublishConsumer(
 
     // Deterministic per-build log key so both the success and failure paths (which
     // run in different DB scopes) agree without threading the value between them.
-    private static string LogKey(string artifactPrefix) => $"{artifactPrefix}/_dcms-build.log";
+    private static string LogKey(string artifactPrefix) => $"{artifactPrefix}/{SiteBuild.LogFile}";
 
     private async Task StoreLogAsync(string artifactPrefix, string log, CancellationToken ct)
     {
@@ -506,13 +545,15 @@ public sealed class SitePublishConsumer(
         }
     }
 
-    private async Task FailAsync(SitePublishRequested job, string error, CancellationToken ct)
+    /// <summary>Records the failure; false when the build is live already and only announcing it failed.</summary>
+    private async Task<bool> FailAsync(SitePublishRequested job, string error, CancellationToken ct)
     {
         try
         {
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<SitesDbContext>();
             var build = await db.Builds.IgnoreTenantFilter().FirstOrDefaultAsync(b => b.Id == job.BuildId, ct);
+            if (build?.Status == SiteBuildStatus.Succeeded) return false;
             if (build is not null)
             {
                 build.Status = SiteBuildStatus.Failed;
@@ -535,5 +576,6 @@ public sealed class SitePublishConsumer(
         {
             logger.LogError(ex, "Failed recording site build failure for {BuildId}", job.BuildId);
         }
+        return true;
     }
 }

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Data;
+using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Jobs;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Data.Tenancy;
@@ -39,6 +40,7 @@ namespace Dcms.AdminApi.Media;
 /// </summary>
 public sealed class MediaIngestService(
     MediaDbContext db,
+    CommunityDbContext community,
     TenancyDbContext tenancy,
     IObjectStorage storage,
     IOptions<StorageOptions> storageOptions,
@@ -285,11 +287,11 @@ public sealed class MediaIngestService(
     }
 
     /// <summary>
-    /// What the workspace's libraries hold, originals and renditions together, across its
-    /// environments: the number the cap is measured against.
+    /// What the workspace stores, media and chat files, across its environments: the number the cap
+    /// is measured against.
     /// </summary>
     public Task<long> UsedBytesAsync(Guid tenantId, CancellationToken ct) =>
-        MediaFootprint.WorkspaceUsedAsync(db, tenancy, tenantId, ct);
+        WorkspaceStorage.UsedAsync(db, community, tenantId, ct);
 
     public Task<long> QuotaBytesAsync(Guid tenantId, CancellationToken ct) =>
         MediaFootprint.QuotaAsync(tenancy, tenantId, ct);

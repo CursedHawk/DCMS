@@ -2594,7 +2594,7 @@
     "recalculated": "Usage measured",
     "tooSoon": "Usage was measured moments ago. Try again in a couple of minutes.",
     "limit": "Storage limit",
-    "limitHint": "The storage limit counts media files only. Everything else is shown here so you can see what it costs, but nothing else is limited.",
+    "limitHint": "The storage limit counts media and chat files only. Everything else is shown here so you can see what it costs, but nothing else is limited.",
     "rows_one": "{{count, number}} row",
     "rows_other": "{{count, number}} rows",
     "kind": {

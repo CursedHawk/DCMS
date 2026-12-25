@@ -59,6 +59,11 @@ public static class ApiConnectionEndpoints
                 row = new ApiConnection { Id = Guid.CreateVersion7(), Slug = slug };
                 db.ApiConnections.Add(row);
             }
+            else if (row.SecretCiphertext is not null && body.AuthKind != "none" && string.IsNullOrEmpty(body.Secret)
+                     && ApiConnectionRules.Origin(row.BaseUrl) != ApiConnectionRules.Origin(body.BaseUrl!.Trim()))
+            {
+                return Results.BadRequest(new { error = "the address changed: enter the key again." });
+            }
             row.Name = body.Name!.Trim();
             row.BaseUrl = body.BaseUrl!.Trim().TrimEnd('/');
             row.AuthKind = body.AuthKind!;

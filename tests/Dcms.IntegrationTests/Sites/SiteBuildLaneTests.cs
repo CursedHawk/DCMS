@@ -1,6 +1,7 @@
 extern alias SiteBuilderApp;
 using Dcms.Shared.Contracts.Messaging;
 using SiteBuildLane = SiteBuilderApp::Dcms.SiteBuilder.SiteBuildLane;
+using SitePublishConsumer = SiteBuilderApp::Dcms.SiteBuilder.SitePublishConsumer;
 
 namespace Dcms.IntegrationTests.Sites;
 
@@ -20,7 +21,6 @@ public class SiteBuildLaneTests
         Subjects.SitePublishSubjectFor("StaticPrerender"),
         Subjects.SitePublishSubjectFor("ReactApp"),
         Subjects.SitePublishSubjectFor("a mode nobody has written yet"),
-        Subjects.SitePublishRequestedLegacy,
     ];
 
     [Fact]
@@ -79,5 +79,16 @@ public class SiteBuildLaneTests
         lanes.Select(l => l.DurableName).Should().OnlyHaveUniqueItems();
         lanes.Should().OnlyContain(l => l.Concurrency >= 1);
         lanes.Should().OnlyContain(l => l.FilterSubjects.Length >= 1);
+    }
+
+    /// <summary>An outage is retried; what is wrong with the site itself is told at once.</summary>
+    [Fact]
+    public void Only_an_outage_is_tried_again()
+    {
+        SitePublishConsumer.IsTemporary(new HttpRequestException("refused")).Should().BeTrue();
+        SitePublishConsumer.IsTemporary(new IOException("reset")).Should().BeTrue();
+        SitePublishConsumer.IsTemporary(new InvalidOperationException("transient", new TimeoutException())).Should().BeTrue();
+        SitePublishConsumer.IsTemporary(new InvalidOperationException("Failed to build.")).Should().BeFalse();
+        SitePublishConsumer.IsTemporary(new InvalidDataException("not a zip")).Should().BeFalse();
     }
 }

@@ -27,6 +27,11 @@ public static class SiteHostEndpoints
             {
                 return Results.NotFound();
             }
+            // The build log lies beside the files and is for the site's authors. By its ending, however the path before it is spelled.
+            if (path?.EndsWith(Dcms.Shared.Data.Sites.SiteBuild.LogFile, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return Results.NotFound();
+            }
             // A branch's domain is a working copy of the site, not the site (#277).
             if (!route.Indexable)
             {

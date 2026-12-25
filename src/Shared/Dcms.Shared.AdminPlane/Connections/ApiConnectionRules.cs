@@ -85,6 +85,10 @@ public static partial class ApiConnectionRules
         return null;
     }
 
+    /// <summary>Scheme, host and port. A stored key is kept only while this stays: whoever may edit an address must not read the key by pointing it elsewhere.</summary>
+    public static string? Origin(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant() : null;
+
     public static string? BaseUrlProblem(string baseUrl, bool allowLocal)
     {
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || baseUrl.Length > 2048)

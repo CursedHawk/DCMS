@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Dcms.Shared.Contracts.Sandbox;
 using Dcms.Shared.Data.Sites;
+using Dcms.Shared.Storage;
 
 namespace Dcms.SiteBuilder;
 
@@ -85,7 +86,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
 
         foreach (var (relative, content) in files)
         {
-            if (relative.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+            if (!SiteFileMap.IsSafePath(relative))
             {
                 throw new InvalidOperationException($"Illegal path in file map: {relative}");
             }
@@ -207,7 +208,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
             .Select(p => new BuiltArtifact(
                 Path.GetRelativePath(dist, p).Replace(Path.DirectorySeparatorChar, '/'),
                 p,
-                ContentTypeFor(p)))
+                StaticSiteFiles.ContentTypeFor(p)))
             .ToList();
     }
 
@@ -508,24 +509,4 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
 
     private static string Tail(string s, int max) =>
         s.Length <= max ? s : "…" + s[^max..];
-
-    private static string ContentTypeFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
-    {
-        ".html" => "text/html; charset=utf-8",
-        ".js" or ".mjs" => "text/javascript",
-        ".css" => "text/css",
-        ".json" => "application/json",
-        ".svg" => "image/svg+xml",
-        ".png" => "image/png",
-        ".jpg" or ".jpeg" => "image/jpeg",
-        ".webp" => "image/webp",
-        ".gif" => "image/gif",
-        ".ico" => "image/x-icon",
-        ".woff" => "font/woff",
-        ".woff2" => "font/woff2",
-        ".ttf" => "font/ttf",
-        ".map" => "application/json",
-        ".txt" => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    };
 }

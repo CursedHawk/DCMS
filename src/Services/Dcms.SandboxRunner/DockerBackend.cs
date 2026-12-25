@@ -60,6 +60,16 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
         var argv = options.RunArgv(request.Step, id, request.Command, timeout);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
+        // This container's own root is on the same disk as docker's volumes.
+        var disk = new DriveInfo("/");
+        var floor = SandboxOptions.DiskFloor(disk.AvailableFreeSpace);
+        var outOfDisk = false;
+        await using var watch = new Timer(_ =>
+        {
+            if (disk.AvailableFreeSpace >= floor) return;
+            outOfDisk = true;
+            try { limit.Cancel(); } catch (ObjectDisposedException) { /* the step just ended */ }
+        }, null, TimeSpan.Zero, TimeSpan.FromSeconds(1));
         var output = new StringBuilder();
         try
         {
@@ -74,6 +84,11 @@ public sealed class DockerBackend(SandboxOptions options, ILogger<DockerBackend>
             if (ct.IsCancellationRequested)
             {
                 throw;
+            }
+            if (outOfDisk)
+            {
+                logger.LogWarning("Workspace {Workspace}: {Step} stopped, it left under {Floor} bytes of disk free.", id, request.Step, floor);
+                return new SandboxRunResult(-1, "Stopped: this step used too much disk space.", TimedOut: false);
             }
             return new SandboxRunResult(-1, "", TimedOut: true);
         }

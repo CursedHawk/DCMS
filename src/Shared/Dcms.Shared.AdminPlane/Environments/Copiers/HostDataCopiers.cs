@@ -215,7 +215,7 @@ public sealed class CommunityCopier(CommunityDbContext db) : IEnvironmentDataCop
                 return true;
             }, ct)
         + await EnvironmentRows.CopyAsync(db,
-            db.Members.IgnoreTenantFilter()
+            db.Members.IgnoreQueryFilters([QueryFilters.Tenant, CommunityDbContext.LeftFilter])
                 .Where(m => m.TenantId == copy.TenantId && m.EnvironmentId == copy.SourceEnvironmentId).OrderBy(m => m.Id),
             copy.InSource, copy.InTarget, m =>
             {

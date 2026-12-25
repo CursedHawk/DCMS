@@ -72,6 +72,29 @@ public class SiteGateMiddlewareTests
             seen: c => c.Request.Headers[Dcms.Shared.Data.Sites.SitemapPages.GatedPrefixesHeader].ToString().Should().Be("%2Fportal")))
             .Should().Be(200);
 
+    /// <summary>
+    /// The person's own token goes along with a write only from the site's own pages: tenant sites
+    /// under one domain are same-site, so another tenant's page could post with this one's cookie.
+    /// </summary>
+    [Theory]
+    [InlineData("GET", null, null, true)]
+    [InlineData("POST", "https://corp.example", "same-origin", true)]
+    [InlineData("POST", "https://evil.example", "same-site", false)]
+    [InlineData("POST", null, "cross-site", false)]
+    [InlineData("DELETE", "https://evil.example", null, false)]
+    public void A_write_from_another_site_is_not_sent_as_the_signed_in_person(string method, string? origin, string? fetchSite, bool forwarded)
+    {
+        var context = new DefaultHttpContext();
+        (context.Request.Method, context.Request.Scheme, context.Request.Host) = (method, "https", new HostString("corp.example"));
+        if (origin is not null) context.Request.Headers.Origin = origin;
+        if (fetchSite is not null) context.Request.Headers["Sec-Fetch-Site"] = fetchSite;
+
+        SiteAuthentication.ForwardSession(context, new SiteSession(
+            Corp.TenantId, "ada", null, null, [], "realm-token", "refresh", DateTimeOffset.UtcNow.AddHours(1)));
+
+        context.Request.Headers.ContainsKey(SiteAuthentication.RealmTokenHeader).Should().Be(forwarded);
+    }
+
     private static async Task<int> SendAsync(SiteGates gates, string host, string path, bool tenantSite, Action<HttpContext>? seen = null)
     {
         var services = new ServiceCollection()

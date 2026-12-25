@@ -87,6 +87,11 @@ public static class AiAgentEndpoints
                 s = new UserAiSettings { TenantId = tenantId, UserId = userId };
                 db.UserSettings.Add(s);
             }
+            else if (AiSettingsEndpoints.KeyWouldMove(
+                         s.ApiKeyCiphertext, s.Provider, s.BaseUrl, provider, body.BaseUrl, body.ApiKey, body.ClearApiKey))
+            {
+                return Results.BadRequest(new { error = AiSettingsEndpoints.EnterKeyAgain });
+            }
 
             s.Provider = provider;
             s.Model = body.Model;

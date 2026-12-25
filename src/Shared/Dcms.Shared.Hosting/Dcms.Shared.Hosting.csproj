@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Dcms.Shared.Audit\Dcms.Shared.Audit.csproj" />
+    <ProjectReference Include="..\Dcms.Shared.Security\Dcms.Shared.Security.csproj" />
     <ProjectReference Include="..\Dcms.Shared.Telemetry\Dcms.Shared.Telemetry.csproj" />
     <ProjectReference Include="..\Dcms.Shared.Vault\Dcms.Shared.Vault.csproj" />
   </ItemGroup>

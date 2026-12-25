@@ -88,7 +88,7 @@ public static class ChatFiles
         var services = flow.Services;
         var db = flow.Db;
         await SweepOrphansAsync(flow, me.Id, ct);
-        if (await UsedAsync(services, app, ct) + file.Length > await QuotaAsync(services, app, ct))
+        if (await WorkspaceStorage.UsedAsync(services.GetRequiredService<MediaDbContext>(), db, app.TenantId, ct) + file.Length > await QuotaAsync(services, app, ct))
         {
             throw new ChatProblem(507, "This site has used all of its storage.");
         }
@@ -218,24 +218,6 @@ public static class ChatFiles
     }
 
     private static string Bucket(IServiceProvider services) => services.GetRequiredService<IOptions<StorageOptions>>().Value.MediaBucket;
-
-    /// <summary>
-    /// What the tenant stores: its media library and every environment's chat files. rls: the
-    /// tenant is named; the database narrows a site request to it already.
-    /// </summary>
-    private static async Task<long> UsedAsync(IServiceProvider services, ChatApp app, CancellationToken ct)
-    {
-        // rls: request tenant. Every query names app.TenantId, the request's own tenant, so the
-        // policy and the predicate agree; the filters go only to count every environment's files.
-        var media = services.GetRequiredService<MediaDbContext>();
-        var originals = await media.Assets.IgnoreQueryFilters()
-            .Where(a => a.TenantId == app.TenantId && a.OriginalDeletedAt == null).SumAsync(a => (long?)a.SizeBytes, ct) ?? 0;
-        var renditions = await media.Variants.IgnoreQueryFilters()
-            .Where(v => v.TenantId == app.TenantId).SumAsync(v => (long?)v.SizeBytes, ct) ?? 0;
-        var chat = await services.GetRequiredService<CommunityDbContext>().Attachments.IgnoreQueryFilters()
-            .Where(a => a.TenantId == app.TenantId).SumAsync(a => (long?)a.Size, ct) ?? 0;
-        return originals + renditions + chat;
-    }
 
     private static async Task<long> QuotaAsync(IServiceProvider services, ChatApp app, CancellationToken ct) =>
         await services.GetRequiredService<TenancyDbContext>().Tenants.IgnoreTenantFilter()

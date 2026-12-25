@@ -63,6 +63,26 @@ public class AiProvidersTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_stored_key_is_not_sent_to_a_new_address_or_vendor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (_, owner, slug) = await TenantAsync(client, ct);
+        var id = await CreateAsync(client, owner, slug, new { name = "Main", provider = "OpenAi", apiKey = "sk-a", baseUrl = "https://ai.example.com/v1" }, ct);
+        async Task<HttpStatusCode> Save(object body) =>
+            (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/ai/providers/{id}", owner, slug, body), ct)).StatusCode;
+
+        (await Save(new { name = "Main", provider = "OpenAi", baseUrl = "https://evil.example.com/v1" })).Should().Be(HttpStatusCode.BadRequest);
+        (await Save(new { name = "Main", provider = "OpenAi" })).Should().Be(HttpStatusCode.BadRequest, "the vendor's own address is another one");
+        (await Save(new { name = "Main", provider = "Anthropic", baseUrl = "https://ai.example.com/v1" })).Should().Be(HttpStatusCode.BadRequest);
+        (await Save(new { name = "Renamed", provider = "OpenAi", baseUrl = "https://ai.example.com/v2" })).Should().Be(HttpStatusCode.NoContent, "the same server");
+        (await ListAsync(client, owner, slug, ct)).Single().GetProperty("hasApiKey").GetBoolean().Should().BeTrue();
+        (await Save(new { name = "Moved", provider = "OpenAi", baseUrl = "https://other.example.com/v1", apiKey = "sk-b" })).Should().Be(HttpStatusCode.NoContent);
+        (await Save(new { name = "Moved", provider = "OpenAi", clearApiKey = true })).Should().Be(HttpStatusCode.NoContent);
+        (await ListAsync(client, owner, slug, ct)).Single().GetProperty("hasApiKey").GetBoolean().Should().BeFalse();
+    }
+
+    [DockerFact]
     public async Task The_provider_limit_holds_against_many_added_at_once_and_one_is_the_default()
     {
         var ct = TestContext.Current.CancellationToken;

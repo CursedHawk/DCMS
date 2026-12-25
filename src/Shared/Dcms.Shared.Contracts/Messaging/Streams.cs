@@ -138,21 +138,6 @@ public static class Subjects
     public const string SitePublishRequestedReactApp = "site.publish.requested.reactapp";
 
     /// <summary>
-    /// The pre-split subject. <b>Nothing publishes here any more</b> — it exists so a message
-    /// written by an admin-api from before the split still has a consumer during the rolling
-    /// deploy that introduces it. The SITES stream is work-queue retention, so a message no
-    /// consumer's filter matches is never delivered and never removed: the build would sit in
-    /// Queued until the reaper failed it, and the author would be told their publish failed
-    /// for no reason anyone could see.
-    ///
-    /// <para>Retire the <c>site-builder</c> durable a release after the split has shipped —
-    /// there is a <c>retire_consumer</c> helper in infra/nats/provision-streams.sh, and the
-    /// lane logs a warning whenever it actually drains something, so "is it still needed" is
-    /// a question the logs answer.</para>
-    /// </summary>
-    public const string SitePublishRequestedLegacy = "site.publish.requested";
-
-    /// <summary>
     /// The subject a publish of <paramref name="renderMode"/> belongs on.
     ///
     /// <para>Matched case-insensitively against the render mode as it travels on the message —

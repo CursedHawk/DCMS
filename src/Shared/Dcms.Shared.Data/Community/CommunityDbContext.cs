@@ -91,6 +91,12 @@ public sealed class CommunityMember : EnvironmentEntity
 
     /// <summary>Set by a moderator: the member reads but may not write until then.</summary>
     public DateTimeOffset? MutedUntil { get; set; }
+
+    /// <summary>
+    /// Set when they left or were removed while muted: the row stays so the mute does. Every query leaves
+    /// it out (<see cref="CommunityDbContext.LeftFilter"/>); joining again clears it.
+    /// </summary>
+    public DateTimeOffset? LeftAt { get; set; }
 }
 
 // The chat's own record: an audit entry per line would only repeat that one was written (its text is never kept there).
@@ -172,6 +178,9 @@ public class CommunityDbContext(DbContextOptions<CommunityDbContext> options) : 
     /// <summary>A message's longest body.</summary>
     public const int MaxMessage = 4000;
 
+    /// <summary>The query filter that hides members who left while muted.</summary>
+    public const string LeftFilter = "left";
+
     private Guid CurrentTenantId => TenantContext?.TenantId ?? Guid.Empty;
 
     public DbSet<CommunityParticipant> Participants => Set<CommunityParticipant>();
@@ -223,6 +232,7 @@ public class CommunityDbContext(DbContextOptions<CommunityDbContext> options) : 
             e.HasIndex(m => new { m.ChannelId, m.ParticipantId }).IsUnique();
             e.HasIndex(m => new { m.TenantId, m.ParticipantId });
             Scoped(e);
+            e.HasQueryFilter(LeftFilter, m => m.LeftAt == null);
         });
 
         builder.Entity<CommunityMessage>(e =>

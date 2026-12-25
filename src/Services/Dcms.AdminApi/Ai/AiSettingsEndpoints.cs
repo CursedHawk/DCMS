@@ -162,6 +162,14 @@ public static class AiSettingsEndpoints
             .Select(h => h.Trim())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    internal const string EnterKeyAgain = "The provider or its address changed: enter the API key again, or remove it.";
+
+    /// <summary>Whether a save would send the stored key somewhere it was not entered for: anyone who may edit the address could read it that way.</summary>
+    internal static bool KeyWouldMove(
+        string? storedKey, AiProvider from, string? fromUrl, AiProvider to, string? toUrl, string? newKey, bool clear) =>
+        !string.IsNullOrEmpty(storedKey) && string.IsNullOrEmpty(newKey) && !clear
+        && (from != to || Connections.ApiConnectionRules.Origin(fromUrl) != Connections.ApiConnectionRules.Origin(toUrl));
+
     private static async Task<IResult> SaveAsync(
         AiProviderConfig row, SaveProviderRequest body, bool isNew, AiDbContext db, CurrentUser me,
         ITransitEncryptor encryptor, IConfiguration config, CancellationToken ct, long? max = null)
@@ -182,6 +190,11 @@ public static class AiSettingsEndpoints
         if (AiBaseUrl.Validate(baseUrl, provider, AllowedLocalHosts(config)) is { } baseUrlError)
         {
             return Results.BadRequest(new { error = baseUrlError });
+        }
+
+        if (KeyWouldMove(row.ApiKeyCiphertext, row.Provider, row.BaseUrl, provider, baseUrl, body.ApiKey, body.ClearApiKey))
+        {
+            return Results.BadRequest(new { error = EnterKeyAgain });
         }
 
         row.Name = name;

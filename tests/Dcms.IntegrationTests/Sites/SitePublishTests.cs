@@ -87,6 +87,20 @@ public class SitePublishTests(SitePublishFixture fixture)
         runtime.Content.Headers.ContentType!.MediaType.Should().Be("text/javascript");
         (await runtime.Content.ReadAsStringAsync(ct)).Should().Contain("dcms-components");
 
+        // The build's log lies beside the pages, and is not one of them.
+        using (var scope = fixture.Admin.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IObjectStorage>().PutAsync(
+                scope.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value.SitesBucket,
+                $"{tenantId}/{siteId}/{buildId}/{SiteBuild.LogFile}", new MemoryStream("npm said a lot"u8.ToArray()), 14, "text/plain", ct);
+        }
+        foreach (var path in new[] { "/_dcms-build.log", "/_DCMS-build.log", "//_dcms-build.log", "/_dcms-build.log/" })
+        {
+            var log = new HttpRequestMessage(HttpMethod.Get, new Uri("http://localhost" + path));
+            log.Headers.Host = hostname;
+            (await (await hostClient.SendAsync(log, ct)).Content.ReadAsStringAsync(ct)).Should().NotContain("npm said", path);
+        }
+
         // The build was a job on the ledger under its own id, and site-builder's reports over the
         // bus carried it through to Succeeded (ADR 0024).
         await PollUntil(async () =>

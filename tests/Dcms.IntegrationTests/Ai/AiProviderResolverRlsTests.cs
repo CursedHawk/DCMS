@@ -158,6 +158,31 @@ public sealed class AiProviderResolverRlsTests : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task One_vendors_key_and_model_are_never_used_with_another()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = Guid.NewGuid();
+        var user = Guid.NewGuid();
+        await using (var owner = OwnerContext())
+        {
+            var workspace = await ProviderAsync(tenant, "claude-of-the-workspace", "sk-ant");
+            workspace.Provider = AiProvider.Anthropic;
+            owner.Providers.Add(workspace);
+            owner.UserSettings.Add(new UserAiSettings { TenantId = tenant, UserId = user, Provider = AiProvider.OpenAi });
+            await owner.SaveChangesAsync(ct);
+        }
+
+        await using var app = AppRoleContext();
+        var resolved = await new AiProviderResolver(app, _transit, PlatformDefaults(), new NullRecorder(), new Dcms.Shared.Data.Platform.PlatformSettingsSnapshot(), new DefaultFeatures())
+            .ResolveCredentialsAsync(tenant, user, providerId: null, ct);
+
+        resolved.Provider.Should().Be(AiProvider.OpenAi);
+        resolved.ApiKey.Should().BeEmpty("neither the workspace's Anthropic key nor the platform's goes to OpenAI");
+        resolved.Model.Should().Be("gpt-4o");
+        resolved.BaseUrl.Should().BeNull();
+    }
+
+    [DockerFact]
     public async Task A_local_provider_without_a_key_is_sent_none()
     {
         var ct = TestContext.Current.CancellationToken;

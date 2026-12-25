@@ -221,4 +221,44 @@ public class EnvironmentMembersTests(AdminApiFixture fixture)
         (await client.SendAsync(Req(HttpMethod.Get, "/api/admin/roles", owner, $"{slug}/test"), ct))
             .StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [DockerFact]
+    public async Task Two_owners_removing_each_other_at_once_leave_one()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (slug, first) = await WorkspaceAsync(client, ct);
+        var ownerRole = await RoleIdAsync(client, first, slug, "Owner", ct);
+        var second = await JoinAsync(client, slug, first, ownerRole, ct);
+        var ids = (First: await MembershipIdAsync(client, first, slug, first, ct), Second: await MembershipIdAsync(client, first, slug, second, ct));
+
+        var answers = await Task.WhenAll(
+            client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/members/{ids.Second}", first, slug), ct),
+            client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/members/{ids.First}", second, slug), ct));
+
+        answers.Count(a => a.StatusCode == HttpStatusCode.NoContent).Should().Be(1, "the other finds itself the last Owner, or no member any more");
+    }
+
+    [DockerFact]
+    public async Task Inviting_one_address_many_times_at_once_leaves_one_live_link()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var (slug, owner) = await WorkspaceAsync(client, ct);
+        var role = await RoleIdAsync(client, owner, slug, "Member", ct);
+        var invited = Guid.NewGuid();
+
+        var invites = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => client.SendAsync(
+            Req(HttpMethod.Post, "/api/admin/invitations", owner, slug, new { email = $"{invited:N}@dcms.test", roleIds = new[] { role.ToString() } }), ct)));
+        invites.Select(i => i.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.Created);
+
+        var accepted = 0;
+        foreach (var invite in invites)
+        {
+            var token = (await JsonAsync(invite, ct)).GetProperty("token").GetString();
+            var answer = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations/accept", invited, body: new { token }), ct);
+            if (answer.StatusCode == HttpStatusCode.OK) accepted++;
+        }
+        accepted.Should().Be(1);
+    }
 }

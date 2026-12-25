@@ -246,7 +246,7 @@ public static class DcmsHostingExtensions
                 {
                     return RateLimitPartition.GetNoLimiter("unlimited");
                 }
-                var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+                var key = Dcms.Shared.Security.ClientAddress.Of(httpContext);
                 return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = permitLimit,
