@@ -3,7 +3,6 @@ using System.Text.Json;
 using Dcms.Identity.Data;
 using Dcms.Identity.Domain;
 using Dcms.Shared.Audit;
-using Dcms.Shared.Data;
 using Dcms.Shared.Audit.Http;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -98,10 +97,14 @@ public static class RealmSso
     {
         var tenantId = provider.TenantId;
         var activated = false;
-        // An invitation works once: one sign-in at a time uses it, while the stamp it was made for stands.
-        await using var accepting = invited is null ? null : await db.Database.BeginExclusiveAsync($"realm-invite:{invited.Id}", ct);
-        if (invited is not null
-            && await db.RealmUsers.Where(u => u.Id == invited.Id).Select(u => u.SecurityStamp).FirstOrDefaultAsync(ct) != invited.SecurityStamp)
+        // A trusted email accepts a waiting invitation as its link does, under the same check.
+        if (invited is null && external.EmailTrusted
+            && await store.FindByEmailAsync(tenantId, external.Email!, ct) is { Status: RealmUserStatus.Invited } waiting)
+        {
+            invited = waiting;
+        }
+        await using var accepting = invited is null ? null : await store.BeginLinkUseAsync(invited, ct);
+        if (accepting is null)
         {
             invited = null;
         }
@@ -130,7 +133,7 @@ public static class RealmSso
                 var existing = await db.RealmGroups.Where(g => g.TenantId == tenantId && provider.DefaultGroups.Contains(g.Id)).Select(g => g.Id).ToListAsync(ct);
                 db.RealmGroupMembers.AddRange(existing.Select(g => new RealmGroupMember { TenantId = tenantId, GroupId = g, UserId = user.Id }));
             }
-            if (user is null || user.Status == RealmUserStatus.Disabled)
+            if (user is null || user.Status == RealmUserStatus.Disabled || (user.Status == RealmUserStatus.Invited && accepting is null))
             {
                 return null;
             }

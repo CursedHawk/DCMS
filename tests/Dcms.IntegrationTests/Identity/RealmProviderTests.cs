@@ -157,13 +157,14 @@ public sealed class RealmProviderTests(IdentityAppFixture fixture) : IDisposable
         var realm = await RealmAsync(ct);
         await ProviderAsync(realm, "corp", new { kind = "oidc", displayName = "Corp", clientId = "c", clientSecret = "s", issuer = _idp.Issuer }, ct);
 
-        for (var round = 0; round < 5; round++)
+        // Two company accounts, or one and somebody choosing a password.
+        for (var round = 0; round < 10; round++)
         {
             var userId = await InviteAsync(realm, $"{Guid.NewGuid():N}@corp.test", ct);
             var invite = await InviteTokenAsync(realm, userId, ct);
             // Both have opened the link before either finishes.
             using var bothIn = new Barrier(2);
-            var users = await Task.WhenAll(Enumerable.Range(0, 2).Select(i => Task.Run(async () =>
+            var letIn = await Task.WhenAll(Enumerable.Range(0, 2).Select(i => Task.Run(async () =>
             {
                 using var scope = Factory.Services.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -172,10 +173,69 @@ public sealed class RealmProviderTests(IdentityAppFixture fixture) : IDisposable
                 var invited = await store.FromInviteAsync(realm.TenantId, invite, ct);
                 invited.Should().NotBeNull();
                 bothIn.SignalAndWait(ct);
-                return await RealmSso.ResolveAsync(db, store, provider, new ExternalIdentity($"p-{round}-{i}", null, false, "Pat", []), invited, ct);
+                return i == 0 && round % 2 == 0
+                    ? await store.SetPasswordAsync(invited!, "correct horse battery", ct)
+                    : await RealmSso.ResolveAsync(db, store, provider, new ExternalIdentity($"p-{round}-{i}", null, false, "Pat", []), invited, ct) is not null;
             }, ct)));
-            users.Count(u => u is not null).Should().Be(1);
+            letIn.Count(ok => ok).Should().Be(1);
         }
+    }
+
+    [DockerFact]
+    public async Task An_account_disabled_while_its_invitation_is_open_stays_disabled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var realm = await RealmAsync(ct);
+        await ProviderAsync(realm, "corp", new { kind = "oidc", displayName = "Corp", clientId = "c", clientSecret = "s", issuer = _idp.Issuer }, ct);
+
+        foreach (var withPassword in new[] { true, false })
+        {
+            var email = $"{Guid.NewGuid():N}@corp.test";
+            var userId = await InviteAsync(realm, email, ct);
+            using var scope = Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<RealmStore>();
+            var provider = await db.RealmProviders.AsNoTracking().SingleAsync(p => p.TenantId == realm.TenantId && p.Key == "corp", ct);
+            var invited = await store.FromInviteAsync(realm.TenantId, await InviteTokenAsync(realm, userId, ct), ct);
+            await AdminAsync(HttpMethod.Patch, $"/api/realms/{realm.TenantId}/users/{userId}", new { status = "disabled" }, ct);
+
+            // The company account vouches for the same email, so it finds the account without the invitation too.
+            var letIn = withPassword
+                ? await store.SetPasswordAsync(invited!, "correct horse battery", ct)
+                : await RealmSso.ResolveAsync(db, store, provider, new ExternalIdentity("late", email, true, "Pat", []), invited, ct) is not null;
+
+            letIn.Should().BeFalse();
+            (await UserAsync(realm, userId, ct)).GetProperty("status").GetString().Should().Be("disabled");
+        }
+    }
+
+    [DockerFact]
+    public async Task An_account_being_disabled_as_its_email_signs_in_stays_disabled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var realm = await RealmAsync(ct);
+        await ProviderAsync(realm, "corp", new { kind = "oidc", displayName = "Corp", clientId = "c", clientSecret = "s", issuer = _idp.Issuer }, ct);
+        var email = $"{Guid.NewGuid():N}@corp.test";
+        var userId = await InviteAsync(realm, email, ct);
+
+        // The administrator's change is written but not committed when the sign-in reads the account.
+        using var admin = Factory.Services.CreateScope();
+        var adminDb = admin.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using var disabling = await adminDb.Database.BeginTransactionAsync(ct);
+        await adminDb.RealmUsers.Where(u => u.Id == userId).ExecuteUpdateAsync(u => u
+            .SetProperty(x => x.Status, RealmUserStatus.Disabled).SetProperty(x => x.SecurityStamp, "moved-on"), ct);
+
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var provider = await db.RealmProviders.AsNoTracking().SingleAsync(p => p.TenantId == realm.TenantId && p.Key == "corp", ct);
+        var signIn = RealmSso.ResolveAsync(db, scope.ServiceProvider.GetRequiredService<RealmStore>(), provider,
+            new ExternalIdentity("racer", email, true, "Pat", []), null, ct);
+        await Task.Delay(500, ct);
+        signIn.IsCompleted.Should().BeFalse("it waits for the change to the account");
+        await disabling.CommitAsync(ct);
+
+        (await signIn).Should().BeNull();
+        (await UserAsync(realm, userId, ct)).GetProperty("status").GetString().Should().Be("disabled");
     }
 
     [DockerFact]

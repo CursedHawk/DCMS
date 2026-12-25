@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Dcms.Identity.Realms;
@@ -178,12 +179,40 @@ public sealed class RealmStore(IdentityDbContext db, IPasswordHasher<RealmUser> 
         return (RealmSignIn.Succeeded, user);
     }
 
+    /// <summary>
+    /// Begins using an emailed link of <paramref name="user"/>, as the link loaded them: a transaction
+    /// holding the account's row, or null when it was restamped since (the link was used, or the account
+    /// disabled). Without it, two uses at once both succeed and a disabled account comes back. The
+    /// caller restamps and commits.
+    /// </summary>
+    public async Task<IDbContextTransaction?> BeginLinkUseAsync(RealmUser user, CancellationToken ct)
+    {
+        var use = await db.Database.BeginTransactionAsync(ct);
+        var stamp = await db.RealmUsers
+            .FromSql($"""SELECT * FROM identity.realm_users WHERE "Id" = {user.Id} FOR UPDATE""")
+            .Select(u => u.SecurityStamp).FirstOrDefaultAsync(ct);
+        if (stamp == user.SecurityStamp)
+        {
+            return use;
+        }
+        // Out of date: a later query must read the account again, not be handed this copy of it.
+        db.Entry(user).State = EntityState.Detached;
+        await use.DisposeAsync();
+        return null;
+    }
+
+    /// <summary>Sets the password an invitation or reset link asked for; false when that link was used meanwhile.</summary>
     /// <exception cref="ArgumentException">The password is too short.</exception>
-    public async Task SetPasswordAsync(RealmUser user, string password, CancellationToken ct)
+    public async Task<bool> SetPasswordAsync(RealmUser user, string password, CancellationToken ct)
     {
         if (password.Length < MinPasswordLength)
         {
             throw new ArgumentException($"Use at least {MinPasswordLength} characters.");
+        }
+        await using var use = await BeginLinkUseAsync(user, ct);
+        if (use is null)
+        {
+            return false;
         }
         user.PasswordHash = hasher.HashPassword(user, password);
         var accepted = user.Status == RealmUserStatus.Invited;
@@ -195,10 +224,12 @@ public sealed class RealmStore(IdentityDbContext db, IPasswordHasher<RealmUser> 
         user.LockoutEnd = null;
         Restamp(user);
         await db.SaveChangesAsync(ct);
+        await use.CommitAsync(ct);
         if (accepted)
         {
             await ActivatedAsync(user, ct);
         }
+        return true;
     }
 
     /// <summary>

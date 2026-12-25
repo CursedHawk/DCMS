@@ -121,7 +121,10 @@ public static class RealmAccountEndpoints
             {
                 return Html(PasswordPage(r, "Choose a new password", "reset", token, returnUrl, problem, CsrfField(http, antiforgery)));
             }
-            await store.SetPasswordAsync(user, password, ct);
+            if (!await store.SetPasswordAsync(user, password, ct))
+            {
+                return Html(InvalidLinkPage(r, "This reset link is invalid or has expired.", $"/realm/{Uri.EscapeDataString(slug)}/forgot"));
+            }
             audit.Declared?.About(user.Id);
             await RealmCookies.SignInAsync(http, r.TenantId, RealmStore.CookiePrincipal(user));
             return Results.Redirect(Landing(slug, returnUrl));
@@ -168,7 +171,10 @@ public static class RealmAccountEndpoints
             {
                 return Html(PasswordPage(r, $"Welcome, {user.DisplayName ?? user.Email}", "invite", token, null, problem, CsrfField(http, antiforgery)));
             }
-            await store.SetPasswordAsync(user, password, ct);
+            if (!await store.SetPasswordAsync(user, password, ct))
+            {
+                return Html(InvalidLinkPage(r, "This invitation is invalid, already used or has expired. Ask for a new one.", null));
+            }
             audit.Declared?.About(user.Id);
             await RealmCookies.SignInAsync(http, r.TenantId, RealmStore.CookiePrincipal(user));
             return Results.Redirect(Landing(slug, null));
