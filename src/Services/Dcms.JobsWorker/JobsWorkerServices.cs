@@ -114,6 +114,8 @@ public static class JobsWorkerServices
         services.AddScoped<Dcms.Shared.Data.Audit.AuditRetention>();
         services.AddRecurringJob<AuditMaintenanceWorker>("audit.maintenance", TimeSpan.FromHours(1), "jobs.kinds.auditMaintenance.title");
         services.AddRecurringJob<ConfigPointerReconciler>(ConfigPointerReconciler.Kind, TimeSpan.FromMinutes(15), "jobs.kinds.environmentGitReconcile.title");
+        services.AddJobReporter();
+        services.AddRecurringJob<Dcms.AdminApi.Sites.StuckBuildSweep>(Dcms.AdminApi.Sites.StuckBuildSweep.Kind, TimeSpan.FromMinutes(15), "jobs.kinds.stuckBuilds.title");
         services.AddRecurringJob<GitAccessSweep>(GitAccessSweep.Kind, TimeSpan.FromHours(1), "jobs.kinds.gitAccessSweep.title");
         services.AddRecurringJob<SolutionSweepJob>(SolutionSweepJob.Kind, TimeSpan.FromHours(1), "jobs.kinds.solutionSweep.title");
         services.AddRecurringJob<Dcms.AdminApi.Plugins.PluginSupportSweep>(Dcms.AdminApi.Plugins.PluginSupportSweep.Kind, TimeSpan.FromHours(1), "jobs.kinds.pluginSupport.title");

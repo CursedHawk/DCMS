@@ -919,44 +919,20 @@ public static class SiteEndpoints
             // arrive after the hook exists: nothing to build, so no failed build on every new site.
             if (files.Keys.All(p => string.Equals(p, "README.md", StringComparison.OrdinalIgnoreCase)))
                 return Results.Ok(new { ignored = "nothing to build" });
-            var build = new SiteBuild
-            {
-                Id = Guid.NewGuid(),
-                TenantId = site.TenantId,
-                SiteId = site.Id,
-                Branch = publishBranch,
-                Status = SiteBuildStatus.Queued,
-                DefinitionSnapshotJson = SiteFileMap.Serialize(files),
-                GitCommitSha = afterSha,
-            };
-            build.ArtifactPrefix = $"{site.TenantId}/{site.Id}/{build.Id}";
-            db.Builds.Add(build);
+            // The commit sha is the whole point of the record: it is the only thing that ties this
+            // build back to what a person actually wrote, since the pusher's identity is not
+            // something the HMAC establishes.
+            var buildId = await SiteBuilds.QueueAsync(db, cms, events, site, live, null, publishBranch, files, afterSha, ct,
+                build => audit.Declared?
+                    .For("site", site.Id, site.Name)
+                    .InTenant(site.TenantId)
+                    .With("repo", repoFull)
+                    .With("branch", branch)
+                    .With("commit", afterSha)
+                    .With("build_id", build.Id));
 
-            // Before the save, so the record commits with the build row it describes. The
-            // commit sha is the whole point: it is the only thing that ties this build back to
-            // what a person actually wrote, since the pusher's identity is not something the
-            // HMAC establishes.
-            audit.Declared?
-                .For("site", site.Id, site.Name)
-                .InTenant(site.TenantId)
-                .With("repo", repoFull)
-                .With("branch", branch)
-                .With("commit", afterSha)
-                .With("build_id", build.Id);
-
-            await db.SaveChangesAsync(ct);
-
-            var pushedMode = site.RenderMode.ToString();
-            await live.BuildRecordedAsync(site.TenantId, build, site.Name, ct);
-            await events.PublishAsync(Subjects.SitePublishSubjectFor(pushedMode), new SitePublishRequested(
-                Guid.NewGuid(), DateTimeOffset.UtcNow, site.TenantId, site.Id, build.Id,
-                pushedMode, await SiteBuilds.AnalyticsEnabledAsync(cms, site.TenantId, ct)), ct,
-                messageId: $"build:{build.Id}");
-
-            await live.BuildQueuedAsync(site.TenantId, build, null, ct);
-
-            log.LogInformation("Queued build {BuildId} from git push {Sha} to {Repo}", build.Id, afterSha, repoFull);
-            return Results.Ok(new { buildId = build.Id });
+            log.LogInformation("Queued build {BuildId} from git push {Sha} to {Repo}", buildId, afterSha, repoFull);
+            return Results.Ok(new { buildId });
         }).AllowAnonymous().WithAudit(AuditActions.GitPushReceived, "site", AuditCategory.System)
           .NotForCli("Forgejo's push webhook, signed by Forgejo: no person or agent calls it.");
 

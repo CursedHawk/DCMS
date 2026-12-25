@@ -52,6 +52,42 @@ public class ScheduledPublishTests(AdminApiFixture fixture)
         }, TimeSpan.FromSeconds(20));
     }
 
+    [DockerTheory]
+    [InlineData("publish")]
+    [InlineData("unpublish")]
+    public async Task Publishing_or_unpublishing_cancels_a_waiting_schedule(string action)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var owner = Guid.NewGuid();
+        var slug = "resched-" + Guid.NewGuid().ToString("N")[..8];
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", owner, "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = "o@dcms.test" }, asSuperAdmin: true), ct))
+            .EnsureSuccessStatusCode();
+        var instanceId = await CreatedId(client, Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, slug: slug,
+            body: new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct);
+        var itemId = await CreatedId(client, Req(HttpMethod.Post, "/api/admin/content", owner, slug: slug,
+            body: new { pluginInstanceId = instanceId, contentType = "post", slug = "later", data = new { title = "Old", body = "<p>Old.</p>" } }), ct);
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{itemId}/schedule", owner, slug: slug,
+            body: new { publishAt = DateTimeOffset.UtcNow.AddDays(1) }), ct)).EnsureSuccessStatusCode();
+        async Task<JsonElement> Item() =>
+            await (await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content/{itemId}", owner, slug: slug), ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
+        (await Item()).GetProperty("scheduledPublishAt").ValueKind.Should().Be(JsonValueKind.String);
+
+        (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{itemId}/{action}", owner, slug: slug,
+            body: action == "publish" ? new { data = new { title = "New", body = "<p>New.</p>" } } : new { }), ct)).EnsureSuccessStatusCode();
+
+        var item = await Item();
+        item.GetProperty("scheduledPublishAt").ValueKind.Should().Be(JsonValueKind.Null, "it would put the older version back");
+        if (action == "publish")
+        {
+            item.GetProperty("draft").GetProperty("title").GetString().Should().Be("New");
+            var versions = item.GetProperty("versions").EnumerateArray().ToList();
+            versions.Select(v => v.GetProperty("versionNo").GetInt32()).Should().Equal(2, 1);
+            versions[0].GetProperty("published").GetBoolean().Should().BeTrue();
+        }
+    }
+
     private static HttpRequestMessage Req(HttpMethod method, string url, Guid sub, string roles = "", string? slug = null, object? body = null, bool asSuperAdmin = false)
     {
         var req = new HttpRequestMessage(method, url);

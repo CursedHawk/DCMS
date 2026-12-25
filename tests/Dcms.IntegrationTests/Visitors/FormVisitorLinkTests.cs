@@ -65,6 +65,27 @@ public sealed class FormVisitorLinkTests(ContentFlowFixture fixture)
         data.TryGetProperty("secret", out _).Should().BeFalse("a private attribute is never handed to another plugin");
     }
 
+    [DockerFact]
+    public async Task A_field_sent_twice_counts_once_and_a_refresh_token_used_twice_at_once_gives_one_session()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (tenant, _) = await SiteAsync(ct);
+        var content = fixture.Content.CreateClient();
+
+        var twice = Req(HttpMethod.Post, tenant, "/api/contact/forms/contact", null);
+        twice.Content = new StringContent("""{"email":"a@site.test","message":"one","message":"two"}""", System.Text.Encoding.UTF8, "application/json");
+        (await content.SendAsync(twice, ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var register = await content.SendAsync(Req(HttpMethod.Post, tenant, "/api/members/register", null,
+            new { email = "ann@site.test", password = "correct horse battery staple" }), ct);
+        var refreshToken = (await register.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("refreshToken").GetString();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            content.SendAsync(Req(HttpMethod.Post, tenant, "/api/members/refresh", null, new { refreshToken }), ct)));
+
+        answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(1);
+        answers.Count(a => a.StatusCode == HttpStatusCode.Unauthorized).Should().Be(5);
+    }
+
     private async Task<(string Slug, Guid TenantId)> SiteAsync(CancellationToken ct)
     {
         var admin = fixture.Admin.CreateClient();

@@ -75,12 +75,6 @@ public static class SiteFileMap
         !path.StartsWith('/') &&
         !Path.IsPathRooted(path);
 
-    private static readonly HashSet<string> Toolchain =
-        new(StringComparer.OrdinalIgnoreCase) { "package.json", "pnpm-lock.yaml" };
-
-    public static bool IsToolchainFile(string path) =>
-        !path.Contains('/') && Toolchain.Contains(path);
-
     /// <summary>
     /// Extensions whose file-map value is base64-encoded raw bytes rather than
     /// text. Must match the admin SPA (site-source/binary.ts BINARY_EXTENSIONS)

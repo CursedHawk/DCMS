@@ -80,6 +80,42 @@ public sealed class OutboxEventTests(ContentFlowFixture fixture)
     }
 
     [DockerFact]
+    public async Task Deleting_a_record_clears_every_link_to_it_however_many()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var app = await AppHarness.CreateAsync(fixture, ct);
+        await app.PublishAsync(Model, ct);
+        var acme = await Create(app, "companies", new { name = "Acme" }, ct);
+        var rows = Enumerable.Range(0, 700).Select(i => new { title = $"Deal {i}", company = acme }).ToArray();
+        (await app.JsonAsync(HttpMethod.Post, "/_records/deals/import", ct, new { rows })).GetProperty("created").GetInt32().Should().Be(700);
+
+        await app.JsonAsync(HttpMethod.Delete, $"/_records/companies/{acme}", ct, expect: HttpStatusCode.NoContent);
+
+        (await app.OutboxAsync(ct)).Count(e => e.Name == "row.updated").Should().Be(700);
+    }
+
+    [DockerFact]
+    public async Task A_link_made_while_its_target_is_deleted_does_not_dangle()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var app = await AppHarness.CreateAsync(fixture, ct);
+        await app.PublishAsync(Model, ct);
+        for (var i = 0; i < 10; i++)
+        {
+            var company = await Create(app, "companies", new { name = $"Company {i}" }, ct);
+            var creating = app.SendAsync(HttpMethod.Post, "/_records/deals", new { title = $"Deal {i}", company }, ct);
+            var deleting = app.SendAsync(HttpMethod.Delete, $"/_records/companies/{company}", null, ct);
+            await Task.WhenAll(creating, deleting);
+
+            (await deleting).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await creating).StatusCode.Should().BeOneOf(HttpStatusCode.Created, HttpStatusCode.BadRequest);
+        }
+
+        var deals = (await app.JsonAsync(HttpMethod.Get, "/_records/deals", ct)).GetProperty("items").EnumerateArray();
+        deals.Should().OnlyContain(d => d.GetProperty("company").ValueKind == JsonValueKind.Null, "every company is gone");
+    }
+
+    [DockerFact]
     public async Task A_refused_publish_announces_nothing()
     {
         var ct = TestContext.Current.CancellationToken;

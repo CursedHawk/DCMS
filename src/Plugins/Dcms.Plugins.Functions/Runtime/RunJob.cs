@@ -15,7 +15,7 @@ public sealed record RunPayload(string Function, JsonNode? Input, int Generation
 /// deployment when the job starts, not the one that enqueued it, so a rollback in between wins.
 /// A failed run fails the job, which the ledger retries.
 /// </summary>
-public sealed class RunJob(FunctionsDbContext db, FunctionRunner runner, RunQueue runs) : IPluginJobHandler
+public sealed class RunJob(FunctionsDbContext db, FunctionRunner runner, RunQueue runs, IServiceProvider services) : IPluginJobHandler
 {
     public const string Name = "run";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -44,7 +44,7 @@ public sealed class RunJob(FunctionsDbContext db, FunctionRunner runner, RunQueu
                 .FirstOrDefaultAsync(d => d.InstanceId == instance.InstanceId && d.Status == FunctionDeploymentStatus.Active, ct);
             if (live is not null)
             {
-                target = RunTargets.Of(live, await RunTargets.ArtifactsAsync(db, live, ct), run.Function, live.VouchedPermissions);
+                target = RunTargets.Of(live, await RunTargets.ArtifactsAsync(services, live, ct), run.Function, live.VouchedPermissions);
             }
         }
         if (target is null)

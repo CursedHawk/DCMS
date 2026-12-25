@@ -105,7 +105,7 @@ public sealed class SandboxWarmer(IServiceProvider services, PluginHandlerRunner
                 {
                     var db = sp.GetRequiredService<FunctionsDbContext>();
                     var deployment = await RunTargets.Slim(db.Deployments).FirstAsync(d => d.Id == live.Id, ct);
-                    var artifacts = await RunTargets.ArtifactsAsync(db, deployment, ct);
+                    var artifacts = await RunTargets.ArtifactsAsync(sp, deployment, ct);
                     // C#: one load serves every function of the deployment (one assembly). TypeScript is
                     // a bundle per function: the first one called over HTTP, else the first.
                     var function = artifacts.Functions.FirstOrDefault(f => f.Runtime == FunctionManifest.Dotnet)

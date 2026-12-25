@@ -71,13 +71,6 @@ public static class AuditEntryExtensions
         return entry;
     }
 
-    /// <summary>Records that a field changed without disclosing either value.</summary>
-    public static AuditEntry ChangedSecret(this AuditEntry entry, string field)
-    {
-        (entry.Changes ??= []).Add(new AuditFieldChange(field, null, null, Redacted: true));
-        return entry;
-    }
-
     public static AuditEntry InTenant(this AuditEntry entry, Guid tenantId)
     {
         entry.TenantId = tenantId;
@@ -119,12 +112,6 @@ public static class AuditEntryExtensions
         {
             entry.Severity = severity.Value;
         }
-        return entry;
-    }
-
-    public static AuditEntry CausedBy(this AuditEntry entry, Guid causationId)
-    {
-        entry.CausationId = causationId;
         return entry;
     }
 }

@@ -546,8 +546,5 @@ public static class AuditActions
     /// </summary>
     public static void Register(string action, string label) => Registered[action] = label;
 
-    public static string? LabelFor(string action) =>
-        Registered.TryGetValue(action, out var label) ? label : null;
-
     public static IReadOnlyDictionary<string, string> RegisteredLabels => Registered;
 }

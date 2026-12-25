@@ -77,7 +77,4 @@ public static class EnvironmentLanes
         sources.Select(s => all.FirstOrDefault(e => e.Id == s)).FirstOrDefault(e => e is not null && e.Lane != target.Lane);
 
     public const string CrossLaneRefusal = "An environment is deployed into only from its own lane.";
-
-    /// <summary>The live stage of a lane: its last.</summary>
-    public static TenantEnvironment? LiveOf(IEnumerable<TenantEnvironment> all, Guid lane) => StagesOf(all, lane).LastOrDefault();
 }

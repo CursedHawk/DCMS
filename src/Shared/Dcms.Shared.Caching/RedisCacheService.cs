@@ -29,14 +29,14 @@ public sealed class RedisCacheService(IConnectionMultiplexer redis) : ICacheServ
 
     public async Task<long> IncrementAsync(string key, long by, TimeSpan ttl, CancellationToken ct = default)
     {
-        var value = await Db.StringIncrementAsync(key, by);
-
-        // Only on creation. `INCR` on a missing key returns exactly `by`, which is how a
-        // counter says "I am new" without a second round trip — and setting the expiry on every
-        // write would push the deadline forward each time, so a window under continuous load
-        // would never close.
-        if (value == by) await Db.KeyExpireAsync(key, ttl);
-
-        return value;
+        // One script, so a counter can never be left without its expiry: a rate limit that did not
+        // expire locked its caller out for good. The expiry is set only where there is none, since
+        // setting it on every write would push the deadline forward and the window never close.
+        const string script = """
+            local value = redis.call('INCRBY', KEYS[1], ARGV[1])
+            if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+            return value
+            """;
+        return (long)await Db.ScriptEvaluateAsync(script, [key], [by, (long)ttl.TotalMilliseconds]);
     }
 }

@@ -118,13 +118,18 @@ public static class ContentEndpoints
 
         app.MapGet("/api/admin/content/{id:guid}", async (Guid id, CmsDbContext db, CancellationToken ct) =>
         {
-            var item = await db.ContentItems.Include(c => c.Versions)
-                .FirstOrDefaultAsync(c => c.Id == id, ct);
+            var item = await db.ContentItems.FirstOrDefaultAsync(c => c.Id == id, ct);
             if (item is null)
             {
                 return Results.NotFound();
             }
-            var draft = item.Versions.FirstOrDefault(v => v.Id == item.CurrentDraftVersionId);
+            // The draft's data alone; of the history only the list, since every save adds a version.
+            var draft = await db.ContentVersions.Where(v => v.Id == item.CurrentDraftVersionId)
+                .Select(v => v.DataJson).FirstOrDefaultAsync(ct);
+            var versions = await db.ContentVersions.Where(v => v.ItemId == item.Id)
+                .OrderByDescending(v => v.VersionNo)
+                .Select(v => new { v.Id, v.VersionNo, v.CreatedAt, published = v.Id == item.PublishedVersionId })
+                .ToListAsync(ct);
             // A pending schedule is invisible state that changes what happens to this
             // item without anyone touching it, so the editor has to be able to show
             // and cancel it. scheduled_publishes is not tenant-filtered (the worker
@@ -141,10 +146,9 @@ public static class ContentEndpoints
                 contentType = item.ContentType,
                 slug = item.Slug,
                 status = item.Status.ToString(),
-                draft = draft is null ? (JsonElement?)null : JsonDocument.Parse(draft.DataJson).RootElement,
+                draft = draft is null ? (JsonElement?)null : JsonDocument.Parse(draft).RootElement,
                 scheduledPublishAt = scheduled?.PublishAt,
-                versions = item.Versions.OrderByDescending(v => v.VersionNo)
-                    .Select(v => new { v.Id, v.VersionNo, v.CreatedAt, published = v.Id == item.PublishedVersionId }),
+                versions,
             });
         }).RequirePermission(PlatformPermissions.ContentRead)
           .Cli("content.get", "One content item in full: slug, status and its current draft field values.", CliRisk.Read);
@@ -253,22 +257,13 @@ public static class ContentEndpoints
         app.MapPut("/api/admin/content/{id:guid}", async (
             Guid id, UpdateContentRequest body, IPluginCatalog catalog, CmsDbContext db, CurrentUser me, CancellationToken ct) =>
         {
-            var item = await db.ContentItems.Include(c => c.Versions).FirstOrDefaultAsync(c => c.Id == id, ct);
+            var item = await db.ContentItems.FirstOrDefaultAsync(c => c.Id == id, ct);
             if (item is null)
             {
                 return Results.NotFound();
             }
-            var nextNo = item.Versions.Count == 0 ? 1 : item.Versions.Max(v => v.VersionNo) + 1;
             var data = await SanitizeRichTextAsync(body.Data, db, catalog, item.PluginInstanceId, item.ContentType, ct);
-            var version = NewVersion(item, nextNo, data, me.UserId);
-            // Added through the set, not through item.Versions: the key is assigned
-            // here rather than by the store, so a new version reached via a tracked
-            // entity's navigation is attached as an existing row and saved as an
-            // UPDATE that matches nothing. (The create path gets away with the
-            // navigation because db.ContentItems.Add cascades Added to the graph.)
-            db.ContentVersions.Add(version);
-            item.CurrentDraftVersionId = version.Id;
-            item.UpdatedAt = DateTimeOffset.UtcNow;
+            var version = await AddDraftVersionAsync(db, item, data, me.UserId, ct);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { versionId = version.Id, versionNo = version.VersionNo });
         }).RequirePermission(PlatformPermissions.ContentWrite).WithAudit(AuditActions.ContentUpdated, "content_item")
@@ -285,8 +280,7 @@ public static class ContentEndpoints
             Guid id, PublishRequest? body, IPluginCatalog catalog, CmsDbContext db, ITenantContext tenant,
             CurrentUser me, AuditScope scope, DcmsMetrics metrics, CancellationToken ct) =>
         {
-            var item = await db.ContentItems.Include(c => c.Versions)
-                .FirstOrDefaultAsync(c => c.Id == id, ct);
+            var item = await db.ContentItems.FirstOrDefaultAsync(c => c.Id == id, ct);
             if (item is null)
             {
                 return Results.NotFound();
@@ -294,7 +288,7 @@ public static class ContentEndpoints
             if (body?.Data is { } edits)
             {
                 var clean = await SanitizeRichTextAsync(edits, db, catalog, item.PluginInstanceId, item.ContentType, ct);
-                AddDraftVersion(db, item, clean ?? edits, me.UserId);
+                await AddDraftVersionAsync(db, item, clean ?? edits, me.UserId, ct);
             }
             if (item.CurrentDraftVersionId is null)
             {
@@ -320,7 +314,11 @@ public static class ContentEndpoints
                 // build this sets off still names the person who clicked publish.
                 ContextJson = AuditPropagation.CaptureJson(scope),
             });
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // A schedule left waiting would later put its older version back.
+            await ClearScheduleAsync(db, scope, item.Id, ct);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
 
             // After the commit, not before: the outbox row and the state change land in one
             // transaction, and a counter incremented for a publish that then rolled back is a
@@ -335,8 +333,7 @@ public static class ContentEndpoints
             Guid id, ScheduleRequest body, IPluginCatalog catalog, CmsDbContext db, ITenantContext tenant,
             CurrentUser me, IAuditRecorder audit, AuditScope scope, CancellationToken ct) =>
         {
-            var item = await db.ContentItems.Include(c => c.Versions)
-                .FirstOrDefaultAsync(c => c.Id == id, ct);
+            var item = await db.ContentItems.FirstOrDefaultAsync(c => c.Id == id, ct);
             if (item is null)
             {
                 return Results.NotFound();
@@ -348,7 +345,7 @@ public static class ContentEndpoints
             if (body.Data is { } edits)
             {
                 var clean = await SanitizeRichTextAsync(edits, db, catalog, item.PluginInstanceId, item.ContentType, ct);
-                AddDraftVersion(db, item, clean ?? edits, me.UserId);
+                await AddDraftVersionAsync(db, item, clean ?? edits, me.UserId, ct);
             }
             if (item.CurrentDraftVersionId is null)
             {
@@ -361,10 +358,7 @@ public static class ContentEndpoints
             // again at the new one.
             // Clearing the old row is part of scheduling, not an act of its own; the record
             // below says what the item is scheduled for now, which is the whole story.
-            using var _ = scope.SuppressBulkCapture();
-            await db.ScheduledPublishes
-                .Where(sp => sp.ItemId == item.Id && sp.Status == ScheduledPublishStatus.Pending)
-                .ExecuteDeleteAsync(ct);
+            await ClearScheduleAsync(db, scope, item.Id, ct);
 
             var scheduled = new ScheduledPublish
             {
@@ -397,10 +391,7 @@ public static class ContentEndpoints
                 return Results.NotFound();
             }
 
-            using var _ = scope.SuppressBulkCapture();
-            var cancelled = await db.ScheduledPublishes
-                .Where(sp => sp.ItemId == id && sp.Status == ScheduledPublishStatus.Pending)
-                .ExecuteDeleteAsync(ct);
+            var cancelled = await ClearScheduleAsync(db, scope, id, ct);
 
             audit.Declared?.With("cancelled", cancelled);
 
@@ -433,7 +424,11 @@ public static class ContentEndpoints
                 PayloadJson = JsonSerializer.Serialize(evt),
                 ContextJson = AuditPropagation.CaptureJson(scope),
             });
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // Unpublished means off the site: a waiting schedule would bring it back.
+            await ClearScheduleAsync(db, scope, item.Id, ct);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             metrics.ContentUnpublished(tenant.TenantId!.Value, item.ContentType);
             return Results.Ok(new { status = "unpublished" });
         }).RequirePermission(PlatformPermissions.ContentPublish).WithAudit(AuditActions.ContentUnpublished, "content_item")
@@ -498,23 +493,32 @@ public static class ContentEndpoints
     };
 
     /// <summary>
-    /// Appends a new draft version and points the item at it, exactly as the PUT
-    /// path does. Shared by publish and schedule so those can carry the edits being
-    /// acted on. The caller saves; this only stages.
+    /// Appends a new draft version and points the item at it, for an edit and for a
+    /// publish or schedule carrying the edits being acted on. The caller saves; this
+    /// only stages.
     ///
     /// The version is added through the DbSet, not through <c>item.Versions</c>: the
     /// key is assigned here rather than by the store, so a new version reached via a
     /// tracked entity's navigation is attached as an existing row and saved as an
     /// UPDATE that matches nothing.
     /// </summary>
-    private static void AddDraftVersion(CmsDbContext db, ContentItem item, JsonElement data, Guid? user)
+    private static async Task<ContentVersion> AddDraftVersionAsync(CmsDbContext db, ContentItem item, JsonElement? data, Guid? user, CancellationToken ct)
     {
-        var nextNo = item.Versions.Count == 0 ? 1 : item.Versions.Max(v => v.VersionNo) + 1;
-        var version = NewVersion(item, nextNo, data, user);
+        var last = await db.ContentVersions.Where(v => v.ItemId == item.Id).MaxAsync(v => (int?)v.VersionNo, ct) ?? 0;
+        var version = NewVersion(item, last + 1, data, user);
         db.ContentVersions.Add(version);
-        item.Versions.Add(version);
         item.CurrentDraftVersionId = version.Id;
         item.UpdatedAt = DateTimeOffset.UtcNow;
+        return version;
+    }
+
+    /// <summary>Drops the item's pending schedule: part of what the caller is doing, which its own record tells.</summary>
+    private static async Task<int> ClearScheduleAsync(CmsDbContext db, AuditScope scope, Guid itemId, CancellationToken ct)
+    {
+        using var _ = scope.SuppressBulkCapture();
+        return await db.ScheduledPublishes
+            .Where(sp => sp.ItemId == itemId && sp.Status == ScheduledPublishStatus.Pending)
+            .ExecuteDeleteAsync(ct);
     }
 
     /// <summary>
@@ -526,7 +530,8 @@ public static class ContentEndpoints
     private static async Task<IResult?> IncompleteAsync(ContentItem item, CmsDbContext db, IPluginCatalog catalog, CancellationToken ct)
     {
         var pluginId = await db.PluginInstances.AsNoTracking().Where(p => p.Id == item.PluginInstanceId).Select(p => p.PluginId).FirstOrDefaultAsync(ct);
-        var draft = item.Versions.FirstOrDefault(v => v.Id == item.CurrentDraftVersionId)?.DataJson;
+        // Find looks at what is staged first: the edits being published are not saved yet.
+        var draft = (await db.ContentVersions.FindAsync([item.CurrentDraftVersionId], ct))?.DataJson;
         if (pluginId is null || draft is null) return null;
         using var data = JsonDocument.Parse(draft);
         var missing = ContentRules.MissingRequired(data.RootElement, catalog, pluginId, item.ContentType);

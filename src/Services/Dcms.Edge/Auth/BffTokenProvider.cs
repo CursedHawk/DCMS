@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
@@ -66,11 +67,16 @@ public sealed class BffTokenProvider(
         await using var held = await sessions.LockAsync(sessionId);
         if (held is null)
         {
-            // Someone else is refreshing this session right now. Re-read rather than queue: by
-            // the time a second redemption of the same rotated token could be attempted it
-            // would already be revoked.
-            var refreshed = await sessions.GetAsync(sessionId);
-            return refreshed?.Tokens.AccessToken ?? session.Tokens.AccessToken;
+            // Someone else is refreshing this session right now. Wait for theirs rather than
+            // queue: by the time a second redemption of the same rotated token could be
+            // attempted it would already be revoked. Usually there is nothing to wait for, the
+            // token being replaced has up to a minute left.
+            for (var i = 0; i < 20 && session is not null && Unexpired(session) is null; i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
+                session = await sessions.GetAsync(sessionId);
+            }
+            return session is null ? null : Unexpired(session);
         }
 
         // Re-read inside the lock. Between noticing the expiry and taking the lock, the holder
@@ -81,10 +87,22 @@ public sealed class BffTokenProvider(
             return session.Tokens.AccessToken;
         }
 
-        var renewed = await RedeemAsync(session.Tokens.RefreshToken, ct);
+        BffTokens? renewed;
+        try
+        {
+            renewed = await RedeemAsync(session.Tokens.RefreshToken, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // Identity is down or restarting, which says nothing about the session: keep it, and
+            // let the next request try again.
+            logger.LogWarning(ex, "Edge BFF refresh could not reach identity; the session is kept.");
+            return Unexpired(session);
+        }
         if (renewed is null)
         {
-            // Revoked, expired, or identity is down. Drop the session so the next request goes
+            // Revoked or expired. Drop the session so the next request goes
             // through the sign-in redirect instead of retrying a token that will never work.
             await sessions.RemoveAsync(sessionId);
             return null;
@@ -95,6 +113,9 @@ public sealed class BffTokenProvider(
             session with { Tokens = renewed, Info = session.Info with { LastSeenAt = DateTimeOffset.UtcNow } });
         return renewed.AccessToken;
     }
+
+    private static string? Unexpired(BffSession session) =>
+        session.Tokens.ExpiresAt > DateTimeOffset.UtcNow ? session.Tokens.AccessToken : null;
 
     /// <summary>
     /// Records that this session is still in use, at most once per <see cref="SeenResolution"/>.
@@ -164,6 +185,7 @@ public sealed class BffTokenProvider(
     /// <see cref="InternalIdentityHandler"/>, so the call reaches identity's internal address
     /// while the discovery document keeps advertising the public one.
     /// </summary>
+    /// <exception cref="HttpRequestException">Identity did not answer, or not about the token.</exception>
     private async Task<BffTokens?> RedeemAsync(string refreshToken, CancellationToken ct)
     {
         var options = oidcOptions.Get(OpenIdConnectDefaults.AuthenticationScheme);
@@ -184,7 +206,7 @@ public sealed class BffTokenProvider(
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             using var response = await options.Backchannel.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
             {
                 // Expected often enough to be information rather than an error: a refresh token
                 // is revoked by a password change, a lock, or a sign-out elsewhere (SEC-05).
@@ -193,6 +215,7 @@ public sealed class BffTokenProvider(
                     (int)response.StatusCode);
                 return null;
             }
+            response.EnsureSuccessStatusCode();
 
             using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
             var body = document.RootElement;
@@ -202,8 +225,9 @@ public sealed class BffTokenProvider(
                 Text(body, "expires_in"),
                 previousRefreshToken: refreshToken);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
+        catch (JsonException ex)
         {
+            // The refresh token is spent and what replaced it is unreadable.
             logger.LogWarning(ex, "Edge BFF refresh failed; the session will be signed out.");
             return null;
         }

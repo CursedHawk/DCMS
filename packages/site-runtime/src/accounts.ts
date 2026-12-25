@@ -121,8 +121,8 @@ let refreshing: Promise<string | null> | null = null;
  * The signed-in visitor's access token for an API call, renewed first when it has expired, or
  * null when nobody is. `refresh` posts the refresh token to `/api/{instance}/refresh` without a
  * bearer — each data client has its own way to reach the API. A refused renewal signs out.
- * ponytail: two tabs renewing at once rotate each other's refresh token out; the loser is
- * signed out. A cross-tab lock (navigator.locks) if that bites.
+ * Of two tabs renewing at once one is refused, the token being good for one use: it takes up
+ * the session the other stored.
  */
 export function visitorToken(refresh: (instance: string, refreshToken: string) => Promise<unknown>): Promise<string | null> {
   const session = readSession();
@@ -139,9 +139,14 @@ export function visitorToken(refresh: (instance: string, refreshToken: string) =
       () => null,
     )
     .catch(() => null)
-    .then((token) => {
-      if (!token) signOutVisitor();
-      return token;
+    .then(async (token) => {
+      if (token) return token;
+      // The other tab's answer may still be on its way to storage.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const now = readSession();
+      if (now && now.refreshToken !== session.refreshToken) return now.accessToken;
+      signOutVisitor();
+      return null;
     })
     .finally(() => {
       refreshing = null;

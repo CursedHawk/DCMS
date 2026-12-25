@@ -138,7 +138,7 @@ internal static class VisitorAuthEndpoints
             RefreshRequest body, IPluginContext context, VisitorsDbContext db, VisitorTokenService tokens, CancellationToken ct) =>
         {
             var hash = VisitorTokenService.HashToken(body.RefreshToken ?? string.Empty);
-            var stored = await db.RefreshTokens
+            var stored = await db.RefreshTokens.AsNoTracking()
                 .FirstOrDefaultAsync(t => t.TokenHash == hash && t.RevokedAt == null && t.ExpiresAt > DateTimeOffset.UtcNow, ct);
             if (stored is null)
             {
@@ -149,7 +149,13 @@ internal static class VisitorAuthEndpoints
             {
                 return Results.Unauthorized();
             }
-            stored.RevokedAt = DateTimeOffset.UtcNow; // rotate
+            // Rotate. One conditional update, so of two uses at once only one gets a session.
+            var now = DateTimeOffset.UtcNow;
+            if (await db.RefreshTokens.Where(t => t.Id == stored.Id && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct) == 0)
+            {
+                return Results.Unauthorized();
+            }
             return Results.Ok(await IssueAsync(db, tokens, context.TenantId, account, ct));
         }).PermissionExempt("Gated by possession of an unexpired, unrevoked refresh token.")
           .AuditExempt("Token refresh. High volume, low signal — the sign-in it renews is already recorded, and the visitor plane refreshes every 15 minutes.");

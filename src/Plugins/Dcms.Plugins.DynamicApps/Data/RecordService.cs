@@ -58,6 +58,12 @@ public sealed class RecordService(
     private const int MaxCascadeDepth = 5;
 
     /// <summary>
+    /// How many records one delete clears a pointer on.
+    /// shortcut: they are all in memory in one transaction; a background job when apps need more.
+    /// </summary>
+    private const int MaxCleared = 10_000;
+
+    /// <summary>
     /// The signed-in site visitor, set by the public routes before they call: whose "own"
     /// records the public plane sees and may change, and who owns what they create.
     /// </summary>
@@ -884,6 +890,9 @@ public sealed class RecordService(
             throw new ContractConflictException(
                 $"Deleting this would remove more than {MaxCascade} records through cascading relationships; delete the related records first.");
         }
+        // Waits for writes that are pointing at it right now (LockTargetsAsync), so the reads below see them.
+        await db.Database.SqlQuery<Guid>(
+            $"""SELECT "Id" AS "Value" FROM apps.records WHERE "InstanceId" = {InstanceId} AND "Id" = {record.Id} FOR UPDATE""").ToListAsync(ct);
 
         foreach (var relationship in model.Config.Relationships.Where(r => r.TargetTableId == table.Id && r.Kind != RelationshipKind.ManyToMany))
         {
@@ -891,11 +900,13 @@ public sealed class RecordService(
             {
                 continue; // a disabled table's records keep their pointer; they are not served
             }
+            // Those already going are left out in the query, not after it: they would use up its limit.
+            var going = removed.ToList();
+            var clears = relationship.OnDelete == DeleteBehavior.SetNull || deployed is not null;
             var pointing = await Records(source)
-                .Where(r => EF.Functions.JsonContains(r.Data, Pointer(relationship.Id, record.Id)))
-                .Take(MaxCascade + 1)
+                .Where(r => EF.Functions.JsonContains(r.Data, Pointer(relationship.Id, record.Id)) && !going.Contains(r.Id))
+                .Take((clears ? MaxCleared : MaxCascade) + 1)
                 .ToListAsync(ct);
-            pointing.RemoveAll(r => removed.Contains(r.Id));
             if (pointing.Count == 0)
             {
                 continue;
@@ -921,6 +932,11 @@ public sealed class RecordService(
                     throw new ContractConflictException(
                         $"{pointing.Count} {source.ApiName} record(s) still point at this one through '{relationship.ApiName}'.");
                 case DeleteBehavior.SetNull:
+                    if (pointing.Count > MaxCleared)
+                    {
+                        throw new ContractConflictException(
+                            $"More than {MaxCleared} {source.ApiName} records point at this one through '{relationship.ApiName}'; change or delete some of them first.");
+                    }
                     foreach (var r in pointing)
                     {
                         var data = JsonNode.Parse(r.Data)!.AsObject();
@@ -974,6 +990,7 @@ public sealed class RecordService(
             {
                 continue;
             }
+            await LockTargetsAsync(targets, ct);
             var found = model.ById.TryGetValue(member.Lookup!.TargetTableId, out var targetTable)
                 ? (await (Readable(targetTable, plane) ? Records(model, targetTable, plane) : Records(targetTable))
                     .Where(r => targets.Contains(r.Id)).Select(r => r.Id).ToListAsync(ct)).ToHashSet()
@@ -982,6 +999,15 @@ public sealed class RecordService(
         }
         return missing;
     }
+
+    /// <summary>
+    /// Keeps the records a write is about to point at from being deleted until it commits, waiting
+    /// for a delete already under way: the check that follows then sees them gone.
+    /// </summary>
+    private Task LockTargetsAsync(List<Guid> targets, CancellationToken ct) =>
+        db.Database.SqlQuery<Guid>(
+            $"""SELECT "Id" AS "Value" FROM apps.records WHERE "InstanceId" = {InstanceId} AND "Id" = ANY({targets}) ORDER BY "Id" FOR KEY SHARE""")
+            .ToListAsync(ct);
 
     /// <summary>Every lookup the write changed points at an existing record of its target table.</summary>
     private async Task CheckLookupsAsync(RuntimeModel model, RuntimeTable table, JsonObject data, IReadOnlyList<string> changed, RecordPlane plane, CancellationToken ct)
@@ -993,6 +1019,7 @@ public sealed class RecordService(
             {
                 continue;
             }
+            await LockTargetsAsync([target], ct);
             // From the site, a lookup may only point at a record the caller can read there: else a
             // row rule that follows it would let them file records under, say, any company.
             if (!model.ById.TryGetValue(member.Lookup!.TargetTableId, out var targetTable)
@@ -1053,7 +1080,7 @@ public sealed class RecordService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw ChangedElsewhere("The record changed while you were editing it. Read it again and retry.");
+            throw new ContractConflictException("The record changed while you were editing it. Read it again and retry.");
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -1308,22 +1335,7 @@ public sealed class RecordService(
     }
 
     private static ContractConflictException Stale(AppRecord record) =>
-        ChangedElsewhere($"The record changed since you read it; it is at version {record.Version}. Read it again and retry.");
-
-    private const string ChangedElsewhereKey = "dcms.dynamicapp.changed-elsewhere";
-
-    /// <summary>
-    /// A conflict that reading again resolves — another write got to the record first — as against
-    /// one that will repeat (a unique value taken). Flows retry the first kind (FlowExecutor).
-    /// </summary>
-    private static ContractConflictException ChangedElsewhere(string message)
-    {
-        var e = new ContractConflictException(message);
-        e.Data[ChangedElsewhereKey] = true;
-        return e;
-    }
-
-    public static bool IsChangedElsewhere(Exception e) => e.Data.Contains(ChangedElsewhereKey);
+        new($"The record changed since you read it; it is at version {record.Version}. Read it again and retry.");
 
     private AuditEntry Declare(string action, RuntimeTable table, Guid? id) =>
         (audit.Declared ?? audit.Record($"plugin.{DynamicAppsPlugin.PluginId}.{action}"))

@@ -542,9 +542,17 @@ public sealed class SiteSessionStore(IConnectionMultiplexer redis, ILogger<SiteS
         var token = Guid.NewGuid().ToString("N");
         if (!await Db.LockTakeAsync(lockKey, token, TimeSpan.FromSeconds(10)))
         {
-            // Another request is refreshing: the token it is replacing is still valid for a minute.
-            await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
-            return await GetAsync(id) ?? current;
+            // Another request is refreshing: wait for its token, or for the session to have ended.
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
+                var renewing = await GetAsync(id);
+                if (renewing is null || renewing.ExpiresAt > DateTimeOffset.UtcNow)
+                {
+                    return renewing;
+                }
+            }
+            return null;
         }
         try
         {
@@ -565,11 +573,13 @@ public sealed class SiteSessionStore(IConnectionMultiplexer redis, ILogger<SiteS
                 ["client_id"] = gate.ClientId,
                 ["client_secret"] = SiteAuthentication.SecretFor(auth.SitesSecret, gate.ClientId),
             }), ct);
-            if (!response.IsSuccessStatusCode)
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
             {
                 await RemoveAsync(id);
                 return null;
             }
+            // Anything else is identity being unwell, which says nothing about the session.
+            response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             var access = body.GetProperty("access_token").GetString()!;
             var renewed = latest with

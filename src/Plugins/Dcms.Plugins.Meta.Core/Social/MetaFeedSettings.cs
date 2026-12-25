@@ -101,7 +101,4 @@ public sealed record MetaFeedSettings(
     public bool Accepts(MetaFeedItem item) =>
         MediaTypes.Contains(item.MediaTypeKey)
         && (SyncSince is not { } since || item.PostedAt is null || item.PostedAt >= since);
-
-    /// <summary>The cap this item counts against — reels and feed posts are budgeted apart.</summary>
-    public int CapFor(MetaFeedItem item) => item.IsReel ? MaxReels : MaxPosts;
 }

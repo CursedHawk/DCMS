@@ -51,7 +51,6 @@ public static class SyncedContent
         var json = data.ToJsonString();
 
         var existing = await cms.ContentItems.IgnoreTenantFilter()
-            .Include(c => c.Versions)
             .FirstOrDefaultAsync(c => c.TenantId == tenantId
                                       && c.PluginInstanceId == instanceId
                                       && c.ContentType == contentType
@@ -59,7 +58,9 @@ public static class SyncedContent
 
         if (existing is not null)
         {
-            var latest = existing.Versions.OrderByDescending(v => v.VersionNo).FirstOrDefault();
+            var latest = await cms.ContentVersions.IgnoreTenantFilter()
+                .Where(v => v.TenantId == tenantId && v.ItemId == existing.Id)
+                .OrderByDescending(v => v.VersionNo).FirstOrDefaultAsync(ct);
             // Compared as JSON, not as text: jsonb hands the row back with its own key order and
             // spacing, so a string comparison saw a change on every pass and republished
             // everything, unchanged or not.

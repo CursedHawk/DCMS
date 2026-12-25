@@ -49,6 +49,16 @@ public static class SiteBuilds
         var head = await git.HeadShaAsync(site.GitRepoFullName!, gitBranch, ct);
         // The files of that very commit: a push between the two reads must not pair one commit with another's files.
         var files = await git.ReadFilesAsync(site.GitRepoFullName!, head ?? gitBranch, ct);
+        return await QueueAsync(db, cms, events, site, live, actorUserId, publishBranch, files, head, ct);
+    }
+
+    /// <summary>Records a build of these files and requests it.</summary>
+    /// <param name="beforeSave">What else commits with the build's row, such as the caller's audit details.</param>
+    public static async Task<Guid> QueueAsync(
+        SitesDbContext db, CmsDbContext cms, IEventPublisher events, Site site, SiteLiveUpdates live,
+        Guid? actorUserId, string? publishBranch, Dictionary<string, string> files, string? commitSha,
+        CancellationToken ct, Action<SiteBuild>? beforeSave = null)
+    {
         var build = new SiteBuild
         {
             Id = Guid.NewGuid(),
@@ -57,10 +67,11 @@ public static class SiteBuilds
             Branch = publishBranch,
             Status = SiteBuildStatus.Queued,
             DefinitionSnapshotJson = SiteFileMap.Serialize(files),
-            GitCommitSha = head,
+            GitCommitSha = commitSha,
         };
         build.ArtifactPrefix = $"{site.TenantId}/{site.Id}/{build.Id}";
         db.Builds.Add(build);
+        beforeSave?.Invoke(build);
         await db.SaveChangesAsync(ct);
         var releaseMode = site.RenderMode.ToString();
         await live.BuildRecordedAsync(site.TenantId, build, site.Name, ct);

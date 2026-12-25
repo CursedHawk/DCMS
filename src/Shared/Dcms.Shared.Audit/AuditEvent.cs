@@ -71,9 +71,6 @@ public sealed record AuditActor(
 {
     public static readonly AuditActor Anonymous =
         new(ActorKind.Anonymous, null, null, null, AuditAttribution.Direct);
-
-    public static AuditActor ForService(string serviceName) =>
-        new(ActorKind.System, null, serviceName, serviceName, AuditAttribution.Direct);
 }
 
 /// <summary>One field's before and after. Already redacted by the time it gets here.</summary>

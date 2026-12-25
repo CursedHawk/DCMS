@@ -91,7 +91,7 @@ public static class InvokeEndpoint
         var live = await RunTargets.Slim(db.Deployments)
             .FirstOrDefaultAsync(d => d.InstanceId == body.InstanceId && d.Status == FunctionDeploymentStatus.Active, ct);
         var target = live is null ? null
-            : RunTargets.Of(live, await RunTargets.ArtifactsAsync(db, live, ct), body.Function, live.VouchedPermissions);
+            : RunTargets.Of(live, await RunTargets.ArtifactsAsync(sp, live, ct), body.Function, live.VouchedPermissions);
         if (target is null || target.Function.Http.Count == 0)
         {
             // Not deployed, or not callable over HTTP: the same answer, so nothing is learnt by asking.

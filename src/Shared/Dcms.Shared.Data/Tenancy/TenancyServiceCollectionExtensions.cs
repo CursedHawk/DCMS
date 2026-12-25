@@ -52,13 +52,4 @@ public static class TenancyServiceCollectionExtensions
             .WithStore<TenantStore>(ServiceLifetime.Scoped);
         return services;
     }
-
-    /// <summary>Delivery plane: tenant resolved from the request Host header.</summary>
-    public static IServiceCollection AddDcmsTenantResolutionByHost(this IServiceCollection services)
-    {
-        services.AddMultiTenant<Tenant>()
-            .WithHostStrategy("__tenant__.*")
-            .WithStore<TenantStore>(ServiceLifetime.Scoped);
-        return services;
-    }
 }

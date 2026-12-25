@@ -55,14 +55,6 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
 
     // ---------- repos ----------
 
-    public async Task<bool> RepoExistsAsync(string owner, string repo, CancellationToken ct)
-    {
-        using var res = await http.GetAsync($"/api/v1/repos/{owner}/{repo}", ct);
-        if (res.StatusCode == HttpStatusCode.NotFound) return false;
-        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
-        return true;
-    }
-
     /// <summary>The repo, or null when it does not exist.</summary>
     /// <summary>
     /// The repository <paramref name="repo"/> was renamed to, if it was: Forgejo answers the old name
@@ -101,8 +93,7 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         await ThrowFor(res, ct);
     }
 
-    /// <summary>Create an auto-initialised repo in the org and return it. Idempotent-ish:
-    /// callers should check <see cref="RepoExistsAsync"/> first for the fast path.</summary>
+    /// <summary>Create an auto-initialised repo in the org and return it.</summary>
     public async Task<RepoInfo> CreateRepoAsync(string org, string repo, string defaultBranch, CancellationToken ct, bool autoInit = true,
         string? description = null)
     {
@@ -341,30 +332,6 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         throw new InvalidOperationException($"More than 5000 items at {path}.");
     }
 
-    /// <summary>Fetch a pull request (its <c>mergeable</c> flag is computed lazily, so
-    /// callers may need to re-read shortly after creation).</summary>
-    public async Task<PullInfo?> GetPullAsync(string owner, string repo, long index, CancellationToken ct)
-    {
-        using var res = await http.GetAsync($"/api/v1/repos/{owner}/{repo}/pulls/{index}", ct);
-        if (res.StatusCode == HttpStatusCode.NotFound) return null;
-        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
-        return await res.Content.ReadFromJsonAsync<PullInfo>(Json, ct);
-    }
-
-    /// <summary>Merge a pull request with the given style (merge|squash|rebase). Returns
-    /// true on success; false when the merge is blocked (conflict / not mergeable).</summary>
-    public async Task<bool> MergePullAsync(string owner, string repo, long index, string style, CancellationToken ct)
-    {
-        using var res = await http.PostAsJsonAsync($"/api/v1/repos/{owner}/{repo}/pulls/{index}/merge",
-            new MergePullOption(style), Json, ct);
-        if (res.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created or HttpStatusCode.NoContent)
-            return true;
-        if (res.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.MethodNotAllowed)
-            return false;
-        await ThrowFor(res, ct);
-        return false;
-    }
-
     public async Task ClosePullAsync(string owner, string repo, long index, CancellationToken ct)
     {
         using var res = await http.PatchAsJsonAsync($"/api/v1/repos/{owner}/{repo}/pulls/{index}",
@@ -374,18 +341,6 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
             // Best-effort cleanup — a failure to close a stale PR must not break the flow.
             logger.LogWarning("Failed to close PR #{Index} on {Repo}: {Status}", index, $"{owner}/{repo}", res.StatusCode);
         }
-    }
-
-    // ---------- archive (builder) ----------
-
-    /// <summary>Download a ref as a gzipped tarball (repo contents), for the offline build.</summary>
-    public async Task<byte[]> GetArchiveAsync(string owner, string repo, string reference, CancellationToken ct)
-    {
-        using var res = await http.GetAsync(
-            $"/api/v1/repos/{owner}/{repo}/archive/{Uri.EscapeDataString(reference)}.tar.gz",
-            HttpCompletionOption.ResponseHeadersRead, ct);
-        if (res.StatusCode != HttpStatusCode.OK) await ThrowFor(res, ct);
-        return await res.Content.ReadAsByteArrayAsync(ct);
     }
 
     // ---------- webhooks ----------
@@ -567,14 +522,6 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
             await ThrowFor(res, ct);
     }
 
-    /// <summary>List the current collaborator logins on a repo (excludes the owner org).</summary>
-    public async Task<IReadOnlyList<string>> ListCollaboratorLoginsAsync(string owner, string repo, CancellationToken ct)
-    {
-        var list = await http.GetFromJsonAsync<List<UserInfo>>(
-            $"/api/v1/repos/{owner}/{repo}/collaborators?limit=100", Json, ct);
-        return list?.Select(u => u.Login).ToList() ?? [];
-    }
-
     /// <summary>The emails of an organization's team; none when there is no such team or organization.</summary>
     public async Task<List<string>> TeamEmailsAsync(string org, string team, CancellationToken ct)
     {
@@ -661,7 +608,6 @@ public sealed class ForgejoClient(HttpClient http, IOptions<ForgejoOptions> opti
         [property: JsonPropertyName("status")] string? Status);
 
     private sealed record CreatePullOption(string Base, string Head, string Title, string? Body);
-    private sealed record MergePullOption([property: JsonPropertyName("Do")] string Do);
     private sealed record EditPullOption(string State);
     public sealed record PullInfo(
         long Number, bool? Mergeable,

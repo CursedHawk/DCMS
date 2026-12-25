@@ -63,6 +63,47 @@ public class JobLedgerTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_job_that_keeps_killing_its_worker_is_failed_once_its_attempts_are_spent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = Guid.NewGuid();
+        var job = await EnqueueAsync(new JobSpec("test.crash", tenant, null, "t", MaxAttempts: 2), ct);
+        const string lapse = """UPDATE jobs.jobs SET "LeaseUntil" = now() - interval '1 second' WHERE "Id" = @id""";
+
+        (await ClaimAsync(job.Id, tenant, ct)).Should().NotBeNull();
+        await SqlAsync(lapse, job.Id, ct);
+        (await ClaimAsync(job.Id, tenant, ct)).Should().NotBeNull("one attempt is left");
+        (await ClaimAsync(job.Id, tenant, ct)).Should().BeNull();
+        (await FindAsync(job.Id, tenant, ct))!.Status.Should().Be(JobStatus.Running, "its last attempt is still under a live lease");
+        await SqlAsync(lapse, job.Id, ct);
+
+        (await ClaimAsync(job.Id, tenant, ct)).Should().BeNull();
+        (await FindAsync(job.Id, tenant, ct))!.Status.Should().Be(JobStatus.Failed);
+    }
+
+    [DockerFact]
+    public async Task A_group_ends_when_its_children_finish_at_the_same_moment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = Guid.NewGuid();
+        for (var round = 0; round < 5; round++)
+        {
+            var group = await EnqueueAsync(new JobSpec("test.group", tenant, null, "t", Lane: JobLanes.Group), ct);
+            var children = new List<Guid>();
+            for (var i = 0; i < 6; i++)
+            {
+                var child = await EnqueueAsync(new JobSpec("test.child", tenant, null, "t", ParentId: group.Id), ct);
+                await ClaimAsync(child.Id, tenant, ct);
+                children.Add(child.Id);
+            }
+
+            await Task.WhenAll(children.Select(id => WithLedgerAsync(l => l.CompleteAsync(id, tenant, null, ct))));
+
+            (await FindAsync(group.Id, tenant, ct))!.Status.Should().Be(JobStatus.Succeeded);
+        }
+    }
+
+    [DockerFact]
     public async Task The_same_dedupe_key_returns_the_job_already_there()
     {
         var ct = TestContext.Current.CancellationToken;

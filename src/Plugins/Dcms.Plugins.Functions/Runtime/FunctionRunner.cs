@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using Dcms.Plugins.Functions.Build;
 using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.PluginSdk.Runtime.Contracts;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Telemetry;
@@ -507,7 +508,7 @@ public static class RunTargets
         });
 
     /// <summary>A built deployment's artifacts, from the cache or read once from the database.</summary>
-    public static async Task<DeploymentArtifacts> ArtifactsAsync(FunctionsDbContext db, FunctionDeployment deployment, CancellationToken ct)
+    public static async Task<DeploymentArtifacts> ArtifactsAsync(IServiceProvider services, FunctionDeployment deployment, CancellationToken ct)
     {
         if (Parsed.TryGetValue(deployment.Id, out DeploymentArtifacts? known))
         {
@@ -515,8 +516,11 @@ public static class RunTargets
         }
         var load = Loading.GetOrAdd(deployment.Id, _ => new Lazy<Task<DeploymentArtifacts>>(async () =>
         {
-            // Not the caller's token: the others waiting on this read would fail with it.
-            var built = await db.Deployments.AsNoTracking().Where(d => d.Id == deployment.Id)
+            // Neither the caller's token nor its scope: the others waiting on this read would fail with it.
+            using var scope = services.GetRequiredService<IServiceScopeFactory>().CreateScope();
+            using var rls = RlsScope.Environment(deployment.TenantId, deployment.EnvironmentId);
+            var db = scope.ServiceProvider.GetRequiredService<FunctionsDbContext>();
+            var built = await db.Deployments.IgnoreTenantFilter().AsNoTracking().Where(d => d.Id == deployment.Id)
                 .Select(d => new { d.Manifest, d.Bundles }).FirstAsync(CancellationToken.None);
             return Remember(deployment, built.Manifest, built.Bundles);
         }));

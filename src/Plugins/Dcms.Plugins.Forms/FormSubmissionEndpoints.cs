@@ -58,7 +58,11 @@ internal static class FormSubmissionEndpoints
             // Optional: without VisitorAuth, or for an anonymous visitor, there is simply nobody.
             var visitor = await context.Contracts.CurrentVisitorAsync(ct);
 
-            var submitted = body.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+            var submitted = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var field in body.EnumerateObject())
+            {
+                submitted[field.Name] = field.Value; // a name sent twice: the last one, as JSON readers do
+            }
             if (visitor is not null)
             {
                 Prefill(definition, submitted, visitor);

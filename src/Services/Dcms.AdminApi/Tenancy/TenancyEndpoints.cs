@@ -352,7 +352,8 @@ public static class TenancyEndpoints
             .Cli("people.update-role", "Changes a role's name or permissions.", CliRisk.Dangerous, humanOnly: true);
 
         app.MapDelete("/api/admin/roles/{id:guid}", async (
-            Guid id, TenancyDbContext db, CancellationToken ct) =>
+            Guid id, TenancyDbContext db, ITenantContext tenant, TenancyPermissionResolver permissions,
+            Dcms.AdminApi.Sites.Git.RepoAccessReconciler repoAccess, CancellationToken ct) =>
         {
             var role = await db.TenantRoles.Include(r => r.Permissions)
                 .FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -364,11 +365,21 @@ public static class TenancyEndpoints
             {
                 return Results.BadRequest(new { error = "System roles cannot be deleted." });
             }
+            var affected = await db.Memberships
+                .Where(m => m.Roles.Any(r => r.TenantRoleId == id))
+                .Select(m => new { m.UserId, m.Email })
+                .ToListAsync(ct);
             var assignments = await db.MemberRoles.Where(m => m.TenantRoleId == id).ToListAsync(ct);
             db.MemberRoles.RemoveRange(assignments);
             db.TenantRolePermissions.RemoveRange(role.Permissions);
             db.TenantRoles.Remove(role);
             await db.SaveChangesAsync(ct);
+            // Who held it loses what it gave now, as when a role's permissions change above.
+            foreach (var m in affected)
+            {
+                await permissions.InvalidateAsync(tenant.TenantId!.Value, m.UserId, ct);
+                await repoAccess.ReconcileUserAsync(tenant.TenantId!.Value, m.UserId, m.Email, ct);
+            }
             return Results.NoContent();
         }).RequirePermission(PlatformPermissions.RolesManage).WithAudit(AuditActions.RoleDeleted, "role")
             .ManagedByDeployments("roles")

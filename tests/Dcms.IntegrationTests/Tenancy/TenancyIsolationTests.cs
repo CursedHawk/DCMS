@@ -177,4 +177,30 @@ public class TenancyIsolationTests(AdminApiFixture fixture)
             body: new { name = "PermManager", permissions = new[] { "roles:manage", "media:read", "members:manage" } }), ct);
         widenSelf.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
+
+    [DockerFact]
+    public async Task Deleting_a_role_takes_its_access_away_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var owner = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        var slug = "gone-" + Guid.NewGuid().ToString("N")[..8];
+        await CreateTenantAsync(client, slug, owner, ct);
+        var created = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/roles", owner, tenantSlug: slug,
+            body: new { name = "Reader", permissions = new[] { "content:read" } }), ct);
+        var roleId = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+        var invite = await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations", owner, tenantSlug: slug,
+            body: new { email = $"{member:N}@dcms.test", roleIds = new[] { roleId.ToString() } }), ct);
+        var token = (await invite.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("token").GetString();
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/invitations/accept", member, body: new { token }), ct)).EnsureSuccessStatusCode();
+        Task<HttpResponseMessage> Read() =>
+            client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content?instanceId={Guid.NewGuid()}", member, tenantSlug: slug), ct);
+        (await Read()).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await client.SendAsync(Req(HttpMethod.Delete, $"/api/admin/roles/{roleId}", owner, tenantSlug: slug), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await Read()).StatusCode.Should().Be(HttpStatusCode.Forbidden, "not once a cached permission expires");
+    }
 }

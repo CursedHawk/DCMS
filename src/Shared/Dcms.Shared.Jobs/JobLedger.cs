@@ -111,7 +111,8 @@ public sealed class JobLedger(
     /// <summary>
     /// Takes a job to run it: Queued, or Running under a lease that lapsed (its worker died).
     /// Null when someone else holds it or it already finished, which is how a duplicate or a
-    /// redelivered run message is told apart from work.
+    /// redelivered run message is told apart from work. A lapsed job with no attempt left is failed
+    /// here instead: it took its worker down each time, and no exception was there to count it.
     /// </summary>
     public async Task<Job?> ClaimAsync(Guid id, Guid? tenantId, CancellationToken ct)
     {
@@ -119,7 +120,7 @@ public sealed class JobLedger(
         var now = DateTimeOffset.UtcNow;
         var claimed = await Row(id, tenantId)
             .Where(j => j.CancelRequestedAt == null
-                        && (j.Status == JobStatus.Queued || (j.Status == JobStatus.Running && j.LeaseUntil < now)))
+                        && (j.Status == JobStatus.Queued || (j.Status == JobStatus.Running && j.LeaseUntil < now && j.Attempts < j.MaxAttempts)))
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.Status, JobStatus.Running)
                 .SetProperty(j => j.LeaseUntil, now + Lease)
@@ -129,6 +130,21 @@ public sealed class JobLedger(
                 .SetProperty(j => j.UpdatedAt, now), ct);
         if (claimed == 0)
         {
+            var spent = await Row(id, tenantId)
+                .Where(j => j.CancelRequestedAt == null && j.Status == JobStatus.Running
+                            && j.LeaseUntil < now && j.Attempts >= j.MaxAttempts)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(j => j.Status, JobStatus.Failed)
+                    .SetProperty(j => j.ErrorKey, "jobs.error.failed")
+                    .SetProperty(j => j.ErrorDetail, "The worker stopped while running this job, on its last attempt.")
+                    .SetProperty(j => j.LeaseUntil, (DateTimeOffset?)null)
+                    .SetProperty(j => j.FinishedAt, now)
+                    .SetProperty(j => j.Seq, j => j.Seq + 1)
+                    .SetProperty(j => j.UpdatedAt, now), ct);
+            if (spent > 0)
+            {
+                await AnnounceAsync(id, tenantId, ct);
+            }
             return null;
         }
         await AnnounceAsync(id, tenantId, ct);
@@ -470,12 +486,13 @@ public sealed class JobLedger(
     /// <summary>
     /// A group job (<see cref="JobLanes.Group"/>) is its children: its progress is their mean, it
     /// is running while any of them is unfinished, and it ends Failed if any failed. Recomputed
-    /// from the children on every child change rather than incremented, so two children
-    /// finishing at once converge on the right answer whichever update lands last.
+    /// from the children on every child change rather than incremented, one roll-up of a group at a
+    /// time: a slower one would otherwise write back what it read before the last child finished.
     /// </summary>
     private async Task RollUpAsync(Guid parentId, Guid? tenantId, CancellationToken ct)
     {
         using var _ = Enter(tenantId);
+        await using var exclusive = await db.Database.BeginExclusiveAsync($"jobs-rollup:{parentId}", ct);
         var agg = await db.Jobs.IgnoreTenantFilter()
             .Where(c => c.ParentId == parentId && c.TenantId == tenantId)
             .GroupBy(_ => 1)
@@ -521,6 +538,7 @@ public sealed class JobLedger(
                 s.SetProperty(j => j.Seq, j => j.Seq + 1);
                 s.SetProperty(j => j.UpdatedAt, now);
             }, ct);
+        await exclusive.CommitAsync(ct);
         if (updated > 0)
         {
             await PublishChangedAsync(parentId, tenantId, ct);
