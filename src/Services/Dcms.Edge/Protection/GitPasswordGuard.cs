@@ -1,7 +1,11 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
+using Dcms.Edge.Transforms;
 using Dcms.Shared.Security;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 
 namespace Dcms.Edge.Protection;
 
@@ -18,12 +22,14 @@ namespace Dcms.Edge.Protection;
 /// its answer would then tell a right guess from a wrong one without a 401 to count.</para>
 ///
 /// <para>An address that has signed in as an account is counted on its own there, so strangers
-/// guessing at the account cannot shut its owner out.</para>
+/// guessing at the account cannot shut its owner out. Signing in to the git host in a browser counts
+/// too, which lets an owner back in from an address that is new. Redis keeps these addresses across
+/// restarts.</para>
 ///
 /// <para>shortcut: counted in this process, like the edge's other limits; share the counts when the
 /// edge runs as more than one replica. An account's user name and its email are counted apart.</para>
 /// </summary>
-public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
+public sealed class GitPasswordGuard(TimeProvider time, IConnectionMultiplexer? redis = null) : IDisposable
 {
     public const int PerAddress = 30;
     public const int PerAccount = 10;
@@ -31,6 +37,9 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
     public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
     private static readonly TimeSpan KnownFor = TimeSpan.FromDays(30);
+
+    /// <summary>How long this process goes without asking Redis again, which is also what extends the 30 days there.</summary>
+    private static readonly TimeSpan KnownHere = TimeSpan.FromDays(1);
 
     private readonly MemoryCache _counts = new(new MemoryCacheOptions());
 
@@ -46,6 +55,7 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         }
         if (Read(request.Headers.Authorization.ToString()) is not { } credential)
         {
+            await KnowSignedInAsync(context);
             await next(context);
             return;
         }
@@ -71,16 +81,19 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         var client = ClientAddress.Of(context);
         var pair = $"{client} {account}";
         var address = Of("ip:" + client, AddressWindow);
-        var name = Of(_counts.TryGetValue("known:" + pair, out _) ? "pair:" + pair : "account:" + account, AccountWindow);
         if (!address.TryTake(PerAddress))
         {
-            Refuse(context, AddressWindow);
+            await RefuseAsync(context, AddressWindow, "Too many wrong passwords from this address.");
             return;
         }
+        var known = await IsKnownAsync(pair);
+        var name = Of(known ? "pair:" + pair : "account:" + account, AccountWindow);
         if (!name.TryTake(PerAccount))
         {
             address.GiveBack();
-            Refuse(context, AccountWindow);
+            await RefuseAsync(context, AccountWindow, known
+                ? "Too many wrong passwords for this account."
+                : $"Too many wrong passwords for this account. If it is yours, sign in at https://{context.Request.Host} in a browser on this network, then try again.");
             return;
         }
         var refused = false;
@@ -91,7 +104,7 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
             if (context.Response.StatusCode is >= 200 and < 300 && ProvesPassword(context.Request)
                 && !MayBeToken(password))
             {
-                _counts.Set("known:" + pair, true, new MemoryCacheEntryOptions { SlidingExpiration = KnownFor });
+                await KnowAsync(pair);
             }
         }
         finally
@@ -103,6 +116,54 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Someone signed in to the git host in a browser: their address is known for both names Forgejo
+    /// takes for them. Both come from identity, never from the request.
+    /// </summary>
+    private async Task KnowSignedInAsync(HttpContext context)
+    {
+        if (context.User.Identity?.IsAuthenticated != true) return;
+        foreach (var claim in new[] { IdentityHeaders.ForgejoUsernameClaim, "email" })
+        {
+            if (context.User.FindFirstValue(claim) is { Length: > 0 } name)
+            {
+                await KnowAsync($"{ClientAddress.Of(context)} {Key(name)}");
+            }
+        }
+    }
+
+    private async Task KnowAsync(string pair)
+    {
+        if (_counts.TryGetValue("known:" + pair, out _)) return;
+        _counts.Set("known:" + pair, true, KnownHere);
+        await InRedisAsync(db => db.StringSetAsync(RedisKey(pair), "1", KnownFor));
+    }
+
+    private async Task<bool> IsKnownAsync(string pair)
+    {
+        if (_counts.TryGetValue("known:" + pair, out _)) return true;
+        if (!await InRedisAsync(db => db.KeyExpireAsync(RedisKey(pair), KnownFor))) return false;
+        _counts.Set("known:" + pair, true, KnownHere);
+        return true;
+    }
+
+    /// <summary>False without Redis: an address then counts as new, and git goes on working.</summary>
+    private async Task<bool> InRedisAsync(Func<IDatabase, Task<bool>> run)
+    {
+        if (redis is not { IsConnected: true }) return false;
+        try
+        {
+            return await run(redis.GetDatabase());
+        }
+        catch (Exception e) when (e is RedisException or TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Hashed: who signs in from where is nobody's to read there.</summary>
+    private static string RedisKey(string pair) => "edge:git-known:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pair)));
 
     /// <summary>The account a Basic credential names, lower case; null for any other credential, or none.</summary>
     public static string? AccountOf(string authorization) => Read(authorization)?.Account;
@@ -153,10 +214,13 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
         && Segments(request.Path) is ["api", "v1", ..] or [_, _, "info", "refs"];
 
-    private static void Refuse(HttpContext context, TimeSpan window)
+    /// <summary>Plain text, which git shows its user.</summary>
+    private static Task RefuseAsync(HttpContext context, TimeSpan window, string message)
     {
         context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.Response.Headers.RetryAfter = ((int)window.TotalSeconds).ToString();
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        return context.Response.WriteAsync(message + "\n", context.RequestAborted);
     }
 
     private Count Of(string key, TimeSpan window)

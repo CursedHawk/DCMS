@@ -98,8 +98,24 @@ public static class PluginEndpoints
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
             }
+            // A contract route serves any plugin's instance, by slug or by id.
+            if (http.GetEndpoint()?.Metadata.GetMetadata<EnabledInstanceRequired>() is not null
+                && !await NamesAnyEnabledInstanceAsync(http))
+            {
+                http.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
             await next(http);
         });
+
+    /// <summary>Marks a route of no single plugin whose <c>{slug}</c> must still name an enabled instance.</summary>
+    internal sealed class EnabledInstanceRequired;
+
+    private static async Task<bool> NamesAnyEnabledInstanceAsync(HttpContext http) =>
+        http.RequestServices.GetRequiredService<ITenantContext>().TenantId is { } tenantId
+        && http.GetRouteValue("slug") is string slug
+        && (await http.RequestServices.GetRequiredService<PluginContextFactory>().EnabledInstancesAsync(tenantId, http.RequestAborted))
+            .Any(i => i.Slug == slug || string.Equals(i.InstanceId.ToString(), slug, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Each plugin's <see cref="IPlugin.MapHostEndpoints"/>: routes outside any instance prefix.</summary>
     public static IEndpointRouteBuilder MapDcmsPluginHostEndpoints(this IEndpointRouteBuilder app)

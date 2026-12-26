@@ -47,14 +47,12 @@ public static class ContractEndpoints
             }
             // Site callers are anonymous to the platform; an operation that needs to know the
             // visitor (visitors.identity@1) reads their token from the request itself.
-            // No body is read for a slug that names no enabled instance: the dispatcher refuses
-            // that call whatever its input is (UseDcmsPluginInstanceGate does not see this route).
-            var enabled = await factory.EnabledInstancesAsync(tenantId, ct);
-            var input = enabled.Any(i => i.Slug == slug || i.InstanceId.ToString() == slug) ? await ReadInputAsync(request, ct) : null;
             return await dispatcher.InvokeAsync(
-                tenantId, contractId, operation, slug, input,
+                tenantId, contractId, operation, slug, await ReadInputAsync(request, ct),
                 ContractPlane.Site, factory.CurrentActor(), NoPermissions, ct);
         })
+        // UseDcmsPluginInstanceGate answers 404 before anything reads the body.
+        .WithMetadata(new PluginEndpoints.EnabledInstanceRequired())
         // Every operation behind this route declares its own gate, and the site plane refuses
         // any that names a permission (a site caller holds none).
         .PermissionExempt("Dispatcher: only Site-exposed operations; any operation with a Permission is refused on this plane.")

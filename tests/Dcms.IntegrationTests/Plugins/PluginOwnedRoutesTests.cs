@@ -287,6 +287,7 @@ public sealed class PluginOwnedRoutesTests(ContentFlowFixture fixture)
         int Kept() => redis.GetServers().SelectMany(s => s.Keys(pattern: $"idem:*{key}")).Count();
 
         (await content.SendAsync(Keyed("/api/stats/collect"), ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await content.SendAsync(Keyed("/api/stats/_contracts/analytics.reports@1/Get"), ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await content.SendAsync(Keyed("/no/such/route"), ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await content.SendAsync(Keyed("/api/analytics/status"), ct)).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
         Kept().Should().Be(0);
@@ -300,9 +301,45 @@ public sealed class PluginOwnedRoutesTests(ContentFlowFixture fixture)
         (await content.SendAsync(Keyed("/api/stats/collect"), ct)).Headers.Contains("Idempotency-Replayed").Should().BeTrue();
     }
 
-    private static HttpRequestMessage Beacon(string tenant, string json)
+    /// <summary>On Kestrel, since the in-memory test server enforces no request size (F205).</summary>
+    [DockerFact]
+    public async Task A_beacon_over_its_limit_is_refused_by_the_real_server()
     {
-        var req = new HttpRequestMessage(HttpMethod.Post, "/api/collect") { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+        var ct = TestContext.Current.CancellationToken;
+        var owner = Guid.NewGuid();
+        var tenant = "big-" + Guid.NewGuid().ToString("N")[..8];
+        var admin = fixture.Admin.CreateClient();
+        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, "", "SuperAdmin",
+            new { slug = tenant, name = tenant, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
+            body: new { pluginId = "analytics", slug = "stats", name = "Stats", config = "{}" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        await using var host = fixture.Content.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var content = host.CreateClient();
+        string Json(int length) => $$"""{"path":"/","sessionId":"{{new string('s', length)}}"}""";
+        foreach (var url in new[] { "/api/collect", "/api/stats/collect" })
+        {
+            (await content.SendAsync(Beacon(tenant, Json(10), url), ct)).StatusCode.Should().Be(HttpStatusCode.Accepted, url);
+            foreach (var chunked in new[] { false, true })
+            {
+                foreach (var key in new[] { null, Guid.NewGuid().ToString() })
+                {
+                    var big = Beacon(tenant, Json(70 * 1024), url);
+                    big.Headers.TransferEncodingChunked = chunked;
+                    if (key is not null) big.Headers.Add("Idempotency-Key", key);
+                    (await content.SendAsync(big, ct)).StatusCode
+                        .Should().Be(HttpStatusCode.RequestEntityTooLarge, $"{url}, chunked: {chunked}, with a key: {key is not null}");
+                }
+            }
+        }
+    }
+
+    private static HttpRequestMessage Beacon(string tenant, string json, string url = "/api/collect")
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
         req.Headers.Add("X-Dcms-Tenant", tenant);
         return req;
     }

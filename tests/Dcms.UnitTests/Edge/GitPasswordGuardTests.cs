@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using Dcms.Edge.Auth;
 using Dcms.Edge.Protection;
@@ -198,6 +199,26 @@ public sealed class GitPasswordGuardTests : IDisposable
             (await SendAsync("owner", "10.0.3.1", answer: 401)).Status.Should().Be(401);
         }
         (await SendAsync("owner", "10.0.3.1", answer: 200)).Should().Be((429, false));
+    }
+
+    [Theory]
+    [InlineData("victim")]
+    [InlineData("Victim@Acme.test")]
+    public async Task An_owner_shut_out_at_a_new_address_gets_back_in_by_signing_in_there(string name)
+    {
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            await SendAsync(name, $"10.0.4.{i}", answer: 401);
+        }
+        (await SendAsync(name, "10.0.5.1", answer: 200)).Should().Be((429, false));
+
+        var page = Request(null, "10.0.5.1");
+        page.User = new ClaimsPrincipal(new ClaimsIdentity([new("forgejo_username", "victim"), new("email", "victim@acme.test")], "edge"));
+        page.Request.Path = "/";
+        await _guard.InvokeAsync(page, _ => Task.CompletedTask);
+
+        (await SendAsync(name, "10.0.5.1", answer: 200)).Should().Be((200, true));
+        (await SendAsync(name, "10.0.5.2", answer: 200)).Should().Be((429, false), "nobody signed in there");
     }
 
     [Fact]

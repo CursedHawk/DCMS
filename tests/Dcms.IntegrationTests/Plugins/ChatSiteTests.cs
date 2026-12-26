@@ -436,6 +436,33 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
         return fixture.Content.CreateClient().SendAsync(req, ct);
     }
 
+    /// <summary>On Kestrel, since the in-memory test server enforces no request size (F206).</summary>
+    [DockerFact]
+    public async Task An_upload_over_the_request_limit_is_refused_by_the_real_server()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var site = await SiteAsync("{}", ct);
+        var room = await ChannelAsync(site, "files", CommunityChannelKind.Public, ct);
+        var ada = await PersonAsync(site, "ada", ct);
+        (await Send(site, HttpMethod.Post, $"/chat/channels/{room}/join", ada.Token, ct: ct)).IsSuccessStatusCode.Should().BeTrue();
+
+        await using var host = fixture.Content.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var content = host.CreateClient();
+        foreach (var (token, bytes, expected) in new[]
+        {
+            (ada.Token, 11 * 1024 * 1024 + 1, HttpStatusCode.RequestEntityTooLarge),
+            (null, 11 * 1024 * 1024 + 1, HttpStatusCode.Unauthorized), // asked who they are before the body is read
+            (ada.Token, 1024, HttpStatusCode.OK),
+        })
+        {
+            var req = SiteReq(site, HttpMethod.Post, $"/api/{App}/chat/channels/{room}/files", token, null);
+            req.Content = new MultipartFormDataContent { { new ByteArrayContent([.. Enumerable.Repeat((byte)'a', bytes)]), "file", "a.txt" } };
+            req.Headers.ExpectContinue = true; // the answer comes instead of the go-ahead to send the body
+            (await content.SendAsync(req, ct)).StatusCode.Should().Be(expected, $"{bytes} bytes, signed in: {token is not null}");
+        }
+    }
+
     private Task<HttpResponseMessage> Upload(Site site, Guid channelId, Person person, byte[] bytes, string name, string type, CancellationToken ct)
     {
         var form = new MultipartFormDataContent();

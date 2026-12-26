@@ -47,7 +47,8 @@ public static class EdgeRateLimiting
     {
         builder.Services.AddSingleton<RateLimitExemptions>();
         builder.Services.AddHostedService<RateLimitExemptionLoader>();
-        builder.Services.AddSingleton(new GitPasswordGuard(TimeProvider.System));
+        builder.Services.AddSingleton(services =>
+            new GitPasswordGuard(TimeProvider.System, services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()));
 
         var configuration = builder.Configuration;
         var permitLimit = configuration.GetValue("Edge:RateLimiting:PermitLimit", 1200);
