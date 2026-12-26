@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 
 afterEach(cleanup);
 
@@ -38,3 +38,6 @@ window.matchMedia ??= ((query: string) => ({
 })) as typeof window.matchMedia;
 
 export {};
+
+// The library waits one second by default, too short on a busy CI runner; its --testTimeout does not reach this.
+configure({ asyncUtilTimeout: 10_000 });

@@ -137,7 +137,7 @@ services:
       # buckets), created by infra/minio/init.sh. Must match the site-builder's
       # Storage__AccessKey/SecretKey in the prod overlay.
       SITEBUILDER_MINIO_USER: "${SITEBUILDER_MINIO_USER:-dcms-sitebuilder}"
-      SITEBUILDER_MINIO_PASSWORD: "${SITEBUILDER_MINIO_PASSWORD:-dcms-sitebuilder-dev}"
+      SITEBUILDER_MINIO_PASSWORD: "${SITEBUILDER_MINIO_PASSWORD:?set SITEBUILDER_MINIO_PASSWORD in .env (scripts/deploy.sh generates it)}"
 
   # The platform console's API and the log-janitor sidecar, each with its own AppRole. The
   # janitor's policy reads exactly one key from one path -- it is the container with write

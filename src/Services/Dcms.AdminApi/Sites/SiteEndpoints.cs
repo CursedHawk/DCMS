@@ -746,14 +746,16 @@ public static class SiteEndpoints
             // Never authenticate against an unconfigured secret: HMAC over an empty
             // key is predictable, so an empty secret would make the webhook forgeable.
             // Checked before the body is read, so a refused caller costs nothing.
+            // Nor with git integration off: the startup check that refuses the published default
+            // secret looks only when it is on (Program.cs), and no webhook of ours exists then.
             var secret = gitOptions.Value.WebhookSecret;
-            if (string.IsNullOrWhiteSpace(secret))
+            if (!gitOptions.Value.Enabled || string.IsNullOrWhiteSpace(secret))
             {
-                log.LogWarning("Git webhook rejected: WebhookSecret is not configured.");
+                log.LogWarning("Git webhook rejected: git integration is off, or WebhookSecret is not configured.");
                 audit.Record(AuditActions.WebhookRejected)
                     .Platform()
                     .As(AuditCategory.Security, AuditSeverity.Warning)
-                    .Denied("WebhookSecret is not configured");
+                    .Denied("git integration is off, or WebhookSecret is not configured");
                 return Results.Unauthorized();
             }
 

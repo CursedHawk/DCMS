@@ -73,6 +73,30 @@ public sealed class ApiAccessTests(ContentFlowFixture fixture)
     }
 
     [DockerFact]
+    public async Task With_the_plugin_switched_off_a_restricted_instance_answers_no_one()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (app, _) = await SetUpAsync(ct);
+        await app.InstallAsync("blog", "news", "{}", ct);
+        await app.InstallAsync("blog", "open", "{}", ct);
+        await SetAccessAsync(app, (await InstanceAsync(app, "news", ct)).GetProperty("instanceId").GetGuid(), "signedIn", ct);
+
+        // Functions listens to its events, so the two can only be switched off together.
+        await using var host = fixture.Content.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Plugins:Disabled:0", "user-auth");
+            b.UseSetting("Plugins:Disabled:1", "functions");
+        });
+        using var site = host.CreateClient();
+        site.DefaultRequestHeaders.Add("X-Dcms-Tenant", app.Tenant);
+        foreach (var path in new[] { "/api/news/post", "/API/news/post/", "/api/news/_config" })
+        {
+            (await site.GetAsync(path, ct)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, path);
+        }
+        (await site.GetAsync("/api/open/post", ct)).StatusCode.Should().Be(HttpStatusCode.OK, "nobody restricted it");
+    }
+
+    [DockerFact]
     public async Task Reads_need_read_writes_need_write_and_signed_in_takes_anyone_signed_in()
     {
         var ct = TestContext.Current.CancellationToken;

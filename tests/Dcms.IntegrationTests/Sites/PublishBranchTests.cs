@@ -151,6 +151,11 @@ public sealed class PublishBranchTests(AdminApiFixture fixture)
         };
         forged.Headers.Add("X-Gitea-Signature", "00");
         (await client.SendAsync(forged, ct)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // With git integration off a well-signed push is refused too: the secret may be the published default.
+        await using var off = host.WithWebHostBuilder(b => b.UseSetting("Forgejo:Token", ""));
+        var pushed = () => PushAsync(off.CreateClient(), "tenant-x/any", "dev", ct);
+        await pushed.Should().ThrowAsync<Xunit.Sdk.XunitException>().WithMessage("*Unauthorized*");
     }
 
     private async Task<WebApplicationFactory<AdminApiApp::Program>> StartAsync(CancellationToken ct)

@@ -4,6 +4,7 @@ using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Audit.Http;
 using Dcms.Shared.Audit;
+using Dcms.Shared.Data.UserAuth;
 using Microsoft.AspNetCore.Authorization;
 using Dcms.Shared.Security.Authorization;
 using Dcms.Shared.Security;
@@ -11,6 +12,7 @@ using Dcms.Shared.Security.Agents;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.PluginSdk.Runtime;
@@ -51,7 +53,32 @@ public static class PluginEndpoints
         {
             app.Use(next => http => gate.InvokeAsync(http, next));
         }
-        return app;
+        return app.Use(RefuseUncheckedAsync);
+    }
+
+    /// <summary>
+    /// An instance the tenant restricted to its site users (<see cref="ApiRule"/>) answers no one when
+    /// no gate checked the request: with the plugin that checks it switched off (<c>Plugins:Disabled</c>)
+    /// it would otherwise answer everyone.
+    /// </summary>
+    private static async Task RefuseUncheckedAsync(HttpContext http, RequestDelegate next)
+    {
+        if (!http.Items.ContainsKey(ApiRuleVisibility.ReadableItem)
+            && http.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { } pattern }
+            && pattern.StartsWith(SitePrefix, StringComparison.OrdinalIgnoreCase)
+            && http.GetRouteValue("slug") is string slug
+            && http.RequestServices.GetRequiredService<ITenantContext>().TenantId is { } tenantId
+            && http.RequestServices.GetService<UserAuthDbContext>() is { } db
+            && await ApiRuleVisibility.RulesAsync(db, http.RequestServices.GetRequiredService<IMemoryCache>(), tenantId, http.RequestAborted)
+                is { Count: > 0 } rules
+            && (await http.RequestServices.GetRequiredService<PluginContextFactory>().EnabledInstancesAsync(tenantId, http.RequestAborted))
+                .Any(i => rules.ContainsKey(i.InstanceId)
+                          && (i.Slug == slug || string.Equals(i.InstanceId.ToString(), slug, StringComparison.OrdinalIgnoreCase))))
+        {
+            http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+        await next(http);
     }
 
     /// <summary>

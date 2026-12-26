@@ -502,7 +502,8 @@ Two levels, never mixed:
   `Plugins__reviews__ApiBase`), read in `ConfigureServices` through `host.SettingsFor(id)`.
 
 Platform-wide switches: `Plugins:Disabled` (list of ids) removes a plugin from the deployment
-without uninstalling it — anything requiring its contracts then fails startup naming both;
+without uninstalling it — anything requiring its contracts then fails startup naming both. With
+`user-auth` off, apps a tenant restricted to its site users answer 503 to everyone;
 `Plugins:HookTimeoutMs`; `Plugins:Directory` (below).
 
 Manifest flags the platform reads instead of knowing your plugin: `tracksVisitors` (a published

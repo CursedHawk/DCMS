@@ -167,9 +167,9 @@ PUBLIC_BASE_URL=https://admin.example.com
 # Let's Encrypt account email for the edge's ACME account
 ACME_EMAIL=ops@example.com
 
-# Platform SuperAdmin seeded by identity on first boot
+# Platform SuperAdmin seeded by identity on first boot. Its password is a Vault secret,
+# Identity__SuperAdmin__Password in secret/dcms/identity: the first deploy stops without it.
 SUPERADMIN_EMAIL=admin@example.com
-SUPERADMIN_PASSWORD=<long-random-password>
 
 # Forgejo git backend. The webhook secret gates the anonymous build-on-push
 # route: admin-api REFUSES TO START in Production if it is empty or a known

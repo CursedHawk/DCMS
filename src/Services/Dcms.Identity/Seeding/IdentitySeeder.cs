@@ -110,13 +110,13 @@ public sealed class IdentitySeeder(
     {
         var userManager = sp.GetRequiredService<UserManager<DcmsUser>>();
         var email = configuration["Identity:SuperAdmin:Email"] ?? "admin@dcms.local";
-        var password = configuration["Identity:SuperAdmin:Password"] ?? "Admin!23456";
-
         if (await userManager.FindByEmailAsync(email) is not null)
         {
             return;
         }
 
+        var password = SuperAdminPassword(
+            configuration["Identity:SuperAdmin:Password"], sp.GetRequiredService<IHostEnvironment>().IsDevelopment());
         var user = new DcmsUser
         {
             UserName = email,
@@ -136,6 +136,17 @@ public sealed class IdentitySeeder(
         await sp.GetRequiredService<Forgejo.ForgejoUserSync>().EnsureAsync(user, password, CancellationToken.None);
 
         logger.LogInformation("Seeded SuperAdmin {Email}.", email);
+    }
+
+    /// <summary>The first SuperAdmin's password: the configured one, or in Development only the published default.</summary>
+    public static string SuperAdminPassword(string? configured, bool isDevelopment)
+    {
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+        return isDevelopment
+            ? "Admin!23456"
+            : throw new InvalidOperationException(
+                "Identity:SuperAdmin:Password is not set, so the first SuperAdmin cannot be created. "
+                + "Set Identity__SuperAdmin__Password in Vault at secret/dcms/identity and deploy again.");
     }
 
     private static async Task SeedScopesAsync(IServiceProvider sp, CancellationToken ct)

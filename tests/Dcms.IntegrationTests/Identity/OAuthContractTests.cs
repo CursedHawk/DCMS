@@ -16,6 +16,19 @@ namespace Dcms.IntegrationTests.Identity;
 /// </summary>
 public sealed class OAuthContractTests
 {
+    /// <summary>The seeder's default SuperAdmin password is published in this repository (Development only).</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_deployed_host_never_creates_the_first_super_admin_without_a_password(string? configured)
+    {
+        var deployed = () => IdentityApp::Dcms.Identity.Seeding.IdentitySeeder.SuperAdminPassword(configured, isDevelopment: false);
+        deployed.Should().Throw<InvalidOperationException>().WithMessage("*Identity__SuperAdmin__Password*");
+        IdentityApp::Dcms.Identity.Seeding.IdentitySeeder.SuperAdminPassword(configured, isDevelopment: true).Should().NotBeEmpty();
+        IdentityApp::Dcms.Identity.Seeding.IdentitySeeder.SuperAdminPassword("chosen", isDevelopment: false).Should().Be("chosen");
+    }
+
     private static IReadOnlyList<string> ConstantsOf(Type type) =>
         type.GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f is { IsLiteral: true, IsInitOnly: false } && f.FieldType == typeof(string))

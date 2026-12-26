@@ -47,6 +47,17 @@ public sealed partial class ComposeOwnerConnectionTests
             "the table owner bypasses RLS; a service holding its connection string is outside ADR 0015 entirely");
     }
 
+    /// <summary>A fallback is published in this repository: a deployed host must fail, not run on one.</summary>
+    [Theory]
+    [InlineData("docker-compose.prod.yml")]
+    [InlineData("docker-compose.vps.yml")]
+    public void No_deployed_password_falls_back_to_a_published_one(string file) =>
+        PasswordFallback().Matches(File.ReadAllText(Path.Combine(RepoRoot(), file))).Select(m => m.Groups[1].Value)
+            .Should().BeEmpty("use ${NAME:?...} and ensure_env_secret in scripts/deploy.sh");
+
+    [GeneratedRegex(@"\$\{([A-Z_]*(?:PASSWORD|SECRET)[A-Z_]*):-[^}]+\}")]
+    private static partial Regex PasswordFallback();
+
     [GeneratedRegex(@"^([a-z][a-z0-9-]*):")]
     private static partial Regex TopLevelKey();
 

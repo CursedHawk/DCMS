@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+
 namespace Dcms.Edge.Auth;
 
 /// <summary>
@@ -14,7 +16,8 @@ namespace Dcms.Edge.Auth;
 /// bootstrap logger and is easy to miss among startup noise. Here it lands in the same stream
 /// as everything else an operator greps.</para>
 /// </summary>
-public sealed class EdgeAuthDisabledNotice(ILogger<EdgeAuthDisabledNotice> logger) : BackgroundService
+public sealed class EdgeAuthDisabledNotice(
+    IOptions<EdgeAuthOptions> options, ILogger<EdgeAuthDisabledNotice> logger) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -25,6 +28,15 @@ public sealed class EdgeAuthDisabledNotice(ILogger<EdgeAuthDisabledNotice> logge
             + "that page cannot be passed. Set EDGE_OIDC_CLIENT_SECRET in .env; identity seeds "
             + "the dcms-edge client from the same value, so both must be rolled together. "
             + "infra/vault/apply.sh generates one if it is missing.");
+
+        // SitesSecret depends on the same secret, and looks configured without it.
+        var auth = options.Value;
+        if (!string.IsNullOrWhiteSpace(auth.SitesSecret))
+        {
+            logger.LogWarning(
+                "TENANT SITE SIGN-IN IS OFF: Edge:Auth:SitesSecret is set, but it needs "
+                + "Edge:Auth:ClientSecret as well. Every path a tenant put behind sign-in answers 503.");
+        }
         return Task.CompletedTask;
     }
 }

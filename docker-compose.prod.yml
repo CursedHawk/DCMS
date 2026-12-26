@@ -155,7 +155,7 @@ services:
       # Password for the least-privilege builder role, created by
       # infra/postgres/init/02-service-roles.sh on first init. On an already-initialised
       # cluster the script does not re-run — provision the role manually (see runbook).
-      SITEBUILDER_DB_PASSWORD: "${SITEBUILDER_DB_PASSWORD:-dcms-sitebuilder-dev}"
+      SITEBUILDER_DB_PASSWORD: "${SITEBUILDER_DB_PASSWORD:?set SITEBUILDER_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
 
   minio:
     environment:
@@ -218,15 +218,15 @@ services:
       POSTGRES_USER: dcms
       POSTGRES_DB: dcms
       PGPASSWORD: "${POSTGRES_PASSWORD}"
-      SITEBUILDER_DB_PASSWORD: "${SITEBUILDER_DB_PASSWORD}"
-      EDGE_DB_PASSWORD: "${EDGE_DB_PASSWORD:-dcms-edge-dev}"
+      SITEBUILDER_DB_PASSWORD: "${SITEBUILDER_DB_PASSWORD:?set SITEBUILDER_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
+      EDGE_DB_PASSWORD: "${EDGE_DB_PASSWORD:?set EDGE_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
       # No dev fallback: scripts/deploy.sh generates this into .env on a host that has
       # none, so an empty one here means the deploy did not run and the role would
       # otherwise be converged to a password published in this repository.
       APP_DB_PASSWORD: "${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
       IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?set IDENTITY_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
-      GRAFANA_DB_PASSWORD: "${GRAFANA_DB_PASSWORD}"
-      RLS_DB_PASSWORD: "${RLS_DB_PASSWORD:-}"
+      GRAFANA_DB_PASSWORD: "${GRAFANA_DB_PASSWORD:?set GRAFANA_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
+      RLS_DB_PASSWORD: "${RLS_DB_PASSWORD:?set RLS_DB_PASSWORD in .env (scripts/deploy.sh generates it)}"
 
   # ---------- schema migration jobs ----------
   # These are the only containers in production allowed to run DDL. `scripts/deploy.sh`
@@ -421,12 +421,12 @@ services:
       # Harmless while Vault holds only placeholders; invisible once it holds real secrets.
       VAULT_ADDR: "http://vault:8200"
       DOTNET_ENVIRONMENT: "Production"
-      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=dcms;Username=dcms_sitebuilder;Password=${SITEBUILDER_DB_PASSWORD:-dcms-sitebuilder-dev};Maximum Pool Size=2"
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=dcms;Username=dcms_sitebuilder;Password=${SITEBUILDER_DB_PASSWORD:?set SITEBUILDER_DB_PASSWORD in .env (scripts/deploy.sh generates it)};Maximum Pool Size=2"
       ConnectionStrings__Redis: "redis:6379,password=${REDIS_PASSWORD}"
       Nats__Url: "nats://app:${NATS_APP_PASSWORD}@nats:4222"
       Storage__Endpoint: "minio:9000"
       Storage__AccessKey: "${SITEBUILDER_MINIO_USER:-dcms-sitebuilder}"
-      Storage__SecretKey: "${SITEBUILDER_MINIO_PASSWORD:-dcms-sitebuilder-dev}"
+      Storage__SecretKey: "${SITEBUILDER_MINIO_PASSWORD:?set SITEBUILDER_MINIO_PASSWORD in .env (scripts/deploy.sh generates it)}"
       # Probe a bucket this key is allowed to see. The default is dcms-media, which the
       # sitebuilder policy deliberately excludes, so the check answered AccessDenied and
       # /health was Unhealthy for as long as this service has existed.
@@ -538,7 +538,7 @@ services:
       DCMS_REFUSE_DEV_VAULT: "true"
       VAULT_ADDR: "http://vault:8200"
       VAULT_TOKEN: "${VAULT_TOKEN:-}"
-      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=dcms;Username=dcms_edge;Password=${EDGE_DB_PASSWORD:-dcms-edge-dev};Maximum Pool Size=4"
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=dcms;Username=dcms_edge;Password=${EDGE_DB_PASSWORD:?set EDGE_DB_PASSWORD in .env (scripts/deploy.sh generates it)};Maximum Pool Size=4"
       ConnectionStrings__Redis: "redis:6379,password=${REDIS_PASSWORD}"
       Nats__Url: "nats://app:${NATS_APP_PASSWORD}@nats:4222"
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://alloy:4317"
@@ -672,6 +672,12 @@ services:
       # says which environment this host is, and deploy.sh asserts it matches --env, so this
       # cannot drift from reality without the deploy failing first.
       DCMS_ENVIRONMENT_NAME: "${DCMS_ENV:-development}"
+
+  # No fallback here: the base file's is published in this repository, and while edge sign-in is
+  # off (EDGE_OIDC_CLIENT_SECRET empty) Grafana's own login form answers on the public host.
+  grafana:
+    environment:
+      GRAFANA_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (scripts/deploy.sh generates it)}"
 
   # Git server. The edge terminates TLS for the HTTP git+web UI ($GIT_HOST).
   #

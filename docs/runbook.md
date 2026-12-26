@@ -238,8 +238,8 @@ tenants (see [[git-integration-progress]]):
    `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.vps.yml --profile sandbox build site-build-sandbox`
 2. Set a strong `FORGEJO_WEBHOOK_SECRET` in `.env` (admin-api now refuses to start
    in Production with an empty/default one); re-register site webhooks afterwards.
-3. Optionally set `SITEBUILDER_DB_PASSWORD` / `SITEBUILDER_MINIO_USER` /
-   `SITEBUILDER_MINIO_PASSWORD` in `.env`.
+3. `SITEBUILDER_DB_PASSWORD` and `SITEBUILDER_MINIO_PASSWORD` need no step: `scripts/deploy.sh`
+   generates each into `.env` when it is empty.
 
 **Existing cluster note:** the scoped Postgres role and MinIO account are created by
 the init jobs only on a *fresh* data dir. On the already-provisioned vps1, run the
@@ -940,7 +940,8 @@ value and roll together. `infra/vault/apply.sh` generates one when it is missing
 overwrites an existing one.
 
 **Empty means single sign-on is off**, fail-open: no route carries a policy, no header is
-asserted, and both consoles fall back to their own sign-in. That is the right trade — this is
+asserted, and both consoles fall back to their own sign-in. Tenant sites have no fallback: every path
+behind a sign-in rule answers 503, whatever `EDGE_SITES_SECRET` holds. That is the right trade — this is
 the public ingress, and refusing to serve tenant sites over an operator credential would be the
 wrong way to fail — but it is nearly invisible, which is how it survived a deployment
 unnoticed. Two things now make it visible: the edge logs `SINGLE SIGN-ON IS OFF` at startup,

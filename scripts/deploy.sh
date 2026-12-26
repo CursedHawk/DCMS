@@ -217,6 +217,15 @@ if [ "$ENVIRONMENT" != "local" ]; then
   ensure_env_secret REDIS_PASSWORD
   ensure_env_secret NATS_APP_PASSWORD
   ensure_env_secret NATS_SYS_PASSWORD
+  # Grafana's break-glass login: public whenever edge sign-in is off, so never the published default.
+  ensure_env_secret GRAFANA_ADMIN_PASSWORD
+  # The other non-owner accounts. postgres-bootstrap and minio-init set each one to the value
+  # here on every full deploy, so a host that ran on a published default moves off it by itself.
+  ensure_env_secret EDGE_DB_PASSWORD
+  ensure_env_secret SITEBUILDER_DB_PASSWORD
+  ensure_env_secret SITEBUILDER_MINIO_PASSWORD
+  ensure_env_secret GRAFANA_DB_PASSWORD
+  ensure_env_secret RLS_DB_PASSWORD
   # Same reasoning, for the NOBYPASSRLS runtime role of ADR 0015. Generated now, while the
   # role is unused, so that the phase that moves a service onto it is a connection-string
   # change and not also a "first invent a password" step -- the kind that silently never
