@@ -48,7 +48,7 @@ public sealed class PluginUpgradeJob(
             }
             return new { plan.Slug, plan.From, plan.To, upgraded = true };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not JobFailedException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not JobFailedException && !IsPassing(ex))
         {
             var why = ex is PluginUpgradeRefused refused ? refused.Message : "The upgrade failed: " + ex.Message;
             var from = string.IsNullOrEmpty(app.PluginVersion) ? PluginVersions.Initial : app.PluginVersion;
@@ -71,6 +71,11 @@ public sealed class PluginUpgradeJob(
             throw new JobFailedException("jobs.error.upgradeRefused", why, ex);
         }
     }
+
+    /// <summary>The database, the broker or another service out of reach: the job tries again, and the app stays on.</summary>
+    internal static bool IsPassing(Exception ex) =>
+        ex is System.Data.Common.DbException { IsTransient: true } or TimeoutException or HttpRequestException or NATS.Client.Core.NatsException
+        || (ex.InnerException is { } inner && IsPassing(inner));
 
     private static bool AcrossMajors(string from, string to) => PluginVersions.Major(from) < PluginVersions.Major(to);
 

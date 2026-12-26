@@ -86,5 +86,6 @@ public sealed class PluginSupportSweep(
             PluginUpgradePayload.Kind, app.TenantId, new PluginUpgradePayload(app.Id, Unattended: true),
             "jobs.kinds.pluginUpgrade.title", Params: new { app = app.Slug, to },
             RequiredPermission: PlatformPermissions.PluginsManage,
-            DedupeKey: $"plugins.upgrade:{app.Id:N}:{from}:{to}:unattended", MaxAttempts: 1) { EnvironmentId = app.EnvironmentId }, ct);
+            // Once a day: one that failed yesterday is tried again.
+            DedupeKey: $"plugins.upgrade:{app.Id:N}:{from}:{to}:unattended:{clock.GetUtcNow():yyyyMMdd}", MaxAttempts: 3) { EnvironmentId = app.EnvironmentId }, ct);
 }

@@ -35,8 +35,8 @@ public sealed class VideoProcessingConsumer(
         // simply two replicas handed the same asset -- would otherwise transcode into the
         // same directory and the loser would upload the winner's half-written segments.
         var workDir = Path.Combine(Path.GetTempPath(), $"dcms-vid-{job.AssetId:N}-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(workDir);
         var input = await DownloadToTempAsync(job.OriginalObjectKey, ".mp4", ct);
+        Directory.CreateDirectory(workDir);
 
         try
         {

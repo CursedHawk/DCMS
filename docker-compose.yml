@@ -602,6 +602,8 @@ services:
       context: .
       dockerfile: src/Services/Dcms.MediaWorker/Dockerfile
     <<: *service-defaults
+    # ffmpeg and image decoding run in here on what tenants upload: one file must not take the host's memory.
+    mem_limit: "${MEDIA_WORKER_MEM_LIMIT:-2g}"
     environment:
       <<: *service-env
       # ADR 0015 phase 4: the first service off the owner connection. dcms_app is NOBYPASSRLS,

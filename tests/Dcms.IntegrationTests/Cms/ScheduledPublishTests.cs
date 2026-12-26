@@ -52,6 +52,58 @@ public class ScheduledPublishTests(AdminApiFixture fixture)
         }, TimeSpan.FromSeconds(20));
     }
 
+    [DockerFact]
+    public async Task One_item_that_cannot_be_published_does_not_stop_the_others()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.Factory.CreateClient();
+        var owner = Guid.NewGuid();
+        var slug = "sched-bad-" + Guid.NewGuid().ToString("N")[..8];
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", owner, "SuperAdmin",
+            body: new { slug, name = slug, ownerUserId = owner, ownerEmail = "o@dcms.test" }, asSuperAdmin: true), ct))
+            .EnsureSuccessStatusCode();
+        var instanceId = await CreatedId(client, Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, slug: slug,
+            body: new { pluginId = "blog", slug = "news", name = "News", config = "{}" }), ct);
+        var items = new List<Guid>();
+        foreach (var name in new[] { "bad", "good" })
+        {
+            items.Add(await CreatedId(client, Req(HttpMethod.Post, "/api/admin/content", owner, slug: slug,
+                body: new { pluginInstanceId = instanceId, contentType = "post", slug = name, data = new { title = name, body = "<p>x</p>" } }), ct));
+        }
+        await using var db = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString);
+        await db.OpenAsync(ct);
+        async Task Sql(string sql)
+        {
+            await using var cmd = new Npgsql.NpgsqlCommand(sql, db);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        // The database refuses the first item only.
+        await Sql($"""
+            CREATE FUNCTION cms.refuse_test() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''refused''; END';
+            CREATE TRIGGER refuse_test BEFORE UPDATE ON cms.content_items FOR EACH ROW WHEN (NEW."Id" = '{items[0]}' AND NEW."PublishedVersionId" IS NOT NULL) EXECUTE FUNCTION cms.refuse_test();
+            """);
+        try
+        {
+            var at = DateTimeOffset.UtcNow.AddSeconds(2);
+            foreach (var (item, publishAt) in new[] { (items[0], at), (items[1], at.AddMilliseconds(1)) })
+            {
+                (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{item}/schedule", owner, slug: slug, body: new { publishAt }), ct))
+                    .EnsureSuccessStatusCode();
+            }
+
+            await PollUntil(async () =>
+                (await (await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content/{items[1]}", owner, slug: slug), ct))
+                    .Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("status").GetString() == "Published", TimeSpan.FromSeconds(20));
+
+            await using var failed = new Npgsql.NpgsqlCommand($"""SELECT "Error" FROM cms.scheduled_publishes WHERE "ItemId" = '{items[0]}'""", db);
+            (await failed.ExecuteScalarAsync(ct)).Should().Be("The item could not be published.");
+        }
+        finally
+        {
+            await Sql("DROP FUNCTION cms.refuse_test() CASCADE");
+        }
+    }
+
     [DockerTheory]
     [InlineData("publish")]
     [InlineData("unpublish")]

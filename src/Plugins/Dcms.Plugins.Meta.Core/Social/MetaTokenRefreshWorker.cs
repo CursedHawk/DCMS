@@ -40,6 +40,9 @@ public sealed class MetaTokenRefreshWorker(
     /// <summary>How close to expiry a token has to be before it is worth an exchange.</summary>
     private static readonly TimeSpan RefreshWindow = TimeSpan.FromDays(7);
 
+    /// <summary>With less than this left (two daily passes), a renewal that still fails is a person's to fix.</summary>
+    private static readonly TimeSpan LastChance = TimeSpan.FromDays(2);
+
     private TimeSpan Interval =>
         TimeSpan.FromHours(configuration.GetValue("Social:TokenRefreshHours", 24));
 
@@ -82,7 +85,7 @@ public sealed class MetaTokenRefreshWorker(
         }
     }
 
-    private async Task RunPassAsync(CancellationToken ct)
+    public async Task RunPassAsync(CancellationToken ct)
     {
         var connectionString = configuration.GetConnectionString("Postgres");
         if (string.IsNullOrEmpty(connectionString)) return;
@@ -116,9 +119,17 @@ public sealed class MetaTokenRefreshWorker(
         {
             if (ct.IsCancellationRequested) break;
             await RefreshOneAsync(connection, social, oauth, encryptor, audit, ct);
+            try
+            {
+                // Each on its own: a renewed token that is not stored is lost.
+                await social.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Could not store the renewed Meta token of connection {ConnectionId}.", connection.Id);
+                social.Entry(connection).State = EntityState.Detached;
+            }
         }
-
-        if (due.Count > 0) await social.SaveChangesAsync(ct);
     }
 
     private async Task RefreshOneAsync(
@@ -153,11 +164,18 @@ public sealed class MetaTokenRefreshWorker(
                 "Refreshed the Meta token for {Account}; now valid until {Expiry}.",
                 connection.AccountName, refreshed.ExpiresAt);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested
+                                   && ex is not MetaApiException { IsTokenInvalid: true }
+                                   && connection.TokenExpiresAt > DateTimeOffset.UtcNow + LastChance)
         {
-            // Any failure here is terminal for this credential: the exchange needs a token that
-            // still works, and the one we hold is the one that is failing. Marking it now, while
-            // there is still a week left, is what turns a silent outage into a warning.
+            // Meta or Vault unreachable: the token still works, and so does the feed. The next pass tries again.
+            connection.LastError = "The stored credential could not be renewed yet. It is tried again by itself.";
+            logger.LogWarning(ex, "Could not refresh the Meta token for connection {ConnectionId}; trying again on the next pass.", connection.Id);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Meta refused the token, or its last day has come and nothing renewed it: only a person
+            // can reconnect it now, so they are told while there is still time.
             connection.Status = MetaConnectionStatus.NeedsReauth;
             connection.LastError = "The stored credential could not be renewed. Reconnect the account.";
 

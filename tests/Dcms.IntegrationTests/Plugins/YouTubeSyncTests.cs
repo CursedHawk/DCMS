@@ -51,6 +51,22 @@ public class YouTubeSyncTests(AdminApiFixture fixture)
         fixture.YouTubeStub.RequestsFor("playlistItems?part=contentDetails&maxResults=50&playlistId=" + Uploads).Should().Be(1);
     }
 
+    /// <summary>A playlist may hold a video twice, and a new upload moves the last of one page onto the next.</summary>
+    [DockerFact]
+    public async Task A_video_listed_twice_is_stored_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Client();
+        Channel(uploads: 55);
+        fixture.YouTubeStub.Playlists[Uploads].Insert(3, "v1");
+        fixture.YouTubeStub.Playlists[Uploads].Insert(52, "v0");
+        var t = await InstanceAsync(client, new { channel = "@acme", maxVideos = 55 }, ct);
+
+        var outcome = await SyncAsync(client, t, ct);
+
+        outcome.GetProperty("created").GetInt32().Should().Be(55, "a repeat takes no place from the last one");
+    }
+
     [DockerFact]
     public async Task Shorts_and_streams_are_kept_and_labelled_when_asked_for()
     {

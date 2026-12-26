@@ -21,6 +21,28 @@ public sealed class ApiConnectionFetcher(
 
     public async Task RefreshAsync(ApiConnection connection, CancellationToken ct)
     {
+        try
+        {
+            await RefreshCoreAsync(connection, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // An answer the database refuses (a null character in the JSON), or a key that cannot be
+            // read. Recorded as an attempt: the sweep takes the longest-waiting first, so a connection
+            // that kept its old time would be first on every pass.
+            logger.LogWarning(ex, "API connection {Slug} could not be refreshed.", connection.Slug);
+            db.ChangeTracker.Clear();
+            db.Attach(connection);
+            connection.RefreshedAt = DateTimeOffset.UtcNow;
+            connection.LastError = ex.InnerException is Npgsql.PostgresException refused
+                ? $"The answer could not be stored: {refused.MessageText}."
+                : "The connection could not be refreshed. Try again, and if it keeps failing, enter its key again.";
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    private async Task RefreshCoreAsync(ApiConnection connection, CancellationToken ct)
+    {
         var secret = connection.SecretCiphertext is null
             ? null
             : Encoding.UTF8.GetString(await transit.DecryptAsync(ApiConnectionRules.TransitKey, connection.SecretCiphertext, ct));

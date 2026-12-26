@@ -192,7 +192,7 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             Confined.Kill(process);
-            return BuildResult.Failed(new BuildDiagnostic($"Compiling the C# took longer than {_o.BuildTimeoutMs / 1000} s."));
+            return TooSlow();
         }
         catch (IOException)
         {
@@ -233,9 +233,18 @@ public sealed partial class FunctionBuilder(IOptions<ScriptRunnerOptions> option
                 f["file"]?.GetValue<string>(), f["class"]?.GetValue<string>(),
                 Input: f["input"]?.DeepClone(), Output: f["output"]?.DeepClone()))
             .ToList();
-        var (ready, packages) = await ReadyToRunAsync(Convert.FromBase64String(assembly!), libraries, deadline.Token);
-        return new BuildResult(true, [], functions,
-            ready.Length + (pdb?.Length ?? 0) <= _o.MaxBundleChars ? ready : assembly, pdb, packages);
+        try
+        {
+            var (ready, packages) = await ReadyToRunAsync(Convert.FromBase64String(assembly!), libraries, deadline.Token);
+            return new BuildResult(true, [], functions,
+                ready.Length + (pdb?.Length ?? 0) <= _o.MaxBundleChars ? ready : assembly, pdb, packages);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return TooSlow();
+        }
+
+        BuildResult TooSlow() => BuildResult.Failed(new BuildDiagnostic($"Compiling the C# took longer than {_o.BuildTimeoutMs / 1000} s."));
     }
 
     /// <summary>

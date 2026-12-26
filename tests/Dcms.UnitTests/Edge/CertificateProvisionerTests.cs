@@ -107,6 +107,37 @@ public class CertificateProvisionerTests
         calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_visitor_who_leaves_ends_their_wait_and_not_the_order()
+    {
+        var gate = new TaskCompletionSource();
+        var ordered = CancellationToken.None;
+        var issuer = Substitute.For<IAcmeIssuer>();
+        issuer.IssueAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                ordered = call.Arg<CancellationToken>();
+                await gate.Task;
+                ordered.ThrowIfCancellationRequested();
+                return new IssuedCertificate("chain-pem", "key-pem");
+            });
+        var provisioner = Build(issuer, allowed: true, out var store);
+        using var visitor = new CancellationTokenSource();
+
+        var first = provisioner.EnsureAsync("new.tenant.example", visitor.Token);
+        await visitor.CancelAsync();
+        await FluentActions.Awaiting(() => first).Should().ThrowAsync<OperationCanceledException>();
+        var second = provisioner.EnsureAsync("new.tenant.example", TestContext.Current.CancellationToken);
+        gate.SetResult();
+        await second;
+
+        // One order, finished and stored for whoever came next, and no failure to back off from.
+        await issuer.Received(1).IssueAsync("new.tenant.example", Arg.Any<CancellationToken>());
+        await store.Received(1).SaveAsync(
+            "new.tenant.example", "chain-pem", "key-pem", CertificateSource.DcmsManaged, null, Arg.Any<CancellationToken>());
+        await store.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>Hostnames are matched case-insensitively and without a port, as SNI supplies them.</summary>
     [Theory]
     [InlineData("Shop.Tenant.Example")]

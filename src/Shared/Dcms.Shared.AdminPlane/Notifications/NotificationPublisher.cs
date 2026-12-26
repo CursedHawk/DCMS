@@ -77,6 +77,8 @@ public sealed class NotificationPublisher(
             // Letting this bubble would roll back or fail the caller's real work.
             logger.LogWarning(ex, "Raising notification {Kind} for tenant {Tenant} failed.",
                 request.Kind, request.TenantId);
+            // Or the row that failed is saved again, and fails again, with every one raised after it.
+            db.ChangeTracker.Clear();
             return 0;
         }
     }

@@ -55,6 +55,7 @@ public sealed class MetaStubServer : IAsyncDisposable
         Pages.Clear();
         Media.Clear();
         Stories.Clear();
+        TokenFailure = null;
         ResetCdnDownloads();
     }
 
@@ -75,7 +76,7 @@ public sealed class MetaStubServer : IAsyncDisposable
 
         // Token endpoints. The version segment is a wildcard so a GraphVersion bump in
         // configuration does not silently stop matching and leave every test 404-ing.
-        app.MapGet("/{version}/oauth/access_token", (HttpContext http) => Results.Json(new
+        app.MapGet("/{version}/oauth/access_token", (HttpContext http) => stub.TokenFailure ?? Results.Json(new
         {
             access_token = http.Request.Query["grant_type"] == "fb_exchange_token"
                 ? "LONG-LIVED-USER-TOKEN"
@@ -124,6 +125,9 @@ public sealed class MetaStubServer : IAsyncDisposable
         stub.BaseUrl = app.Urls.First();
         return stub;
     }
+
+    /// <summary>What the token endpoint answers instead of a token, while set.</summary>
+    public IResult? TokenFailure { get; set; }
 
     /// <summary>The account's live stories. Empty unless a test sets them.</summary>
     public List<object> Stories { get; } = [];

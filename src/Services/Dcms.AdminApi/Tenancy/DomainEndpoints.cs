@@ -2,6 +2,7 @@ using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
+using Dcms.Shared.Data.Edge;
 using Dcms.Shared.Data.Sites;
 using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Kernel.Abstractions;
@@ -317,7 +318,7 @@ public static class DomainEndpoints
         // minutes (see SiteHost/DomainResolver), so the host keeps serving until the
         // entry expires.
         app.MapDelete("/api/admin/domains/{id:guid}", async (
-            Guid id, TenancyDbContext db, CancellationToken ct) =>
+            Guid id, TenancyDbContext db, EdgeDbContext edge, CancellationToken ct) =>
         {
             var domain = await db.Domains.FirstOrDefaultAsync(d => d.Id == id, ct);
             if (domain is null)
@@ -327,6 +328,14 @@ public static class DomainEndpoints
             var siteId = domain.SiteId;
             db.Domains.Remove(domain);
             await db.SaveChangesAsync(ct);
+            // Its certificate goes too: it would be renewed for ever, and be the next owner's. Only a
+            // verified domain has one; anyone can add a name that is not theirs, the platform's included.
+            if (domain.IsVerified)
+            {
+                edge.Certificates.RemoveRange(await edge.Certificates
+                    .Where(c => c.Hostname == domain.Hostname && c.ManagedCertificateId == null).ToListAsync(ct));
+                await edge.SaveChangesAsync(ct);
+            }
             if (siteId is { } orphaned)
             {
                 await PromotePrimaryAsync(db, orphaned, ct);

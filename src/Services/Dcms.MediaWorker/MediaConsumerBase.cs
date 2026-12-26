@@ -260,10 +260,18 @@ public abstract class MediaConsumerBase(
     protected async Task<string> DownloadToTempAsync(string objectKey, string extension, CancellationToken ct)
     {
         var path = Path.Combine(Path.GetTempPath(), $"dcms-{Guid.NewGuid():N}{extension}");
-        await using var source = await storage.GetAsync(Bucket, objectKey, ct);
-        await using var file = File.Create(path);
-        await source.CopyToAsync(file, ct);
-        return path;
+        try
+        {
+            await using var source = await storage.GetAsync(Bucket, objectKey, ct);
+            await using var file = File.Create(path);
+            await source.CopyToAsync(file, ct);
+            return path;
+        }
+        catch
+        {
+            File.Delete(path); // up to 1 GB, and every retry would leave another
+            throw;
+        }
     }
 
     protected async Task UploadFileAsync(string objectKey, string localPath, string contentType, CancellationToken ct)

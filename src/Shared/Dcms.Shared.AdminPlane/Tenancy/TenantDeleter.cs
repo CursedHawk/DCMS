@@ -10,6 +10,7 @@ using Dcms.Shared.Data.Chat;
 using Dcms.Shared.Data.Community;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Data.DynamicApps;
+using Dcms.Shared.Data.Edge;
 using Dcms.Shared.Data.Functions;
 using Dcms.Shared.Data.UserAuth;
 using Dcms.Shared.Data.Forms;
@@ -68,6 +69,7 @@ public sealed class TenantDeleter(
     VisitorsDbContext visitors,
     SocialDbContext social,
     NotificationsDbContext notifications,
+    EdgeDbContext edge,
     TenantStore store,
     EnvironmentStore environmentStore,
     SiteDeleter siteDeleter,
@@ -423,6 +425,13 @@ public sealed class TenantDeleter(
         await SweepAsync(visitors, manifest, ct,
             ("visitors.RefreshTokens", () => visitors.RefreshTokens.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("visitors.Accounts", () => visitors.Accounts.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)));
+
+        // Their certificates go with them, or the next owner of a hostname gets this one's. Verified
+        // only: anyone can add a name that is not theirs, the platform's included.
+        var hostnames = await tenancy.Domains.IgnoreTenantFilter()
+            .Where(d => d.TenantId == tenantId && d.VerifiedAt != null).Select(d => d.Hostname).ToListAsync(ct);
+        await SweepAsync(edge, manifest, ct,
+            ("edge.Certificates", () => edge.Certificates.Where(c => c.ManagedCertificateId == null && hostnames.Contains(c.Hostname)).ExecuteDeleteAsync(ct)));
 
         await SweepAsync(tenancy, manifest, ct,
             ("tenancy.TableViewShares", () => tenancy.TableViewShares.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),

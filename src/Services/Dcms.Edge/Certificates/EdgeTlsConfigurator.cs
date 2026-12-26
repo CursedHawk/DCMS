@@ -112,7 +112,14 @@ public sealed class EdgeTlsConfigurator(
             timeout.CancelAfter(TimeSpan.FromSeconds(config.OnDemandTimeoutSeconds));
 
             var provisioner = scope.ServiceProvider.GetRequiredService<CertificateProvisioner>();
-            credential = await provisioner.EnsureAsync(hostname, timeout.Token);
+            try
+            {
+                credential = await provisioner.EnsureAsync(hostname, timeout.Token);
+            }
+            catch (OperationCanceledException) when (!context.CancellationToken.IsCancellationRequested)
+            {
+                // Out of time: refused below, like any hostname without a certificate.
+            }
         }
 
         if (credential is null)

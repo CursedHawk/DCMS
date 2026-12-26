@@ -179,16 +179,28 @@ generate_secret() {
   head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'
 }
 
+# Adds a key to a path, or creates the path with it. -cas=0 creates only: a patch that failed for any
+# other reason must not become a put, which would leave the path with this one key and hide the rest.
+write_key() {
+  vault kv patch -mount=secret "${1#secret/}" "$2=$3" >/dev/null 2>&1 \
+    || vault kv put -mount=secret -cas=0 "${1#secret/}" "$2=$3" >/dev/null
+}
+
 # Writes one key only if it is absent. Every seeded value goes through here, so "never
 # overwrite" is one function rather than a rule each caller has to remember.
 seed_key() {
   path="$1"; key="$2"; value="$3"
-  if vault kv get -field="$key" "$path" >/dev/null 2>&1; then
+  if answer=$(vault kv get -field="$key" "$path" 2>&1 >/dev/null); then
     echo "  keep    $path -> $key (already set)"
     return 0
   fi
-  vault kv patch -mount=secret "${path#secret/}" "$key=$value" >/dev/null 2>&1 \
-    || vault kv put -mount=secret "${path#secret/}" "$key=$value" >/dev/null
+  # Only Vault saying it is not there means that. Any other failure (Vault out of reach, a refused
+  # token) would replace a value that is in use.
+  case "$answer" in
+    *"No value found"*|*"not present in secret"*) ;;
+    *) echo "  FAILED  $path -> $key could not be read: $answer" >&2; return 1 ;;
+  esac
+  write_key "$path" "$key" "$value"
   echo "  seeded  $path -> $key"
 }
 
@@ -196,8 +208,7 @@ seed_key() {
 # or replacing a value this repository publishes -- never for an operator's own secret.
 put_key() {
   path="$1"; key="$2"; value="$3"
-  vault kv patch -mount=secret "${path#secret/}" "$key=$value" >/dev/null 2>&1 \
-    || vault kv put -mount=secret "${path#secret/}" "$key=$value" >/dev/null
+  write_key "$path" "$key" "$value"
   echo "  wrote   $path -> $key"
 }
 
@@ -501,7 +512,7 @@ mirror_worker_secrets() {
     if [ "$worker_exists" = 1 ]; then
       printf '%s' "$value" | vault kv patch -mount=secret dcms/jobs-worker "$key=-" >/dev/null
     else
-      printf '%s' "$value" | vault kv put -mount=secret dcms/jobs-worker "$key=-" >/dev/null
+      printf '%s' "$value" | vault kv put -mount=secret -cas=0 dcms/jobs-worker "$key=-" >/dev/null
       worker_exists=1
     fi
     echo "  mirrored $key"

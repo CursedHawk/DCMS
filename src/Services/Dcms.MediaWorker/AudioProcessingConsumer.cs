@@ -33,8 +33,8 @@ public sealed class AudioProcessingConsumer(
         // simply two replicas handed the same asset -- would otherwise transcode into the
         // same directory and the loser would upload the winner's half-written segments.
         var workDir = Path.Combine(Path.GetTempPath(), $"dcms-aud-{job.AssetId:N}-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(workDir);
         var input = await DownloadToTempAsync(job.OriginalObjectKey, Path.GetExtension(job.OriginalObjectKey), ct);
+        Directory.CreateDirectory(workDir);
 
         try
         {

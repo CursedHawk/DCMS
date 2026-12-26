@@ -34,7 +34,7 @@ public sealed class ApiConnectionWorker(IServiceProvider services, IConfiguratio
         }
     }
 
-    private async Task SweepAsync(CancellationToken ct)
+    public async Task SweepAsync(CancellationToken ct)
     {
         var connectionString = configuration.GetConnectionString("Postgres");
         if (string.IsNullOrWhiteSpace(connectionString)) return;
@@ -68,10 +68,18 @@ public sealed class ApiConnectionWorker(IServiceProvider services, IConfiguratio
             using var rls = RlsScope.Tenant(tenant);
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
-            var row = await db.ApiConnections.FirstOrDefaultAsync(c => c.Id == id, ct);
-            if (row is not null)
+            try
             {
-                await scope.ServiceProvider.GetRequiredService<ApiConnectionFetcher>().RefreshAsync(row, ct);
+                var row = await db.ApiConnections.FirstOrDefaultAsync(c => c.Id == id, ct);
+                if (row is not null)
+                {
+                    await scope.ServiceProvider.GetRequiredService<ApiConnectionFetcher>().RefreshAsync(row, ct);
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // One workspace's connection never holds up the others'.
+                logger.LogWarning(ex, "API connection {ConnectionId} of tenant {TenantId} could not be refreshed.", id, tenant);
             }
         }
     }

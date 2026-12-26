@@ -81,6 +81,22 @@ public class NotificationPublisherTests(AdminApiFixture fixture)
         (await NotificationCountAsync(tenantId, dedupeKey, ct)).Should().Be(1);
     }
 
+    /// <summary>A sweep raises a batch with one publisher: one the database refuses must not take the rest along.</summary>
+    [DockerFact]
+    public async Task One_that_cannot_be_stored_does_not_stop_the_ones_after_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (tenantId, _) = await CreateTenantAsync(fixture.Factory.CreateClient(), Guid.NewGuid(), ct);
+        NotificationRequest Request(string name) => new(
+            tenantId, "invitation.expired", NotificationSeverity.Warning, PlatformPermissions.MembersManage, "t", "b",
+            Guid.NewGuid().ToString("N"), Params: new { name });
+        using var scope = fixture.Factory.Services.CreateScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<NotificationPublisher>();
+
+        (await publisher.RaiseAsync(Request("a\0b"), ct)).Should().Be(0, "jsonb holds no null character");
+        (await publisher.RaiseAsync(Request("fine"), ct)).Should().BeGreaterThan(0);
+    }
+
     [DockerFact]
     public async Task A_tenant_with_nobody_holding_the_permission_raises_nothing()
     {

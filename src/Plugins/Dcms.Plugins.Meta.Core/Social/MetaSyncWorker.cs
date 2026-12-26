@@ -70,7 +70,7 @@ public sealed class MetaSyncWorker(
         }
     }
 
-    private async Task RunPassAsync(CancellationToken ct)
+    public async Task RunPassAsync(CancellationToken ct)
     {
         var connectionString = configuration.GetConnectionString("Postgres");
         if (string.IsNullOrEmpty(connectionString)) return;
@@ -98,9 +98,17 @@ public sealed class MetaSyncWorker(
             if (ct.IsCancellationRequested) break;
             // Each instance runs as its own plugin — the feed plugin's dcms.media@1 imports the
             // mirrored files — in a scope of its own, with the instance's tenant ambient.
-            await runner.RunAsync(instance.TenantId, instance.PluginId, instance.Id, (plugin, sp) =>
-                SyncOneAsync(instance, sp.GetRequiredService<SocialDbContext>(),
-                    sp.GetRequiredService<MetaFeedSyncService>(), plugin.Contracts.Get<IPluginMedia>(), ct), ct);
+            try
+            {
+                await runner.RunAsync(instance.TenantId, instance.PluginId, instance.Id, (plugin, sp) =>
+                    SyncOneAsync(instance, sp.GetRequiredService<SocialDbContext>(),
+                        sp.GetRequiredService<MetaFeedSyncService>(), plugin.Contracts.Get<IPluginMedia>(), ct), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // One workspace's feed never holds up the others'.
+                logger.LogError(ex, "Meta sync for instance {InstanceId} could not run.", instance.Id);
+            }
         }
     }
 
@@ -130,11 +138,25 @@ public sealed class MetaSyncWorker(
                 NextAttemptAt = DateTimeOffset.UtcNow,
             };
             social.SyncStates.Add(state);
+            await social.SaveChangesAsync(ct); // there to back off with, whatever the sync does
         }
 
         if (state.NextAttemptAt > DateTimeOffset.UtcNow) return;
 
-        var outcome = await sync.SyncInstanceAsync(instance, media, ct);
+        MetaFeedSyncService.SyncOutcome outcome;
+        try
+        {
+            outcome = await sync.SyncInstanceAsync(instance, media, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Meta unreachable, or a post that cannot be stored. A failure like any other: recorded,
+            // and backed off, without the rows the failed sync left half-written.
+            logger.LogError(ex, "Meta sync for instance {InstanceId} crashed.", instance.Id);
+            social.ChangeTracker.Clear();
+            social.Attach(state);
+            outcome = new(0, 0, 0, 0, "The feed could not be synced. It is tried again by itself.");
+        }
 
         state.ConnectionId = settings.ConnectionId;
         state.LastSyncAt = DateTimeOffset.UtcNow;

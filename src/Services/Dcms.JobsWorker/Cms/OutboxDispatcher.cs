@@ -107,7 +107,16 @@ public sealed class OutboxDispatcher(
             using (ambient.Enter(restored))
             using (Dcms.Shared.Data.Rls.RlsScope.Environment(message.TenantId, message.EnvironmentId))
             {
-                await PublishAsync(message, ct);
+                try
+                {
+                    await PublishAsync(message, ct);
+                }
+                catch (JsonException ex)
+                {
+                    // Unreadable now is unreadable on every pass, and it would hold back everyone's
+                    // events: skipped, like a subject nobody knows.
+                    logger.LogError(ex, "Outbox message {MessageId} of tenant {TenantId} cannot be read; skipping.", message.Id, message.TenantId);
+                }
             }
 
             message.SentAt = DateTimeOffset.UtcNow;

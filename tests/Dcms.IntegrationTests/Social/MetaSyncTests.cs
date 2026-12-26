@@ -9,7 +9,11 @@ using Dcms.Shared.Data.Media;
 using Dcms.Shared.Data.Social;
 using Dcms.Shared.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Dcms.Shared.Data.Rls;
 
 namespace Dcms.IntegrationTests.Social;
@@ -208,6 +212,63 @@ public class MetaSyncTests(AdminApiFixture fixture)
         // from anywhere, so the ceiling only means something if this request is the one refused.
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync(ct)).Should().Contain(MetaFeedConfig.MaxPostsKey);
+    }
+
+    /// <summary>
+    /// One workspace's feed that cannot be stored (the database refuses a null character) backs off
+    /// like any failure, and the feeds after it still sync.
+    /// </summary>
+    [DockerFact]
+    public async Task A_feed_that_crashes_backs_off_and_leaves_the_others_running()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Client();
+        var t = await ConnectedInstanceAsync(client, ct, maxPosts: 2, feedSize: 2);
+        fixture.MetaStub.Media[0] = fixture.MetaStub.Post("m0", "a\0b", Newest);
+
+        await new MetaSyncWorker(fixture.Factory.Services, fixture.Factory.Services.GetRequiredService<IConfiguration>(),
+            fixture.Factory.Services.GetRequiredService<ILogger<MetaSyncWorker>>()).RunPassAsync(ct);
+
+        using var scope = fixture.Factory.Services.CreateScope();
+        using var rls = RlsScope.Platform();
+        var states = await scope.ServiceProvider.GetRequiredService<SocialDbContext>().SyncStates.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.PluginInstanceId == t.InstanceId && s.NextAttemptAt > DateTimeOffset.UtcNow).ToListAsync(ct);
+        states.Should().ContainSingle().Which.ConsecutiveFailures.Should().Be(1);
+    }
+
+    /// <summary>
+    /// A token that could not be renewed still works for days. Only Meta's refusal, or the last days
+    /// passing, is a person's to fix; anything else is tried again and the feed goes on.
+    /// </summary>
+    [DockerFact]
+    public async Task A_failed_renewal_disconnects_the_account_only_when_Meta_refuses_it_or_time_runs_out()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var t = await ConnectedInstanceAsync(Client(), ct, maxPosts: 1, feedSize: 1);
+        var worker = new MetaTokenRefreshWorker(fixture.Factory.Services, fixture.Factory.Services.GetRequiredService<IConfiguration>(),
+            NullLogger<MetaTokenRefreshWorker>.Instance);
+        async Task<MetaConnection> PassAsync(IResult? answer, double daysLeft)
+        {
+            using var scope = fixture.Factory.Services.CreateScope();
+            using var rls = RlsScope.Platform();
+            var connections = scope.ServiceProvider.GetRequiredService<SocialDbContext>().Connections.IgnoreQueryFilters().Where(c => c.Id == t.ConnectionId);
+            await connections.ExecuteUpdateAsync(s => s.SetProperty(c => c.TokenExpiresAt, DateTimeOffset.UtcNow.AddDays(daysLeft))
+                .SetProperty(c => c.Status, MetaConnectionStatus.Active), ct);
+            fixture.MetaStub.TokenFailure = answer;
+            await worker.RunPassAsync(ct);
+            return await connections.AsNoTracking().SingleAsync(ct);
+        }
+        var down = Results.Json(new { error = new { message = "Please retry", code = 2 } }, statusCode: 503);
+        var refused = Results.Json(new { error = new { message = "Session expired", code = 190 } }, statusCode: 400);
+
+        var waiting = await PassAsync(down, 5);
+        waiting.Status.Should().Be(MetaConnectionStatus.Active);
+        waiting.LastError.Should().NotBeNullOrEmpty();
+        var renewed = await PassAsync(null, 5);
+        renewed.TokenExpiresAt.Should().BeAfter(DateTimeOffset.UtcNow.AddDays(50));
+        renewed.LastError.Should().BeNull();
+        (await PassAsync(refused, 5)).Status.Should().Be(MetaConnectionStatus.NeedsReauth);
+        (await PassAsync(down, 1)).Status.Should().Be(MetaConnectionStatus.NeedsReauth);
     }
 
     // ---------- helpers ----------

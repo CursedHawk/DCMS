@@ -112,6 +112,12 @@ public sealed class YouTubeSync(
             logger.LogWarning(ex, "YouTube sync failed for instance {InstanceId}.", instance.InstanceId);
             return new(0, 0, 0, $"YouTube answered {(int)ex.Status}: {ex.Message}");
         }
+        catch
+        {
+            // The caller syncs the workspace's next instance with this same context.
+            cms.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     /// <summary>What a link resolves to, for the settings screen's preview. Spends quota like a sync does.</summary>
@@ -194,6 +200,8 @@ public sealed class YouTubeSync(
         string playlistId, Page? first, string? channelId, YouTubeSettings settings, CancellationToken ct)
     {
         var kept = new List<Harvested>();
+        // A playlist can hold a video twice, and a new upload moves the last of one page onto the next.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         if (first is null) return kept;
 
         var shorts = channelId is null ? [] : await ShortsAsync(channelId, ct);
@@ -207,7 +215,7 @@ public sealed class YouTubeSync(
             foreach (var video in await youtube.VideosAsync(ids, ct))
             {
                 var kind = video.Live ? "live" : shorts.Contains(video.Id) ? "short" : "video";
-                if (Keep(video, kind, settings) && kept.Count < settings.MaxVideos)
+                if (kept.Count < settings.MaxVideos && Keep(video, kind, settings) && seen.Add(video.Id))
                 {
                     kept.Add(new Harvested(video, kind));
                 }

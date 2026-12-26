@@ -29,16 +29,31 @@ public sealed class RealmEventRelay(INatsJSContext jetStream, PluginHandlerRunne
             try
             {
                 var consumer = await jetStream.CreateOrUpdateConsumerAsync(Streams.Tenancy,
-                    new ConsumerConfig(DurableName) { FilterSubject = Subjects.RealmUserActivated, AckPolicy = ConsumerConfigAckPolicy.Explicit },
+                    new ConsumerConfig(DurableName)
+                    {
+                        FilterSubject = Subjects.RealmUserActivated,
+                        AckPolicy = ConsumerConfigAckPolicy.Explicit,
+                        // One that keeps failing is dropped, not retried for ever.
+                        MaxDeliver = 5,
+                    },
                     stoppingToken);
                 await foreach (var msg in consumer.ConsumeAsync<RealmUserActivated>(cancellationToken: stoppingToken))
                 {
-                    if (msg.Data is { } activated)
+                    try
                     {
-                        await runner.RunAsync(activated.TenantId, UserAuthPermissions.PluginId, null,
-                            (context, _) => context.PublishAsync(new UserActivated(activated.UserId, activated.Email), stoppingToken), stoppingToken);
+                        if (msg.Data is { } activated)
+                        {
+                            await runner.RunAsync(activated.TenantId, UserAuthPermissions.PluginId, null,
+                                (context, _) => context.PublishAsync(new UserActivated(activated.UserId, activated.Email), stoppingToken), stoppingToken);
+                        }
+                        await msg.AckAsync(cancellationToken: stoppingToken);
                     }
-                    await msg.AckAsync(cancellationToken: stoppingToken);
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                    {
+                        // One workspace's event never holds up the others'.
+                        logger.LogWarning(ex, "Relaying a realm event failed; trying it again in 30s.");
+                        await msg.NakAsync(delay: TimeSpan.FromSeconds(30), cancellationToken: stoppingToken);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

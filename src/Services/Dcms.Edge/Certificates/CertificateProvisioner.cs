@@ -27,17 +27,29 @@ public sealed class CertificateProvisioner(
     /// just expired attracts many simultaneous handshakes, and without this each would start its
     /// own ACME order for the same name — burning the rate limit on duplicates of one certificate.
     /// </summary>
-    private readonly ConcurrentDictionary<string, Task<SslStreamCertificateContext?>> inFlight = new();
+    private readonly ConcurrentDictionary<string, Lazy<Task<SslStreamCertificateContext?>>> inFlight = new();
 
-    public Task<SslStreamCertificateContext?> EnsureAsync(string hostname, CancellationToken ct)
+    /// <summary>Past this an order is given up, so one that hangs does not hold its hostname for ever.</summary>
+    private static readonly TimeSpan OrderLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The hostname's certificate, ordered when there is none. <paramref name="ct"/> ends the caller's
+    /// wait and not the order, which others may be waiting for and the CA has already counted.
+    /// </summary>
+    public Task<SslStreamCertificateContext?> EnsureAsync(string hostname, CancellationToken ct) =>
+        inFlight.GetOrAdd(CertificateStore.Normalize(hostname), key => new(() => OrderAsync(key))).Value.WaitAsync(ct);
+
+    private async Task<SslStreamCertificateContext?> OrderAsync(string hostname)
     {
-        var normalized = CertificateStore.Normalize(hostname);
-        return inFlight.GetOrAdd(normalized, key => RunAsync(key, ct))
-            .ContinueWith(t =>
-            {
-                inFlight.TryRemove(normalized, out _);
-                return t.GetAwaiter().GetResult();
-            }, ct, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        using var limit = new CancellationTokenSource(OrderLimit);
+        try
+        {
+            return await RunAsync(hostname, limit.Token);
+        }
+        finally
+        {
+            inFlight.TryRemove(hostname, out _);
+        }
     }
 
     private async Task<SslStreamCertificateContext?> RunAsync(string hostname, CancellationToken ct)

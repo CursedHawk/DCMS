@@ -95,7 +95,22 @@ public sealed class ScheduledPublishWorker(
 
                 schedule.Status = ScheduledPublishStatus.Done;
                 schedule.ProcessedAt = DateTimeOffset.UtcNow;
-                await db.SaveChangesAsync(ct);
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (!ct.IsCancellationRequested)
+                {
+                    // Only this one: the save undid itself inside the claim's transaction, and the
+                    // others of the batch, any workspace's, still go out.
+                    logger.LogError(ex, "Scheduled publish {ScheduleId} of tenant {TenantId} failed.", schedule.Id, schedule.TenantId);
+                    foreach (var entry in db.ChangeTracker.Entries().Where(e => e.Entity is not ScheduledPublish).ToList())
+                    {
+                        entry.State = EntityState.Detached;
+                    }
+                    schedule.Status = ScheduledPublishStatus.Failed;
+                    schedule.Error = "The item could not be published.";
+                }
             }
 
             // What is left is the failed schedules' own rows, in the unpoliced table.

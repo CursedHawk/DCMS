@@ -503,7 +503,17 @@ internal static class EnvironmentLock
         await db.Database.OpenConnectionAsync(ct);
         try
         {
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({key}, 0))", ct);
+            // As long as the deployment ahead takes: the usual 30 seconds would fail this one instead.
+            var limit = db.Database.GetCommandTimeout();
+            db.Database.SetCommandTimeout(0);
+            try
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({key}, 0))", ct);
+            }
+            finally
+            {
+                db.Database.SetCommandTimeout(limit);
+            }
             try
             {
                 return await work();

@@ -40,10 +40,10 @@ public sealed class AudioTranscoder
     // Decode to mono 8kHz PCM s16le and downsample to PeakBuckets max-amplitude buckets.
     private static async Task<float[]> ComputePeaksAsync(string inputFile, CancellationToken ct)
     {
-        using var pcm = new MemoryStream();
+        float[] peaks = [];
         await FFMpegArguments
             .FromFileInput(inputFile)
-            .OutputToPipe(new StreamPipeSink(pcm), options => options
+            .OutputToPipe(new StreamPipeSink(async (pcm, token) => peaks = await PeaksOfAsync(pcm, token)), options => options
                 .WithAudioCodec("pcm_s16le")
                 .WithCustomArgument("-ac 1")
                 .WithCustomArgument("-ar 8000")
@@ -51,7 +51,7 @@ public sealed class AudioTranscoder
             .CancellableThrough(ct)
             .ProcessAsynchronously();
 
-        return PeaksOf(pcm.ToArray());
+        return peaks;
     }
 
     /// <summary>
@@ -61,25 +61,44 @@ public sealed class AudioTranscoder
     /// -32768, which has no positive short, so <c>Math.Abs(short)</c> throws "Negating the minimum
     /// value of a twos complement number is invalid" — and any loudly mastered track has one. That
     /// failed whole WAV imports (2026-10-06).</para>
+    ///
+    /// <para>Read as it streams, in memory that does not grow with the length: an hour of sound is
+    /// 58 MB decoded, and a 1 GB upload can hold many. How long it is shows only at the end, so peaks are
+    /// kept per window, and each time the windows run out every two become one.</para>
     /// </summary>
-    public static float[] PeaksOf(byte[] pcm)
+    public static async Task<float[]> PeaksOfAsync(Stream pcm, CancellationToken ct)
     {
-        var sampleCount = pcm.Length / 2;
-        if (sampleCount == 0)
+        var windows = new float[PeakBuckets * 64];
+        var perWindow = 1L;
+        var samples = 0L;
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = await pcm.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct)) > 1)
+        {
+            for (var i = 0; i + 1 < read; i += 2, samples++)
+            {
+                if (samples / perWindow == windows.Length)
+                {
+                    for (var w = 0; w < windows.Length / 2; w++) windows[w] = Math.Max(windows[2 * w], windows[2 * w + 1]);
+                    Array.Clear(windows, windows.Length / 2, windows.Length / 2);
+                    perWindow *= 2;
+                }
+                var sample = Math.Abs((int)BitConverter.ToInt16(buffer, i)) / 32768f;
+                ref var peak = ref windows[samples / perWindow];
+                if (sample > peak) peak = sample;
+            }
+        }
+        if (samples == 0)
         {
             return [];
         }
 
         var peaks = new float[PeakBuckets];
-        var perBucket = Math.Max(1, sampleCount / PeakBuckets);
-        for (var i = 0; i < sampleCount; i++)
+        var used = (samples + perWindow - 1) / perWindow;
+        for (var w = 0L; w < used; w++)
         {
-            var sample = Math.Abs((int)BitConverter.ToInt16(pcm, i * 2)) / 32768f;
-            var bucket = Math.Min(PeakBuckets - 1, i / perBucket);
-            if (sample > peaks[bucket])
-            {
-                peaks[bucket] = sample;
-            }
+            var bucket = used < PeakBuckets ? w : w * PeakBuckets / used;
+            peaks[bucket] = Math.Max(peaks[bucket], windows[w]);
         }
         return peaks;
     }

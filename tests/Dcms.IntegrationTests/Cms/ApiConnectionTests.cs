@@ -1,10 +1,15 @@
+extern alias JobsWorkerApp;
+
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace Dcms.IntegrationTests.Cms;
@@ -103,6 +108,49 @@ public class ApiConnectionTests(ContentFlowFixture fixture)
         shape.GetProperty("fields").EnumerateArray().Select(f => f.GetString()).Should().BeEquivalentTo(["id", "name"]);
     }
 
+    /// <summary>
+    /// The database refuses a null character in JSON. That is one connection's failure: written down as
+    /// an attempt, or it stays the longest-waiting one and is first, and fails, on every pass.
+    /// </summary>
+    [DockerFact]
+    public async Task An_answer_that_cannot_be_stored_does_not_hold_up_the_other_connections()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var provider = await ProviderStub.StartAsync();
+        var admin = fixture.Admin.CreateClient();
+        var owner = Guid.NewGuid();
+        var slug = "conn-nul-" + Guid.NewGuid().ToString("N")[..8];
+        await CreateTenant(admin, slug, owner, ct);
+        foreach (var (name, operation) in new[] { ("broken", "/nul"), ("fine", "/events") })
+        {
+            var saved = await admin.SendAsync(AdminReq(HttpMethod.Put, $"/api/admin/connections/{name}", owner, slug, new
+            {
+                name, baseUrl = provider.BaseUrl + "/v1", authKind = "none", operations = new[] { operation }, refreshMinutes = 30,
+            }), ct);
+            saved.StatusCode.Should().Be(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(ct));
+            if (name == "broken")
+            {
+                (await saved.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("lastError").GetString().Should().Contain("could not be stored");
+            }
+        }
+        await using var db = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await db.OpenAsync(ct);
+        async Task<long> Count(string sql)
+        {
+            await using var cmd = new NpgsqlCommand(sql, db);
+            return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct) ?? 0L);
+        }
+        // Both due, the broken one first.
+        await Count("""UPDATE cms.api_connections SET "RefreshedAt" = now() - interval '9 days' WHERE "Slug" = 'broken'""");
+        await Count("""UPDATE cms.api_connections SET "RefreshedAt" = now() - interval '8 days' WHERE "Slug" = 'fine'""");
+
+        await new JobsWorkerApp::Dcms.AdminApi.Connections.ApiConnectionWorker(
+            fixture.Admin.Services, fixture.Admin.Services.GetRequiredService<IConfiguration>(), NullLogger<JobsWorkerApp::Dcms.AdminApi.Connections.ApiConnectionWorker>.Instance).SweepAsync(ct);
+
+        (await Count("""SELECT count(*) FROM cms.api_connections WHERE "Slug" IN ('broken', 'fine') AND "RefreshedAt" > now() - interval '1 hour'"""))
+            .Should().Be(2);
+    }
+
     [DockerFact]
     public async Task Addresses_that_could_aim_the_key_elsewhere_are_refused()
     {
@@ -180,6 +228,7 @@ public class ApiConnectionTests(ContentFlowFixture fixture)
                 var city = http.Request.Query["city"].ToString();
                 return Results.Json(new { items = new[] { new { id = 1, name = city == "brno" ? "Brno night" : "Gala" } } });
             });
+            app.MapGet("/v1/nul", () => Results.Text("""{ "items": [ { "name": "a\u0000b" } ] }""", "application/json"));
             await app.StartAsync();
             stub.BaseUrl = app.Urls.First();
             return stub;

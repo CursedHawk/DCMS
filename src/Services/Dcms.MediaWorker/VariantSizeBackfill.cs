@@ -36,10 +36,17 @@ public sealed class VariantSizeBackfill(
                 .ToListAsync(ct);
             foreach (var v in rows)
             {
-                v.SizeBytes = IsRendition(v.Kind)
-                    // r720.m3u8 → every object starting "r720": its playlist and its segments.
-                    ? await storage.SizeOfPrefixAsync(bucket, v.ObjectKey[..^".m3u8".Length], ct)
-                    : (await storage.StatAsync(bucket, v.ObjectKey, ct))?.Size ?? 0;
+                try
+                {
+                    v.SizeBytes = IsRendition(v.Kind)
+                        // r720.m3u8 → every object starting "r720": its playlist and its segments.
+                        ? await storage.SizeOfPrefixAsync(bucket, v.ObjectKey[..^".m3u8".Length], ct)
+                        : (await storage.StatAsync(bucket, v.ObjectKey, ct))?.Size ?? 0;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    logger.LogWarning(ex, "Could not read the size of media variant {VariantId}; the next start tries again.", v.Id);
+                }
             }
             await db.SaveChangesAsync(ct);
             if (rows.Count > 0)
