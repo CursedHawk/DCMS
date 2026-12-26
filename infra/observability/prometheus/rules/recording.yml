@@ -114,12 +114,13 @@ groups:
       - record: dcms:host_disk_used_ratio
         expr: 1 - (min(node_filesystem_avail_bytes{mountpoint="/"}) / max(node_filesystem_size_bytes{mountpoint="/"}))
 
-      # Seconds until the root filesystem is full at the last six hours' fill rate. Negative
-      # means it is draining. This is the panel that turns "disk is 46% full" into a date.
+      # Seconds until the root filesystem is full at the last day's fill rate; a huge
+      # number means it is not filling. A day, because one deploy's images inside six hours read as
+      # a disk that fills within the week. This is the panel that turns "disk is 46% full" into a date.
       - record: dcms:host_disk_seconds_to_full
         expr: |
           min(node_filesystem_avail_bytes{mountpoint="/"})
-            / clamp_min(-min(deriv(node_filesystem_avail_bytes{mountpoint="/"}[6h])), 0.000001)
+            / clamp_min(-deriv(min(node_filesystem_avail_bytes{mountpoint="/"})[1d:5m]), 0.000001)
 
   # ---------------------------------------------------------------------------
   # Retention budget. The one thing the budget is written in — bytes on disk, per

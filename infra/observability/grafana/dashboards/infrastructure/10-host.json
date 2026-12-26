@@ -331,13 +331,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "min(dcms:host_disk_seconds_to_full) > 0",
+          "expr": "min(dcms:host_disk_seconds_to_full) < 31536000",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "eta"
         }
       ],
-      "description": "Extrapolated from the last six hours of free space. Empty means the disk is not filling. This is the panel that turns '46% full' into a date.",
+      "description": "Extrapolated from the last day of free space. \"Not filling\" means more than a year away. This is the panel that turns '46% full' into a date.",
       "options": {
         "reduceOptions": {
           "calcs": [
@@ -354,6 +354,7 @@
       },
       "fieldConfig": {
         "defaults": {
+          "noValue": "not filling",
           "color": {
             "mode": "thresholds"
           },
