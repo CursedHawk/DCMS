@@ -49,6 +49,7 @@ public sealed class GitPasswordGuardTests : IDisposable
     [InlineData("/owner/site.git/info/refs", 200)]
     [InlineData("/assets/logo.svg", 429)] // served whatever the password: proves nothing
     [InlineData("/api/healthz", 429)]
+    [InlineData("/owner/site/src/branch/main/info/refs", 429)] // a page showing a file of that name
     public async Task Strangers_cannot_shut_out_an_address_that_has_signed_in(string signedInAt, int expected)
     {
         (await SendAsync("owner", "10.0.3.1", answer: 200, signedInAt)).Status.Should().Be(200);
@@ -58,6 +59,63 @@ public sealed class GitPasswordGuardTests : IDisposable
         }
         (await SendAsync("owner", "10.0.3.2", answer: 200)).Status.Should().Be(429);
         (await SendAsync("owner", "10.0.3.1", answer: 200)).Status.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef01234567")]
+    [InlineData("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln")]
+    [InlineData("x-oauth-basic")]
+    [InlineData("")]
+    public async Task Somebody_elses_token_does_not_make_an_address_the_accounts_own(string token)
+    {
+        // Forgejo answers 200 to anyone's token under any name.
+        (await SendAsync("victim", "10.0.5.1", answer: 200, password: token)).Status.Should().Be(200);
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            await SendAsync("victim", $"10.0.6.{i}", answer: 401);
+        }
+        (await SendAsync("victim", "10.0.5.1", answer: 401)).Should().Be((429, false));
+    }
+
+    [Fact]
+    public async Task A_password_travels_without_any_other_credential()
+    {
+        var http = Request("victim", "10.0.7.1");
+        http.Request.Path = "/attacker/private.git/info/refs";
+        http.Request.Headers.Cookie = "i_like_gitea=session";
+        http.Request.Headers["Signature"] = "keyId=1";
+        await _guard.InvokeAsync(http, context =>
+        {
+            context.Request.Headers.Cookie.Should().BeEmpty("Forgejo would answer as the session when the password is wrong");
+            context.Request.Headers.Should().NotContainKey("Signature");
+            return Task.CompletedTask;
+        });
+
+        foreach (var query in new[] { "?token=t", "?service=git-upload-pack&access_token=t" })
+        {
+            var mixed = Request("victim", "10.0.7.1");
+            mixed.Request.QueryString = new QueryString(query);
+            await _guard.InvokeAsync(mixed, _ => throw new InvalidOperationException("forwarded"));
+            mixed.Response.StatusCode.Should().Be(400);
+        }
+
+        var browser = Request(null, "10.0.7.1");
+        browser.Request.Headers.Cookie = "i_like_gitea=session";
+        await _guard.InvokeAsync(browser, _ => Task.CompletedTask);
+        browser.Request.Headers.Cookie.ToString().Should().Be("i_like_gitea=session", "nothing changes without a password");
+    }
+
+    [Fact]
+    public async Task An_api_write_does_not_make_an_address_the_accounts_own()
+    {
+        var http = Request("victim", "10.0.8.1");
+        http.Request.Method = "POST";
+        await _guard.InvokeAsync(http, _ => Task.CompletedTask);
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            await SendAsync("victim", $"10.0.9.{i}", answer: 401);
+        }
+        (await SendAsync("victim", "10.0.8.1", answer: 401)).Should().Be((429, false));
     }
 
     [Fact]
@@ -110,9 +168,9 @@ public sealed class GitPasswordGuardTests : IDisposable
         EdgeRateLimiting.IsSignInCallback("/api/content").Should().BeFalse();
     }
 
-    private async Task<(int Status, bool Forwarded)> SendAsync(string? account, string address, int answer, string path = "/api/v1/user")
+    private async Task<(int Status, bool Forwarded)> SendAsync(string? account, string address, int answer, string path = "/api/v1/user", string password = "guess")
     {
-        var http = Request(account, address);
+        var http = Request(account, address, password);
         http.Request.Path = path;
         var forwarded = false;
         await _guard.InvokeAsync(http, context =>
@@ -124,13 +182,15 @@ public sealed class GitPasswordGuardTests : IDisposable
         return (http.Response.StatusCode, forwarded);
     }
 
-    private static DefaultHttpContext Request(string? account, string address)
+    private static DefaultHttpContext Request(string? account, string address, string password = "guess")
     {
         var http = new DefaultHttpContext();
         http.Connection.RemoteIpAddress = IPAddress.Parse(address);
+        http.Request.Method = "GET";
+        http.Request.Path = "/api/v1/user";
         if (account is not null)
         {
-            http.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(account + ":guess"));
+            http.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{account}:{password}"));
         }
         return http;
     }
