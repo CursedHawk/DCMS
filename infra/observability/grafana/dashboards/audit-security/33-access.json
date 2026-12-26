@@ -97,7 +97,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Who is asking, from where, and for what.** Every request that reaches the edge \u2014 tenants' sites, both consoles, sign-in, Grafana and git \u2014 with its address, country and network.\n\nThe three boxes above filter everything taken from the log and accept regular expressions: `CZ|SK`, `203\\.0\\.113\\..*`. Country and network come from the address on this server; nobody else is asked. Addresses are deleted with the log after 30 days. Our own uptime probe is left out.\n\n[IP Geolocation by DB-IP](https://db-ip.com)"
+        "content": "**Who is asking, from where, and for what.** Every request that reaches the edge \u2014 tenants' sites, both consoles, sign-in, Grafana and git \u2014 with its address, country and network.\n\nThe three boxes above filter everything taken from the log and accept regular expressions: `CZ|SK`, `203\\.0\\.113\\..*`. Country and network come from the address on this server; nobody else is asked. Addresses are deleted with the log after 30 days. Our own uptime probe is left out while it succeeds: only requests from inside this server that say they are the probe and got a 200 or 302.\n\n[IP Geolocation by DB-IP](https://db-ip.com)"
       }
     },
     {
@@ -120,7 +120,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -179,7 +179,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "count(sum by (ip) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__range]))) or vector(0)",
+          "expr": "count(sum by (ip) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__range]))) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -238,7 +238,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "count(sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__range]))) or vector(0)",
+          "expr": "count(sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__range]))) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -296,7 +296,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | status=~\"401|403|429\" [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | status=~\"401|403|429\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -355,7 +355,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | status=\"404\" [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | status=\"404\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -415,7 +415,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | status=~\"5..\" [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | status=~\"5..\" [$__range])) or vector(0)",
           "refId": "A",
           "queryType": "instant"
         }
@@ -478,7 +478,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__range]))",
+          "expr": "sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__range]))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -624,7 +624,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(12, sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__range])))",
+          "expr": "topk(12, sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__range])))",
           "refId": "A",
           "legendFormat": "{{country}}",
           "queryType": "instant"
@@ -694,7 +694,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(8, sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__auto])))",
+          "expr": "topk(8, sum by (country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | country!=\"unknown\" [$__auto])))",
           "refId": "A",
           "legendFormat": "{{country}}",
           "queryType": "range"
@@ -757,7 +757,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "count(sum by (ip) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__auto])))",
+          "expr": "count(sum by (ip) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__auto])))",
           "refId": "A",
           "legendFormat": "addresses",
           "queryType": "range"
@@ -821,7 +821,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (ip, country, network) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
+          "expr": "topk(50, sum by (ip, country, network) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -944,7 +944,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (ip, country, network, status) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | status=~\"[45]..\" [$__range])))",
+          "expr": "topk(50, sum by (ip, country, network, status) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | status=~\"[45]..\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1069,7 +1069,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (ip, country, path, status) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | method=\"POST\" | path=~\"/account/(login|register|forgot|reset).*\" [$__range])))",
+          "expr": "topk(50, sum by (ip, country, path, status) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | method=\"POST\" | path=~\"/account/(login|register|forgot|reset).*\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1194,7 +1194,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (path) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" | status=\"404\" [$__range])))",
+          "expr": "topk(50, sum by (path) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" | status=\"404\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1316,7 +1316,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (network, country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
+          "expr": "topk(50, sum by (network, country) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1439,7 +1439,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (host, surface) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
+          "expr": "topk(50, sum by (host, surface) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1561,7 +1561,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "topk(50, sum by (user_agent) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
+          "expr": "topk(50, sum by (user_agent) (count_over_time({kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\" [$__range])))",
           "refId": "A",
           "queryType": "instant"
         }
@@ -1683,7 +1683,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "{kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | country!=\"unknown\" or user_agent!~\"Blackbox Exporter.*\"",
+          "expr": "{kind=\"access\"} | country=~\"$country\" | ip=~\"$ip\" | host=~\"$host\" | ip!~\"(10|127|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.].*\" or status!~\"200|302\" or user_agent!~\"Blackbox Exporter.*\"",
           "refId": "A",
           "queryType": "range"
         }
