@@ -45,11 +45,80 @@ public sealed class GitPasswordGuardTests : IDisposable
     }
 
     [Theory]
+    [InlineData("v\u0130ctim")] // Go lowers it to a plain i, .NET leaves it
+    [InlineData("VICTIM")]
+    [InlineData(" victim ")]
+    public async Task Every_spelling_forgejo_takes_for_a_name_is_one_account(string spelling)
+    {
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            await SendAsync("victim", $"10.1.0.{i}", answer: 401);
+        }
+        (await SendAsync(spelling, "10.1.1.1", answer: 200)).Should().Be((429, false));
+        GitPasswordGuard.AccountOf("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("\u212Aim:x"))).Should().Be("kim");
+    }
+
+    [Theory]
+    [InlineData("/api/packages/attacker/nuget/query")]
+    [InlineData("/api/packages/objects/nuget/query")]
+    [InlineData("//api/packages/attacker/nuget/query")]
+    [InlineData("//attacker/private.git/info/refs")]
+    [InlineData("/attacker/site/raw/branch/main/a.txt")]
+    [InlineData("/")]
+    public async Task A_password_goes_no_further_where_no_git_client_sends_one(string path)
+    {
+        var http = Request("victim", "10.1.2.1");
+        http.Request.Path = path;
+        http.Request.Headers.Cookie = "session=1";
+        await _guard.InvokeAsync(http, context =>
+        {
+            context.Request.Headers.Authorization.Should().BeEmpty();
+            context.Request.Headers.Cookie.ToString().Should().Be("session=1");
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData("/owner/site.git/info/refs")]
+    [InlineData("/owner/site.git/git-upload-pack")]
+    [InlineData("/owner/site.git/git-receive-pack")]
+    [InlineData("/owner/site.git/info/lfs/objects/batch")]
+    [InlineData("/owner/site/objects/info/packs")]
+    [InlineData("/api/v1/repos/owner/site")]
+    public async Task Git_and_api_clients_keep_their_password(string path)
+    {
+        var http = Request("owner", "10.1.3.1");
+        http.Request.Path = path;
+        await _guard.InvokeAsync(http, context =>
+        {
+            context.Request.Headers.Authorization.ToString().Should().StartWith("Basic ");
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Guesses_on_forgejos_own_form_count_with_the_rest()
+    {
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            (await SignInAsync("Victim", $"10.1.4.{i}", answer: 200)).Should().Be((200, "user_name=Victim&password=guess"), "the form reaches Forgejo whole");
+        }
+        (await SignInAsync("victim", "10.1.5.1", answer: 303)).Status.Should().Be(429);
+        (await SignInAsync("victim", "10.1.5.1", answer: 303, "//user//login/")).Status.Should().Be(429);
+        (await SendAsync("victim", "10.1.5.1", answer: 200)).Status.Should().Be(429);
+        for (var i = 0; i < GitPasswordGuard.PerAddress * 2; i++)
+        {
+            (await SignInAsync("somebody", "10.1.6.1", answer: 303)).Status.Should().Be(303, "a right password is never counted");
+        }
+    }
+
+    [Theory]
     [InlineData("/api/v1/user", 200)]
     [InlineData("/owner/site.git/info/refs", 200)]
     [InlineData("/assets/logo.svg", 429)] // served whatever the password: proves nothing
     [InlineData("/api/healthz", 429)]
     [InlineData("/owner/site/src/branch/main/info/refs", 429)] // a page showing a file of that name
+    [InlineData("/owner/site.git/objects/info/packs", 429)]
     public async Task Strangers_cannot_shut_out_an_address_that_has_signed_in(string signedInAt, int expected)
     {
         (await SendAsync("owner", "10.0.3.1", answer: 200, signedInAt)).Status.Should().Be(200);
@@ -166,6 +235,22 @@ public sealed class GitPasswordGuardTests : IDisposable
             EdgeRateLimiting.IsSignInCallback(path.ToUpperInvariant()).Should().BeTrue("the handlers match any letter case");
         }
         EdgeRateLimiting.IsSignInCallback("/api/content").Should().BeFalse();
+    }
+
+    private async Task<(int Status, string? Body)> SignInAsync(string account, string address, int answer, string path = "/user/login")
+    {
+        var http = Request(null, address);
+        http.Request.Method = "POST";
+        http.Request.Path = path;
+        http.Request.ContentType = "application/x-www-form-urlencoded";
+        http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes($"user_name={account}&password=guess"));
+        string? body = null;
+        await _guard.InvokeAsync(http, async context =>
+        {
+            body = await new StreamReader(context.Request.Body).ReadToEndAsync();
+            context.Response.StatusCode = answer;
+        });
+        return (http.Response.StatusCode, body);
     }
 
     private async Task<(int Status, bool Forwarded)> SendAsync(string? account, string address, int answer, string path = "/api/v1/user", string password = "guess")
