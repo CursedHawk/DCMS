@@ -446,7 +446,8 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
         var ada = await PersonAsync(site, "ada", ct);
         (await Send(site, HttpMethod.Post, $"/chat/channels/{room}/join", ada.Token, ct: ct)).IsSuccessStatusCode.Should().BeTrue();
 
-        await using var host = fixture.Content.WithWebHostBuilder(_ => { });
+        // An address, not only a port: the CI image sets ASPNETCORE_HTTP_PORTS, which wins over a bare port.
+        await using var host = fixture.Content.WithWebHostBuilder(b => b.UseSetting("urls", "http://127.0.0.1:0"));
         host.UseKestrel(0);
         using var content = host.CreateClient();
         foreach (var (token, bytes, expected) in new[]

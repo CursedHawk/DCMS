@@ -316,7 +316,8 @@ public sealed class PluginOwnedRoutesTests(ContentFlowFixture fixture)
             body: new { pluginId = "analytics", slug = "stats", name = "Stats", config = "{}" }), ct))
             .StatusCode.Should().Be(HttpStatusCode.Created);
 
-        await using var host = fixture.Content.WithWebHostBuilder(_ => { });
+        // An address, not only a port: the CI image sets ASPNETCORE_HTTP_PORTS, which wins over a bare port.
+        await using var host = fixture.Content.WithWebHostBuilder(b => b.UseSetting("urls", "http://127.0.0.1:0"));
         host.UseKestrel(0);
         using var content = host.CreateClient();
         string Json(int length) => $$"""{"path":"/","sessionId":"{{new string('s', length)}}"}""";
