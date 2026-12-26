@@ -58,10 +58,10 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (service, gc_heap_generation) (rate(dotnet_gc_collections_total[5m]))",
+          "expr": "sum by (service) (max by (service, instance, gc_heap_generation) (rate(dotnet_gc_collections_total[5m])))",
           "refId": "A",
           "format": "time_series",
-          "legendFormat": "{{service}} {{gc_heap_generation}}"
+          "legendFormat": "{{service}}"
         }
       ],
       "description": "Gen2 collections are the expensive ones. A steady gen2 rate under load usually means large-object churn.",
@@ -87,7 +87,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -150,7 +150,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -210,7 +210,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -273,7 +273,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -336,7 +336,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -398,7 +398,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -458,7 +458,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -530,7 +530,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -590,7 +590,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"

@@ -129,8 +129,17 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "{service=~\".+\"} | trace_id = `$traceId`",
+          "expr": "{service_name=~\"dcms/.+\"} |= \"traceid\\\":\\\"$traceId\" | json message=\"body\", logger=\"instrumentation_scope.name\" | line_format \"{{.service_name}} {{.level}} {{.logger}}: {{.message}}\"",
           "refId": "A",
+          "queryType": "range"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "dcms-loki"
+          },
+          "expr": "{kind=\"access\"} | trace_id = `$traceId`",
+          "refId": "B",
           "queryType": "range"
         }
       ],
@@ -174,7 +183,7 @@
           "format": "table"
         }
       ],
-      "description": "The audit log is the record of what happened; the trace is the record of how. An action stamped attribution 'Propagated' had its actor carried across a process boundary on a peer's word rather than authenticated here \u2014 that label is deliberate and should stay in any answer given to a user.",
+      "description": "The audit log is the record of what happened; the trace is the record of how. An action stamped attribution 'propagated' had its actor carried across a process boundary on a peer's word rather than authenticated here \u2014 that label is deliberate and should stay in any answer given to a user.",
       "options": {
         "showHeader": true,
         "footer": {

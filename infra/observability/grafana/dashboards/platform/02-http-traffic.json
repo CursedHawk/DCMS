@@ -468,7 +468,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -582,7 +582,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -616,7 +616,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "topk(25, sum by (service, http_route) (dcms:http_requests:by_route:rate5m))",
+          "expr": "topk(25, sum by (service, http_route) (dcms:http_requests:by_route:rate5m{http_route!~\"/health.*|/metrics\"}))",
           "refId": "A",
           "format": "table",
           "instant": true,
@@ -646,7 +646,25 @@
           }
         },
         "overrides": []
-      }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "service": 0,
+              "http_route": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "Value": "requests / sec"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 39,
@@ -696,7 +714,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -747,7 +765,7 @@
           "legendFormat": "builds {{tenant_id}}"
         }
       ],
-      "description": "Per-request traffic is deliberately NOT broken down by tenant here — that would multiply every route and status series by the tenant count. Ask Business → Tenant explorer instead; it reads Postgres, which holds cardinality without keeping it resident.",
+      "description": "Per-request traffic is deliberately NOT broken down by tenant here \u2014 that would multiply every route and status series by the tenant count. Ask Business \u2192 Tenant explorer instead; it reads Postgres, which holds cardinality without keeping it resident.",
       "options": {
         "legend": {
           "displayMode": "table",
@@ -770,7 +788,275 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 41,
+      "type": "row",
+      "title": "Service to service",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "panels": []
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Calls between services",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 43
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(15, sum by (client, server) (rate(traces_service_graph_request_total{client!=\"\",server!=\"\"}[5m])))",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{client}} \u2192 {{server}}"
+        }
+      ],
+      "description": "From traces, so it counts what was sampled: the shape is right, the rate is a floor.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Failed calls between services",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 43
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(15, sum by (client, server) (rate(traces_service_graph_request_failed_total{client!=\"\",server!=\"\"}[5m])) > 0)",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{client}} \u2192 {{server}}"
+        }
+      ],
+      "description": "Empty is the good state.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 44,
+      "type": "timeseries",
+      "title": "Slowest outgoing HTTP calls (p95)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 52
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(10, histogram_quantile(0.95, sum by (service, server_address, le) (rate(http_client_request_duration_seconds_bucket{server_address!~\".*[.](dcms[.])?highgeek[.]eu\"}[10m]))) > 0)",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{service}} \u2192 {{server_address}}"
+        }
+      ],
+      "description": "Internal services and outside providers. Tenants' own hostnames are left out: there is one series each.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "Refused by a rate limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 52
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum by (service, aspnetcore_rate_limiting_policy) (rate(aspnetcore_rate_limiting_requests_total{aspnetcore_rate_limiting_result!=\"acquired\"}[5m])) * 60",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{service}} {{aspnetcore_rate_limiting_policy}}"
+        }
+      ],
+      "description": "Requests per minute turned away with 429, by the service that did it.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"

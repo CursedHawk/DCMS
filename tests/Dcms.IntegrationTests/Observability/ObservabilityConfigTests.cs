@@ -89,6 +89,34 @@ public class ObservabilityConfigTests
         alloy.Should().MatchRegex(
             @"target_label\s*=\s*""instance""[\s\S]{0,80}replacement\s*=\s*""\$1""",
             "OTLP metrics need a stable `instance`, or every restart forks a new series set");
+
+        // The embedded exporters' half: they name themselves after Alloy's container ID.
+        alloy.Should().Contain("store_container_labels = false");
+        alloy.Should().MatchRegex(@"relabel ""stable_instance""[\s\S]{0,200}replacement\s*=\s*""host""");
+        alloy.Should().NotMatchRegex(
+            @"exporter\.unix\.host\.targets\s+forward_to\s*=\s*\[prometheus\.remote_write",
+            "the host's series would fork on every deploy again");
+    }
+
+    [Theory]
+    [MemberData(nameof(Dashboards))]
+    public void No_query_asks_for_a_value_that_is_never_written(string relativePath)
+    {
+        // Each of these was on a dashboard, returned nothing, and read as "all is well".
+        var text = File.ReadAllText(Path.Combine(RepoRoot(), relativePath));
+        text.Should().NotMatchRegex(@"'(Denied|Failure|Propagated|Security)'", "audit columns hold lower-case values");
+        text.Should().NotMatchRegex(@"""rawSql"":[^\n]*clamp_min", "that is PromQL; SQL has greatest()");
+        text.Should().NotMatchRegex(@"\bnats_(consumer|stream)_", "this exporter writes jetstream_*");
+    }
+
+    [Fact]
+    public void No_alert_watches_a_metric_nothing_exports()
+    {
+        var rules = File.ReadAllText(Path.Combine(
+            RepoRoot(), "infra", "observability", "prometheus", "rules", "alerts.yml"));
+
+        rules.Should().NotMatchRegex(@"\bnats_(consumer|stream)_", "this exporter writes jetstream_*");
+        rules.Should().NotContain("increase(container_start_time_seconds", "a timestamp is not a counter");
     }
 
     [Fact]

@@ -86,6 +86,8 @@
     <PackageVersion Include="DnsClient" Version="1.8.0" />
     <PackageVersion Include="MailKit" Version="4.17.0" />
     <PackageVersion Include="Minio" Version="7.0.0" />
+    <!-- Reads the DB-IP Lite country and network files; the edge's access log and nothing else. -->
+    <PackageVersion Include="MaxMind.Db" Version="5.3.0" />
     <PackageVersion Include="NATS.Net" Version="2.8.1" />
     <PackageVersion Include="StackExchange.Redis" Version="2.13.17" />
     <PackageVersion Include="VaultSharp" Version="1.17.5.1" />

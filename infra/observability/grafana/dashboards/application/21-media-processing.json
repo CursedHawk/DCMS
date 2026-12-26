@@ -461,7 +461,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -520,7 +520,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -580,7 +580,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -598,7 +598,7 @@
     {
       "id": 21,
       "type": "logs",
-      "title": "media-worker errors",
+      "title": "media-worker warnings and errors",
       "datasource": {
         "type": "loki",
         "uid": "dcms-loki"
@@ -615,7 +615,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "{service=\"media-worker\"} | detected_level = \"error\"",
+          "expr": "{service_name=\"dcms/media-worker\", level=~\"WARN|ERROR|FATAL\"} | json message=\"body\", logger=\"instrumentation_scope.name\", trace_id=\"traceid\" | line_format \"{{.logger}}: {{.message}}\"",
           "refId": "A",
           "queryType": "range"
         }

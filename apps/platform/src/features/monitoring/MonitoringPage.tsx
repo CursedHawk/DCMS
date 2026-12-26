@@ -7,7 +7,7 @@ import { SignalsPanel } from './SignalsPanel';
 /**
  * Grafana's dashboards, embedded.
  *
- * <p>The platform already has 24 dashboards and 277 panels, provisioned from JSON and treated
+ * <p>The platform already has its dashboards, provisioned from JSON and treated
  * as source. Re-drawing them in this console would be months of work to arrive somewhere
  * worse, so the console frames them and spends its own effort on what Grafana cannot do —
  * acting on what the dashboards show.</p>
@@ -20,6 +20,9 @@ import { SignalsPanel } from './SignalsPanel';
 const DASHBOARDS = [
   { uid: 'dcms-overview', slug: 'platform-overview', label: 'Golden signals' },
   { uid: 'dcms-http-traffic', slug: 'http-traffic', label: 'HTTP traffic' },
+  { uid: 'dcms-access', slug: 'who-is-accessing-the-system', label: 'Who is accessing' },
+  { uid: 'dcms-jobs-functions', slug: 'jobs-and-functions', label: 'Jobs and functions' },
+  { uid: 'dcms-features', slug: 'features-in-use', label: 'Features in use' },
   { uid: 'dcms-host', slug: 'host', label: 'Host' },
   { uid: 'dcms-containers', slug: 'containers', label: 'Containers' },
   { uid: 'dcms-postgres', slug: 'postgres', label: 'Postgres' },

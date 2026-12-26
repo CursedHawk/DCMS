@@ -50,7 +50,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Availability and latency against a stated target, with the error budget that follows from it.**\n\nTargets: 99.5% availability and p95 under 500 ms over 30 days. 99.5% is about 3.6 hours a month \u2014 an honest number for a single host with no swap, one Postgres, and a Vault that must be unsealed by hand after a reboot. Setting it higher would not make the platform more available; it would make the budget panel red permanently and therefore ignored."
+        "content": "**Availability and latency against a stated target, with the error budget that follows from it.**\n\nTargets: 99.5% availability and p95 under 500 ms over 30 days. 99.5% is about 3.6 hours a month \u2014 an honest number for a single host with one Postgres. Setting it higher would not make the platform more available; it would make the budget panel red permanently and therefore ignored."
       }
     },
     {
@@ -73,7 +73,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\"}[30d])) / clamp_min(sum(increase(http_server_request_duration_seconds_count[30d])), 1))",
+          "expr": "1 - ((sum(sum_over_time(dcms:http_errors:rate5m[30d])) or vector(0)) / clamp_min(sum(sum_over_time(dcms:http_requests:rate5m[30d])), 0.000001))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "avail"
@@ -139,7 +139,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "clamp_min(1 - ((sum(increase(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\"}[30d])) / clamp_min(sum(increase(http_server_request_duration_seconds_count[30d])), 1)) / 0.005), 0)",
+          "expr": "clamp_min(1 - (((sum(sum_over_time(dcms:http_errors:rate5m[30d])) or vector(0)) / clamp_min(sum(sum_over_time(dcms:http_requests:rate5m[30d])), 0.000001)) / 0.005), 0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "budget"
@@ -206,13 +206,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum(increase(http_server_request_duration_seconds_count[30d]))",
+          "expr": "sum(sum_over_time(dcms:http_requests:rate5m[30d])) * 30",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "n"
         }
       ],
-      "description": "Read the availability figure against this. A 99% availability over 200 requests is two failures, not an outage.",
+      "description": "Requests other than health probes: the recorded rate, evaluated every 30 seconds, summed over 30 days.",
       "options": {
         "reduceOptions": {
           "calcs": [
@@ -267,7 +267,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[30d])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (sum_over_time(dcms:http_latency_bucket:rate5m[30d])))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "p95"
@@ -313,7 +313,8 @@
           }
         },
         "overrides": []
-      }
+      },
+      "description": "From a recorded series, so it covers what has been recorded since 2026-12-26 and not health probes or WebSockets."
     },
     {
       "id": 24,
@@ -363,7 +364,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -372,7 +373,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "max": 1
         },
         "overrides": []
       }
@@ -426,11 +428,12 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
-            }
+            },
+            "axisSoftMax": 1
           },
           "color": {
             "mode": "palette-classic"
@@ -460,10 +463,10 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "probe_success",
+          "expr": "min by (target) (label_replace(probe_success, \"target\", \"$1\", \"job\", \"integrations/blackbox/(.*)\"))",
           "refId": "A",
           "format": "time_series",
-          "legendFormat": "{{instance}}"
+          "legendFormat": "{{target}}"
         }
       ],
       "description": "Reachability from outside each service, which is a different question from whether it thinks it is healthy.",
@@ -489,7 +492,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -523,10 +526,10 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "probe_duration_seconds",
+          "expr": "max by (target) (label_replace(probe_duration_seconds, \"target\", \"$1\", \"job\", \"integrations/blackbox/(.*)\"))",
           "refId": "A",
           "format": "time_series",
-          "legendFormat": "{{instance}}"
+          "legendFormat": "{{target}}"
         }
       ],
       "options": {
@@ -551,7 +554,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"

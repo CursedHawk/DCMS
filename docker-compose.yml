@@ -831,6 +831,8 @@ services:
       # header-auth allow-lists do not cover. An alias that exists on one network cannot.
       Edge__Upstreams__Grafana: "http://grafana-auth:3000"
       Edge__Upstreams__Forgejo: "http://forgejo-auth:3000"
+    volumes:
+      - geoip-data:/geoip:ro
     networks:
       - default
       - edge-trusted
@@ -1250,6 +1252,18 @@ services:
       - grafana-data:/stores/grafana:ro
       - alloy-data:/stores/alloy:ro
 
+  # Country and network of a client address, for the edge's access log and the access dashboard.
+  # Downloads one file a month each; see the script for why a failure is harmless.
+  geoip:
+    image: alpine:3
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 32m
+    entrypoint: ["sh", "/obs-geoip-update.sh"]
+    volumes:
+      - ./scripts/obs-geoip-update.sh:/obs-geoip-update.sh:ro
+      - geoip-data:/geoip
+
   prometheus:
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy || exit 1"]
@@ -1527,6 +1541,8 @@ volumes:
   tempo-data:
   pyroscope-data:
   grafana-data:
+  # Two files anyone can download again, so not bind-mounted in the vps overlay either.
+  geoip-data:
   # Deliberately NOT bind-mounted under dcms-data in the vps overlay, unlike every other
   # volume here: it holds one file, rewritten every five minutes, and losing it costs one
   # scrape interval. A host directory for that is a host directory to own, chown and back up

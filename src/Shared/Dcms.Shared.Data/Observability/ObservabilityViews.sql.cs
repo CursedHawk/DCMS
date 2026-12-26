@@ -37,7 +37,7 @@ internal static class ObservabilityViews
     /// Bumped when a view's shape changes. Recorded in <c>obs.view_version</c> so a dashboard
     /// showing nothing can be told apart from a cluster that has not run the configurator.
     /// </summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     /// <summary>Readable by dcms_platform only; see <see cref="PlatformAuditDetail"/>.</summary>
     public const string PlatformSchemaName = "obs_platform";
@@ -426,6 +426,195 @@ internal static class ObservabilityViews
             u."Categories"  AS categories
         FROM tenancy.tenant_usage u
         JOIN tenancy.tenants t ON t."Id" = u."TenantId"::text
+        """,
+
+        // ------------------------------------------------------------------
+        // The platform's newer features (v7). Counts, states and durations only: a job's error
+        // detail, a function's input and logs, a task's text and a message's body are a tenant's
+        // data, and stay out for the reason at the top of this file.
+        // ------------------------------------------------------------------
+
+        """
+        CREATE OR REPLACE VIEW obs.v_jobs AS
+        SELECT
+            j."CreatedAt"                                             AS created_at,
+            j."StartedAt"                                             AS started_at,
+            j."FinishedAt"                                            AS finished_at,
+            COALESCE(t."Identifier", 'platform')                      AS tenant_slug,
+            j."Kind"                                                  AS kind,
+            j."Lane"                                                  AS lane,
+            (ARRAY['queued','running','succeeded','failed','canceled'])[j."Status" + 1] AS status,
+            j."Attempts"                                              AS attempts,
+            j."ErrorKey"                                              AS error_key,
+            j."Routine"                                               AS routine,
+            EXTRACT(EPOCH FROM (COALESCE(j."StartedAt", now()) - j."CreatedAt"))  AS wait_seconds,
+            EXTRACT(EPOCH FROM (j."FinishedAt" - j."StartedAt"))      AS run_seconds
+        FROM jobs.jobs j
+        LEFT JOIN tenancy.tenants t ON t."Id" = j."TenantId"::text
+        """,
+
+        """
+        CREATE OR REPLACE VIEW obs.v_function_runs AS
+        SELECT
+            r."CreatedAt"                                             AS created_at,
+            COALESCE(t."Identifier", 'unknown')                       AS tenant_slug,
+            COALESCE(e."Name", 'production')                          AS environment,
+            r."Function"                                              AS function,
+            r."TriggerKind"                                           AS trigger_kind,
+            r."Status"                                                AS status,
+            r."Attempts"                                              AS attempts,
+            r."Calls"                                                 AS calls,
+            r."DurationMs"                                            AS duration_ms
+        FROM functions.runs r
+        LEFT JOIN tenancy.tenants t ON t."Id" = r."TenantId"::text
+        LEFT JOIN tenancy.environments e ON e."Id" = r."EnvironmentId"
+        """,
+
+        // The ledger both consoles bill from. No user id: whose key paid is `source`.
+        """
+        CREATE OR REPLACE VIEW obs.v_ai_usage AS
+        SELECT
+            u."Day"                                                   AS day,
+            COALESCE(t."Identifier", 'unknown')                       AS tenant_slug,
+            u."Source"                                                AS source,
+            u."ProviderKind"                                          AS provider_kind,
+            u."Model"                                                 AS model,
+            u."Calls"                                                 AS calls,
+            u."InputTokens"                                           AS input_tokens,
+            u."OutputTokens"                                          AS output_tokens,
+            u."CacheReadTokens"                                       AS cache_read_tokens,
+            u."CacheWriteTokens"                                      AS cache_write_tokens
+        FROM ai.usage u
+        LEFT JOIN tenancy.tenants t ON t."Id" = u."TenantId"::text
+        """,
+
+        """
+        CREATE OR REPLACE VIEW obs.v_site_audits AS
+        SELECT
+            a."CreatedAt"                                             AS created_at,
+            COALESCE(t."Identifier", 'unknown')                       AS tenant_slug,
+            s."Name"                                                  AS site_name,
+            a."Target"                                                AS target,
+            a."Status"                                                AS status,
+            (a."MobileJson"  -> 'scores' ->> 'performance')::int      AS mobile_performance,
+            (a."DesktopJson" -> 'scores' ->> 'performance')::int      AS desktop_performance,
+            (a."MobileJson"  -> 'scores' ->> 'accessibility')::int    AS accessibility,
+            (a."MobileJson"  -> 'scores' ->> 'seo')::int              AS seo
+        FROM sites.site_audits a
+        LEFT JOIN sites.sites s ON s."Id" = a."SiteId"
+        LEFT JOIN tenancy.tenants t ON t."Id" = a."TenantId"::text
+        """,
+
+        """
+        CREATE OR REPLACE VIEW obs.v_certificates AS
+        SELECT
+            c."Hostname"                                              AS hostname,
+            c."Issuer"                                                AS issuer,
+            CASE c."Source" WHEN 0 THEN 'automatic' ELSE 'uploaded' END AS source,
+            -- A host that has only ever failed has a row whose expiry is -infinity.
+            NULLIF(c."NotAfter", '-infinity')                         AS not_after,
+            EXTRACT(EPOCH FROM (NULLIF(c."NotAfter", '-infinity') - now())) / 86400 AS days_left,
+            c."RenewedAt"                                             AS renewed_at,
+            c."ConsecutiveFailures"                                   AS consecutive_failures
+        FROM edge.certificates c
+        """,
+
+        // What is waiting to leave the database. A dispatcher that stopped shows here as an age
+        // that only grows, whichever service it runs in.
+        """
+        CREATE OR REPLACE VIEW obs.v_outboxes AS
+        SELECT 'content' AS outbox, count(*) AS pending,
+               COALESCE(EXTRACT(EPOCH FROM (now() - min("OccurredAt"))), 0) AS oldest_seconds
+        FROM cms.content_outbox WHERE "SentAt" IS NULL
+        UNION ALL
+        SELECT 'dynamic apps', count(*), COALESCE(EXTRACT(EPOCH FROM (now() - min("OccurredAt"))), 0)
+        FROM apps.outbox WHERE "SentAt" IS NULL
+        UNION ALL
+        SELECT 'audit', count(*), COALESCE(EXTRACT(EPOCH FROM (now() - min("OccurredAt"))), 0)
+        FROM audit.audit_outbox WHERE "AppliedAt" IS NULL
+        """,
+
+        """
+        CREATE OR REPLACE VIEW obs.v_plugin_adoption AS
+        SELECT
+            p."PluginId"                                              AS plugin,
+            p."PluginVersion"                                         AS version,
+            count(*)                                                  AS instances,
+            count(*) FILTER (WHERE p."Enabled")                       AS enabled,
+            count(DISTINCT p."TenantId")                              AS tenants
+        FROM plugins.plugin_instances p
+        GROUP BY 1, 2
+        """,
+
+        // Dynamic Apps records are not counted here: that table is hundreds of thousands of rows
+        // with no index on time alone. v_tenant_usage carries their number.
+        """
+        CREATE OR REPLACE VIEW obs.v_feature_activity_daily AS
+        SELECT COALESCE(t."Identifier", 'platform') AS tenant_slug, x.day, x.feature, x.events
+        FROM (
+            SELECT "TenantId", date_trunc('day', "SentAt") AS day, 'live chat messages' AS feature, count(*) AS events
+            FROM chat.messages WHERE "SentAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'live chat conversations', count(*)
+            FROM chat.conversations WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'community messages', count(*)
+            FROM community.messages WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "SubmittedAt"), 'form submissions', count(*)
+            FROM forms.form_submissions WHERE "SubmittedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'visitor sign-ups', count(*)
+            FROM visitors.visitor_accounts WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'media uploads', count(*)
+            FROM media.media_assets WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'notifications', count(*)
+            FROM notifications.notifications WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'AI conversations', count(*)
+            FROM ai.conversations WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'function deployments', count(*)
+            FROM functions.deployments WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+            UNION ALL
+            SELECT "TenantId", date_trunc('day', "CreatedAt"), 'solution versions', count(*)
+            FROM tenancy.solution_versions WHERE "CreatedAt" >= now() - interval '180 days' GROUP BY 1, 2
+        ) x
+        LEFT JOIN tenancy.tenants t ON t."Id" = x."TenantId"::text
+        """,
+
+        """
+        CREATE OR REPLACE VIEW obs.v_feature_inventory AS
+        SELECT
+            t."Identifier"                                                                         AS tenant_slug,
+            (SELECT count(*) FROM tenancy.environments x WHERE x."TenantId" = t."Id"::uuid)        AS environments,
+            (SELECT count(*) FROM tenancy.environment_lanes x WHERE x."TenantId" = t."Id"::uuid)   AS lanes,
+            (SELECT count(*) FROM tenancy.solutions x WHERE x."TenantId" = t."Id"::uuid)           AS solutions,
+            (SELECT count(*) FROM apps.apps x WHERE x."TenantId" = t."Id"::uuid)                   AS dynamic_apps,
+            (SELECT COALESCE(sum((i ->> 'rows')::bigint), 0)
+             FROM tenancy.tenant_usage u, jsonb_array_elements(u."Categories") c, jsonb_array_elements(c -> 'items') i
+             WHERE u."TenantId" = t."Id"::uuid AND c ->> 'key' = 'dynamicApps' AND i ->> 'key' = 'records') AS app_records,
+            (SELECT count(DISTINCT x."InstanceId") FROM functions.deployments x WHERE x."TenantId" = t."Id"::uuid) AS function_apps,
+            (SELECT count(*) FROM community.channels x WHERE x."TenantId" = t."Id"::uuid)          AS community_channels,
+            (SELECT count(*) FROM tenancy.agent_tokens x WHERE x."TenantId" = t."Id"::uuid
+              AND x."RevokedAt" IS NULL AND (x."ExpiresAt" IS NULL OR x."ExpiresAt" > now()))      AS agent_tokens
+        FROM tenancy.tenants t
+        """,
+
+        // Accounts of tenants' own sign-in realms (the User Authentication plugin).
+        """
+        CREATE OR REPLACE VIEW obs.v_realm_users AS
+        SELECT
+            COALESCE(t."Identifier", 'unknown')                                          AS tenant_slug,
+            u."Status"                                                                   AS status,
+            count(*)                                                                     AS users,
+            count(*) FILTER (WHERE u."LastSignInAt" >= now() - interval '30 days')       AS active_30d,
+            count(*) FILTER (WHERE u."LockoutEnd" > now())                               AS locked_out
+        FROM identity.realm_users u
+        LEFT JOIN tenancy.tenants t ON t."Id" = u."TenantId"::text
+        GROUP BY 1, 2
         """,
 
         // ------------------------------------------------------------------

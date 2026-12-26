@@ -242,7 +242,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum(jetstream_consumer_num_pending{stream_name=\"SITES\"})",
+          "expr": "sum(max by (consumer_name) (jetstream_consumer_num_pending{stream_name=\"SITES\"})) or vector(0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "pending"
@@ -371,7 +371,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "count(container_last_seen{name=~\".*site-build-sandbox.*\"}) or vector(0)",
+          "expr": "count(count by (name) (container_last_seen{name=~\"dcms-build-.*\"})) or vector(0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "n"
@@ -431,7 +431,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum by (consumer_name) (jetstream_consumer_num_pending{stream_name=\"SITES\"})",
+          "expr": "max by (consumer_name) (jetstream_consumer_num_pending{stream_name=\"SITES\",consumer_name=~\".*-.*\"})",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{consumer_name}}"
@@ -512,7 +512,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -572,7 +572,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -640,7 +640,7 @@
     {
       "id": 31,
       "type": "logs",
-      "title": "site-builder log",
+      "title": "site-builder warnings and errors",
       "datasource": {
         "type": "loki",
         "uid": "dcms-loki"
@@ -657,7 +657,7 @@
             "type": "loki",
             "uid": "dcms-loki"
           },
-          "expr": "{service=\"site-builder\"} | detected_level =~ \"error|warn\"",
+          "expr": "{service_name=\"dcms/site-builder\", level=~\"WARN|ERROR|FATAL\"} | json message=\"body\", logger=\"instrumentation_scope.name\", trace_id=\"traceid\" | line_format \"{{.logger}}: {{.message}}\"",
           "refId": "A",
           "queryType": "range"
         }
@@ -673,6 +673,96 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": []
+      }
+    },
+    {
+      "id": 33,
+      "type": "table",
+      "title": "Site audits (PageSpeed Insights)",
+      "datasource": {
+        "type": "postgres",
+        "uid": "dcms-postgres"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 41
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "dcms-postgres"
+          },
+          "rawSql": "SELECT created_at AS \"time\", tenant_slug, site_name, target, status, mobile_performance, desktop_performance, accessibility, seo\nFROM obs.v_site_audits ORDER BY created_at DESC LIMIT 50\n",
+          "rawQuery": true,
+          "refId": "A",
+          "format": "table"
+        }
+      ],
+      "description": "Scores out of 100, newest first.",
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "minWidth": 120
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(country|status|lane)$"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          }
+        ]
       }
     }
   ]

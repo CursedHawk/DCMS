@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using Dcms.Edge.Access;
 using Dcms.Edge.Certificates;
+using Dcms.Shared.Hosting;
 using Dcms.Shared.Telemetry;
 using Microsoft.Extensions.Options;
 
@@ -155,25 +158,68 @@ public static class EdgeHttpPlane
     }
 
     /// <summary>
-    /// Counts requests by host and status class, which is the edge's own view of traffic.
+    /// Records every request the edge serves: a counter by host and status class, a counter by
+    /// country, and one access log line with the client's address (kept 30 days, see
+    /// <see cref="DcmsHostingExtensions.AccessLogCategory"/>).
     ///
     /// <para>Deliberately its own counter rather than a lift of ASP.NET's
     /// <c>http.server.request.duration</c>: that one carries no hostname, and on the public edge
     /// "which site is being hit" is the first question anyone asks. See
     /// <see cref="DcmsMetrics.EdgeRequest"/> for why the hostname label is an accepted cost.</para>
+    ///
+    /// <para>The container's own healthcheck is not traffic and is left out. The query string is
+    /// never logged: it is where sign-in codes, tickets and reset tokens travel.</para>
     /// </summary>
-    public static IApplicationBuilder UseEdgeRequestMetrics(this IApplicationBuilder app)
-        => app.Use(async (context, next) =>
+    public static IApplicationBuilder UseEdgeAccessLog(this IApplicationBuilder app)
+    {
+        var services = app.ApplicationServices;
+        var metrics = services.GetRequiredService<DcmsMetrics>();
+        var geo = services.GetRequiredService<GeoIpLookup>();
+        var log = services.GetRequiredService<ILoggerFactory>().CreateLogger(DcmsHostingExtensions.AccessLogCategory);
+        var platformHosts = services.GetRequiredService<IOptions<EdgeOptions>>().Value.PlatformHostnames
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return app.Use(async (context, next) =>
         {
+            var address = context.Connection.RemoteIpAddress;
+            var path = context.Request.Path;
+            if (IsHealthProbe(path) && IsLoopback(address))
+            {
+                await next();
+                return;
+            }
+
+            var started = Stopwatch.GetTimestamp();
+            var completed = false;
             try
             {
                 await next();
+                completed = true;
             }
             finally
             {
-                var metrics = context.RequestServices.GetRequiredService<DcmsMetrics>();
+                // An exception on its way out has not set a status yet: 499 for a client that hung up.
+                var status = completed || context.Response.HasStarted ? context.Response.StatusCode
+                    : context.RequestAborted.IsCancellationRequested ? StatusCodes.Status499ClientClosedRequest
+                    : StatusCodes.Status500InternalServerError;
                 var host = CertificateStore.Normalize(context.Request.Host.Host);
-                metrics.EdgeRequest(host, $"{context.Response.StatusCode / 100}xx");
+                var surface = platformHosts.Contains(host) ? "platform" : "site";
+                var origin = geo.Find(address);
+
+                // Every bare address and made-up number a scanner sends as its Host is one series.
+                metrics.EdgeRequest(Uri.CheckHostName(host) == UriHostNameType.Dns ? host : "other", $"{status / 100}xx");
+                metrics.EdgeVisit(origin.Country, surface);
+                log.LogInformation(
+                    "{Method} {Host}{Path} {Status} {DurationMs}ms from {ClientIp} {Country} {Network} {Surface} {UserAgent}",
+                    context.Request.Method, Truncate(host, 253), Truncate(path.Value, 512), status,
+                    (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    (address?.IsIPv4MappedToIPv6 == true ? address.MapToIPv4() : address)?.ToString() ?? "unknown",
+                    origin.Country, origin.Network, surface,
+                    Truncate(context.Request.Headers.UserAgent.ToString(), 256));
             }
         });
+    }
+
+    private static string Truncate(string? value, int length) =>
+        value is null ? string.Empty : value.Length <= length ? value : value[..length];
 }

@@ -310,7 +310,7 @@
             "type": "postgres",
             "uid": "dcms-postgres"
           },
-          "rawSql": "\nSELECT round(100.0 * sum(events) FILTER (WHERE device = 'mobile') / clamp_min(sum(events), 1), 1) AS value\nFROM obs.v_visitor_demographics WHERE day >= now() - interval '30 days'\n",
+          "rawSql": "\nSELECT round(100.0 * sum(events) FILTER (WHERE device = 'mobile') / greatest(sum(events), 1), 1) AS value\nFROM obs.v_visitor_demographics WHERE day >= now() - interval '30 days'\n",
           "rawQuery": true,
           "refId": "A",
           "format": "table"
@@ -370,7 +370,7 @@
             "type": "postgres",
             "uid": "dcms-postgres"
           },
-          "rawSql": "\nSELECT round(100.0 * sum(events) FILTER (WHERE device = 'bot') / clamp_min(sum(events), 1), 1) AS value\nFROM obs.v_visitor_demographics WHERE day >= now() - interval '30 days'\n",
+          "rawSql": "\nSELECT round(100.0 * sum(events) FILTER (WHERE device = 'bot') / greatest(sum(events), 1), 1) AS value\nFROM obs.v_visitor_demographics WHERE day >= now() - interval '30 days'\n",
           "rawQuery": true,
           "refId": "A",
           "format": "table"
@@ -455,7 +455,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -630,11 +630,11 @@
     },
     {
       "id": 49,
-      "type": "barchart",
-      "title": "Country (caller-asserted)",
+      "type": "bargauge",
+      "title": "Requests to sites by country",
       "datasource": {
-        "type": "postgres",
-        "uid": "dcms-postgres"
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
       },
       "gridPos": {
         "h": 9,
@@ -645,36 +645,42 @@
       "targets": [
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "dcms-postgres"
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
           },
-          "rawSql": "\nSELECT country, sum(events) AS events FROM obs.v_visitor_demographics\nWHERE day >= now() - interval '30 days' AND country <> 'unknown'\nGROUP BY country ORDER BY events DESC LIMIT 20\n",
-          "rawQuery": true,
+          "expr": "topk(15, sum by (country) (increase(dcms_edge_visit_total{surface=\"site\",country!=\"unknown\"}[$__range])))",
           "refId": "A",
-          "format": "table"
+          "format": "time_series",
+          "legendFormat": "{{country}}",
+          "instant": true,
+          "range": false
         }
       ],
-      "description": "Empty is the expected state: no edge stamps a country header. Do not read an absence here as no traffic.",
+      "description": "Worked out from the address at the edge, over the range chosen above. It counts requests, not visits, and robots are in it. The analytics plugin itself does not store a country.",
       "options": {
-        "orientation": "auto",
-        "showValue": "auto",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "xField": "country"
+        "showUnfilled": false,
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "valueMode": "text",
+        "namePlacement": "left"
       },
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "axisPlacement": "auto"
-          },
+          "min": 0,
           "color": {
-            "mode": "palette-classic"
-          }
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
         },
         "overrides": []
       }

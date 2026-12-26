@@ -68,6 +68,7 @@ public sealed class DcmsMetrics : IDisposable
 
     // Edge
     private readonly Counter<long> _edgeRequests;
+    private readonly Counter<long> _edgeVisits;
     private readonly Counter<long> _edgeCertificates;
     private readonly ConcurrentDictionary<string, long> _edgeCertificateStates = new();
     private readonly ObservableGauge<long> _edgeCertificateState;
@@ -158,6 +159,9 @@ public sealed class DcmsMetrics : IDisposable
         // first -- the cardinality is in hostnames, not in paths, which are deliberately absent.
         _edgeRequests = _meter.CreateCounter<long>(
             "dcms.edge.request", "{request}", "Requests served by the public edge, by host and status class.");
+
+        _edgeVisits = _meter.CreateCounter<long>(
+            "dcms.edge.visit", "{request}", "Requests served by the public edge, by the client's country.");
 
         // Renewal failure is invisible until it is catastrophic: nothing about a working
         // platform says renewal has stopped, until every tenant's site goes to a browser warning
@@ -293,6 +297,13 @@ public sealed class DcmsMetrics : IDisposable
     /// </summary>
     public void EdgeRequest(string host, string statusClass) =>
         _edgeRequests.Add(1, new KeyValuePair<string, object?>("host", host), new("status", statusClass));
+
+    /// <summary>
+    /// The same request by where it came from: an ISO country code or "unknown", and whether it asked
+    /// for the platform's own hosts or a tenant's site. The address itself is only in the access log.
+    /// </summary>
+    public void EdgeVisit(string country, string surface) =>
+        _edgeVisits.Add(1, new KeyValuePair<string, object?>("country", country), new("surface", surface));
 
     /// <summary>An issuance or renewal attempt finished. <paramref name="outcome"/> is issued, renewed or failed.</summary>
     public void EdgeCertificate(string outcome) =>

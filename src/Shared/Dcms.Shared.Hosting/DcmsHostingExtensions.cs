@@ -19,6 +19,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Pyroscope.OpenTelemetry;
 using Serilog;
+using Serilog.Filters;
 using Serilog.Sinks.OpenTelemetry;
 
 namespace Dcms.Shared.Hosting;
@@ -27,6 +28,13 @@ public static class DcmsHostingExtensions
 {
     /// <summary>Resource namespace shared by every service, so one query selects the platform.</summary>
     private const string ServiceNamespace = "dcms";
+
+    /// <summary>
+    /// Logger category of the edge's access log. Client addresses are deleted after 30 days (the
+    /// privacy page says so), which Loki does and a container's stdout file does not: with OTLP on,
+    /// this category goes to Loki alone.
+    /// </summary>
+    public const string AccessLogCategory = "Dcms.AccessLog";
 
     /// <summary>
     /// Explicit latency buckets for HTTP server duration.
@@ -107,7 +115,9 @@ public static class DcmsHostingExtensions
                 .ReadFrom.Services(services)
                 .Enrich.FromLogContext()
                 .Enrich.WithProperty("service", serviceName)
-                .WriteTo.Console();
+                .WriteTo.Logger(console => console
+                    .Filter.ByExcluding(e => otlpEnabled && Matching.FromSource(AccessLogCategory)(e))
+                    .WriteTo.Console());
 
             // Serilog stays the logging provider, so the log signal is exported by Serilog's own
             // OTLP sink rather than by OpenTelemetry's logging provider. Enabling both would ship

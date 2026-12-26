@@ -299,6 +299,15 @@ else
 fi
 
 echo
+echo "== access log"
+# The probes ask for the public pages twice a minute, so this is never empty on a public host.
+seen=$(fetch 'http://loki:3100/loki/api/v1/query?query=sum(count_over_time(%7Bkind%3D%22access%22%7D%5B15m%5D))' |
+       sed -n 's/.*"value":\[[0-9.]*,"\([0-9]*\)".*/\1/p')
+[ "${seen:-0}" -gt 0 ] && ok "$seen requests logged in 15 minutes" || fail "no access log lines in Loki"
+$COMPOSE exec -T edge test -s /geoip/country.mmdb && ok "country database present" \
+    || fail "no country database — docker compose logs geoip"
+
+echo
 echo "== retention measurement"
 # That the budget is *being measured*, not whether it is being kept — the latter needs a day
 # of history and has its own command, ./scripts/obs-disk-check.sh, and its own alerts. What
@@ -323,7 +332,7 @@ echo "== reporting views"
 if $COMPOSE exec -T postgres psql -U dcms -d dcms -tAc \
      "SELECT count(*) FROM information_schema.views WHERE table_schema='obs'" >/tmp/obsviews 2>/dev/null; then
     n=$(cat /tmp/obsviews)
-    [ "${n:-0}" -ge 13 ] && ok "$n obs.* views" || fail "only ${n:-0} obs.* views — the configurator did not run"
+    [ "${n:-0}" -ge 24 ] && ok "$n obs.* views" || fail "only ${n:-0} obs.* views — the configurator did not run"
 else
     fail "could not query obs.* views"
 fi

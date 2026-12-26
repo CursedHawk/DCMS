@@ -58,8 +58,10 @@ const sections: Section[] = [
         </p>
         <p>
           Like any web server, ours records each request: IP address, time, requested address,
-          browser user agent and response status. We use these logs only to keep the service running
-          and secure (our legitimate interest, Art. 6(1)(f) GDPR) and delete them after 30 days.
+          browser user agent and response status. From the address we work out the country and the
+          network it belongs to, on our own server; the address is not sent to anyone for that. We
+          use these logs only to keep the service running and secure (our legitimate interest, Art.
+          6(1)(f) GDPR) and delete them after 30 days.
         </p>
       </>
     ),
@@ -172,6 +174,11 @@ const sections: Section[] = [
             viewed, referrer, campaign tags, device and browser type, and a random session
             identifier. IP addresses are not stored. Raw events are deleted after 90 days; only
             aggregated daily counts are kept.
+          </li>
+          <li>
+            <strong>Server log</strong>: these sites run on the same servers, so the log of each
+            request described above for this website covers them too, for the same purpose and the
+            same 30 days.
           </li>
           <li>
             <strong>Form submissions</strong>: what the visitor typed, the time, and a shortened

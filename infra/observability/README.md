@@ -154,7 +154,7 @@ pulled by digest from the registry. Nothing is built on a serving host any more,
 host no longer needs a source tree.
 
 Kept here because the reason it mattered has not changed: **every config file in this
-stack is a bind mount.** Prometheus rules, Alloy's pipeline, the 24 dashboards, the Loki
+stack is a bind mount.** Prometheus rules, Alloy's pipeline, the 27 dashboards, the Loki
 and Tempo configs — none of them are in an image. Without `infra/` on the host the
 containers start against paths that do not exist, and the error points at Docker rather
 than at the missing sync. It is the single easiest thing to leave out of a deploy
@@ -418,15 +418,15 @@ visible, which is not the same as fixing it.
 ## Dashboards
 
 Provisioned from `grafana/dashboards/**` with `foldersFromFilesStructure: true`,
-so the directory tree *is* the folder tree. 24 dashboards, 277 panels. Editing
+so the directory tree *is* the folder tree. 27 dashboards, 371 panels. Editing
 one in the UI is not persistent — change the JSON and redeploy.
 
 | Folder | Dashboards |
 |---|---|
-| **platform** | overview (golden signals), service detail, http traffic (RPS by second/minute/hour/day), .NET runtime |
-| **infrastructure** | host (CPU, memory, **disk with fill-rate projection**, inodes, fd), containers (per-container usage vs limit, restarts, **OOM kills**), postgres, redis, storage+edge+vault, nats-jetstream |
-| **application** | content pipeline, media processing, site builds, email + AI + engagement |
-| **audit-security** | audit health (the six meters against the runbook's alert table), audit activity, security |
+| **platform** | overview (golden signals, **firing alerts**), service detail, http traffic (RPS by second/minute/hour/day, service-to-service calls), .NET runtime |
+| **infrastructure** | host (CPU, memory, **disk with fill-rate projection**, inodes, fd), containers (per-container usage vs limit, restarts, **OOM kills**, function and build sandboxes), postgres, redis, storage+edge+vault, nats-jetstream |
+| **application** | content pipeline, media processing, site builds, email + AI + engagement, **jobs and functions**, features in use |
+| **audit-security** | audit health (the six meters against the runbook's alert table), audit activity, security, **who is accessing the system** |
 | **business** | platform usage, tenant explorer, user demographics, visitor analytics |
 | **ops** | **trace lookup**, SLO, retention and disk |
 
@@ -434,6 +434,35 @@ one in the UI is not persistent — change the JSON and redeploy.
 workflow: paste an id and get the Tempo trace, the Loki lines and the matching
 `audit.audit_events` rows side by side. It works because the audit table has
 stored `TraceId` since ADR 0007.
+
+### Who is accessing the system
+
+The edge writes one line per request (`UseEdgeAccessLog`, logger `Dcms.AccessLog`): client address,
+country, network, method, host, path, status, duration, user agent. **Never the query string**,
+which carries reset and sign-in tokens. Alloy turns the fields into structured metadata under the
+label `kind="access"`:
+
+```logql
+{kind="access"} | ip="203.0.113.7"
+topk(20, sum by (ip, country, network) (count_over_time({kind="access"} | status=~"4.." [24h])))
+```
+
+- **The address exists in Loki and nowhere else in this stack**: not in a metric, not in an `obs`
+  view, and not on the container's own output, so Loki's 30-day retention is what deletes it. The
+  privacy page promises exactly that. Changing one means changing the other.
+- **Country and network** come from two DB-IP Lite files (CC BY 4.0, hence the link on the
+  dashboard) that the `geoip` service downloads once a month into the `geoip-data` volume. No
+  address is sent anywhere. Until the first download, or with a file missing, both read `unknown`.
+- `dcms_edge_visit_total{country,surface}` is the same count without the address, for the map and
+  for anything longer than a log query should read.
+
+### Stable names
+
+A label that changes per deploy is a new series per deploy, and one more line on every graph. Alloy
+pins them: `instance="host"` for the host and container exporters, the probe's own name for probes,
+the service name for OTLP. A panel over containers selects compose services with
+`name=~"dcms-[a-z-]+-[0-9]+"`; `dcms-fn-*` (function sandboxes) and `dcms-build-*` (site builds)
+come and go by the dozen and have their own section.
 
 ---
 

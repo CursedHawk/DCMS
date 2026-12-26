@@ -192,6 +192,58 @@ prometheus.relabel "otel_service" {
 }
 
 otelcol.exporter.loki "default" {
+  forward_to = [loki.process.otlp.receiver]
+}
+
+// The edge's access log: who asked for what, from where (UseEdgeAccessLog in Dcms.Edge). Its
+// fields become structured metadata, so a panel can group by country or filter one address
+// without parsing JSON, and without an address ever being a label -- a label is a stream, and a
+// stream per visitor is how a Loki dies. `kind` is the one label: it has one value.
+//
+// Matched on the logger's name (the OTLP scope), and only on the edge's own lines.
+loki.process "otlp" {
+  stage.match {
+    selector = "{job=\"dcms/edge\"} |= \"\\\"name\\\":\\\"Dcms.AccessLog\\\"\""
+
+    stage.json {
+      expressions = {
+        line        = "body",
+        ip          = "attributes.ClientIp",
+        country     = "attributes.Country",
+        network     = "attributes.Network",
+        surface     = "attributes.Surface",
+        method      = "attributes.Method",
+        host        = "attributes.Host",
+        path        = "attributes.Path",
+        status      = "attributes.Status",
+        duration_ms = "attributes.DurationMs",
+        user_agent  = "attributes.UserAgent",
+        trace_id    = "traceid",
+      }
+    }
+    stage.structured_metadata {
+      values = {
+        ip          = "",
+        country     = "",
+        network     = "",
+        surface     = "",
+        method      = "",
+        host        = "",
+        path        = "",
+        status      = "",
+        duration_ms = "",
+        user_agent  = "",
+        trace_id    = "",
+      }
+    }
+    stage.static_labels {
+      values = { kind = "access" }
+    }
+    stage.output {
+      source = "line"
+    }
+  }
+
   forward_to = [loki.write.default.receiver]
 }
 
@@ -303,6 +355,10 @@ prometheus.exporter.cadvisor "containers" {
   docker_host            = "tcp://docker-socket-proxy-ro:2375"
   storage_duration       = "5m"
   docker_only            = true
+  // Every compose label became a metric label otherwise -- config hash, image digest, version --
+  // and those change on every deploy, which is a new series for every container each time. Only
+  // `name` is ever selected on.
+  store_container_labels = false
   // Per-container CPU, memory against limit, restarts and OOM kills. On a host with no
   // swap the OOM counter is the one that matters: memory pressure here does not degrade
   // gracefully, it kills a process.
@@ -382,6 +438,11 @@ prometheus.exporter.blackbox "probes" {
     address = "http://email-worker:8080/health"
     module  = "http_2xx"
   }
+  target {
+    name    = "platform-api"
+    address = "http://platform-api:8080/health"
+    module  = "http_2xx"
+  }
   // Reached over the `scripts` network, which alloy joins for exactly this and the OTLP push.
   target {
     name    = "script-runner"
@@ -419,6 +480,22 @@ prometheus.exporter.blackbox "probes" {
     module  = "public_2xx"
   }
   target {
+    name    = "public-platform"
+    address = "https://platform.highgeek.eu/"
+    module  = "public_2xx"
+  }
+  // The discovery document: with it gone nobody can sign in anywhere.
+  target {
+    name    = "public-auth"
+    address = "https://auth.highgeek.eu/.well-known/openid-configuration"
+    module  = "public_2xx"
+  }
+  target {
+    name    = "public-landing"
+    address = "https://highgeek.eu/"
+    module  = "public_2xx"
+  }
+  target {
     name    = "public-git"
     address = "https://git.highgeek.eu/"
     module  = "public_2xx"
@@ -431,8 +508,21 @@ prometheus.exporter.blackbox "probes" {
 
 prometheus.scrape "host" {
   targets    = prometheus.exporter.unix.host.targets
-  forward_to = [prometheus.remote_write.default.receiver]
+  forward_to = [prometheus.relabel.stable_instance.receiver]
   job_name   = "node"
+}
+
+// The embedded exporters call themselves by Alloy's own hostname, which is its container ID: a new
+// `instance` on every deploy, and with it a new copy of every host, container and store series.
+// Measured 2026-12-26: 27 copies in seven days, each one another line on every panel. There is
+// one host per stack (Prometheus stamps which as an external label), so the name can be constant.
+prometheus.relabel "stable_instance" {
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  rule {
+    target_label = "instance"
+    replacement  = "host"
+  }
 }
 
 prometheus.scrape "containers" {
@@ -456,7 +546,7 @@ prometheus.scrape "containers" {
 // Kept: cpu, interface, device, failure_type and the rest of the genuine per-series
 // dimensions -- those distinguish real measurements, not restarts of the same one.
 prometheus.relabel "cadvisor_identity" {
-  forward_to = [prometheus.remote_write.default.receiver]
+  forward_to = [prometheus.relabel.stable_instance.receiver]
 
   rule {
     action = "labeldrop"
@@ -478,9 +568,21 @@ prometheus.scrape "redis" {
 
 prometheus.scrape "blackbox" {
   targets         = prometheus.exporter.blackbox.probes.targets
-  forward_to      = [prometheus.remote_write.default.receiver]
+  forward_to      = [prometheus.relabel.probe_target.receiver]
   job_name        = "blackbox"
   scrape_interval = "30s"
+}
+
+// Every probe carried the same `instance` and named its target only inside `job`, so the panels
+// drew fourteen lines with one name and ServiceDown never said which service was down.
+prometheus.relabel "probe_target" {
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  rule {
+    source_labels = ["job"]
+    regex         = "integrations/blackbox/(.*)"
+    target_label  = "instance"
+  }
 }
 
 // Infrastructure that publishes Prometheus metrics on its own.

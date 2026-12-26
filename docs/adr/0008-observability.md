@@ -106,6 +106,9 @@ hash or user agent.** Email appears only as a bucketed domain. That matches the
 audit log's own default-deny stance on field values, and unlike a convention it
 cannot be bypassed, because the role cannot reach the columns.
 
+*Amended 2026-12-26:* client addresses are shown in Grafana, from the edge's access log in Loki,
+with that log's 30-day retention. They are still in no view and no metric label.
+
 ### Trace continuity is carried by the audit context, including across the outboxes
 
 `AuditPropagation` gained `traceparent` and `tracestate` alongside the existing

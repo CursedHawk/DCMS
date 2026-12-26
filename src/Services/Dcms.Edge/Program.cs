@@ -1,5 +1,6 @@
 using Dcms.Shared.Messaging.Platform;
 using Dcms.Edge;
+using Dcms.Edge.Access;
 using Dcms.Edge.Auth;
 using Dcms.Edge.Certificates;
 using Dcms.Edge.Certificates.Dns;
@@ -21,6 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddDcmsServiceDefaults("edge");
 builder.Services.AddDcmsMessaging(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<GeoIpLookup>();
 
 builder.Services.Configure<EdgeOptions>(builder.Configuration.GetSection(EdgeOptions.SectionName));
 builder.Services.Configure<CertificateOptions>(builder.Configuration.GetSection(CertificateOptions.SectionName));
@@ -166,7 +168,7 @@ app.UseRateLimitExemption();
 
 // After the scrubber (so the Host it counts is one a client cannot forge into a header) and
 // before the redirect (so a redirected request is still counted as traffic the edge handled).
-app.UseEdgeRequestMetrics();
+app.UseEdgeAccessLog();
 
 // Exempts the ACME challenge and the health probes; see UseEdgeHttpsRedirection for why both
 // of those exemptions are load-bearing rather than tidy.

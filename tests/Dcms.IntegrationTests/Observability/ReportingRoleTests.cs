@@ -44,20 +44,20 @@ public class ReportingRoleTests(AdminApiFixture fixture)
 
             var created = await ViewNamesAsync(owner, ct);
 
-            // Ten, not fourteen. This fixture boots admin-api alone, and identity owns its own
+            // Nineteen, not twenty-four. This fixture boots admin-api alone, and identity owns its own
             // migrations, so identity's tables do not exist here — which takes out exactly the
-            // four views that read them. That is not a defect in the views: the configurator
+            // five views that read them. That is not a defect in the views: the configurator
             // skips an undefined table with a warning and re-runs on every start, so on a real
-            // deployment they appear as soon as identity has migrated. The four are named
+            // deployment they appear as soon as identity has migrated. The five are named
             // rather than counted, so this test fails loudly if a *different* view starts
             // failing and the arithmetic happens to still work out.
             string[] needsIdentity =
-                ["v_users_summary", "v_user_activity", "v_user_demographics", "v_growth_daily"];
+                ["v_users_summary", "v_user_activity", "v_user_demographics", "v_growth_daily", "v_realm_users"];
 
             created.Should().NotContain(needsIdentity);
             created.Should().Contain("view_version",
                 "the last statement having run is what says the configurator got to the end");
-            created.Should().HaveCount(10,
+            created.Should().HaveCount(19,
                 "every view that does not depend on identity should have been created");
             (await ScalarAsync(owner,
                     "SELECT count(*) FROM information_schema.views WHERE table_schema = 'obs_platform' AND table_name = 'v_audit_detail'", ct))

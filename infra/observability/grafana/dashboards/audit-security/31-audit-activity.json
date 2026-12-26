@@ -202,7 +202,7 @@
             "type": "postgres",
             "uid": "dcms-postgres"
           },
-          "rawSql": "SELECT count(*) AS value FROM obs.v_audit_recent WHERE occurred_at >= now() - interval '1 day' AND outcome = 'Denied'",
+          "rawSql": "SELECT count(*) AS value FROM obs.v_audit_recent WHERE occurred_at >= now() - interval '1 day' AND outcome = 'denied'",
           "rawQuery": true,
           "refId": "A",
           "format": "table"
@@ -265,7 +265,7 @@
             "type": "postgres",
             "uid": "dcms-postgres"
           },
-          "rawSql": "SELECT count(*) AS value FROM obs.v_audit_recent WHERE occurred_at >= now() - interval '1 day' AND outcome = 'Failure'",
+          "rawSql": "SELECT count(*) AS value FROM obs.v_audit_recent WHERE occurred_at >= now() - interval '1 day' AND outcome = 'failure'",
           "rawQuery": true,
           "refId": "A",
           "format": "table"
@@ -388,7 +388,7 @@
             "type": "postgres",
             "uid": "dcms-postgres"
           },
-          "rawSql": "SELECT count(*) AS value FROM obs.v_audit_recent WHERE occurred_at >= now() - interval '1 day' AND actor_attribution = 'Propagated'",
+          "rawSql": "SELECT count(*) AS value FROM obs.v_audit_recent WHERE occurred_at >= now() - interval '1 day' AND actor_attribution = 'propagated'",
           "rawQuery": true,
           "refId": "A",
           "format": "table"
@@ -476,7 +476,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -538,7 +538,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"

@@ -459,7 +459,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -522,7 +522,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -737,15 +737,15 @@
     {
       "id": 37,
       "type": "timeseries",
-      "title": "Requests by host",
+      "title": "Requests by host (10 busiest)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 16,
         "y": 14
       },
       "targets": [
@@ -754,7 +754,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum by (host) (rate(dcms_edge_request_total[5m]))",
+          "expr": "topk(10, sum by (host) (rate(dcms_edge_request_total{host!=\"\"}[5m])))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{host}}"
@@ -783,7 +783,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -1062,7 +1062,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 40
       },
       "collapsed": false,
       "panels": []
@@ -1079,7 +1079,7 @@
         "h": 5,
         "w": 4,
         "x": 0,
-        "y": 23
+        "y": 41
       },
       "targets": [
         {
@@ -1143,7 +1143,7 @@
         "h": 5,
         "w": 10,
         "x": 4,
-        "y": 23
+        "y": 41
       },
       "targets": [
         {
@@ -1151,7 +1151,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum(rate(vault_core_handle_request_count[5m]))",
+          "expr": "sum(rate(vault_core_handle_request_count[5m])) or vector(0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "requests"
@@ -1176,7 +1176,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -1202,7 +1202,7 @@
         "h": 5,
         "w": 10,
         "x": 14,
-        "y": 23
+        "y": 41
       },
       "targets": [
         {
@@ -1210,7 +1210,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "vault_core_handle_request{quantile=\"0.99\"}",
+          "expr": "max(vault_core_handle_request{quantile=\"0.99\"})",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "p99"
@@ -1235,7 +1235,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -1248,6 +1248,280 @@
           "min": 0
         },
         "overrides": []
+      }
+    },
+    {
+      "id": 46,
+      "type": "stat",
+      "title": "Rate limited / min",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 14
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum(rate(aspnetcore_rate_limiting_requests_total{service=\"edge\",aspnetcore_rate_limiting_result!=\"acquired\"}[5m])) * 60 or vector(0)",
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Days until each public certificate runs out",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "min by (instance) (probe_ssl_earliest_cert_expiry - time()) / 86400",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "description": "What a browser is served, seen from outside. Renewal starts at 30 days. A line that runs to zero is an old single-host certificate the wildcard has replaced: it is served to its end and then the wildcard takes over. Platform and landing already show the wildcard itself, and that one must never get low.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 48,
+      "type": "timeseries",
+      "title": "Failed TLS handshakes / min",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum by (error_type) (rate(kestrel_tls_handshake_duration_seconds_count{service=\"edge\",error_type!=\"\"}[5m])) * 60",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{error_type}}"
+        }
+      ],
+      "description": "Mostly scanners connecting without a hostname. A rise together with fewer requests is a certificate problem.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 49,
+      "type": "table",
+      "title": "Certificates in the store",
+      "datasource": {
+        "type": "postgres",
+        "uid": "dcms-postgres"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "dcms-postgres"
+          },
+          "rawSql": "SELECT hostname, source, issuer, not_after, round(days_left::numeric, 1) AS days_left, renewed_at, consecutive_failures\nFROM obs.v_certificates ORDER BY consecutive_failures DESC, days_left LIMIT 200\n",
+          "rawQuery": true,
+          "refId": "A",
+          "format": "table"
+        }
+      ],
+      "description": "Every certificate the edge holds: hosts that keep failing first, then the soonest to expire.",
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "minWidth": 120
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(country|status|lane)$"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          }
+        ]
       }
     }
   ]

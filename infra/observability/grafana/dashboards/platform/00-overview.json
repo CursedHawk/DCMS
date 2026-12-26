@@ -50,7 +50,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Golden signals for the whole platform.** Traffic, errors, latency and saturation, in that order, for all eight services at once.\n\nIf something is wrong and you do not yet know what, start here and then open *Service detail* for whichever row is red. If a user has given you a trace id, skip both and go to **Ops \u2192 Trace lookup**."
+        "content": "**Golden signals for the whole platform.** Traffic, errors, latency and saturation, in that order, for every service at once.\n\nIf something is wrong and you do not yet know what, start here and then open *Service detail* for whichever row is red. If a user has given you a trace id, skip both and go to **Ops \u2192 Trace lookup**. For who is asking, open **Audit & security \u2192 Who is accessing the system**."
       }
     },
     {
@@ -272,7 +272,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum(probe_success)",
+          "expr": "sum(max by (instance) (probe_success{instance!~\"public-.*|prometheus.*\"}))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "up"
@@ -340,7 +340,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "dcms:host_memory_used_ratio",
+          "expr": "max(dcms:host_memory_used_ratio)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "mem"
@@ -409,7 +409,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "dcms:host_disk_used_ratio",
+          "expr": "max(dcms:host_disk_used_ratio)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "disk"
@@ -469,7 +469,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 7
+        "y": 15
       },
       "targets": [
         {
@@ -505,7 +505,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -532,7 +532,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 7
+        "y": 15
       },
       "targets": [
         {
@@ -569,11 +569,12 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
-            }
+            },
+            "axisSoftMax": 0.05
           },
           "color": {
             "mode": "palette-classic"
@@ -596,7 +597,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 15
+        "y": 23
       },
       "targets": [
         {
@@ -649,7 +650,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -676,7 +677,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 15
+        "y": 23
       },
       "targets": [
         {
@@ -712,7 +713,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -730,7 +731,7 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Container memory vs limit",
+      "title": "Container memory (12 largest)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -739,7 +740,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 23
+        "y": 31
       },
       "targets": [
         {
@@ -747,7 +748,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (container_memory_working_set_bytes{name=~\"dcms-.*\"})",
+          "expr": "topk(12, max by (name) (container_memory_working_set_bytes{name=~\"dcms-[a-z-]+-[0-9]+\"}))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{name}}"
@@ -776,7 +777,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -794,7 +795,7 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Container CPU",
+      "title": "Container CPU (12 busiest)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -803,7 +804,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 23
+        "y": 31
       },
       "targets": [
         {
@@ -811,7 +812,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (rate(container_cpu_usage_seconds_total{name=~\"dcms-.*\"}[5m]))",
+          "expr": "topk(12, max by (name) (rate(container_cpu_usage_seconds_total{name=~\"dcms-[a-z-]+-[0-9]+\"}[5m])))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{name}}"
@@ -840,7 +841,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -851,6 +852,370 @@
           },
           "unit": "percentunit",
           "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Firing alerts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max by (alertname, severity, instance, service, name, store) (ALERTS{alertstate=\"firing\"})",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "Every rule from prometheus/rules/alerts.yml that is firing now. Empty is the good state.",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "severity": 0,
+              "alertname": 1,
+              "instance": 2,
+              "service": 3,
+              "name": 4,
+              "store": 5
+            },
+            "renameByName": {}
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "minWidth": 120
+          },
+          "noValue": "Nothing is firing"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(country|status|lane)$"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Edge requests / min",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum(rate(dcms_edge_request_total[5m])) * 60 or vector(0)",
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "description": "Everything that arrives at the front door, sites and consoles together.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Public pages answering",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum(max by (instance) (probe_success{instance=~\"public-.*\"})) / count(count by (instance) (probe_success{instance=~\"public-.*\"}))",
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "description": "Console, platform, sign-in, landing, Grafana and git, fetched from outside through DNS and TLS.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Jobs waiting",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 11
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum(max by (consumer_name) (jetstream_consumer_num_pending{stream_name=\"JOBS\",consumer_name=~\".*-.*\"})) or vector(0)",
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Certificates needing work",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 11
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum(max by (state) (dcms_edge_certificates{state=~\"due|failing|missing\"})) or vector(0)",
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "description": "Due and not renewed, failing, or missing, as the edge counts them. The dates are under Storage, edge and Vault.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
         },
         "overrides": []
       }

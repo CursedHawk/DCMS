@@ -107,6 +107,25 @@ groups:
         annotations:
           summary: "Alloy is not reporting — the platform may be unobserved rather than healthy"
 
+      - alert: CertificateNotRenewed
+        # The edge's own account of its work. Not the expiry a probe sees: a host's old certificate
+        # that the wildcard has replaced is served until its last minute by design, and an alert on
+        # that date would fire for a fortnight about nothing.
+        expr: max by (state) (dcms_edge_certificates{state=~"due|failing|missing"}) > 0
+        for: 1d
+        labels: { severity: warning, area: platform }
+        annotations:
+          summary: "{{ $value }} certificate(s) have been {{ $labels.state }} for a day"
+
+      - alert: WildcardCertificateExpiringSoon
+        # These two hosts are served the wildcard every other host falls back to. Renewal starts
+        # 30 days out, so two weeks left means it has been failing for two.
+        expr: min by (instance) (probe_ssl_earliest_cert_expiry{instance=~"public-(platform|landing)"}) - time() < 14 * 86400
+        for: 1h
+        labels: { severity: critical, area: platform }
+        annotations:
+          summary: "The wildcard certificate, seen at {{ $labels.instance }}, expires in {{ $value | humanizeDuration }}"
+
   - name: dcms_resources
     rules:
       - alert: HostDiskFilling
@@ -159,7 +178,7 @@ groups:
         # is a self-calibrating way to ask "has this series existed for a day" without
         # hardcoding a scrape interval that would then drift.
         expr: |
-          (dcms:store_disk_projected_bytes > dcms_store_disk_budget_bytes * 1.1)
+          (dcms:store_disk_projected_bytes > on (store) max by (store) (dcms_store_disk_budget_bytes) * 1.1)
             and on (store) (
               count_over_time(dcms_store_disk_bytes[24h])
                 >= 23 * count_over_time(dcms_store_disk_bytes[1h])
@@ -192,14 +211,13 @@ groups:
             showing a frozen number, not a current one.
 
       - alert: HostMemoryPressure
-        # This host has no swap. There is no gradual degradation here — the next step after
-        # sustained pressure is the OOM killer choosing a process, and it does not
-        # necessarily choose the one that overran.
+        # What swap this host has is small: soon after sustained pressure comes the OOM killer,
+        # and it does not necessarily choose the process that overran.
         expr: dcms:host_memory_used_ratio > 0.90
         for: 10m
         labels: { severity: critical, area: host }
         annotations:
-          summary: "Host memory is {{ $value | humanizePercentage }} used and there is no swap"
+          summary: "Host memory is {{ $value | humanizePercentage }} used"
 
       - alert: ContainerOomKilled
         expr: increase(container_oom_events_total[10m]) > 0
@@ -208,7 +226,10 @@ groups:
           summary: "{{ $labels.name }} was OOM-killed"
 
       - alert: ContainerRestartLoop
-        expr: increase(container_start_time_seconds[15m]) > 3
+        # changes(), not increase(): the metric is a timestamp, so increase() measured seconds and
+        # one ordinary restart was already "more than 3". A deploy is one change. One-off jobs and
+        # sandboxes are left out: they start once under each name.
+        expr: changes(container_start_time_seconds{name=~"dcms-[a-z-]+-[0-9]+"}[15m]) > 3
         labels: { severity: warning, area: host }
         annotations:
           summary: "{{ $labels.name }} has restarted more than 3 times in 15 minutes"
@@ -239,7 +260,9 @@ groups:
           summary: "Postgres is using {{ $value | humanizePercentage }} of max_connections"
 
       - alert: JetStreamConsumerBacklog
-        expr: nats_consumer_num_pending > 1000
+        # jetstream_*, not nats_*: this exporter emits nothing under that prefix, so the alert could
+        # not fire. Only named consumers; the unnamed ones live as long as one connection.
+        expr: max by (stream_name, consumer_name) (jetstream_consumer_num_pending{consumer_name=~".*-.*"}) > 1000
         for: 15m
         labels: { severity: warning, area: infra }
         annotations:
@@ -250,7 +273,7 @@ groups:
         # error rather than have its message silently trimmed. The consequence is that a full
         # stream starts refusing audit writes, so its size is a thing to watch and not a
         # thing to discover.
-        expr: nats_stream_total_bytes{stream_name="AUDIT"} > 1.5e9
+        expr: max by (stream_name) (jetstream_stream_total_bytes{stream_name="AUDIT"}) > 1.5e9
         for: 30m
         labels: { severity: warning, area: infra }
         annotations:

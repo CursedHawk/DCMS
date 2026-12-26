@@ -43,14 +43,14 @@
       "type": "text",
       "title": "",
       "gridPos": {
-        "h": 3,
+        "h": 4,
         "w": 24,
         "x": 0,
         "y": 0
       },
       "options": {
         "mode": "markdown",
-        "content": "**Sizing is per environment.** dev (vps1) is 4 cores, 7.6 GB, no swap, 72 GB disk; prod is sized separately. Each environment runs its own Prometheus and its own Grafana, so these panels always describe the host this Grafana belongs to — the `host` external label on every series names it.\n\nThe no-swap part shapes how to read this, and it is true of both. There is no gradual degradation under memory pressure — the next step after sustained pressure is the OOM killer choosing a process, and it does not necessarily choose the one that overran. Treat the memory panel as a cliff edge, not a slope."
+        "content": "**Sizing is per environment.** dev (vps1) is 4 cores, 7.6 GB, 2 GB swap, 72 GB disk; prod is sized separately. Each environment runs its own Prometheus and its own Grafana, so these panels always describe the host this Grafana belongs to \u2014 the `host` external label on every series names it.\n\nThat little swap shapes how to read this. There is hardly any gradual degradation under memory pressure \u2014 once swap is full, the next step is the OOM killer choosing a process, and it does not necessarily choose the one that overran. Treat the memory panel as a cliff edge, not a slope."
       }
     },
     {
@@ -65,7 +65,7 @@
         "h": 5,
         "w": 4,
         "x": 0,
-        "y": 3
+        "y": 4
       },
       "targets": [
         {
@@ -131,7 +131,7 @@
         "h": 5,
         "w": 4,
         "x": 4,
-        "y": 3
+        "y": 4
       },
       "targets": [
         {
@@ -139,7 +139,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "dcms:host_memory_used_ratio",
+          "expr": "max(dcms:host_memory_used_ratio)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "mem"
@@ -197,7 +197,7 @@
         "h": 5,
         "w": 4,
         "x": 8,
-        "y": 3
+        "y": 4
       },
       "targets": [
         {
@@ -205,7 +205,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "dcms:host_disk_used_ratio",
+          "expr": "max(dcms:host_disk_used_ratio)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "disk"
@@ -263,7 +263,7 @@
         "h": 5,
         "w": 4,
         "x": 12,
-        "y": 3
+        "y": 4
       },
       "targets": [
         {
@@ -271,7 +271,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}",
+          "expr": "min(node_filesystem_avail_bytes{mountpoint=\"/\"})",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "free"
@@ -323,7 +323,7 @@
         "h": 5,
         "w": 4,
         "x": 16,
-        "y": 3
+        "y": 4
       },
       "targets": [
         {
@@ -331,7 +331,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "dcms:host_disk_seconds_to_full > 0",
+          "expr": "min(dcms:host_disk_seconds_to_full) > 0",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "eta"
@@ -392,7 +392,7 @@
         "h": 5,
         "w": 4,
         "x": 20,
-        "y": 3
+        "y": 4
       },
       "targets": [
         {
@@ -400,7 +400,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_load1",
+          "expr": "max(node_load1)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "load"
@@ -461,7 +461,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 8
+        "y": 9
       },
       "targets": [
         {
@@ -469,7 +469,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) / on() group_left() count(count by (cpu) (node_cpu_seconds_total))",
+          "expr": "sum by (mode) (max by (mode, cpu) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))) / scalar(count(count by (cpu) (node_cpu_seconds_total)))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{mode}}"
@@ -497,7 +497,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "normal",
               "group": "A"
@@ -524,7 +524,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 8
+        "y": 9
       },
       "targets": [
         {
@@ -532,7 +532,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+          "expr": "max(node_memory_MemTotal_bytes) - max(node_memory_MemAvailable_bytes)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "used"
@@ -542,7 +542,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_memory_Cached_bytes",
+          "expr": "max(node_memory_Cached_bytes)",
           "refId": "B",
           "format": "time_series",
           "legendFormat": "cached"
@@ -552,7 +552,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_memory_MemAvailable_bytes",
+          "expr": "max(node_memory_MemAvailable_bytes)",
           "refId": "C",
           "format": "time_series",
           "legendFormat": "available"
@@ -577,7 +577,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -604,7 +604,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 16
+        "y": 17
       },
       "targets": [
         {
@@ -612,7 +612,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}",
+          "expr": "min(node_filesystem_avail_bytes{mountpoint=\"/\"})",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "free"
@@ -638,7 +638,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -665,7 +665,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 16
+        "y": 17
       },
       "targets": [
         {
@@ -708,7 +708,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -735,7 +735,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 24
+        "y": 25
       },
       "targets": [
         {
@@ -778,7 +778,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -805,7 +805,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 24
+        "y": 25
       },
       "targets": [
         {
@@ -813,13 +813,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "1 - (node_filesystem_files_free{mountpoint=\"/\"} / node_filesystem_files{mountpoint=\"/\"})",
+          "expr": "1 - (max(node_filesystem_files_free{mountpoint=\"/\"}) / max(node_filesystem_files{mountpoint=\"/\"}))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "inodes"
         }
       ],
-      "description": "A separate way to run out of filesystem, and one that reports plenty of free bytes while it happens. Many small files — build artifacts, chunks — is exactly the workload that does it.",
+      "description": "A separate way to run out of filesystem, and one that reports plenty of free bytes while it happens. Many small files \u2014 build artifacts, chunks \u2014 is exactly the workload that does it.",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -839,7 +839,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -866,7 +866,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 24
+        "y": 25
       },
       "targets": [
         {
@@ -874,7 +874,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "node_filefd_allocated",
+          "expr": "max(node_filefd_allocated)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "allocated"
@@ -899,7 +899,227 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Something is waiting for\u2026",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 33
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max(rate(node_pressure_cpu_waiting_seconds_total[5m]))",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "CPU"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max(rate(node_pressure_memory_waiting_seconds_total[5m]))",
+          "refId": "B",
+          "format": "time_series",
+          "legendFormat": "memory"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max(rate(node_pressure_io_waiting_seconds_total[5m]))",
+          "refId": "C",
+          "format": "time_series",
+          "legendFormat": "disk"
+        }
+      ],
+      "description": "Pressure stall: the share of time at least one process stood still for want of this. The earliest honest sign that the host is too small, well before a ratio reaches 100%.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Swap used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 33
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max(node_memory_SwapTotal_bytes) - max(node_memory_SwapFree_bytes)",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "used"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max(node_memory_SwapTotal_bytes)",
+          "refId": "B",
+          "format": "time_series",
+          "legendFormat": "size"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Killed for memory",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 33
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "max(increase(node_vmstat_oom_kill[1h]))",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "processes / h"
+        }
+      ],
+      "description": "By the kernel, anywhere on the host. Always zero is the goal.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"

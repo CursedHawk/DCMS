@@ -58,7 +58,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "count(count by (name) (container_last_seen{name=~\"dcms-.*\"}))",
+          "expr": "count(count by (name) (container_last_seen{name=~\"dcms-[a-z-]+-[0-9]+\"}))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "n"
@@ -95,7 +95,8 @@
           }
         },
         "overrides": []
-      }
+      },
+      "description": "Compose services. Function sandboxes and builds have their own section below."
     },
     {
       "id": 16,
@@ -117,7 +118,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "sum(max by (name) (increase(container_oom_events_total[24h])))",
+          "expr": "sum(max by (name) (increase(container_oom_events_total[24h]))) or vector(0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "oom"
@@ -164,7 +165,7 @@
     {
       "id": 17,
       "type": "stat",
-      "title": "Restarts (24h)",
+      "title": "Containers restarted (24h)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -181,7 +182,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "(count(max by (name) (changes(container_start_time_seconds{name=~\"dcms-.*\"}[24h])) > 0)) or vector(0)",
+          "expr": "(count(max by (name) (changes(container_start_time_seconds{name=~\"dcms-[a-z-]+-[0-9]+\"}[24h])) > 0)) or vector(0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "restarts"
@@ -211,22 +212,15 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1
-              },
-              {
-                "color": "red",
-                "value": 5
               }
             ]
           }
         },
         "overrides": []
-      }
+      },
+      "description": "Compose services only, and a deploy counts: it recreates what changed. A crash loop has its own alert."
     },
     {
       "id": 18,
@@ -414,7 +408,7 @@
     {
       "id": 21,
       "type": "timeseries",
-      "title": "Memory by container",
+      "title": "Memory by container (20 largest)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -431,7 +425,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (container_memory_working_set_bytes{name=~\"dcms-.*\"})",
+          "expr": "topk(20, max by (name) (container_memory_working_set_bytes{name=~\"dcms-[a-z-]+-[0-9]+\"}))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{name}}"
@@ -459,7 +453,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -477,7 +471,7 @@
     {
       "id": 22,
       "type": "timeseries",
-      "title": "Memory as a fraction of its limit",
+      "title": "Closest to their memory limit",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -494,7 +488,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (container_memory_working_set_bytes{name=~\"dcms-.*\"})\n  / max by (name) (container_spec_memory_limit_bytes{name=~\"dcms-.*\"}) > 0",
+          "expr": "topk(15, max by (name) (container_memory_working_set_bytes{name=~\"dcms-[a-z-]+-[0-9]+\"}) / (max by (name) (container_spec_memory_limit_bytes{name=~\"dcms-[a-z-]+-[0-9]+\"}) > 0))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{name}}"
@@ -523,7 +517,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -541,7 +535,7 @@
     {
       "id": 23,
       "type": "timeseries",
-      "title": "CPU by container",
+      "title": "CPU by container (15 busiest)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -558,7 +552,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (rate(container_cpu_usage_seconds_total{name=~\"dcms-.*\"}[5m]))",
+          "expr": "topk(15, max by (name) (rate(container_cpu_usage_seconds_total{name=~\"dcms-[a-z-]+-[0-9]+\"}[5m])))",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{name}}"
@@ -586,7 +580,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -621,7 +615,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (changes(container_start_time_seconds{name=~\"dcms-.*\"}[1h]))",
+          "expr": "max by (name) (changes(container_start_time_seconds{name=~\"dcms-[a-z-]+-[0-9]+\"}[1h])) > 0",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{name}}"
@@ -649,7 +643,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -666,7 +660,7 @@
     {
       "id": 25,
       "type": "timeseries",
-      "title": "Container network",
+      "title": "Container network in (12 busiest)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -683,10 +677,10 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (name) (sum by (name, id) (rate(container_network_receive_bytes_total{name=~\"dcms-.*\"}[5m])))",
+          "expr": "topk(12, sum by (name) (max by (name, interface) (rate(container_network_receive_bytes_total{name=~\"dcms-[a-z-]+-[0-9]+\"}[5m]))))",
           "refId": "A",
           "format": "time_series",
-          "legendFormat": "in {{name}}"
+          "legendFormat": "{{name}}"
         }
       ],
       "options": {
@@ -708,7 +702,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -718,6 +712,345 @@
             "mode": "palette-classic"
           },
           "unit": "Bps",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "CPU held back by a limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 31
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(12, max by (name) (rate(container_cpu_cfs_throttled_seconds_total[5m])) > 0)",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "description": "Seconds per second a container wanted to run and its CPU limit did not let it.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Container disk writes (12 busiest)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 31
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(12, sum by (name) (max by (name, device) (rate(container_fs_writes_bytes_total{name=~\"dcms-[a-z-]+-[0-9]+\"}[5m]))))",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "Bps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 28,
+      "type": "row",
+      "title": "Sandboxes: code that tenants wrote, and site builds",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "panels": []
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Sandboxes running",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "count(count by (name) (container_last_seen{name=~\"dcms-fn-.*\"})) or vector(0)",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "functions"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "count(count by (name) (container_last_seen{name=~\"dcms-build-.*\"})) or vector(0)",
+          "refId": "B",
+          "format": "time_series",
+          "legendFormat": "site builds"
+        }
+      ],
+      "description": "One function sandbox per tenant environment, started on demand.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Memory held by sandboxes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 40
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(10, max by (name) (container_memory_working_set_bytes{name=~\"dcms-(fn|build)-.*\"}))",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "CPU used by sandboxes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 40
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "topk(10, max by (name) (rate(container_cpu_usage_seconds_total{name=~\"dcms-(fn|build)-.*\"}[5m])))",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "description": "Cores.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
           "min": 0
         },
         "overrides": []

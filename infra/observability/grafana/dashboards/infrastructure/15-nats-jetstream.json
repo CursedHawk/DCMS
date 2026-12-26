@@ -487,7 +487,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -549,7 +549,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -584,13 +584,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_pending)",
+          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_pending{consumer_name=~\".*-.*\"})",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{stream_name}}/{{consumer_name}}"
         }
       ],
-      "description": "Messages waiting to be delivered. Sustained above 1000 raises JetStreamConsumerBacklog. On MEDIA, SITES or EMAIL this is a user waiting.",
+      "description": "Named consumers only. A browser connection gets an unnamed one that lives as long as the connection, and there have been hundreds.",
       "options": {
         "legend": {
           "displayMode": "table",
@@ -613,7 +613,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -647,13 +647,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_ack_pending)",
+          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_ack_pending{consumer_name=~\".*-.*\"}) > 0",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{stream_name}}/{{consumer_name}}"
         }
       ],
-      "description": "Delivered but not yet acked. A flat non-zero line that never drains is a handler that is stuck rather than busy.",
+      "description": "Named consumers only. A browser connection gets an unnamed one that lives as long as the connection, and there have been hundreds.",
       "options": {
         "legend": {
           "displayMode": "table",
@@ -676,7 +676,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -710,13 +710,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_redelivered)",
+          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_redelivered{consumer_name=~\".*-.*\"}) > 0",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{stream_name}}/{{consumer_name}}"
         }
       ],
-      "description": "A message being redelivered is a handler that threw. Persistent redelivery on one consumer is a poison message.",
+      "description": "Named consumers only. A browser connection gets an unnamed one that lives as long as the connection, and there have been hundreds.",
       "options": {
         "legend": {
           "displayMode": "table",
@@ -739,7 +739,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"

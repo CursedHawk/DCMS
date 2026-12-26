@@ -27,18 +27,18 @@ groups:
       # looks exactly like a correct graph. It is still a per-second rate; only the lookback
       # widened, so the panels need no change.
       - record: dcms:http_requests:rate1m
-        expr: sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics"}[2m]))
+        expr: sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[2m]))
 
       - record: dcms:http_requests:rate5m
-        expr: sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics"}[5m]))
+        expr: sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[5m]))
 
       - record: dcms:http_requests:rate1h
-        expr: sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics"}[1h]))
+        expr: sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[1h]))
 
       # Counted, not rated: "how many requests yesterday" is a total, and deriving it from a
       # rate loses whole minutes to counter resets across a deploy.
       - record: dcms:http_requests:increase24h
-        expr: sum by (service) (increase(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics"}[24h]))
+        expr: sum by (service) (increase(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[24h]))
 
       # Kept WITH the probes, unlike the aggregates above: this one is broken down by route,
       # so a probe is a row you can ignore rather than a number that silently inflates a
@@ -61,7 +61,7 @@ groups:
       # error ratio to report.
       - record: dcms:http_errors:rate5m
         expr: |
-          sum by (service) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+          sum by (service) (rate(http_server_request_duration_seconds_count{http_route!~"/health.*|/metrics",http_response_status_code=~"5.."}[5m]))
             or (dcms:http_requests:rate5m * 0)
 
       # The error ratio, guarded against a zero denominator. Without the guard an idle
@@ -75,12 +75,21 @@ groups:
   - name: dcms_http_latency
     interval: 30s
     rules:
+      # Same exclusions as the request rules, and here they decide the answer. A health probe takes
+      # a millisecond and there are more of them than requests, so they hid real latency; a
+      # WebSocket (101) "takes" as long as the page stayed open, so one open console tab put p99
+      # at ten seconds and kept LatencyRegression pending.
       - record: dcms:http_latency:p50
-        expr: histogram_quantile(0.50, sum by (service, le) (rate(http_server_request_duration_seconds_bucket[5m])))
+        expr: histogram_quantile(0.50, sum by (service, le) (rate(http_server_request_duration_seconds_bucket{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[5m])))
       - record: dcms:http_latency:p95
-        expr: histogram_quantile(0.95, sum by (service, le) (rate(http_server_request_duration_seconds_bucket[5m])))
+        expr: histogram_quantile(0.95, sum by (service, le) (rate(http_server_request_duration_seconds_bucket{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[5m])))
       - record: dcms:http_latency:p99
-        expr: histogram_quantile(0.99, sum by (service, le) (rate(http_server_request_duration_seconds_bucket[5m])))
+        expr: histogram_quantile(0.99, sum by (service, le) (rate(http_server_request_duration_seconds_bucket{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[5m])))
+
+      # One series per bucket for the 30-day percentile on the SLO dashboard, which timed out
+      # reading every route of every service over a month.
+      - record: dcms:http_latency_bucket:rate5m
+        expr: sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route!~"/health.*|/metrics",http_response_status_code!="101"}[5m]))
 
   - name: dcms_tenant_activity
     interval: 60s
@@ -100,27 +109,18 @@ groups:
     interval: 30s
     rules:
       - record: dcms:host_memory_used_ratio
-        expr: 1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+        expr: 1 - (max(node_memory_MemAvailable_bytes) / max(node_memory_MemTotal_bytes))
 
       - record: dcms:host_disk_used_ratio
-        expr: 1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})
+        expr: 1 - (min(node_filesystem_avail_bytes{mountpoint="/"}) / max(node_filesystem_size_bytes{mountpoint="/"}))
 
       # Seconds until the root filesystem is full at the last six hours' fill rate. Negative
       # means it is draining. This is the panel that turns "disk is 46% full" into a date.
       - record: dcms:host_disk_seconds_to_full
         expr: |
-          node_filesystem_avail_bytes{mountpoint="/"}
-            / clamp_min(-deriv(node_filesystem_avail_bytes{mountpoint="/"}[6h]), 0.000001)
+          min(node_filesystem_avail_bytes{mountpoint="/"})
+            / clamp_min(-min(deriv(node_filesystem_avail_bytes{mountpoint="/"}[6h])), 0.000001)
 
-  # ---------------------------------------------------------------------------
-  # Retention budget. The one thing the budget is written in — bytes on disk, per
-  # store — and the only place it is measured.
-  #
-  # Prometheus self-reports its TSDB size; Loki and Tempo expose theirs nowhere at
-  # all, so all three come from the store-usage sidecar through the node exporter's
-  # textfile collector. Without it the retention dashboards had ingest *rates*, from
-  # which you can infer growth and cannot answer "are we inside 8/8/4 GB".
-  # ---------------------------------------------------------------------------
   # ---------------------------------------------------------------------------
   # Retention budget. The one thing the budget is written in — bytes on disk, per
   # store — and the only place it is measured.
@@ -146,19 +146,19 @@ groups:
       # The high-water mark over a window comfortably longer than one truncation
       # cycle. This is the number the disk actually has to hold.
       - record: dcms:store_disk_peak_bytes
-        expr: max_over_time(dcms_store_disk_bytes[6h])
+        expr: max by (store) (max_over_time(dcms_store_disk_bytes[6h]))
 
       - record: dcms:store_disk_used_ratio
         expr: |
           dcms:store_disk_peak_bytes
-            / clamp_min(dcms_store_disk_budget_bytes, 1)
+            / clamp_min(max by (store) (dcms_store_disk_budget_bytes), 1)
 
       # Trend of the peaks across a day, not of the raw series across six hours. A
       # day spans several truncation and compaction cycles, so what is left is the
       # direction the high-water mark is moving — which is the only growth that
       # matters for a budget.
       - record: dcms:store_disk_growth_bytes_per_second
-        expr: deriv(max_over_time(dcms_store_disk_bytes[1h])[24h:10m])
+        expr: deriv(max by (store) (max_over_time(dcms_store_disk_bytes[1h]))[24h:10m])
 
       # What the store will hold once the retention window is actually full, at the
       # current trend — which is the number to compare against the budget. A store
@@ -175,7 +175,7 @@ groups:
       # --storage.tsdb.retention.time flag.
       - record: dcms:store_retention_seconds
         expr: |
-          (dcms_store_disk_budget_bytes{store="prometheus"} > bool 0) * 2592000
-          or (dcms_store_disk_budget_bytes{store="loki"} > bool 0) * 2592000
-          or (dcms_store_disk_budget_bytes{store="tempo"} > bool 0) * 604800
-          or (dcms_store_disk_budget_bytes{store=~"grafana|alloy"} > bool 0) * 2592000
+          (max by (store) (dcms_store_disk_budget_bytes{store="prometheus"}) > bool 0) * 2592000
+          or (max by (store) (dcms_store_disk_budget_bytes{store="loki"}) > bool 0) * 2592000
+          or (max by (store) (dcms_store_disk_budget_bytes{store="tempo"}) > bool 0) * 604800
+          or (max by (store) (dcms_store_disk_budget_bytes{store=~"grafana|alloy"}) > bool 0) * 2592000

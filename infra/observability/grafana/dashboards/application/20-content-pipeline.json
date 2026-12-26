@@ -377,7 +377,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Search index writes / hour",
+      "title": "Site searches / hour",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -432,7 +432,8 @@
           }
         },
         "overrides": []
-      }
+      },
+      "description": "Searches visitors made on published sites."
     },
     {
       "id": 8,
@@ -489,7 +490,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -551,7 +552,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -568,7 +569,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Handler duration p95 by subject",
+      "title": "Slowest message handlers (p95)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -585,7 +586,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (subject, le) (rate(dcms_messages_handling_duration_seconds_bucket[10m])))",
+          "expr": "topk(12, histogram_quantile(0.95, sum by (subject, le) (rate(dcms_messages_handling_duration_seconds_bucket[10m]))) > 0)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{subject}}"
@@ -613,7 +614,7 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
@@ -648,7 +649,7 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_pending{stream_name=~\"CMS|SITES|MEDIA|EMAIL\"})",
+          "expr": "max by (stream_name, consumer_name) (jetstream_consumer_num_pending{consumer_name=~\".*-.*\"})",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "{{stream_name}}/{{consumer_name}}"
@@ -676,7 +677,172 @@
             "lineWidth": 1,
             "fillOpacity": 8,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": 900000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Waiting to leave the database",
+      "datasource": {
+        "type": "postgres",
+        "uid": "dcms-postgres"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "dcms-postgres"
+          },
+          "rawSql": "SELECT outbox, pending, oldest_seconds FROM obs.v_outboxes ORDER BY pending DESC\n",
+          "rawQuery": true,
+          "refId": "A",
+          "format": "table"
+        }
+      ],
+      "description": "Written in the same transaction as the change, sent to NATS after it. An age that only grows means the dispatcher stopped.",
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "minWidth": 120
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(country|status|lane)$"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "time"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "oldest_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Handler failures",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dcms-prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dcms-prometheus"
+          },
+          "expr": "sum by (stream, subject) (rate(dcms_messages_consumed_total{outcome=\"failure\"}[15m])) * 900 > 0",
+          "refId": "A",
+          "format": "time_series",
+          "legendFormat": "{{stream}} {{subject}}"
+        }
+      ],
+      "description": "Per 15 minutes. Empty is the good state.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 900000,
             "stacking": {
               "mode": "none",
               "group": "A"
