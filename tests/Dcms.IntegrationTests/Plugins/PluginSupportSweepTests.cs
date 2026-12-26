@@ -57,15 +57,16 @@ public sealed class PluginSupportSweepTests(ContentFlowFixture fixture)
         await ReleaseAsync(DateTimeOffset.UtcNow.AddMinutes(-1), ct);
         await SweepAsync(ct);
         var deadline = DateTime.UtcNow.AddSeconds(60);
-        while (DateTime.UtcNow < deadline && (await StateAsync(app.TenantId, ct)) is var s
-               && !(s["fine"].Version == current && s["stuck"].ForUpgrade))
+        // The notices come last: an app is upgraded or switched off first, and told about after.
+        string[] told = [NotificationKinds.PluginVersionUpgraded, NotificationKinds.PluginVersionDisabled];
+        while (DateTime.UtcNow < deadline && told.Except(await KindsAsync(app.TenantId, ct)).Any())
         {
             await Task.Delay(250, ct);
         }
         var state = await StateAsync(app.TenantId, ct);
         state["fine"].Should().Be((current, true, false));
         state["stuck"].Should().Be(("0.9.0", false, true), "its settings do not fit the new version, so it is switched off, data kept");
-        (await KindsAsync(app.TenantId, ct)).Should().Contain([NotificationKinds.PluginVersionUpgraded, NotificationKinds.PluginVersionDisabled]);
+        (await KindsAsync(app.TenantId, ct)).Should().Contain(told);
     }
 
     private async Task PinAsync(AppHarness app, string slug, CancellationToken ct, string? config = null)

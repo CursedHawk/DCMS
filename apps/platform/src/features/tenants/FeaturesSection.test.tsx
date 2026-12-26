@@ -56,7 +56,11 @@ describe('FeaturesSection', () => {
     api.put.mockResolvedValue({ appsSwitchedOff: 0, appsSwitchedOn: 0 });
     renderWithQuery(<FeaturesSection tenantId="t1" />);
 
-    fireEvent.click(await screen.findByLabelText('AI: follow the platform'));
+    const follow = await screen.findByLabelText('AI: follow the platform');
+    // Until the saved value and the permissions are in, the box is ticked or disabled.
+    await waitFor(() => expect(follow).not.toBeChecked());
+    await waitFor(() => expect(follow).toBeEnabled());
+    fireEvent.click(follow);
     fireEvent.click(screen.getByRole('button', { name: 'Save features' }));
 
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/tenants/t1/features', { overrides: {} }));

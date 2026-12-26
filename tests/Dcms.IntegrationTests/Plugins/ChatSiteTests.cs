@@ -449,7 +449,13 @@ public sealed class ChatSiteTests(ContentFlowFixture fixture)
         // An address, not only a port: the CI image sets ASPNETCORE_HTTP_PORTS, which wins over a bare port.
         await using var host = fixture.Content.WithWebHostBuilder(b => b.UseSetting("urls", "http://127.0.0.1:0"));
         host.UseKestrel(0);
-        using var content = host.CreateClient();
+        using var started = host.CreateClient();
+        // The default waits one second for the go-ahead and then sends anyway; on a busy machine the refusal
+        // came later than that and closed the connection under the 11 MB.
+        using var content = new HttpClient(new SocketsHttpHandler { Expect100ContinueTimeout = TimeSpan.FromMinutes(1) })
+        {
+            BaseAddress = started.BaseAddress,
+        };
         foreach (var (token, bytes, expected) in new[]
         {
             (ada.Token, 11 * 1024 * 1024 + 1, HttpStatusCode.RequestEntityTooLarge),
