@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 
@@ -76,6 +77,12 @@ public sealed class IdempotencyMiddleware(
         if (key.Length > 128 || key.Any(c => c is < '!' or > '~'))
         {
             await RefuseAsync(context, StatusCodes.Status400BadRequest, "idempotency-key-invalid");
+            return;
+        }
+        // No route, or one that lacks the method (routing's own 405): nothing will be performed.
+        if (context.GetEndpoint() is not RouteEndpoint)
+        {
+            await next(context);
             return;
         }
 

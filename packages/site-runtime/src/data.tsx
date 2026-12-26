@@ -466,8 +466,8 @@ export function formatDate(value: string, locale?: string): string {
 function plainText(value: string): string {
   if (!/^\s*<(p|h[1-6]|ul|ol|blockquote|pre|table|figure|div|img|hr)[\s>/]/i.test(value)) return value;
   return value
-    .replace(/<br\b[^>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<br\b[^<>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
+    .replace(/<[^<>]*>/g, '')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();

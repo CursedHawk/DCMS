@@ -108,7 +108,7 @@ public sealed partial class CodeRepoUnifier(
     /// Deletes <paramref name="repos"/>, permanently, except any that a site or app of the workspace,
     /// in any environment, still names: those are in use whatever else is true of them.
     /// </summary>
-    private async Task DeleteUnusedAsync(Guid tenantId, IReadOnlyCollection<string> repos, CancellationToken ct)
+    private async Task DeleteUnusedAsync(Guid tenantId, List<string> repos, CancellationToken ct)
     {
         if (repos.Count == 0) return;
         HashSet<string> used;

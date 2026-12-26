@@ -33,10 +33,15 @@ public sealed class CertificateStore(
     private ITransitEncryptor Transit => services.GetRequiredService<ITransitEncryptor>();
 
     /// <summary>
-    /// A miss is cached too, briefly. Without this an unknown hostname — a scanner walking IP
-    /// space, which the public edge sees constantly — costs a database query per connection.
+    /// How long a miss is believed. An unknown hostname — a scanner walking IP space, which the
+    /// public edge sees constantly — must cost neither a database query nor a cache entry of its
+    /// own, however many names it makes up: <see cref="IsKnownAsync"/>.
     /// </summary>
     private static readonly TimeSpan NegativeTtl = TimeSpan.FromSeconds(30);
+
+    private readonly Lock knownLock = new();
+    private Task<HashSet<string>>? known;
+    private DateTimeOffset knownUntil;
 
     /// <summary>
     /// Bumped to drop every cached entry at once, by making every existing key unreachable.
@@ -69,6 +74,11 @@ public sealed class CertificateStore(
             return cached?.Context;
         }
 
+        if (!await IsKnownAsync(Normalize(hostname), ct))
+        {
+            return null;
+        }
+
         var loaded = await LoadAsync(hostname, ct);
         if (loaded is null)
         {
@@ -80,6 +90,46 @@ public sealed class CertificateStore(
         // picked up without waiting for an invalidation message.
         cache.Set(key, loaded, loaded.NotAfter);
         return loaded.Context;
+    }
+
+    /// <summary>
+    /// Whether any certificate names this host, itself or by wildcard: the names <see cref="LoadAsync"/>
+    /// could find, read in one query and kept for <see cref="NegativeTtl"/> or until one changes.
+    /// </summary>
+    private async Task<bool> IsKnownAsync(string normalized, CancellationToken ct)
+    {
+        Task<HashSet<string>> names;
+        lock (knownLock)
+        {
+            var now = clock.GetUtcNow();
+            if (known is null || now >= knownUntil || known.IsFaulted)
+            {
+                // Shared by every handshake that asks meanwhile, so no one of them may cancel it.
+                known = LoadNamesAsync();
+                knownUntil = now + NegativeTtl;
+            }
+            names = known;
+        }
+        var all = await names.WaitAsync(ct);
+        return all.Contains(normalized) || (WildcardParent(normalized) is { } parent && all.Contains(parent));
+
+        async Task<HashSet<string>> LoadNamesAsync()
+        {
+            using var scope = services.CreateScope();
+            var rows = await scope.ServiceProvider.GetRequiredService<EdgeDbContext>().Certificates.AsNoTracking()
+                .Where(c => c.EncryptedPrivateKey != "")
+                .Select(c => new { c.Hostname, c.SubjectAlternativeNames })
+                .ToListAsync(CancellationToken.None);
+            return [.. rows.SelectMany(r => r.SubjectAlternativeNames.Append(r.Hostname))];
+        }
+    }
+
+    private void ForgetNames()
+    {
+        lock (knownLock)
+        {
+            known = null;
+        }
     }
 
     private sealed record CachedCertificate(SslStreamCertificateContext Context, DateTimeOffset NotAfter);
@@ -210,7 +260,11 @@ public sealed class CertificateStore(
         return next > clock.GetUtcNow() ? next : null;
     }
 
-    public void Invalidate(string hostname) => cache.Remove(CacheKey(Normalize(hostname)));
+    public void Invalidate(string hostname)
+    {
+        ForgetNames();
+        cache.Remove(CacheKey(Normalize(hostname)));
+    }
 
     /// <summary>
     /// Drops every cached certificate. Used when what changed cannot be named by one hostname —
@@ -218,6 +272,7 @@ public sealed class CertificateStore(
     /// </summary>
     public void InvalidateAll()
     {
+        ForgetNames();
         Interlocked.Increment(ref generation);
         logger.LogInformation("Dropped the whole certificate cache; a certificate covering several names changed.");
     }

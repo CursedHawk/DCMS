@@ -29,7 +29,7 @@ internal sealed partial class Commands
     private async Task<JsonNode?> CheckTreeAsync(ParseResult r, string? directory, CancellationToken ct)
     {
         var dir = Path.GetFullPath(directory ?? ".");
-        var list = new ProcessStartInfo("git", ["-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        var list = new ProcessStartInfo("git", ["-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard"]) // NOSONAR: the user's own git, wherever they installed it
         {
             UseShellExecute = false, RedirectStandardOutput = true,
         };
@@ -89,7 +89,7 @@ internal sealed partial class Commands
             // A solution's repository sits beside the configuration repository, in the workspace's org.
             if (solution is not null && Api.Str(plan?["repository"]) is { } config && Api.Str(solution["repository"]) is { } repo) url = url.Replace(config, repo);
             var dir = r.GetValue(into) ?? $"{tenant}-{Api.Str(solution?["uniqueName"]) ?? repoName}";
-            using var git = Process.Start(new ProcessStartInfo("git", ["clone", url, dir]) { UseShellExecute = false })!;
+            using var git = Process.Start(new ProcessStartInfo("git", ["clone", url, dir]) { UseShellExecute = false })!; // NOSONAR: the user's own git, wherever they installed it
             await git.WaitForExitAsync(ct);
             if (git.ExitCode == 0) stdout.WriteLine($"Cloned into {dir}. Environment branches take only the platform's pushes: work on a branch of your own.");
             return git.ExitCode;

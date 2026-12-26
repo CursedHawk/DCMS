@@ -150,8 +150,6 @@ app.UseMultiTenant();
 // ADR 0028: the environment the request names, after the tenant it belongs to.
 app.UseDcmsEnvironment();
 app.UseAuthentication();
-// One Idempotency-Key, one operation (ADR 0024): honoured when a caller sends one, never required.
-app.UseDcmsIdempotency("content-api", requireForUsers: false);
 app.UseAuthorization();
 // Plugins' say over every request (IPluginRequestGate) — e.g. instances a tenant restricted to its
 // site users (ADR 0022) — before any /api/{slug} route runs.
@@ -159,6 +157,10 @@ app.UseDcmsPluginGates();
 // An /api/{slug} route's instance is checked before the endpoint binds its body, not only by its
 // endpoint filter, which runs after binding.
 app.UseDcmsPluginInstanceGate();
+// One Idempotency-Key, one operation (ADR 0024): honoured when a caller sends one, never required.
+// After the checks above, unlike the other services: it reads the body and keeps the key for a day,
+// and here a stranger may send one to an app the tenant never enabled.
+app.UseDcmsIdempotency("content-api", requireForUsers: false);
 // An app pinned to an older plugin major runs that build's routes (ADR 0047).
 app.UseDcmsPluginVersions();
 app.MapDcmsDefaultEndpoints();

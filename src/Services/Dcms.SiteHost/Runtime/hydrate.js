@@ -100,15 +100,15 @@
   // Rich text and rendered Markdown start with a block element; anything else is plain text, `<` and all.
   // Mirrors isMarkup() and plainText() in preview.ts.
   function isMarkup(value) {
-    return /^\s*<(p|h[1-6]|ul|ol|blockquote|pre|table|figure|div|img|hr)[\s>\/]/i.test(value);
+    return /^\s*<(p|h[1-6]|ul|ol|blockquote|pre|table|figure|div|img|hr)[\s>/]/i.test(value);
   }
 
   // The words of it, for a slot that shows text: a card's excerpt, an attribute.
   function plainText(value) {
     if (!isMarkup(value)) return value;
     return value
-      .replace(/<br\b[^>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
-      .replace(/<[^>]*>/g, '')
+      .replace(/<br\b[^<>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
+      .replace(/<[^<>]*>/g, '')
       .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
       .replace(/\s+/g, ' ').trim();
   }

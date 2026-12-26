@@ -634,7 +634,7 @@ public sealed partial class EnvironmentMigrator
         var line = new List<ConfigRepoGit.LogEntry>();
         for (var sha = tip; sha != @base && bySha.TryGetValue(sha, out var c);)
         {
-            var next = c.Parents.FirstOrDefault(LeadsToBase) ?? c.Parents.FirstOrDefault();
+            var next = c.Parents.FirstOrDefault(LeadsToBase) ?? (c.Parents.Count > 0 ? c.Parents[0] : null);
             line.Add(next is null ? c : c with { Parents = [next, .. c.Parents.Where(p => p != next)] });
             if (next is null) break;
             sha = next;

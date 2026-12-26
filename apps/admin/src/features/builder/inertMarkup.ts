@@ -7,5 +7,5 @@ import DOMPurify from 'dompurify';
  * with scripting off) and let a handler through. Frames stay, for video embeds, but never `srcdoc`.
  */
 export function inertMarkup(html: string): string {
-  return DOMPurify.sanitize(html, { ADD_TAGS: ['iframe'], FORBID_ATTR: ['srcdoc'] });
+  return DOMPurify.sanitize(html, { ADD_TAGS: ['iframe'], FORBID_ATTR: ['srcdoc'] }); // NOSONAR: frames are for video embeds, see above
 }

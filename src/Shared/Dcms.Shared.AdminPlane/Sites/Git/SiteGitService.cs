@@ -269,7 +269,7 @@ public sealed partial class SiteGitService(
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(content);
 #pragma warning disable CA5350 // git's own object id, not a security decision
-        return Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData([.. System.Text.Encoding.ASCII.GetBytes($"blob {bytes.Length}\0"), .. bytes]));
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData([.. System.Text.Encoding.ASCII.GetBytes($"blob {bytes.Length}\0"), .. bytes])); // NOSONAR: as above
 #pragma warning restore CA5350
     }
 

@@ -37,7 +37,7 @@ internal static class AnalyticsIngestEndpoints
 
     /// <summary>
     /// Far above any beacon (its props are dropped past <see cref="MaxPropsChars"/>), and far below the
-    /// server's 30 MB: the body is read before the handler can ask whether analytics is on.
+    /// server's 30 MB: any origin may post here.
     /// </summary>
     private static readonly RequestSizeLimitAttribute BeaconLimit = new(64 * 1024);
 
@@ -64,7 +64,7 @@ internal static class AnalyticsIngestEndpoints
         // instance slug. Returns 202 even when analytics is disabled so the beacon never logs a
         // client-side error.
         app.MapPost("/api/collect", async (
-            CollectRequest body, HttpContext http, ITenantContext tenant,
+            HttpContext http, ITenantContext tenant,
             CmsDbContext cms, ICacheService cache, IEventPublisher events, HeaderGeoIpResolver geo, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId)
@@ -73,12 +73,31 @@ internal static class AnalyticsIngestEndpoints
             }
             // Cached like the status route: uncached, every page view on every site cost Postgres
             // a round trip before the beacon could answer (load test 2026-10-21, finding 4).
-            if (!http.Request.Headers.ContainsKey(PreviewRequest.Header) && await CachedEnabledAsync(tenantId, cms, cache, ct))
+            if (http.Request.Headers.ContainsKey(PreviewRequest.Header) || !await CachedEnabledAsync(tenantId, cms, cache, ct))
             {
-                await PublishAsync(events, tenantId, body, http, geo, ct);
+                return Results.Accepted();
             }
+            // Read only now, not bound as a parameter: that would parse it for tenants without analytics.
+            CollectRequest? body;
+            try
+            {
+                body = http.Request.HasJsonContentType() ? await http.Request.ReadFromJsonAsync<CollectRequest>(ct) : null;
+            }
+            catch (JsonException)
+            {
+                body = null;
+            }
+            catch (BadHttpRequestException e)
+            {
+                return Results.StatusCode(e.StatusCode);
+            }
+            if (body is null)
+            {
+                return Results.BadRequest();
+            }
+            await PublishAsync(events, tenantId, body, http, geo, ct);
             return Results.Accepted();
-        }).WithMetadata(BeaconLimit).RequireCors(CollectCorsPolicy).AuditExempt(NotAnAction).PermissionExempt(Anonymous);
+        }).Accepts<CollectRequest>("application/json").WithMetadata(BeaconLimit).RequireCors(CollectCorsPolicy).AuditExempt(NotAnAction).PermissionExempt(Anonymous);
 
         // Whether this tenant records anything, for a site that has to decide whether to *ask*.
         //

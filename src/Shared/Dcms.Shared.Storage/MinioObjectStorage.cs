@@ -259,7 +259,7 @@ public sealed class MinioObjectStorage(IMinioClient client) : IObjectStorage
         {
             var info = await StatAsync(bucket, key, ct).ConfigureAwait(false);
             if (info is null) continue;
-            var temp = Path.GetTempFileName();
+            var temp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             try
             {
                 await using (var file = File.Create(temp)) await GetToAsync(bucket, key, file, ct: ct).ConfigureAwait(false);

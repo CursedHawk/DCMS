@@ -21,8 +21,14 @@ namespace Dcms.AdminApi.Environments;
 /// it, and its pipeline here. Its changes, history and deployments are the deployment routes with
 /// <c>solution</c> (<see cref="EnvironmentMigrationEndpoints"/>).
 /// </summary>
-public static class SolutionEndpoints
+public static partial class SolutionEndpoints
 {
+    [System.Text.RegularExpressions.GeneratedRegex("^[0-9a-f]{7,64}$")]
+    private static partial System.Text.RegularExpressions.Regex CommitHash();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9-]{1,62}$")]
+    private static partial System.Text.RegularExpressions.Regex PublisherName();
+
     public static IEndpointRouteBuilder MapSolutionEndpoints(this IEndpointRouteBuilder routes)
     {
         var app = routes.MapGroup("").AddEndpointFilter<EnvironmentMigrationEndpoints.MigrationRefusals>();
@@ -184,7 +190,7 @@ public static class SolutionEndpoints
         app.MapGet("/api/admin/solutions/{id:guid}/commits/{sha}", async (
             Guid id, string sha, ITenantContext tenant, EnvironmentStore environments, EnvironmentMigrator migrator, CancellationToken ct) =>
         {
-            if (!System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{7,64}$")) return Results.BadRequest(new { error = "Name a commit by its hash." });
+            if (!CommitHash().IsMatch(sha)) return Results.BadRequest(new { error = "Name a commit by its hash." });
             var view = await EnvironmentMigrationEndpoints.CurrentAsync(environments, migrator, tenant, id, ct);
             return await ChangesAsync(() => migrator.CompareAsync(view, null, sha, ct));
         }).RequirePermission(PlatformPermissions.EnvironmentsPromote)
@@ -422,7 +428,7 @@ public static class SolutionEndpoints
             var tenantId = tenant.TenantId!.Value;
             if (!await EnvironmentEndpoints.CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
             var (name, prefix) = (body.UniqueName?.Trim().ToLowerInvariant() ?? "", body.Prefix?.Trim().ToLowerInvariant() ?? "");
-            if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z][a-z0-9-]{1,62}$") || !SolutionPrefix.IsPrefix(prefix))
+            if (!PublisherName().IsMatch(name) || !SolutionPrefix.IsPrefix(prefix))
             {
                 return Results.BadRequest(new { error = "A publisher's name is lowercase letters, digits and dashes; its prefix 2–8 lowercase letters and digits, starting with a letter." });
             }

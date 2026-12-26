@@ -19,8 +19,14 @@ namespace Dcms.AdminApi.Environments;
 /// Forgejo, which keeps it; DCMS stores nothing and never shows it again. Only the workspace's own
 /// repositories (its git organisation) can be mirrored.
 /// </summary>
-public static class ConfigMirrorEndpoints
+public static partial class ConfigMirrorEndpoints
 {
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(\d{1,3}h)?(\d{1,4}m)?(\d{1,5}s)?$")]
+    private static partial System.Text.RegularExpressions.Regex Interval();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9._-]{1,100}$")]
+    private static partial System.Text.RegularExpressions.Regex RepositoryName();
+
     public static IEndpointRouteBuilder MapConfigMirrorEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/admin/config/mirrors", async (
@@ -41,7 +47,7 @@ public static class ConfigMirrorEndpoints
             if (await RepoAsync(tenant, db, body.Repo, ct) is not var (owner, name)) return Results.NotFound();
             if ((Refused(body.Address) ?? await ResolvesPrivateAsync(body.Address, ct)) is { } why) return Results.BadRequest(new { error = why });
             var interval = body.Interval is { Length: > 0 } i ? i : "8h0m0s";
-            if (!System.Text.RegularExpressions.Regex.IsMatch(interval, @"^(\d{1,3}h)?(\d{1,4}m)?(\d{1,5}s)?$"))
+            if (!Interval().IsMatch(interval))
             {
                 return Results.BadRequest(new { error = "The interval is like 8h0m0s." });
             }
@@ -87,7 +93,7 @@ public static class ConfigMirrorEndpoints
         var full = string.IsNullOrEmpty(repo) ? config : repo;
         var slash = full.IndexOf('/');
         if (slash <= 0 || full[..slash] != org || full[(slash + 1)..] is not { Length: > 0 } name
-            || name is "." or ".." || !System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9._-]{1,100}$"))
+            || name is "." or ".." || !RepositoryName().IsMatch(name))
         {
             return null;
         }

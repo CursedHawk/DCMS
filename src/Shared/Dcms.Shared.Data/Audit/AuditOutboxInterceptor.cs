@@ -183,8 +183,10 @@ public sealed partial class AuditEventSerializer
     /// The record as jsonb can hold it. Postgres refuses a null character, and with it the whole
     /// record, so one shows as the replacement character instead.
     /// </summary>
+#pragma warning disable CA1822 // a service on purpose, see above
     public string Serialize(AuditEvent @event) =>
         NullCharacter().Replace(JsonSerializer.Serialize(@event, Options), @"$1\uFFFD");
+#pragma warning restore CA1822
 
     public AuditEvent? Deserialize(string json) => JsonSerializer.Deserialize<AuditEvent>(json, Options);
 }

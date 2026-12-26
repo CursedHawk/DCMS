@@ -1004,8 +1004,8 @@ public sealed class RecordService(
     /// Keeps the records a write is about to point at from being deleted until it commits, waiting
     /// for a delete already under way: the check that follows then sees them gone.
     /// </summary>
-    private Task LockTargetsAsync(List<Guid> targets, CancellationToken ct) =>
-        db.Database.SqlQuery<Guid>(
+    private async Task LockTargetsAsync(List<Guid> targets, CancellationToken ct) =>
+        await db.Database.SqlQuery<Guid>(
             $"""SELECT "Id" AS "Value" FROM apps.records WHERE "InstanceId" = {InstanceId} AND "Id" = ANY({targets}) ORDER BY "Id" FOR KEY SHARE""")
             .ToListAsync(ct);
 

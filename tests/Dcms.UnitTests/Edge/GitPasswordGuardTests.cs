@@ -44,6 +44,33 @@ public sealed class GitPasswordGuardTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("/api/v1/user", 200)]
+    [InlineData("/owner/site.git/info/refs", 200)]
+    [InlineData("/assets/logo.svg", 429)] // served whatever the password: proves nothing
+    [InlineData("/api/healthz", 429)]
+    public async Task Strangers_cannot_shut_out_an_address_that_has_signed_in(string signedInAt, int expected)
+    {
+        (await SendAsync("owner", "10.0.3.1", answer: 200, signedInAt)).Status.Should().Be(200);
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            await SendAsync("owner", $"10.0.4.{i}", answer: 401);
+        }
+        (await SendAsync("owner", "10.0.3.2", answer: 200)).Status.Should().Be(429);
+        (await SendAsync("owner", "10.0.3.1", answer: 200)).Status.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task An_address_that_has_signed_in_still_has_a_limit_of_its_own()
+    {
+        await SendAsync("owner", "10.0.3.1", answer: 200);
+        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        {
+            (await SendAsync("owner", "10.0.3.1", answer: 401)).Status.Should().Be(401);
+        }
+        (await SendAsync("owner", "10.0.3.1", answer: 200)).Should().Be((429, false));
+    }
+
     [Fact]
     public async Task Guesses_sent_at_once_are_held_to_the_limit_too()
     {
@@ -83,9 +110,10 @@ public sealed class GitPasswordGuardTests : IDisposable
         EdgeRateLimiting.IsSignInCallback("/api/content").Should().BeFalse();
     }
 
-    private async Task<(int Status, bool Forwarded)> SendAsync(string? account, string address, int answer)
+    private async Task<(int Status, bool Forwarded)> SendAsync(string? account, string address, int answer, string path = "/api/v1/user")
     {
         var http = Request(account, address);
+        http.Request.Path = path;
         var forwarded = false;
         await _guard.InvokeAsync(http, context =>
         {

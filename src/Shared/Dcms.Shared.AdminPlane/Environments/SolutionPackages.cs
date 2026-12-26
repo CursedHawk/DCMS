@@ -222,7 +222,7 @@ public sealed partial class SolutionPackages(
         var work = Git.GitCli.TempDir("dcms-package");
         try
         {
-            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            await using (var zip = await ZipFile.OpenAsync(path, ZipArchiveMode.Create, ct))
             {
                 var code = new List<SolutionManifest.CodeCommit>();
                 var checksums = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -237,7 +237,7 @@ public sealed partial class SolutionPackages(
                                        ?? throw new EnvironmentMigrationException("environments.errors.codeNotFound", $"{kind.Kind}/{key}");
                             var bundle = Path.Combine(work, $"code-{code.Count}.bundle");
                             await using (var codeGit = repository.Open(repo)) await codeGit.BundleAsync(sha, bundle, ct);
-                            zip.CreateEntryFromFile(bundle, $"code/{code.Count}.bundle");
+                            await zip.CreateEntryFromFileAsync(bundle, $"code/{code.Count}.bundle", ct);
                             checksums[$"code/{code.Count}.bundle"] = await Sha256Async(bundle, ct);
                             code.Add(new(kind.Kind, key, sha));
                         }
@@ -246,10 +246,10 @@ public sealed partial class SolutionPackages(
                 var carried = await PackMediaAsync(view, read, zip, work, checksums, ct);
                 var config = Path.Combine(work, ConfigEntry);
                 await git.BundleAsync(tip, config, ct);
-                zip.CreateEntryFromFile(config, ConfigEntry);
+                await zip.CreateEntryFromFileAsync(config, ConfigEntry, ct);
                 checksums[ConfigEntry] = await Sha256Async(config, ct);
                 manifest = manifest with { Code = code, Media = carried, Notes = notes, Checksums = checksums };
-                await using (var entry = zip.CreateEntry(ManifestEntry).Open()) await entry.WriteAsync(manifest.Encode(), ct);
+                await using (var entry = await zip.CreateEntry(ManifestEntry).OpenAsync(ct)) await entry.WriteAsync(manifest.Encode(), ct);
             }
             return new Export(path, tip, version);
         }
@@ -286,7 +286,7 @@ public sealed partial class SolutionPackages(
             await using (var target = File.Create(local)) await source.CopyToAsync(target, ct);
             var size = new FileInfo(local).Length;
             if ((total += size) > MaxBytes) throw new EnvironmentMigrationException("environments.errors.packageTooLarge");
-            zip.CreateEntryFromFile(local, $"media/{hash}");
+            await zip.CreateEntryFromFileAsync(local, $"media/{hash}", ct);
             checksums[$"media/{hash}"] = await Sha256Async(local, ct);
             carried.Add(new(hash, asset.FileName, type, size));
             File.Delete(local);
@@ -319,7 +319,7 @@ public sealed partial class SolutionPackages(
 
     /// <summary><c>major.minor[.build[.revision]]</c>; null for anything else.</summary>
     public static Version? ParseVersion(string? text) =>
-        Version.TryParse(text, out var v) && text!.Count(c => c == '.') >= 1 && v.Major >= 0 ? v : null;
+        Version.TryParse(text, out var v) && text!.Contains('.') && v.Major >= 0 ? v : null;
 
     /// <summary>The repository holding the code of a site or a Functions app in <paramref name="view"/>'s environment.</summary>
     private async Task<string?> CodeRepoAsync(TenantEnvironment view, string kind, string key, CancellationToken ct)
@@ -387,7 +387,7 @@ public sealed partial class SolutionPackages(
                     var name = LocalName(entry.FullName);
                     if (name is null) continue;
                     // Counted as it unpacks, not as the entry says: a zip can lie about its sizes.
-                    await using var source = entry.Open();
+                    await using var source = await entry.OpenAsync(ct);
                     await using var target = File.Create(Path.Combine(dir, name));
                     var buffer = new byte[81920];
                     int read;

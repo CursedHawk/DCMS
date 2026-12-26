@@ -271,8 +271,8 @@ export function isMarkup(value: string): boolean {
 export function plainText(value: string): string {
   if (!isMarkup(value)) return value;
   return value
-    .replace(/<br\b[^>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<br\b[^<>]*>|<\/(p|h[1-6]|li|blockquote|pre|tr|td|th|figcaption|div)>/gi, ' ')
+    .replace(/<[^<>]*>/g, '')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();

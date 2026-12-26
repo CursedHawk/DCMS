@@ -434,8 +434,10 @@ public sealed class ConfigValidatePushJob(
             using (target.Scope())
             {
                 var lowered = email.ToLowerInvariant();
+#pragma warning disable CA1862 // SQL: a comparison with StringComparison has no translation
                 user = await db.Memberships.AsNoTracking()
                     .Where(m => m.TenantId == target.TenantId && m.Email.ToLower() == lowered).Select(m => (Guid?)m.UserId).FirstOrDefaultAsync(ct);
+#pragma warning restore CA1862
             }
         }
         var mayDeploy = false;

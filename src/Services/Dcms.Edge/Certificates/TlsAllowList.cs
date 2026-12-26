@@ -68,7 +68,7 @@ public sealed class TlsAllowList(
         lock (_listedLock)
         {
             var now = DateTimeOffset.UtcNow;
-            if (_listed is null || now >= _listedUntil)
+            if (_listed is null || now >= _listedUntil || _listed.IsFaulted)
             {
                 // Shared by every handshake that asks meanwhile, so no one of them may cancel it.
                 _listed = LoadAsync();

@@ -278,6 +278,45 @@ public sealed class CertificateStoreTests : IAsyncLifetime
         rows[0].SubjectAlternativeNames.Should().BeEquivalentTo(["new.example", "*.new.example"]);
     }
 
+    /// <summary>Anyone may open connections with names they made up; each must cost nothing (F202).</summary>
+    [DockerFact]
+    public async Task Names_no_certificate_has_cost_one_query_between_them_and_no_memory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var queries = new QueryCounter();
+        await using var counted = new ServiceCollection()
+            .AddSingleton<ITransitEncryptor, PassthroughTransit>()
+            .AddDbContext<EdgeDbContext>(o => o.UseNpgsql(postgres.GetConnectionString()).AddInterceptors(queries))
+            .BuildServiceProvider();
+        var store = new EdgeCerts.CertificateStore(counted, cache, TimeProvider.System, NullLogger<EdgeCerts.CertificateStore>.Instance);
+
+        foreach (var n in Enumerable.Range(0, 50))
+        {
+            (await store.GetAsync($"made-up-{n}.example", ct)).Should().BeNull();
+        }
+        queries.Count.Should().Be(1);
+        cache.Count.Should().Be(0);
+
+        // One issued meanwhile is served at once, not when the kept names expire.
+        var (chainPem, keyPem) = SelfSigned("made-up-1.example");
+        await store.SaveAsync("made-up-1.example", chainPem, keyPem, CertificateSource.DcmsManaged, null, ct);
+        (await store.GetAsync("made-up-1.example", ct)).Should().NotBeNull();
+    }
+
+    private sealed class QueryCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private EdgeCerts.CertificateStore BuildStore()
         => new(services, new MemoryCache(new MemoryCacheOptions()),
             TimeProvider.System, NullLogger<EdgeCerts.CertificateStore>.Instance);

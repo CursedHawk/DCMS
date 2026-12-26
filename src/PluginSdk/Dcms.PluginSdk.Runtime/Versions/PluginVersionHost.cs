@@ -203,7 +203,7 @@ public sealed class PluginVersionHost(
             File.Move(part, zip, overwrite: true);
         }
         var folder = PrivateDirectory(Path.Combine(CacheDirectory, "run", $"{pluginId}-{release.Version}-{Guid.NewGuid():N}"));
-        ZipFile.ExtractToDirectory(new MemoryStream(bytes), folder);
+        await ZipFile.ExtractToDirectoryAsync(new MemoryStream(bytes), folder);
 
         var package = JsonSerializer.Deserialize<PluginPackages.PackageManifest>(
             await File.ReadAllTextAsync(Path.Combine(folder, PluginPackages.ManifestFile)))!;

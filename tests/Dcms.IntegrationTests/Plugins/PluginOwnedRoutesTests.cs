@@ -6,6 +6,7 @@ using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
 using Dcms.Shared.Messaging;
 using Microsoft.Extensions.DependencyInjection;
+using StackExchange.Redis;
 
 namespace Dcms.IntegrationTests.Plugins;
 
@@ -39,6 +40,7 @@ public sealed class PluginOwnedRoutesTests(ContentFlowFixture fixture)
 
         (await content.SendAsync(beacon(), ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
         (await content.SendAsync(Site(tenant, "/api/collect", new { path = "/" }), ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await content.SendAsync(Beacon(tenant, "{ not json"), ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         JsonElement dashboard = default;
         var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -257,6 +259,52 @@ public sealed class PluginOwnedRoutesTests(ContentFlowFixture fixture)
 
         (await admin.SendAsync(Req(HttpMethod.Get, "/api/admin/forms", owner, tenant), ct))
             .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>What a stranger may cost a tenant that has no analytics: no parsing (F205), no kept key (F110).</summary>
+    [DockerFact]
+    public async Task Without_analytics_a_beacon_is_neither_parsed_nor_remembered()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = Guid.NewGuid();
+        var tenant = "quiet-" + Guid.NewGuid().ToString("N")[..8];
+        var admin = fixture.Admin.CreateClient();
+        var content = fixture.Content.CreateClient();
+        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/tenants", SuperAdmin, "", "SuperAdmin",
+            new { slug = tenant, name = tenant, ownerUserId = owner, ownerEmail = $"{owner:N}@dcms.test" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await content.SendAsync(Beacon(tenant, "{ not json"), ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var key = Guid.NewGuid().ToString();
+        HttpRequestMessage Keyed(string url)
+        {
+            var req = Site(tenant, url, new { path = "/", sessionId = "s" });
+            req.Headers.Add("Idempotency-Key", key);
+            return req;
+        }
+        var redis = fixture.Content.Services.GetRequiredService<IConnectionMultiplexer>();
+        int Kept() => redis.GetServers().SelectMany(s => s.Keys(pattern: $"idem:*{key}")).Count();
+
+        (await content.SendAsync(Keyed("/api/stats/collect"), ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await content.SendAsync(Keyed("/no/such/route"), ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await content.SendAsync(Keyed("/api/analytics/status"), ct)).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+        Kept().Should().Be(0);
+
+        // An app that is on still performs one key once.
+        (await admin.SendAsync(Req(HttpMethod.Post, "/api/admin/plugins/instances", owner, tenant,
+            body: new { pluginId = "analytics", slug = "stats", name = "Stats", config = "{}" }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await content.SendAsync(Keyed("/api/stats/collect"), ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        Kept().Should().Be(1);
+        (await content.SendAsync(Keyed("/api/stats/collect"), ct)).Headers.Contains("Idempotency-Replayed").Should().BeTrue();
+    }
+
+    private static HttpRequestMessage Beacon(string tenant, string json)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/collect") { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+        req.Headers.Add("X-Dcms-Tenant", tenant);
+        return req;
     }
 
     private static HttpRequestMessage Site(string tenant, string url, object body)

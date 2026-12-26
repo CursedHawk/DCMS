@@ -235,7 +235,8 @@ public sealed partial class EnvironmentMigrator
         return await ExportAsync(view, ct);
     }
 
-    private static readonly Regex SolutionName = new("^[a-z][a-z0-9-]{1,62}$", RegexOptions.CultureInvariant);
+    [GeneratedRegex("^[a-z][a-z0-9-]{1,62}$")]
+    private static partial Regex SolutionName();
 
     /// <summary>
     /// A new solution, made in <paramref name="environment"/> and installed there: its repository
@@ -273,7 +274,7 @@ public sealed partial class EnvironmentMigrator
     /// <summary>Refuses a name a new solution cannot have: malformed, reserved, or the workspace's already.</summary>
     public async Task CheckSolutionNameAsync(TenantEnvironment environment, string uniqueName, CancellationToken ct)
     {
-        if (!SolutionName.IsMatch(uniqueName) || uniqueName is Solution.MainName or LaneRepos.Legacy or LaneRepos.Default)
+        if (!SolutionName().IsMatch(uniqueName) || uniqueName is Solution.MainName or LaneRepos.Legacy or LaneRepos.Default)
         {
             throw new EnvironmentMigrationException("environments.errors.badSolutionName", uniqueName);
         }

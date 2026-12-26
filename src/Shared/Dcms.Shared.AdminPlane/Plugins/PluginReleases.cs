@@ -65,7 +65,7 @@ public sealed class PluginReleases(
         {
             await storage.PutAsync(options.Value.PluginsBucket, key, stream, package.Length, "application/zip", ct);
         }
-        PluginVersions.TryParse(manifest.Version, out var v);
+        var v = PluginVersions.TryParse(manifest.Version, out var parsed) ? parsed : default;
         var now = clock.GetUtcNow();
         var added = new PluginRelease
         {

@@ -79,7 +79,7 @@ public sealed partial class SolutionCatalog(IObjectStorage storage, IOptions<Sto
         await foreach (var key in storage.ListKeysAsync(sites, LegacyPrefix, ct)) keys.Add(key);
         foreach (var key in keys.OrderBy(k => k.EndsWith(".json", StringComparison.Ordinal)))
         {
-            var path = Path.GetTempFileName();
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             try
             {
                 await using (var file = File.Create(path)) await storage.GetToAsync(sites, key, file, ct: ct);

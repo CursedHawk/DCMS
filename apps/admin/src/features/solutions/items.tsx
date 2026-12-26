@@ -34,7 +34,7 @@ export function ItemsTab({ solution, others, canMove }: { solution: Solution; ot
   const targets = others.filter((s) => s.installedHere);
 
   const all = items.data ?? [];
-  const kinds = [...new Set(all.map((i) => i.kind))].sort();
+  const kinds = [...new Set(all.map((i) => i.kind))].sort((a, b) => a.localeCompare(b));
   const q = query.trim().toLowerCase();
   const rows = all.filter((i) => (kind === 'all' || i.kind === kind) && (!q || i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q)));
   const kindLabel = (k: string) => t(`deployments.kinds.${k}`, { defaultValue: k });

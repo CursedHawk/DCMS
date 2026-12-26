@@ -81,8 +81,8 @@ public sealed class PluginSupportSweep(
         return new { moved, warned, upgrading };
     }
 
-    private Task UpgradeAsync(PluginInstance app, string from, string to, CancellationToken ct) =>
-        jobs.EnqueueAsync(new JobSpec(
+    private async Task UpgradeAsync(PluginInstance app, string from, string to, CancellationToken ct) =>
+        await jobs.EnqueueAsync(new JobSpec(
             PluginUpgradePayload.Kind, app.TenantId, new PluginUpgradePayload(app.Id, Unattended: true),
             "jobs.kinds.pluginUpgrade.title", Params: new { app = app.Slug, to },
             RequiredPermission: PlatformPermissions.PluginsManage,

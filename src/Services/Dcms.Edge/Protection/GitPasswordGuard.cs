@@ -13,6 +13,9 @@ namespace Dcms.Edge.Protection;
 /// right one is never slowed. A request holds its place until it is answered, or a burst sent at once
 /// would all be tried before the first refusal came back.</para>
 ///
+/// <para>An address that has signed in as an account is counted on its own there, so strangers
+/// guessing at the account cannot shut its owner out.</para>
+///
 /// <para>shortcut: counted in this process, like the edge's other limits; share the counts when the
 /// edge runs as more than one replica.</para>
 /// </summary>
@@ -23,6 +26,8 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
     public static readonly TimeSpan AddressWindow = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
+    private static readonly TimeSpan KnownFor = TimeSpan.FromDays(30);
+
     private readonly MemoryCache _counts = new(new MemoryCacheOptions());
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -32,8 +37,10 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
             await next(context);
             return;
         }
-        var address = Of("ip:" + ClientAddress.Of(context), AddressWindow);
-        var name = Of("account:" + account, AccountWindow);
+        var client = ClientAddress.Of(context);
+        var pair = $"{client} {account}";
+        var address = Of("ip:" + client, AddressWindow);
+        var name = Of(_counts.TryGetValue("known:" + pair, out _) ? "pair:" + pair : "account:" + account, AccountWindow);
         if (!address.TryTake(PerAddress))
         {
             Refuse(context, AddressWindow);
@@ -50,6 +57,10 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         {
             await next(context);
             refused = context.Response.StatusCode == StatusCodes.Status401Unauthorized;
+            if (context.Response.StatusCode is >= 200 and < 300 && ChecksPassword(context.Request.Path))
+            {
+                _counts.Set("known:" + pair, true, new MemoryCacheEntryOptions { SlidingExpiration = KnownFor });
+            }
         }
         finally
         {
@@ -72,6 +83,13 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         var name = Encoding.UTF8.GetString(bytes, 0, length).Split(':', 2)[0].Trim().ToLowerInvariant();
         return name.Length > 254 ? name[..254] : name;
     }
+
+    /// <summary>
+    /// Where Forgejo answers 401 to a wrong password whatever its settings, so a success proves the
+    /// right one. Elsewhere (pages, assets, /api/healthz) it ignores the credential.
+    /// </summary>
+    private static bool ChecksPassword(PathString path) =>
+        path.StartsWithSegments("/api/v1") || path.Value?.EndsWith("/info/refs", StringComparison.Ordinal) == true;
 
     private static void Refuse(HttpContext context, TimeSpan window)
     {
