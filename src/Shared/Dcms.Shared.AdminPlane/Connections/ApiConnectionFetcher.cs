@@ -43,13 +43,14 @@ public sealed class ApiConnectionFetcher(
 
     private async Task RefreshCoreAsync(ApiConnection connection, CancellationToken ct)
     {
+        var existing = await db.ApiSnapshots.Where(s => s.ConnectionId == connection.Id).ToListAsync(ct);
+        // Operations no longer allowed are no longer served, whatever becomes of the fetch below.
+        db.ApiSnapshots.RemoveRange(existing.Where(s => !connection.Operations.Contains(s.Operation)));
+        await db.SaveChangesAsync(ct);
+
         var secret = connection.SecretCiphertext is null
             ? null
             : Encoding.UTF8.GetString(await transit.DecryptAsync(ApiConnectionRules.TransitKey, connection.SecretCiphertext, ct));
-
-        var existing = await db.ApiSnapshots.Where(s => s.ConnectionId == connection.Id).ToListAsync(ct);
-        // Operations no longer allowed are no longer served.
-        db.ApiSnapshots.RemoveRange(existing.Where(s => !connection.Operations.Contains(s.Operation)));
 
         var errors = new List<string>();
         var client = http.CreateClient(HttpClientName);

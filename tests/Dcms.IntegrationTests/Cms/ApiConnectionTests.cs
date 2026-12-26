@@ -140,6 +140,17 @@ public class ApiConnectionTests(ContentFlowFixture fixture)
             await using var cmd = new NpgsqlCommand(sql, db);
             return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct) ?? 0L);
         }
+        // An operation taken off the list stops being served although the fetch that follows fails.
+        async Task SaveAsync(params string[] operations) =>
+            (await admin.SendAsync(AdminReq(HttpMethod.Put, "/api/admin/connections/trimmed", owner, slug, new
+            {
+                name = "x", baseUrl = provider.BaseUrl + "/v1", authKind = "none", operations, refreshMinutes = 30,
+            }), ct)).EnsureSuccessStatusCode();
+        await SaveAsync("/events");
+        await SaveAsync("/nul");
+        (await fixture.Content.CreateClient().SendAsync(TenantReq(slug, "/api/connections/trimmed/events"), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
         // Both due, the broken one first.
         await Count("""UPDATE cms.api_connections SET "RefreshedAt" = now() - interval '9 days' WHERE "Slug" = 'broken'""");
         await Count("""UPDATE cms.api_connections SET "RefreshedAt" = now() - interval '8 days' WHERE "Slug" = 'fine'""");

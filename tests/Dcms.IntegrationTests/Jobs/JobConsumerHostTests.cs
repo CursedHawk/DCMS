@@ -61,6 +61,30 @@ public sealed class JobConsumerHostTests(AdminApiFixture fixture) : IAsyncDispos
         row.Status.Should().Be(JobStatus.Canceled);
     }
 
+    /// <summary>A tenant whose jobs wait for one another (deployments of one environment) leaves a slot for everyone else.</summary>
+    [DockerFact]
+    public async Task One_tenant_never_takes_the_last_slot_of_a_lane()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (busy, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var waiting = new List<Guid>();
+        for (var i = 0; i < 6; i++) waiting.Add((await EnqueueAsync(new JobSpec("test.wait", busy, new EchoPayload("x"), "t"), ct)).Id);
+        await WaitForAsync(waiting[2], busy, j => j.Status == JobStatus.Running, ct);
+
+        var job = await EnqueueAsync(new JobSpec("test.echo", other, new EchoPayload("hello"), "t"), ct);
+
+        (await WaitForAsync(job.Id, other, j => j.IsFinished, ct)).Status.Should().Be(JobStatus.Succeeded);
+        using (var scope = Worker.Services.CreateScope())
+        {
+            var ledger = scope.ServiceProvider.GetRequiredService<JobLedger>();
+            // What waited its turn gets it once the ones ahead are gone.
+            foreach (var id in waiting.Take(3)) await ledger.RequestCancelAsync(id, busy, ct);
+            await WaitForAsync(waiting[5], busy, j => j.Status == JobStatus.Running, ct);
+            foreach (var id in waiting.Skip(3)) await ledger.RequestCancelAsync(id, busy, ct);
+        }
+        foreach (var id in waiting) await WaitForAsync(id, busy, j => j.IsFinished, ct);
+    }
+
     [DockerFact]
     public async Task A_permanent_failure_fails_at_once_without_spending_attempts()
     {

@@ -45,7 +45,7 @@ public class EnvironmentLockTests(AdminApiFixture fixture)
     }
 
     /// <summary>An unattended upgrade that fails switches the app off; an outage is not the upgrade's failure.</summary>
-    [Fact]
+    [DockerFact]
     public void An_outage_is_told_from_an_upgrade_that_does_not_work()
     {
         PluginUpgradeJob.IsPassing(new DbUpdateException("x", new Npgsql.NpgsqlException("x", new TimeoutException()))).Should().BeTrue();

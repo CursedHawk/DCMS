@@ -46,6 +46,35 @@ public sealed class JobConsumerHost(
 
     private string DurableName => $"jobs-{lane}";
 
+    /// <summary>
+    /// How many jobs of each tenant run here now. No tenant takes the lane's last slot: its jobs may
+    /// wait for one another for as long as a deployment takes, and everyone else's would wait with them.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _running = [];
+    private readonly int _perTenant = Math.Max(1, concurrency - 1);
+    private static readonly TimeSpan TurnDelay = TimeSpan.FromSeconds(5);
+
+    private bool TryEnter(Guid? tenantId)
+    {
+        if (tenantId is not { } tenant) return true;
+        lock (_running)
+        {
+            var running = _running.GetValueOrDefault(tenant);
+            if (running >= _perTenant) return false;
+            _running[tenant] = running + 1;
+            return true;
+        }
+    }
+
+    private void Leave(Guid? tenantId)
+    {
+        if (tenantId is not { } tenant) return;
+        lock (_running)
+        {
+            if (--_running[tenant] == 0) _running.Remove(tenant);
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -57,18 +86,33 @@ public sealed class JobConsumerHost(
                     FilterSubject = Subjects.JobRunLane(lane),
                     AckPolicy = ConsumerConfigAckPolicy.Explicit,
                     AckWait = AckWait,
-                    // A retry waiting out its NAK backoff still counts as pending: with exactly
-                    // `concurrency`, a few failing jobs of one tenant held the shared lane for
-                    // minutes. The headroom lets other work through; Parallel bounds what runs,
+                    // A retry waiting out its NAK backoff, or a job waiting for its tenant's turn, still
+                    // counts as pending: with exactly `concurrency`, a few failing jobs of one tenant
+                    // held the shared lane for minutes. The headroom lets other work through; Parallel bounds what runs,
                     // MaxMsgs what is prefetched, and the ledger claim makes a spare delivery harmless.
-                    MaxAckPending = concurrency + 64,
+                    MaxAckPending = concurrency + 1000,
                     MaxDeliver = -1,
                 }, stoppingToken);
 
                 await Parallel.ForEachAsync(
                     consumer.ConsumeAsync<JobRunRequested>(opts: new NatsJSConsumeOpts { MaxMsgs = concurrency }, cancellationToken: stoppingToken),
                     new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = stoppingToken },
-                    async (msg, _) => await HandleAsync(msg, stoppingToken));
+                    async (msg, _) =>
+                    {
+                        if (!TryEnter(msg.Data?.TenantId))
+                        {
+                            await msg.NakAsync(delay: TurnDelay, cancellationToken: stoppingToken);
+                            return;
+                        }
+                        try
+                        {
+                            await HandleAsync(msg, stoppingToken);
+                        }
+                        finally
+                        {
+                            Leave(msg.Data?.TenantId);
+                        }
+                    });
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
