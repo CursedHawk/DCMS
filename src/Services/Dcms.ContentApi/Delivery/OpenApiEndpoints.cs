@@ -48,18 +48,23 @@ public static class OpenApiEndpoints
             return Results.Stream(new GZipStream(new MemoryStream(built.Value.Gzip), CompressionMode.Decompress), "application/json");
         });
 
-        app.MapGet("/api/openapi.yaml", async (HttpContext http, ITenantContext tenant, CmsDbContext db,
-            PluginInstanceCache instances, OpenApiAssembler assembler, ICacheService cache, CancellationToken ct) =>
+        // Off unless OpenApi:Yaml asks for it: nothing in DCMS reads the YAML form, and each request for
+        // it converts the whole document (up to 10 MB) again, for anyone on a tenant's domain.
+        if (app.ServiceProvider.GetRequiredService<IConfiguration>().GetValue("OpenApi:Yaml", false))
         {
-            var built = await BuildAsync(tenant, db, instances, assembler, cache, http.RequestServices, _ => false, ct);
-            if (built?.Gzip is null)
+            app.MapGet("/api/openapi.yaml", async (HttpContext http, ITenantContext tenant, CmsDbContext db,
+                PluginInstanceCache instances, OpenApiAssembler assembler, ICacheService cache, CancellationToken ct) =>
             {
-                return Results.NotFound();
-            }
-            http.Response.Headers.ETag = built.Value.Etag;
-            using var json = new StreamReader(new GZipStream(new MemoryStream(built.Value.Gzip), CompressionMode.Decompress), Encoding.UTF8);
-            return Results.Text(YamlConverter.JsonToYaml(await json.ReadToEndAsync(ct)), "application/yaml");
-        });
+                var built = await BuildAsync(tenant, db, instances, assembler, cache, http.RequestServices, _ => false, ct);
+                if (built?.Gzip is null)
+                {
+                    return Results.NotFound();
+                }
+                http.Response.Headers.ETag = built.Value.Etag;
+                using var json = new StreamReader(new GZipStream(new MemoryStream(built.Value.Gzip), CompressionMode.Decompress), Encoding.UTF8);
+                return Results.Text(YamlConverter.JsonToYaml(await json.ReadToEndAsync(ct)), "application/yaml");
+            });
+        }
 
         // Lightweight Scalar viewer pointing at the per-tenant JSON spec.
         app.MapGet("/api/openapi", () => Results.Text(ScalarPage, "text/html"));

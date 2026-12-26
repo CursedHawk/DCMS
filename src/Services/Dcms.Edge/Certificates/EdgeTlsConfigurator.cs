@@ -102,7 +102,9 @@ public sealed class EdgeTlsConfigurator(
         var store = scope.ServiceProvider.GetRequiredService<ICertificateStore>();
 
         var credential = await store.GetAsync(hostname, context.CancellationToken);
-        if (credential is null && config.AllowOnDemand)
+        // A name nobody has ends here: ordering asks the database and site-host about it, per connection.
+        if (credential is null && config.AllowOnDemand
+            && await scope.ServiceProvider.GetRequiredService<ITlsAllowList>().IsListedAsync(hostname, context.CancellationToken))
         {
             // Bounded, because this is blocking a browser's handshake. Past the deadline the
             // connection is refused: an error page a visitor can read beats a tab that spins

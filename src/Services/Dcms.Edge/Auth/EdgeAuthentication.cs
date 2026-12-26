@@ -145,6 +145,8 @@ public static class EdgeAuthentication
                 options.ResponseMode = OpenIdConnectResponseMode.Query;
                 options.CallbackPath = CallbackPath;
                 options.SignedOutCallbackPath = SignedOutCallbackPath;
+                // Off: its default, /signout-oidc, is taken on every host, tenants' sites included.
+                options.RemoteSignOutPath = PathString.Empty;
                 options.SaveTokens = false;
                 options.GetClaimsFromUserInfoEndpoint = false;
 

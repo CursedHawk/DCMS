@@ -125,8 +125,9 @@ transcode test self-skips unless a full ffmpeg (with libx264) is on PATH.
 ### OpenAPI + scheduled publishing (Phase 7)
 
 content-api serves the per-tenant spec assembled from enabled plugin instances:
-`GET /api/openapi.json` / `.yaml` (Redis-cached, ETag = config hash, supports
-`If-None-Match` → 304) and a Scalar viewer at `GET /api/openapi`. Each operation
+`GET /api/openapi.json` (Redis-cached, ETag = config hash, supports
+`If-None-Match` → 304; `.yaml` too where content-api runs with `OpenApi__Yaml=true`)
+and a Scalar viewer at `GET /api/openapi`. Each operation
 description embeds the admin-authored instance description so AI tools see the
 intent of each instance. The cache key includes a hash of instance
 slugs/configs/versions, so config changes self-invalidate.
@@ -660,8 +661,8 @@ that translate already-published events, so most producers were untouched. See
 
 - **The hub is at `/api/hub/notifications`, not `/hub/...`.** That is deliberate: it
   rides the existing `/api/*` route to admin-api, so **no route change was needed**
-  and the edge did not have to be restarted. `/hub/*` on the admin host still goes to
-  content-api for chat. Both are exempt from rate limiting.
+  and the edge did not have to be restarted. The admin host has no
+  `/hub` route; content-api's one hub, `/hub/ws`, is on the tenants' own domains.
 
 - **The backplane channel prefix is `dcms-notify`.** content-api's chat hub uses
   `dcms-chat` on the same Redis. If notifications ever appear in the chat console or

@@ -25,7 +25,8 @@ namespace Dcms.Shared.Caching.Idempotency;
 ///
 /// <para><b>What is not remembered.</b> A 5xx, an exception, and the statuses that say "try again"
 /// (401, 403, 408, 429) release the key: the operation did not happen, and the SPA's own retry —
-/// a 401 renewal replays with the same key — must be able to run it.</para>
+/// a 401 renewal replays with the same key — must be able to run it. Nor is any 4xx an anonymous
+/// caller gets: nothing was done, and keeping it let a stranger fill Redis for a day (F203).</para>
 ///
 /// <para><b>Who must send one.</b> Where <see cref="IdempotencyOptions.RequireForUsers"/> is set
 /// (admin-api, platform-api), a person's mutating request without a key is refused: the consoles
@@ -79,7 +80,7 @@ public sealed class IdempotencyMiddleware(
         }
 
         // Scoped to the caller and workspace, so one person's key can never answer for another.
-        var redisKey = $"idem:{options.Service}:{Caller(context)}:{request.Headers["X-Dcms-Tenant"]}:{key}";
+        var redisKey = $"idem:{options.Service}:{Caller(context)}:{Workspace(request)}:{key}";
         var fingerprint = await FingerprintAsync(request, context.RequestAborted);
 
         IDatabase db;
@@ -120,7 +121,8 @@ public sealed class IdempotencyMiddleware(
         }
 
         var status = context.Response.StatusCode;
-        if (status >= 500 || status is 401 or 403 or 408 or 429)
+        if (status >= 500 || status is 401 or 403 or 408 or 429
+            || (status >= 400 && context.User.FindFirst("sub") is null))
         {
             await ReleaseAsync(db, redisKey);
             return;
@@ -284,6 +286,12 @@ public sealed class IdempotencyMiddleware(
         }
         return IsUser(context.User) ? sub : $"{sub}/{context.Request.Headers["Dcms-Actor-Id"]}";
     }
+
+    /// <summary>Hashed: the header is the caller's, of any length, and nothing has checked it yet.</summary>
+    private static string Workspace(HttpRequest request) =>
+        request.Headers["X-Dcms-Tenant"].ToString() is { Length: > 0 } tenant
+            ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(tenant)))
+            : "";
 
     private static bool IsUser(ClaimsPrincipal user) =>
         user.Identity?.IsAuthenticated == true && Guid.TryParse(user.FindFirst("sub")?.Value, out _);

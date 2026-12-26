@@ -181,6 +181,9 @@ app.MapDcmsDefaultEndpoints();
 // attaches RouteConfig.AuthorizationPolicy as endpoint metadata; without these two lines the
 // metadata is present and nothing enforces it -- which fails open, silently, on the routes
 // that matter most.
+//
+// The sign-in callbacks are counted first: UseAuthentication answers those itself.
+app.UseSignInCallbackRateLimit();
 app.UseAuthentication();
 app.UseAuthorization();
 // After authentication, so a SuperAdmin is recognized; before anything that would act on the request.
@@ -189,6 +192,8 @@ app.UseMaintenanceMode();
 // After authorization, so a refused request is refused before it is counted, and a signed-in
 // operator is not throttled out of the console by an anonymous flood from the same NAT.
 app.UseRateLimiter();
+// Forgejo takes DCMS passwords on the git host, out of sight of identity's lockout.
+app.UseGitPasswordGuard();
 
 // A tenant site's access rules, after authentication and before the cache: a gated page is
 // decided before a cached copy could be served, and never stored (see EdgeOutputCache).

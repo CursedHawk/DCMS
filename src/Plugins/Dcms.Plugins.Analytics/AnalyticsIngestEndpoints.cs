@@ -12,6 +12,7 @@ using Dcms.Shared.Messaging;
 using Dcms.Shared.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,6 +35,12 @@ internal static class AnalyticsIngestEndpoints
 
     private const string Anonymous = "Anonymous by design: the site's own visitors send page views.";
 
+    /// <summary>
+    /// Far above any beacon (its props are dropped past <see cref="MaxPropsChars"/>), and far below the
+    /// server's 30 MB: the body is read before the handler can ask whether analytics is on.
+    /// </summary>
+    private static readonly RequestSizeLimitAttribute BeaconLimit = new(64 * 1024);
+
     /// <summary><c>POST /api/{slug}/collect</c> — slug-addressed, for an explicit analytics instance.</summary>
     public static void MapInstanceRoutes(IPluginEndpointBuilder endpoints)
     {
@@ -47,7 +54,7 @@ internal static class AnalyticsIngestEndpoints
                 await PublishAsync(events, context.TenantId, body, http, geo, ct);
             }
             return Results.Accepted();
-        }).RequireCors(CollectCorsPolicy).AuditExempt(NotAnAction).PermissionExempt(Anonymous);
+        }).WithMetadata(BeaconLimit).RequireCors(CollectCorsPolicy).AuditExempt(NotAnAction).PermissionExempt(Anonymous);
     }
 
     /// <summary>The slug-less beacon and the status probe, for sites that do not know the slug.</summary>
@@ -71,7 +78,7 @@ internal static class AnalyticsIngestEndpoints
                 await PublishAsync(events, tenantId, body, http, geo, ct);
             }
             return Results.Accepted();
-        }).RequireCors(CollectCorsPolicy).AuditExempt(NotAnAction).PermissionExempt(Anonymous);
+        }).WithMetadata(BeaconLimit).RequireCors(CollectCorsPolicy).AuditExempt(NotAnAction).PermissionExempt(Anonymous);
 
         // Whether this tenant records anything, for a site that has to decide whether to *ask*.
         //

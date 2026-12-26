@@ -83,13 +83,8 @@ builder.Services.AddDcmsTenantResolutionByHeader();
 
 builder.Services.AddHttpContextAccessor();
 
-// Platform-user authentication for the chat hub's agent role. Visitors connect anonymously and
-// always did; only an agent presents a platform JWT.
-//
-// That JWT used to ride in the access_token query string, because a WebSocket handshake cannot
-// set a header. Since ADR 0014 phase 5 the edge sets one as it proxies the agent's handshake
-// (/hub on the admin host is a BFF route), so the query-string path is gone and with it a token
-// in a URL. Visitors are unaffected: the site chat widget has never sent a token at all.
+// Platform-user authentication, from the Authorization header only: no token is read from a URL.
+// Visitors connect anonymously. The consoles' own hubs are admin-api's and platform-api's.
 builder.Services.AddDcmsResourceAuthentication(builder.Configuration);
 
 builder.Services.AddDcmsRateLimiting(builder.Configuration);
@@ -129,8 +124,8 @@ var app = builder.Build();
 app.UseDcmsProblemDetails();
 
 // Before the rate limiter, which partitions on Connection.RemoteIpAddress, and before the
-// audit middleware, which records it. content-api is reached only through the edge (for /hub on
-// the admin host) or through site-host's proxy (for tenant domains), so without this every
+// audit middleware, which records it. content-api is reached only through the edge or
+// site-host's proxy, so without this every
 // caller on the whole public delivery plane — analytics, form submissions, visitor login,
 // chat — shares one partition keyed on the proxy's address: a single 600/60s bucket for all
 // tenants, and no per-IP throttle on visitor login at all.

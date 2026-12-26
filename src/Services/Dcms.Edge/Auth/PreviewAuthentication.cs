@@ -90,6 +90,8 @@ public static partial class PreviewAuthentication
                 options.UsePkce = true;
                 options.CallbackPath = CallbackPath;
                 options.SignedOutCallbackPath = SignedOutCallbackPath;
+                // Off: its default, /signout-oidc, is taken on every host, tenants' sites included.
+                options.RemoteSignOutPath = PathString.Empty;
                 options.SignedOutRedirectUri = DonePath;
                 options.SaveTokens = false;
                 options.GetClaimsFromUserInfoEndpoint = false;

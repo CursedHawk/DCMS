@@ -6,6 +6,7 @@ using Dcms.Shared.Data.Community;
 using Dcms.Shared.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dcms.Plugins.Chat;
@@ -151,9 +152,11 @@ internal static class ChatSiteEndpoints
                 Run(http, context, async flow => Results.Ok(await flow.PostAsync(channelId, body.Body, body.ParentId, body.Attachments, ct)), ct))
             .PermissionExempt(Member).SkipAudit(Chatter);
 
-        endpoints.MapPost("/chat/channels/{channelId:guid}/files", (Guid channelId, IFormFile file, HttpContext http, IPluginContext context, CancellationToken ct) =>
-                Run(http, context, async flow => Results.Ok(await ChatFiles.UploadAsync(flow, channelId, file, ct)), ct))
-            .DisableAntiforgery()
+        endpoints.MapPost("/chat/channels/{channelId:guid}/files", (Guid channelId, HttpContext http, IPluginContext context, CancellationToken ct) =>
+                Run(http, context, async flow => Results.Ok(await ChatFiles.UploadAsync(flow, channelId, http.Request, ct)), ct))
+            // The file is no parameter: it would be received whole before anything asked who sends it.
+            .Accepts<IFormFile>("multipart/form-data")
+            .WithMetadata(new RequestSizeLimitAttribute(ChatFiles.MaxRequestBytes))
             .PermissionExempt(Member).SkipAudit("A file only counts once a message carries it, and the message is the chat's own record.");
 
         endpoints.MapGet("/chat/files/{attachmentId:guid}", (Guid attachmentId, HttpContext http, IPluginContext context, CancellationToken ct) =>

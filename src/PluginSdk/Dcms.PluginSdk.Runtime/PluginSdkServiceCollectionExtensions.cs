@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.PluginSdk.Runtime.Contracts;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -159,21 +160,30 @@ public static class PluginSdkServiceCollectionExtensions
     /// <summary>
     /// Mounts every plugin's site-plane routes (<see cref="PluginEndpoints"/>) and the manifest
     /// listing at /api/_plugins.
+    ///
+    /// <para>The two listings, /api/_plugins and /api/_contracts, are for a developer: no site or
+    /// console asks for them, and on a tenant's domain they tell anyone the platform's plugins and
+    /// versions. On in Development, elsewhere only with <c>Diagnostics:Endpoints</c>.</para>
     /// </summary>
     public static IEndpointRouteBuilder MapDcmsPlugins(this IEndpointRouteBuilder app)
     {
+        var listings = app.ServiceProvider.GetRequiredService<IConfiguration>().GetValue(
+            "Diagnostics:Endpoints", app.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment());
         app.MapDcmsPluginSiteEndpoints();
         app.MapDcmsPluginHostEndpoints();
-        app.MapDcmsContractSiteEndpoints();
-        app.MapGet("/api/_plugins", (PluginRegistry registry) =>
-            Results.Ok(registry.Manifests.Select(m => new
-            {
-                m.Id,
-                m.Name,
-                m.Version,
-                m.Description,
-                m.AllowMultipleInstances,
-            })));
+        app.MapDcmsContractSiteEndpoints(listings);
+        if (listings)
+        {
+            app.MapGet("/api/_plugins", (PluginRegistry registry) =>
+                Results.Ok(registry.Manifests.Select(m => new
+                {
+                    m.Id,
+                    m.Name,
+                    m.Version,
+                    m.Description,
+                    m.AllowMultipleInstances,
+                })));
+        }
         return app;
     }
 }

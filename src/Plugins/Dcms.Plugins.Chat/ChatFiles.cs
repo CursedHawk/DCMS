@@ -23,6 +23,9 @@ public static class ChatFiles
     public const int MaxPerMessage = 10;
     private const int HeaderBytes = 512;
 
+    /// <summary>The largest file any chat may allow, and room for the form around it.</summary>
+    public const long MaxRequestBytes = (ChatSettings.AttachmentCeilingMb + 1) * 1024L * 1024L;
+
     public static string KeyOf(ChatApp app, Guid attachmentId) =>
         $"tenants/{app.TenantId}/environments/{app.EnvironmentId}/chat/{attachmentId:N}";
 
@@ -57,7 +60,24 @@ public static class ChatFiles
         return System.Text.Unicode.Utf8.IsValid(head[..end]);
     }
 
-    public static async Task<AttachmentDto> UploadAsync(ChatFlow flow, Guid channelId, IFormFile file, CancellationToken ct)
+    private static async Task<IFormFile> FileOfAsync(HttpRequest request, ChatProblem tooLarge, CancellationToken ct)
+    {
+        try
+        {
+            if (request.HasFormContentType && (await request.ReadFormAsync(ct)).Files.GetFile("file") is { } file) return file;
+        }
+        catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            throw tooLarge;
+        }
+        catch (InvalidDataException)
+        {
+            // A form that cannot be read carries no file.
+        }
+        throw new ChatProblem(400, "Send the file as the form field \"file\".");
+    }
+
+    public static async Task<AttachmentDto> UploadAsync(ChatFlow flow, Guid channelId, HttpRequest request, CancellationToken ct)
     {
         var app = flow.App;
         if (!app.Settings.Attachments)
@@ -72,9 +92,12 @@ public static class ChatFiles
         }
         var me = flow.Caller.Me!;
         var max = app.Settings.MaxAttachmentMb * 1024L * 1024L;
+        var tooLarge = new ChatProblem(413, $"A file has at most {app.Settings.MaxAttachmentMb} MB.");
+        // Received only now that the caller may share one.
+        var file = await FileOfAsync(request, tooLarge, ct);
         if (file.Length <= 0 || file.Length > max)
         {
-            throw new ChatProblem(413, $"A file has at most {app.Settings.MaxAttachmentMb} MB.");
+            throw tooLarge;
         }
         ChatLimits.Admit($"upload:{me.Id:N}", TimeSpan.FromHours(1), 60, "You have shared many files; try again later.");
 

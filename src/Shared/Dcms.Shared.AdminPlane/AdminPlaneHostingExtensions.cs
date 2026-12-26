@@ -246,7 +246,7 @@ public static class AdminPlaneHostingExtensions
             client.BaseAddress = new Uri(opts.BaseUrl.TrimEnd('/') + "/");
             if (!string.IsNullOrWhiteSpace(opts.Token))
                 client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("token", opts.Token);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(() => new Dcms.AdminApi.Sites.Git.ForgejoRedirectIsNotFound());
         builder.Services.AddScoped<Dcms.AdminApi.Sites.Git.SiteGitService>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.ConfigRepository>();
         builder.Services.AddScoped<Dcms.AdminApi.Environments.Config.LaneRepoConversion>();

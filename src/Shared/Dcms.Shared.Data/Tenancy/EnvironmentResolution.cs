@@ -1,4 +1,5 @@
 using Dcms.Shared.Data.Rls;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -70,7 +71,12 @@ public static class EnvironmentResolution
     /// After the tenant is resolved: the environment <see cref="Header"/> names, or 404 for one the
     /// tenant does not have. Whether the caller may work there is the membership check's business.
     /// </summary>
-    public static IApplicationBuilder UseDcmsEnvironment(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    /// <param name="challengeAnonymous">
+    /// Answers a caller who is not signed in with the sign-in challenge instead of the 404 or 409, which
+    /// would tell them which workspaces and environments exist. For a service behind a login, after its
+    /// UseAuthentication; never passed on, or the request would run in production.
+    /// </param>
+    public static IApplicationBuilder UseDcmsEnvironment(this IApplicationBuilder app, bool challengeAnonymous = false) => app.Use(async (context, next) =>
     {
         var name = context.Request.Headers[Header].ToString();
         var tenant = context.RequestServices.GetRequiredService<Kernel.Abstractions.ITenantContext>().TenantId;
@@ -79,6 +85,12 @@ public static class EnvironmentResolution
             var store = context.RequestServices.GetRequiredService<EnvironmentStore>();
             var environment = name.Length > 0 ? await store.FindAsync(tenantId, name, context.RequestAborted) : null;
             context.Items[ManyItem] = (await store.ListAsync(tenantId, context.RequestAborted)).Count > 1;
+            if (challengeAnonymous && name.Length > 0 && environment is not { IsReady: true }
+                && context.User.Identity?.IsAuthenticated != true)
+            {
+                await context.ChallengeAsync();
+                return;
+            }
             if (name.Length > 0 && environment is null)
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;

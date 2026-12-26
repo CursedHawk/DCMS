@@ -55,6 +55,33 @@ public sealed class TlsAllowList(
         }
     }
 
+    /// <summary>A newly verified domain is ordered for on its event; a first visitor waits this long at most.</summary>
+    private static readonly TimeSpan ListedFor = TimeSpan.FromSeconds(30);
+
+    private readonly Lock _listedLock = new();
+    private Task<HashSet<string>>? _listed;
+    private DateTimeOffset _listedUntil;
+
+    public async Task<bool> IsListedAsync(string hostname, CancellationToken ct)
+    {
+        Task<HashSet<string>> listed;
+        lock (_listedLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_listed is null || now >= _listedUntil)
+            {
+                // Shared by every handshake that asks meanwhile, so no one of them may cancel it.
+                _listed = LoadAsync();
+                _listedUntil = now + ListedFor;
+            }
+            listed = _listed;
+        }
+        return (await listed.WaitAsync(ct)).Contains(hostname);
+
+        async Task<HashSet<string>> LoadAsync() =>
+            new(await AllowedHostnamesAsync(CancellationToken.None), StringComparer.OrdinalIgnoreCase);
+    }
+
     public async Task<IReadOnlyList<string>> AllowedHostnamesAsync(CancellationToken ct)
     {
         // The platform's own names FIRST, and unconditionally -- the same exemption

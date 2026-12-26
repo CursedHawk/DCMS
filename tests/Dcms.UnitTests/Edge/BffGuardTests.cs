@@ -77,12 +77,14 @@ public class BffGuardTests
     /// Both shapes are here because keying on either one alone is exactly the bug.</para>
     /// </summary>
     [Theory]
-    [InlineData(true, "CONNECT")]
-    [InlineData(true, "GET")]
-    [InlineData(false, "CONNECT")]
-    public void A_websocket_handshake_is_never_asked_for_a_csrf_token(bool isWebSocketRequest, string method)
+    [InlineData(true, "CONNECT", null)]
+    [InlineData(true, "GET", null)]
+    [InlineData(false, "CONNECT", null)]
+    [InlineData(false, "GET", "websocket")] // what the edge sees over HTTP/1.1: it runs no UseWebSockets
+    [InlineData(false, "GET", "WebSocket")]
+    public void A_websocket_handshake_is_never_asked_for_a_csrf_token(bool isWebSocketRequest, string method, string? upgrade)
     {
-        var handshake = BffGuard.IsWebSocketHandshake(isWebSocketRequest, method);
+        var handshake = BffGuard.IsWebSocketHandshake(isWebSocketRequest, method, upgrade);
 
         handshake.Should().BeTrue();
         BffGuard.RequiresCsrf(method, handshake).Should().BeFalse(
@@ -93,8 +95,8 @@ public class BffGuardTests
     [Fact]
     public void An_ordinary_write_is_still_asked_for_one()
     {
-        BffGuard.RequiresCsrf("POST", BffGuard.IsWebSocketHandshake(false, "POST")).Should().BeTrue();
-        BffGuard.RequiresCsrf("GET", BffGuard.IsWebSocketHandshake(false, "GET")).Should().BeFalse();
+        BffGuard.RequiresCsrf("POST", BffGuard.IsWebSocketHandshake(false, "POST", "")).Should().BeTrue();
+        BffGuard.RequiresCsrf("GET", BffGuard.IsWebSocketHandshake(false, "GET", "")).Should().BeFalse();
     }
 
     [Theory]

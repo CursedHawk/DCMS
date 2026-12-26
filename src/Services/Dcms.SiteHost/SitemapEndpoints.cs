@@ -58,9 +58,9 @@ public static class SitemapEndpoints
                 return Results.NotFound();
             }
 
-            var baseUrl = $"{http.Request.Scheme}://{http.Request.Host}";
+            var baseUrl = BaseUrl(http.Request);
             var gated = http.Request.Headers[SitemapPages.GatedPrefixesHeader].ToString();
-            var host = http.Request.Host.Host;
+            var host = http.Request.Host.Host.ToLowerInvariant();
             byte[]? xml;
             try
             {
@@ -104,12 +104,18 @@ public static class SitemapEndpoints
             }
             return await OwnAsync(http, "robots.txt", route, cache, storage, options.Value.SitesBucket, ct)
                 ?? Results.Text(route.HasSitemap
-                    ? $"User-agent: *\nAllow: /\n\nSitemap: {http.Request.Scheme}://{http.Request.Host}/sitemap.xml\n"
+                    ? $"User-agent: *\nAllow: /\n\nSitemap: {BaseUrl(http.Request)}/sitemap.xml\n"
                     : "User-agent: *\nAllow: /\n", "text/plain; charset=utf-8");
         });
 
         return app;
     }
+
+    /// <summary>
+    /// The address as the site was found by it: no port, lower case. The made sitemap is kept under it,
+    /// so every other spelling of the Host would otherwise build and keep a copy of its own.
+    /// </summary>
+    internal static string BaseUrl(HttpRequest request) => $"{request.Scheme}://{request.Host.Host.ToLowerInvariant()}";
 
     /// <summary>The site's own file of that name, when its build has one.</summary>
     private static async Task<IResult?> OwnAsync(
@@ -189,7 +195,8 @@ public static class SitemapEndpoints
             $"/api/{Uri.EscapeDataString(page.Instance!)}/{Uri.EscapeDataString(page.ContentType!)}?page={number}&pageSize={ItemPageSize}");
         ApiProxy.SetSiteHeaders(request.Headers, route, host);
         using var response = await client.SendAsync(request, ct);
-        if ((int)response.StatusCode is >= 400 and < 500)
+        // Too many requests says nothing about the collection: it throws below, and no half list is kept.
+        if ((int)response.StatusCode is >= 400 and < 500 and not StatusCodes.Status429TooManyRequests)
         {
             logger.LogDebug("Sitemap of {Host}: {Path} lists no items ({Status}).", host, page.Path, (int)response.StatusCode);
             return null;

@@ -192,18 +192,25 @@ public sealed class IdentitySeeder(
         // The console is signed in by the edge now and never sees a token, so taking the scope
         // away is the moment that stops being possible rather than merely stopping happening.
         //
-        // The client itself is kept, registered and scopeless: its redirect URIs are still the
-        // console's, and re-granting a scope is a one-line change where re-registering a client
-        // from scratch is not. EnsurePublicSpaClientAsync converges scope permissions, so this
-        // removal applies to databases that already exist — which is the only kind that matters.
-        await EnsurePublicSpaClientAsync(
-            manager,
-            DcmsOAuth.Clients.AdminSpa,
-            "DCMS Admin SPA",
-            [],
-            spaRedirects,
-            spaPostLogout,
-            ct);
+        // And off, since nothing signs in with it: scopeless is not powerless, because identity's own
+        // APIs (/account/api, and /api/identity for a SuperAdmin) take any token of this issuer.
+        // Identity:Spa:Enabled registers it again; without that, an existing one is removed.
+        if (configuration.GetValue("Identity:Spa:Enabled", false))
+        {
+            await EnsurePublicSpaClientAsync(
+                manager,
+                DcmsOAuth.Clients.AdminSpa,
+                "DCMS Admin SPA",
+                [],
+                spaRedirects,
+                spaPostLogout,
+                ct);
+        }
+        else if (await manager.FindByClientIdAsync(DcmsOAuth.Clients.AdminSpa, ct) is { } unused)
+        {
+            await manager.DeleteAsync(unused, ct);
+            logger.LogInformation("Deleted the unused admin SPA OIDC client; the edge signs the console in.");
+        }
 
         // The platform console. A separate public client rather than another redirect URI on
         // the admin SPA: the two are served from different hosts, and a shared client would let

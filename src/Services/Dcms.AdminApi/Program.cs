@@ -228,7 +228,7 @@ app.UseAuthentication();
 app.UseDcmsIdempotency("admin-api", app.Configuration.GetValue("Idempotency:RequireForUsers", true));
 app.UseMultiTenant();
 // ADR 0028: the environment the request names, after the tenant it belongs to.
-app.UseDcmsEnvironment();
+app.UseDcmsEnvironment(challengeAnonymous: true);
 // An agent token reaches only what it was minted for, and only routes offered to agents (ADR 0032):
 // decided first, from the token and the route alone, so an agent hears why rather than a generic 403.
 app.UseMiddleware<Dcms.AdminApi.Agents.AgentScopeMiddleware>();
@@ -351,20 +351,24 @@ app.MapGet("/api/admin/me", (ClaimsPrincipal user) => Results.Ok(new
   .Cli("me.who", "Who you are, and what an agent's token reaches.", CliRisk.Read);
 
 // Proves the service-to-service client-credentials flow end to end:
-// admin-api obtains a dcms.ai token and calls ai-gateway's protected ping.
-app.MapGet("/api/admin/ai/ping", async (
-    IServiceTokenProvider tokens,
-    IHttpClientFactory httpClientFactory,
-    CancellationToken ct) =>
+// admin-api obtains a dcms.ai token and calls ai-gateway's protected ping. A developer's check:
+// on in Development, elsewhere only with Diagnostics:Endpoints.
+if (app.Configuration.GetValue("Diagnostics:Endpoints", app.Environment.IsDevelopment()))
 {
-    var token = await tokens.GetTokenAsync(DcmsScopes.Ai, ct);
-    var client = httpClientFactory.CreateClient("ai-gateway");
-    client.DefaultRequestHeaders.Authorization = new("Bearer", token);
-    var response = await client.GetAsync("/internal/ping", ct);
-    var body = await response.Content.ReadAsStringAsync(ct);
-    return Results.Content(body, "application/json", statusCode: (int)response.StatusCode);
-}).RequireAuthorization()
-          .NotForCli("A service-to-service self check of the AI gateway token.");
+    app.MapGet("/api/admin/ai/ping", async (
+        IServiceTokenProvider tokens,
+        IHttpClientFactory httpClientFactory,
+        CancellationToken ct) =>
+    {
+        var token = await tokens.GetTokenAsync(DcmsScopes.Ai, ct);
+        var client = httpClientFactory.CreateClient("ai-gateway");
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        var response = await client.GetAsync("/internal/ping", ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        return Results.Content(body, "application/json", statusCode: (int)response.StatusCode);
+    }).RequireAuthorization()
+              .NotForCli("A service-to-service self check of the AI gateway token.");
+}
 
 await app.RunAsync();
 

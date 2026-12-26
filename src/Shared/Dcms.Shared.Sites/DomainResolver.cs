@@ -42,9 +42,19 @@ public sealed class DomainResolver(IServiceProvider services, IMemoryCache cache
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
 
+    /// <summary>Short: the names nobody has are a stranger's to make up, and each one is kept in memory.</summary>
+    private static readonly TimeSpan MissTtl = TimeSpan.FromSeconds(10);
+
+    /// <summary>The longest name DNS allows.</summary>
+    private const int MaxHostname = 253;
+
     public async Task<SiteRoute?> ResolveAsync(string host, CancellationToken ct)
     {
         var hostname = Normalize(host);
+        if (hostname.Length > MaxHostname)
+        {
+            return null;
+        }
         if (cache.TryGetValue<SiteRoute?>(Key(hostname), out var cached))
         {
             return cached;
@@ -52,7 +62,7 @@ public sealed class DomainResolver(IServiceProvider services, IMemoryCache cache
 
         var zone = SiteBuild.ManagedZone(services.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Domains:ManagedZone"]);
         var route = AuditToken(hostname, zone) is { } token ? await LoadAuditAsync(token, ct) : await LoadAsync(hostname, ct);
-        var until = DateTimeOffset.UtcNow + Ttl;
+        var until = DateTimeOffset.UtcNow + (route is null ? MissTtl : Ttl);
         cache.Set(Key(hostname), route, route?.ExpiresAt is { } expires && expires < until ? expires : until);
         return route;
     }

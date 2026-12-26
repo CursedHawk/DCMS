@@ -378,6 +378,7 @@ public sealed class PluginRepoTests(AdminApiFixture fixture) : IAsyncLifetime
         (await Json(await client.SendAsync(Req(HttpMethod.Patch, $"/api/admin/sites/{careers.Id}", slug, Guid.Empty,
             new { name = "Blog" }, superAdmin: true), ct), ct)).GetProperty("repo").GetString().Should().Be($"{org}/blog-site-2",
             "blog is another repository's and blog-site another site's");
+        (await Site("Careers")).Repo.Should().Be($"{org}/careers-site-2", "careers still leads old clones to the repository renamed from it");
     }
 
     private readonly RecordingHub _hub = new();

@@ -51,7 +51,7 @@ public class PlatformRouteTableTests
     [InlineData(Auth, "/", PlatformRoutes.Identity)]
     // ---- Admin host ----
     [InlineData(Admin, "/api/admin/domains", PlatformRoutes.AdminApi)]
-    [InlineData(Admin, "/hub/chat", PlatformRoutes.ContentApi)]
+    [InlineData(Admin, "/hub/ws", PlatformRoutes.AdminSpa)] // no hub on this host: the console's are under /api/hub
     [InlineData(Admin, "/", PlatformRoutes.AdminSpa)]
     [InlineData(Admin, "/sites/123/edit", PlatformRoutes.AdminSpa)]
     // ---- Platform host: the two specific /api prefixes must out-rank the general one ----
@@ -167,12 +167,12 @@ public class PlatformRouteTableTests
     }
 
     /// <summary>
-    /// The edge may present an operator's session as a bearer token on exactly three routes
+    /// The edge may present an operator's session as a bearer token on exactly two routes
     /// (ADR 0014), and every one of them is on the admin host.
     ///
     /// <para>Marking anything else would hand a caller the console's API token on a route that
     /// was never meant to carry one — the public tenant plane most of all, where the caller is
-    /// an anonymous visitor. This is the assertion that makes adding a fourth a decision
+    /// an anonymous visitor. This is the assertion that makes adding a third a decision
     /// somebody had to change a test for; it already refused <c>admin-account-api</c> once.</para>
     /// </summary>
     [Fact]
@@ -183,7 +183,7 @@ public class PlatformRouteTableTests
             .ToList();
 
         marked.Select(r => r.RouteId)
-            .Should().BeEquivalentTo(["admin-api", "admin-hub", "admin-account-api"]);
+            .Should().BeEquivalentTo(["admin-api", "admin-account-api"]);
         marked.Should().OnlyContain(r => r.Match.Hosts!.Contains(Admin));
     }
 

@@ -98,7 +98,7 @@ public class EdgeGatingTests
         // As are the SPAs and the APIs: both consoles run browser-side OIDC and their APIs are
         // bearer-token resource servers, so a cookie policy at the edge would break them and
         // secure nothing that is not already checked behind it.
-        foreach (var id in new[] { "admin-spa", "platform-spa", "admin-api", "admin-hub", "platform-api" })
+        foreach (var id in new[] { "admin-spa", "platform-spa", "admin-api", "platform-api" })
         {
             routes.Single(r => r.RouteId == id).AuthorizationPolicy.Should().BeNull($"{id} is not cookie-authenticated");
         }

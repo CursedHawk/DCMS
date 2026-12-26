@@ -161,17 +161,8 @@ public static class PlatformRoutes
             Metadata = BffMetadata,
         });
 
-        // ---- SignalR hubs hosted by content-api, on the admin host ----
-        // Same-origin so the SPA's negotiate + WebSocket avoid CORS. YARP proxies the upgrade.
-        //
-        // BFF too, and it needs nothing special: the negotiate POST and the WebSocket upgrade
-        // are both HTTP requests through this proxy, so both carry the injected header. Which is
-        // also what retires the `access_token` query string the hubs read today, since a
-        // WebSocket handshake cannot set one but a proxy in front of it can.
-        routes.Add(Prefix("admin-hub", [admin], "/hub", ContentApi, order: 31) with
-        {
-            Metadata = BffMetadata,
-        });
+        // No /hub here: the console's hubs are admin-api's, under /api/hub. content-api's one hub
+        // (/hub/ws) refuses every connection that did not come through a tenant's own domain.
 
         // ---- Static SPAs and the two third-party consoles (nginx does SPA fallback) ----
         routes.Add(CatchAll("platform-spa", [platform], PlatformSpa, order: 50));

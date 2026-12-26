@@ -52,13 +52,15 @@ public static class BffGuard
     /// site and chat hubs down at the phase-4 cutover, in two services at once, with REST
     /// working perfectly beside it.</para>
     ///
-    /// <para><c>IsWebSocketRequest</c> is the answer ASP.NET gives for both shapes, and
-    /// <c>EdgeRateLimiting</c> already exempts long-lived connections by the same question. The
-    /// CONNECT fallback is belt and braces: if that feature is ever not populated, an extended
-    /// CONNECT must still not be mistaken for an ordinary state-changing request.</para>
+    /// <para>Read from the request itself. <c>IsWebSocketRequest</c> is true only behind
+    /// <c>UseWebSockets</c>, which the edge does not run (YARP upgrades without it), so on its own it
+    /// let every HTTP/1.1 handshake through as a plain read. EdgeRateLimiting asks only that flag on
+    /// purpose: a header the caller sets must not be a way out of the limit.</para>
     /// </summary>
-    public static bool IsWebSocketHandshake(bool isWebSocketRequest, string method)
-        => isWebSocketRequest || string.Equals(method, "CONNECT", StringComparison.OrdinalIgnoreCase);
+    public static bool IsWebSocketHandshake(bool isWebSocketRequest, string method, string? upgrade)
+        => isWebSocketRequest
+           || string.Equals(method, "CONNECT", StringComparison.OrdinalIgnoreCase)
+           || upgrade?.Contains("websocket", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// Whether this request has to present a CSRF token.

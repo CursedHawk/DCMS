@@ -242,6 +242,7 @@ public sealed class WebSocketsPlugin : IPlugin
         services.AddSingleton<IWebSocketPush, ChannelPush>();
         if (host.IsSite)
         {
+            services.AddSingleton<IPluginRequestGate, WebSocketsGate>();
             services.AddSignalR().AddHubOptions<WebSocketsHub>(o =>
             {
                 // A browser frame; a server send is capped at Channels.MaxPayloadBytes.

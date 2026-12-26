@@ -61,6 +61,7 @@ public sealed class EdgeClientAuthorizationTests : IAsyncLifetime
             builder.UseSetting("Identity:Edge:Secret", "edge-test-secret");
             builder.UseSetting("Identity:Edge:RedirectUris", RedirectUri);
             builder.UseSetting("Identity:Edge:PostLogoutUris", "https://admin.example.test/.edge/signout-callback-oidc");
+            builder.UseSetting("Identity:Spa:Enabled", "true");
             builder.UseSetting("Identity:Spa:RedirectUris", SpaRedirectUri);
             builder.UseSetting("Identity:Spa:PostLogoutUris", "https://admin.example.test/");
             builder.ConfigureAppConfiguration((_, config) =>

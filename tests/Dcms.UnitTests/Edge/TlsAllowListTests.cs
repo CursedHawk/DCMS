@@ -105,6 +105,23 @@ public class TlsAllowListTests
         handler.LastUrl.Should().Be("http://site-host:8080/internal/tls-hostnames");
     }
 
+    [Fact]
+    public async Task A_handshake_is_answered_from_one_kept_list()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new StubHandler(true, ["shop.tenant.example"]);
+        var allowList = new TlsAllowList(new HttpClient(handler), Options.Create(new CertificateOptions()),
+            Options.Create(new EdgeOptions()), NullLogger<TlsAllowList>.Instance);
+
+        (await allowList.IsListedAsync("Shop.Tenant.Example", ct)).Should().BeTrue();
+        (await allowList.IsListedAsync("admin.highgeek.eu", ct)).Should().BeTrue();
+        foreach (var n in Enumerable.Range(0, 50))
+        {
+            (await allowList.IsListedAsync($"made-up-{n}.example", ct)).Should().BeFalse();
+        }
+        handler.Calls.Should().Be(1, "made-up names must not cost a call each");
+    }
+
     private static TlsAllowList Build(bool? siteHostAnswers, string[]? tenantDomains = null)
     {
         var http = new HttpClient(new StubHandler(siteHostAnswers, tenantDomains));
@@ -119,10 +136,12 @@ public class TlsAllowListTests
     private sealed class StubHandler(bool? allowed, string[]? tenantDomains = null) : HttpMessageHandler
     {
         public string? LastUrl { get; private set; }
+        public int Calls { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             LastUrl = request.RequestUri?.ToString();
+            Calls++;
 
             if (allowed is null)
             {

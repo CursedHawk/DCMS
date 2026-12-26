@@ -20,7 +20,7 @@ public static class BffAuthentication
 {
     /// <summary>
     /// Route metadata marking a route as served on the operator's behalf from the edge session.
-    /// Set on the admin host's <c>/api</c> and <c>/hub</c> routes and nowhere else: a route that
+    /// Set on the admin host's <c>/api</c> routes and nowhere else: a route that
     /// does not opt in is untouched, so adding one later is a decision rather than an oversight.
     /// </summary>
     public const string MetadataKey = "dcms.bff";
@@ -57,7 +57,7 @@ public static class BffAuthentication
             // be the one state in which a caller could still choose its own bearer, which is the
             // hole rather than the exception. HeaderScrubbing deliberately leaves Authorization
             // alone globally because Forgejo's git-over-HTTP needs it; this is the narrow
-            // opposite, scoped to the three routes that opted in.
+            // opposite, scoped to the routes that opted in.
             //
             // The one exception is the dcms command line's own token, with no session alongside
             // (BffGuard.KeepsBearer): it has no browser and no cookie to send.
@@ -82,7 +82,7 @@ public static class BffAuthentication
             // the origin check and only the origin check. See BffGuard.IsWebSocketHandshake for
             // why the method is not the thing to key on.
             var isHandshake = BffGuard.IsWebSocketHandshake(
-                context.WebSockets.IsWebSocketRequest, context.Request.Method);
+                context.WebSockets.IsWebSocketRequest, context.Request.Method, context.Request.Headers.Upgrade.ToString());
 
             var expectedOrigin = BffGuard.OriginOf(context.Request.Host.Host);
             if (!BffGuard.IsSameOrigin(

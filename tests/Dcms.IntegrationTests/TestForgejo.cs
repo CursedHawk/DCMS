@@ -35,6 +35,8 @@ internal sealed class TestForgejo : IAsyncDisposable
             .WithEnvironment("FORGEJO__database__SQLITE_JOURNAL_MODE", "WAL")
             .WithEnvironment("FORGEJO__database__SQLITE_TIMEOUT", "10000")
             .WithEnvironment("FORGEJO__service__DISABLE_REGISTRATION", "true")
+            // As deployed (docker-compose.prod.yml).
+            .WithEnvironment("FORGEJO__service__REQUIRE_SIGNIN_VIEW", "true")
             .WithPortBinding(3000, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(3000).ForPath("/api/healthz")))
             .Build();

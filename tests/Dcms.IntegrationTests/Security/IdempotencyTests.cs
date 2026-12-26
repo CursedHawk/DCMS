@@ -66,6 +66,38 @@ public sealed class IdempotencyTests(AdminApiFixture fixture) : IAsyncDisposable
     }
 
     [DockerFact]
+    public async Task A_stranger_leaves_nothing_in_the_store()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var key = Guid.NewGuid().ToString();
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/no-such-route-" + key);
+        request.Headers.Add("Idempotency-Key", key);
+        request.Headers.Add("X-Dcms-Tenant", new string('a', 4000));
+
+        ((int)(await Host.CreateClient().SendAsync(request, ct)).StatusCode).Should().BeInRange(400, 499);
+
+        var redis = Host.Services.GetRequiredService<IConnectionMultiplexer>();
+        redis.GetServers().SelectMany(s => s.Keys(pattern: $"idem:*{key}")).Should().BeEmpty();
+    }
+
+    [DockerFact]
+    public async Task A_stranger_is_not_told_which_workspaces_and_environments_exist()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = Host.CreateClient();
+        var slug = "idem-" + Guid.NewGuid().ToString("N")[..8];
+        (await client.SendAsync(CreateTenant(slug, Guid.NewGuid().ToString()), ct)).EnsureSuccessStatusCode();
+
+        foreach (var workspace in new[] { slug, "no-such-workspace" })
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/admin/sites");
+            request.Headers.Add("X-Dcms-Tenant", workspace);
+            request.Headers.Add("X-Dcms-Environment", "no-such-environment");
+            (await client.SendAsync(request, ct)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, workspace);
+        }
+    }
+
+    [DockerFact]
     public async Task The_same_key_on_a_different_request_is_refused()
     {
         var ct = TestContext.Current.CancellationToken;

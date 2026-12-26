@@ -1,3 +1,4 @@
+using Dcms.Identity.Realms;
 using Dcms.Identity.Data;
 using Dcms.Shared.Data.Platform;
 using Dcms.Identity.Signup;
@@ -284,7 +285,8 @@ public static class AccountEndpoints
             {
                 try
                 {
-                    await SendPasswordResetAsync(userManager, emailQueue, user, $"{context.Request.Scheme}://{context.Request.Host}", returnUrl, ct);
+                    await SendPasswordResetAsync(userManager, emailQueue, user,
+                        RealmAccountEndpoints.PublicOrigin(context.RequestServices.GetRequiredService<IConfiguration>()), returnUrl, ct);
                 }
                 catch (Exception ex)
                 {
@@ -553,7 +555,8 @@ public static class AccountEndpoints
         DcmsUser user, string? returnUrl, CancellationToken ct)
     {
         var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        var link = $"{http.Request.Scheme}://{http.Request.Host}/account/confirm-email?userId={user.Id}&token={Uri.EscapeDataString(token)}"
+        // The configured address, never the request's Host: whoever sends the request picks that one.
+        var link = $"{RealmAccountEndpoints.PublicOrigin(http.RequestServices.GetRequiredService<IConfiguration>())}/account/confirm-email?userId={user.Id}&token={Uri.EscapeDataString(token)}"
                    + (string.IsNullOrEmpty(returnUrl) ? "" : "&returnUrl=" + Uri.EscapeDataString(returnUrl));
         try
         {

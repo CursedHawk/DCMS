@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Dcms.Edge.Auth;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Dcms.Edge.Protection;
@@ -46,6 +47,7 @@ public static class EdgeRateLimiting
     {
         builder.Services.AddSingleton<RateLimitExemptions>();
         builder.Services.AddHostedService<RateLimitExemptionLoader>();
+        builder.Services.AddSingleton(new GitPasswordGuard(TimeProvider.System));
 
         var configuration = builder.Configuration;
         var permitLimit = configuration.GetValue("Edge:RateLimiting:PermitLimit", 1200);
@@ -82,6 +84,44 @@ public static class EdgeRateLimiting
             };
         });
     }
+
+    /// <summary>
+    /// The sign-in callbacks, counted before UseAuthentication: it answers them itself, ahead of
+    /// UseRateLimiter, and each one has identity redeem a code, as often as one state is repeated.
+    /// Under the sign-in limit, on a count of its own.
+    /// </summary>
+    public static void UseSignInCallbackRateLimit(this WebApplication app)
+    {
+        var permitLimit = app.Configuration.GetValue("Edge:RateLimiting:AuthPermitLimit", 30);
+        var windowSeconds = app.Configuration.GetValue("Edge:RateLimiting:AuthWindowSeconds", 60);
+        var limiter = PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetFixedWindowLimiter(
+            ClientKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitLimit,
+                Window = TimeSpan.FromSeconds(windowSeconds),
+                QueueLimit = 0,
+            }));
+        app.Lifetime.ApplicationStopped.Register(limiter.Dispose);
+        app.Use(async (context, next) =>
+        {
+            if (IsSignInCallback(context.Request.Path))
+            {
+                using var lease = limiter.AttemptAcquire(context);
+                if (!lease.IsAcquired)
+                {
+                    context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                    context.Response.Headers.RetryAfter = windowSeconds.ToString();
+                    return;
+                }
+            }
+            await next(context);
+        });
+    }
+
+    /// <summary>Compared as the sign-in handlers compare it: the whole path, in any letter case.</summary>
+    public static bool IsSignInCallback(PathString path) =>
+        path == EdgeAuthentication.CallbackPath || path == SiteAuthentication.CallbackPath || path == PreviewAuthentication.CallbackPath;
 
     private static RateLimitPartition<string> Partition(HttpContext context, int permitLimit, int windowSeconds)
     {

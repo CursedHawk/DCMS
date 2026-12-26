@@ -24,14 +24,18 @@ public static class ContractEndpoints
     /// Site plane (content-api). An operation lives under its provider instance —
     /// <c>POST /api/{slug}/_contracts/{contractId}/{operation}</c> — so the slug picks the
     /// provider, and the per-tenant OpenAPI document and generated client describe it beside
-    /// the instance's other routes. <c>GET /api/_contracts</c> lists what the site may call.
+    /// the instance's other routes. <c>GET /api/_contracts</c> lists what the site may call, where
+    /// <paramref name="listing"/> maps it.
     /// </summary>
-    public static IEndpointRouteBuilder MapDcmsContractSiteEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapDcmsContractSiteEndpoints(this IEndpointRouteBuilder app, bool listing)
     {
-        app.MapGet("/api/_contracts", async (ITenantContext tenant, ContractDispatcher dispatcher, CancellationToken ct) =>
-            tenant.TenantId is { } tenantId
-                ? Results.Ok(await dispatcher.CatalogAsync(tenantId, ContractPlane.Site, NoPermissions, ct))
-                : Results.NotFound());
+        if (listing)
+        {
+            app.MapGet("/api/_contracts", async (ITenantContext tenant, ContractDispatcher dispatcher, CancellationToken ct) =>
+                tenant.TenantId is { } tenantId
+                    ? Results.Ok(await dispatcher.CatalogAsync(tenantId, ContractPlane.Site, NoPermissions, ct))
+                    : Results.NotFound());
+        }
 
         app.MapPost("/api/{slug}/_contracts/{contractId}/{operation}", async (
             string slug, string contractId, string operation, HttpRequest request,
@@ -43,8 +47,12 @@ public static class ContractEndpoints
             }
             // Site callers are anonymous to the platform; an operation that needs to know the
             // visitor (visitors.identity@1) reads their token from the request itself.
+            // No body is read for a slug that names no enabled instance: the dispatcher refuses
+            // that call whatever its input is (UseDcmsPluginInstanceGate does not see this route).
+            var enabled = await factory.EnabledInstancesAsync(tenantId, ct);
+            var input = enabled.Any(i => i.Slug == slug || i.InstanceId.ToString() == slug) ? await ReadInputAsync(request, ct) : null;
             return await dispatcher.InvokeAsync(
-                tenantId, contractId, operation, slug, await ReadInputAsync(request, ct),
+                tenantId, contractId, operation, slug, input,
                 ContractPlane.Site, factory.CurrentActor(), NoPermissions, ct);
         })
         // Every operation behind this route declares its own gate, and the site plane refuses

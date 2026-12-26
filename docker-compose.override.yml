@@ -2,6 +2,9 @@
 # `docker compose up`. Deployed environments pass an explicit -f list, which disables
 # auto-loading, so nothing here can reach dev or production.
 #
+# The stores, Vault, the mail catcher and observability listen on this machine only: their
+# credentials are in these files or they have none. DCMS_DEV_BIND=0.0.0.0 opens them again.
+#
 # ASPNETCORE_ENVIRONMENT=Development is set on every .NET service below, and it is
 # load-bearing rather than cosmetic. Without it the containers default to Production,
 # where the platform's startup guards fire on configuration this file deliberately does
@@ -16,30 +19,30 @@ x-dev-env: &dev-env
 services:
   postgres:
     ports:
-      - "5432:5432"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:5432:5432"
 
   redis:
     ports:
-      - "6379:6379"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:6379:6379"
 
   nats:
     ports:
-      - "4222:4222"
-      - "8222:8222"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:4222:4222"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:8222:8222"
 
   minio:
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:9000:9000"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:9001:9001"
 
   vault:
     ports:
-      - "8200:8200"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:8200:8200"
 
   mailpit:
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:8025:8025"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:1025:1025"
 
   identity:
     environment:
@@ -114,35 +117,35 @@ services:
   # with a production port is a trap waiting for whoever debugs against a tunnel.
   grafana:
     ports:
-      - "3001:3000"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:3001:3000"
 
   prometheus:
     ports:
-      - "9090:9090"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:9090:9090"
 
   loki:
     ports:
-      - "3100:3100"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:3100:3100"
 
   tempo:
     ports:
-      - "3200:3200"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:3200:3200"
 
   pyroscope:
     ports:
-      - "4040:4040"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:4040:4040"
 
   alloy:
     ports:
       # Alloy's own UI, which shows every component's state and is the fastest way to see
       # why a pipeline is not producing anything.
-      - "12345:12345"
-      - "4317:4317"
-      - "4318:4318"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:12345:12345"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:4317:4317"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:4318:4318"
 
   nats-exporter:
     ports:
-      - "7777:7777"
+      - "${DCMS_DEV_BIND:-127.0.0.1}:7777:7777"
 
   # No host ports to publish -- present only to inherit the development environment.
   email-worker:

@@ -687,6 +687,10 @@ services:
       FORGEJO__server__SSH_DOMAIN: "${GIT_HOST:-git.highgeek.eu}"
       FORGEJO__server__SSH_PORT: "2222"
       FORGEJO__service__DISABLE_REGISTRATION: "true"
+      # The edge lets /api/v1 through with no session, for clients that bring a token or password.
+      # Without this Forgejo also answers it to anyone, lists of accounts included. Every repository
+      # is private, so git and the services lose nothing. "false" restores anonymous reads.
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "${FORGEJO_REQUIRE_SIGNIN_VIEW:-true}"
       FORGEJO__webhook__ALLOWED_HOST_LIST: "private,loopback"
       # Push mirrors (ADR 0044 GC4.7): a mirror to a local-network address is refused when it is added.
       FORGEJO__migrations__ALLOW_LOCALNETWORKS: "false"
