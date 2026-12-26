@@ -1454,13 +1454,13 @@
             "type": "postgres",
             "uid": "dcms-postgres"
           },
-          "rawSql": "SELECT hostname, source, issuer, not_after, round(days_left::numeric, 1) AS days_left, renewed_at, consecutive_failures\nFROM obs.v_certificates ORDER BY consecutive_failures DESC, days_left LIMIT 200\n",
+          "rawSql": "SELECT hostname, source, issuer, not_after, round(days_left::numeric, 1) AS days_left, renewed_at, consecutive_failures\nFROM obs.v_certificates ORDER BY consecutive_failures DESC, days_left < 0, days_left LIMIT 200\n",
           "rawQuery": true,
           "refId": "A",
           "format": "table"
         }
       ],
-      "description": "Every certificate the edge holds: hosts that keep failing first, then the soonest to expire.",
+      "description": "Every certificate the edge holds: hosts that keep failing first, then the soonest to expire. Expired ones are last: the wildcard replaced them and nobody is served them.",
       "options": {
         "showHeader": true,
         "cellHeight": "sm",

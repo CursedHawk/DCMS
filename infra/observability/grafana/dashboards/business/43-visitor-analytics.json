@@ -633,8 +633,8 @@
       "type": "bargauge",
       "title": "Requests to sites by country",
       "datasource": {
-        "type": "prometheus",
-        "uid": "dcms-prometheus"
+        "type": "loki",
+        "uid": "dcms-loki"
       },
       "gridPos": {
         "h": 9,
@@ -645,15 +645,13 @@
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "dcms-prometheus"
+            "type": "loki",
+            "uid": "dcms-loki"
           },
-          "expr": "topk(15, sum by (country) (increase(dcms_edge_visit_total{surface=\"site\",country!=\"unknown\"}[$__range])))",
+          "expr": "topk(15, sum by (country) (count_over_time({kind=\"access\"} | surface=\"site\" | country!=\"unknown\" [$__range])))",
           "refId": "A",
-          "format": "time_series",
           "legendFormat": "{{country}}",
-          "instant": true,
-          "range": false
+          "queryType": "instant"
         }
       ],
       "description": "Worked out from the address at the edge, over the range chosen above. It counts requests, not visits, and robots are in it. The analytics plugin itself does not store a country.",
@@ -665,7 +663,8 @@
             "lastNotNull"
           ],
           "fields": "",
-          "values": false
+          "values": true,
+          "limit": 15
         },
         "showUnfilled": false,
         "minVizWidth": 8,
@@ -683,7 +682,21 @@
           "decimals": 0
         },
         "overrides": []
-      }
+      },
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "field": "Value #A",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "id": 50,

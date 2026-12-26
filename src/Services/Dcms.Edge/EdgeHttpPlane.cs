@@ -158,8 +158,8 @@ public static class EdgeHttpPlane
     }
 
     /// <summary>
-    /// Records every request the edge serves: a counter by host and status class, a counter by
-    /// country, and one access log line with the client's address (kept 30 days, see
+    /// Records every request the edge serves: a counter by host and status class,
+    /// and one access log line with the client's address and country (kept 30 days, see
     /// <see cref="DcmsHostingExtensions.AccessLogCategory"/>).
     ///
     /// <para>Deliberately its own counter rather than a lift of ASP.NET's
@@ -208,7 +208,6 @@ public static class EdgeHttpPlane
 
                 // Every bare address and made-up number a scanner sends as its Host is one series.
                 metrics.EdgeRequest(Uri.CheckHostName(host) == UriHostNameType.Dns ? host : "other", $"{status / 100}xx");
-                metrics.EdgeVisit(origin.Country, surface);
                 log.LogInformation(
                     "{Method} {Host}{Path} {Status} {DurationMs}ms from {ClientIp} {Country} {Network} {Surface} {UserAgent}",
                     context.Request.Method, Truncate(host, 253), Truncate(path.Value, 512), status,

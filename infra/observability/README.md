@@ -447,14 +447,15 @@ label `kind="access"`:
 topk(20, sum by (ip, country, network) (count_over_time({kind="access"} | status=~"4.." [24h])))
 ```
 
-- **The address exists in Loki and nowhere else in this stack**: not in a metric, not in an `obs`
-  view, and not on the container's own output, so Loki's 30-day retention is what deletes it. The
-  privacy page promises exactly that. Changing one means changing the other.
+- **The address is in no metric, no `obs` view and not on the edge's own console**, so Loki's 30-day
+  retention is what deletes it, and the privacy page promises exactly that. Changing one means
+  changing the other. The web apps' nginx logs are off for the same reason. Forgejo's router log
+  still names the address of a git request; it goes with Loki and with the container's log rotation.
 - **Country and network** come from two DB-IP Lite files (CC BY 4.0, hence the link on the
   dashboard) that the `geoip` service downloads once a month into the `geoip-data` volume. No
   address is sent anywhere. Until the first download, or with a file missing, both read `unknown`.
-- `dcms_edge_visit_total{country,surface}` is the same count without the address, for the map and
-  for anything longer than a log query should read.
+- **Countries are counted from the log, not from a metric.** A counter that starts at 1 shows no
+  increase, so a country with a visitor or two would never have reached the map.
 
 ### Stable names
 
