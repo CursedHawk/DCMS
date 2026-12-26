@@ -62,7 +62,7 @@ public sealed class GitPasswordGuardTests : IDisposable
     [InlineData("/api/packages/attacker/nuget/query")]
     [InlineData("/api/packages/objects/nuget/query")]
     [InlineData("//api/packages/attacker/nuget/query")]
-    [InlineData("//attacker/private.git/info/refs")]
+    [InlineData("/api%2Fpackages%2Fattacker%2Fnuget/package/objects/index.json")]
     [InlineData("/attacker/site/raw/branch/main/a.txt")]
     [InlineData("/")]
     public async Task A_password_goes_no_further_where_no_git_client_sends_one(string path)
@@ -96,20 +96,22 @@ public sealed class GitPasswordGuardTests : IDisposable
         });
     }
 
-    [Fact]
-    public async Task Guesses_on_forgejos_own_form_count_with_the_rest()
+    [Theory]
+    [InlineData("/user/login")]
+    [InlineData("//user//login/")]
+    [InlineData("/user/login/git-upload-pack")]
+    [InlineData("/user%2flogin")]
+    public async Task Forgejos_own_sign_in_form_takes_nothing_from_outside(string path)
     {
-        for (var i = 0; i < GitPasswordGuard.PerAccount; i++)
+        foreach (var account in new[] { null, "victim" })
         {
-            (await SignInAsync("Victim", $"10.1.4.{i}", answer: 200)).Should().Be((200, "user_name=Victim&password=guess"), "the form reaches Forgejo whole");
+            var http = Request(account, "10.1.4.1");
+            http.Request.Method = "POST";
+            http.Request.Path = path;
+            await _guard.InvokeAsync(http, _ => throw new InvalidOperationException("forwarded"));
+            http.Response.StatusCode.Should().Be(403);
         }
-        (await SignInAsync("victim", "10.1.5.1", answer: 303)).Status.Should().Be(429);
-        (await SignInAsync("victim", "10.1.5.1", answer: 303, "//user//login/")).Status.Should().Be(429);
-        (await SendAsync("victim", "10.1.5.1", answer: 200)).Status.Should().Be(429);
-        for (var i = 0; i < GitPasswordGuard.PerAddress * 2; i++)
-        {
-            (await SignInAsync("somebody", "10.1.6.1", answer: 303)).Status.Should().Be(303, "a right password is never counted");
-        }
+        (await SendAsync(null, "10.1.4.1", answer: 200, "/user/login")).Should().Be((200, true), "the page itself still opens");
     }
 
     [Theory]
@@ -235,22 +237,6 @@ public sealed class GitPasswordGuardTests : IDisposable
             EdgeRateLimiting.IsSignInCallback(path.ToUpperInvariant()).Should().BeTrue("the handlers match any letter case");
         }
         EdgeRateLimiting.IsSignInCallback("/api/content").Should().BeFalse();
-    }
-
-    private async Task<(int Status, string? Body)> SignInAsync(string account, string address, int answer, string path = "/user/login")
-    {
-        var http = Request(null, address);
-        http.Request.Method = "POST";
-        http.Request.Path = path;
-        http.Request.ContentType = "application/x-www-form-urlencoded";
-        http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes($"user_name={account}&password=guess"));
-        string? body = null;
-        await _guard.InvokeAsync(http, async context =>
-        {
-            body = await new StreamReader(context.Request.Body).ReadToEndAsync();
-            context.Response.StatusCode = answer;
-        });
-        return (http.Response.StatusCode, body);
     }
 
     private async Task<(int Status, bool Forwarded)> SendAsync(string? account, string address, int answer, string path = "/api/v1/user", string password = "guess")

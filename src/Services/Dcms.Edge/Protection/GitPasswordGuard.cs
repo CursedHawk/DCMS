@@ -37,12 +37,11 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         var request = context.Request;
-        // Forgejo reads //user/login as /user/login.
-        if (HttpMethods.IsPost(request.Method)
-            && request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries) is ["user", "login", ..])
+        var path = Segments(request.Path);
+        // Forgejo's own sign-in form: the edge signs people in here, and nothing would count its guesses.
+        if (HttpMethods.IsPost(request.Method) && path is ["user", "login", ..])
         {
-            // Forgejo's own form: a redirect once signed in, the form again for a wrong password.
-            await CountAsync(context, next, await FormAccountAsync(request), null, status => status is < 300 or >= 400);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
         if (Read(request.Headers.Authorization.ToString()) is not { } credential)
@@ -50,7 +49,7 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
             await next(context);
             return;
         }
-        if (!TakesPassword(request.Path))
+        if (!TakesPassword(path))
         {
             // Pages know people by their session, and the package registry has credentials of its own to fall back to.
             request.Headers.Remove("Authorization");
@@ -64,11 +63,10 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         }
         request.Headers.Remove("Cookie");
         request.Headers.Remove("Signature");
-        await CountAsync(context, next, credential.Account, credential.Password, status => status == StatusCodes.Status401Unauthorized);
+        await CountAsync(context, next, credential.Account, credential.Password);
     }
 
-    /// <param name="password">The Basic password, which can prove the address; null on the sign-in form.</param>
-    private async Task CountAsync(HttpContext context, RequestDelegate next, string account, string? password, Func<int, bool> isRefusal)
+    private async Task CountAsync(HttpContext context, RequestDelegate next, string account, string password)
     {
         var client = ClientAddress.Of(context);
         var pair = $"{client} {account}";
@@ -89,8 +87,8 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         try
         {
             await next(context);
-            refused = isRefusal(context.Response.StatusCode);
-            if (password is not null && context.Response.StatusCode is >= 200 and < 300 && ProvesPassword(context.Request)
+            refused = context.Response.StatusCode == StatusCodes.Status401Unauthorized;
+            if (context.Response.StatusCode is >= 200 and < 300 && ProvesPassword(context.Request)
                 && !MayBeToken(password))
             {
                 _counts.Set("known:" + pair, true, new MemoryCacheEntryOptions { SlidingExpiration = KnownFor });
@@ -120,27 +118,6 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         return (Key(parts[0]), parts.Length > 1 ? parts[1] : "");
     }
 
-    /// <summary>The account named on Forgejo's sign-in form; "" when the form cannot be read, which still counts.</summary>
-    private static async Task<string> FormAccountAsync(HttpRequest request)
-    {
-        if (!request.HasFormContentType) return "";
-        request.EnableBuffering();
-        try
-        {
-            var form = await request.ReadFormAsync(request.HttpContext.RequestAborted);
-            var name = form["user_name"].Count > 0 ? form["user_name"] : request.Query["user_name"];
-            return Key(name.FirstOrDefault() ?? "");
-        }
-        catch (InvalidDataException)
-        {
-            return "";
-        }
-        finally
-        {
-            request.Body.Position = 0;
-        }
-    }
-
     /// <summary>One key for each spelling Forgejo takes for the same name: Go also lowers a dotted capital I to i.</summary>
     private static string Key(string name)
     {
@@ -148,10 +125,14 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
         return name.Length > 254 ? name[..254] : name;
     }
 
+    /// <summary>The path as Forgejo reads it: %2F is a slash there, and slashes in a row are one.</summary>
+    private static string[] Segments(PathString path) =>
+        (path.Value ?? "").Replace("%2F", "/", StringComparison.OrdinalIgnoreCase).Split('/', StringSplitOptions.RemoveEmptyEntries);
+
     /// <summary>The API, and a repository's git and LFS paths (the edge's routes for them, PlatformRoutes).</summary>
-    private static bool TakesPassword(PathString path) =>
-        path.StartsWithSegments("/api/v1")
-        || (path.Value?.Split('/') is ["", not ("" or "api"), _, "info" or "objects" or "git-upload-pack" or "git-receive-pack" or "git-upload-archive", ..]);
+    private static bool TakesPassword(string[] path) =>
+        path is ["api", "v1", ..]
+        || (path is [not "api", _, "info" or "objects" or "git-upload-pack" or "git-receive-pack" or "git-upload-archive", ..]);
 
     /// <summary>
     /// Forgejo takes an access token for the password and then ignores the name, so a success with one
@@ -170,7 +151,7 @@ public sealed class GitPasswordGuard(TimeProvider time) : IDisposable
     /// </summary>
     private static bool ProvesPassword(HttpRequest request) =>
         (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
-        && (request.Path.StartsWithSegments("/api/v1") || request.Path.Value?.Split('/') is ["", _, _, "info", "refs"]);
+        && Segments(request.Path) is ["api", "v1", ..] or [_, _, "info", "refs"];
 
     private static void Refuse(HttpContext context, TimeSpan window)
     {
