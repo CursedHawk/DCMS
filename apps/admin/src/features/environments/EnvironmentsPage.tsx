@@ -20,6 +20,8 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  SortableList,
+  arrayMove,
   LANE_COLORS,
   LaneStationMark,
   laneStyle,
@@ -56,6 +58,7 @@ import {
   laneRepoName,
   useLaneMutations,
   useLinks,
+  useOrderLanes,
   usePolicies,
   useUpdateEnvironment,
   type Environment,
@@ -64,6 +67,7 @@ import {
   type SetupStep,
 } from './api';
 import { lanesOf } from './lanes';
+import { useMoveStage } from './useMoveStage';
 
 // Typed as plain strings: the router's route union is built from routes.tsx, which imports this page.
 const SOLUTIONS: string = '/solutions';
@@ -260,12 +264,25 @@ function LanesBoard({
 }) {
   const { t } = useTranslation();
   const all = data.environments;
+  const lanes = lanesOf(data);
+  const orderLanes = useOrderLanes();
+  const moveStage = useMoveStage();
+  const moveLane = (from: number, to: number) =>
+    orderLanes.mutate(arrayMove(lanes, from, to).filter((l) => !l.lane.isMain).map((l) => l.lane.id));
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-muted-foreground">{t('lanes.boardHint')}</p>
-      {lanesOf(data).map(({ lane, stages, temporary }) => (
+      <SortableList
+        items={lanes}
+        getId={(l) => l.lane.id}
+        getLabel={(l) => t('lanes.lane', { name: l.lane.name })}
+        onMove={moveLane}
+        // The main lane is first, and one service lane has nowhere to go.
+        disabled={(l) => l.lane.isMain || lanes.length < 3}
+        className="flex flex-col gap-6"
+      >
+        {({ lane, stages, temporary }, laneHandle, at) => (
         <section
-          key={lane.id}
           aria-label={t('lanes.lane', { name: lane.name })}
           style={laneStyle(lane.color)}
           className={cn(laneVars, 'flex flex-col gap-3 border-l-4 border-l-[color:var(--lane)] pl-4')}
@@ -273,7 +290,18 @@ function LanesBoard({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold">{t('lanes.lane', { name: lane.name })}</h2>
             <span className="text-sm text-muted-foreground">{t('lanes.stages', { count: stages.length })}</span>
-            <span className="ml-auto flex flex-wrap gap-2">
+            <span className="ml-auto flex flex-wrap items-center gap-2">
+              {laneHandle}
+              {!lane.isMain && lanes.length > 2 ? (
+                <>
+                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t('lanes.up', { name: lane.name })} disabled={at <= 1} onClick={() => moveLane(at, at - 1)}>
+                    <ArrowUp className="h-4 w-4" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t('lanes.down', { name: lane.name })} disabled={at >= lanes.length - 1} onClick={() => moveLane(at, at + 1)}>
+                    <ArrowDown className="h-4 w-4" />
+                  </Button>
+                </>
+              ) : null}
               <Button variant="outline" size="sm" onClick={() => onAddStage(lane.id)}>
                 <Plus className="h-4 w-4" /> {t('lanes.addStage')}
               </Button>
@@ -283,11 +311,30 @@ function LanesBoard({
             </span>
           </div>
           {stages.length === 0 ? <p className="text-sm text-muted-foreground">{t('lanes.noStages')}</p> : null}
-          <ol aria-label={t('lanes.lane', { name: lane.name })} className="flex flex-col gap-2 lg:flex-row lg:items-start">
-            {stages.map((stage, i) => (
-              <li key={stage.id} className="flex flex-col gap-2 lg:flex-1 lg:flex-row lg:items-start">
+          <SortableList
+            as="ol"
+            items={stages}
+            getId={(s) => s.id}
+            getLabel={(s) => s.name}
+            onMove={(from, to) => {
+              void moveStage(lane.id, stages, from, to);
+              return false; // Asked first.
+            }}
+            // Production is the main lane's last stage.
+            disabled={(s) => s.isProduction || stages.filter((x) => !x.isProduction).length < 2}
+            aria-label={t('lanes.lane', { name: lane.name })}
+            className="flex flex-col gap-2 lg:flex-row lg:items-start"
+            itemClassName="flex flex-col gap-2 rounded-lg lg:flex-1 lg:flex-row lg:items-start"
+          >
+            {(stage, handle, i) => (
+              <>
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <EnvironmentTile env={stage} all={all} onOpen={onOpen} live={i === stages.length - 1} />
+                  <div className="flex items-center gap-1">
+                    {handle}
+                    <div className="min-w-0 flex-1">
+                      <EnvironmentTile env={stage} all={all} onOpen={onOpen} live={i === stages.length - 1} />
+                    </div>
+                  </div>
                   {(temporary.get(stage.id) ?? []).map((f) => (
                     <div key={f.id} className="flex items-stretch gap-2 pl-3">
                       <span aria-hidden className="mt-5 w-3 shrink-0 border-t-2 border-dashed border-[color:var(--lane)]" />
@@ -312,11 +359,12 @@ function LanesBoard({
                     <ArrowRight className="hidden h-4 w-4 lg:block" />
                   </span>
                 ) : null}
-              </li>
-            ))}
-          </ol>
+              </>
+            )}
+          </SortableList>
         </section>
-      ))}
+        )}
+      </SortableList>
     </div>
   );
 }
@@ -564,11 +612,7 @@ function OverviewTab({ env, all, onDeleted }: { env: Environment; all: Environme
   // Production stays the main lane's last stage.
   const fixedLast = (other: Environment) => other.isProduction || env.isProduction;
 
-  // Swapping orders with a neighbour: the server keeps no positions of its own.
-  const swap = (other: Environment) => {
-    update.mutate({ id: env.id, order: other.order }, { onError });
-    update.mutate({ id: other.id, order: env.order }, { onError });
-  };
+  const moveStage = useMoveStage();
   const toggleSource = (source: string, on: boolean) =>
     update.mutate(
       { id: env.id, promotesFrom: on ? [...env.promotesFrom, source] : env.promotesFrom.filter((s) => s !== source) },
@@ -626,10 +670,10 @@ function OverviewTab({ env, all, onDeleted }: { env: Environment; all: Environme
           {env.purpose === 'stage' && stages.length > 1 ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">{t('environments.detail.position', { at: at + 1, count: stages.length })}</span>
-              <Button variant="outline" size="sm" disabled={at <= 0 || fixedLast(stages[at - 1])} onClick={() => swap(stages[at - 1])}>
+              <Button variant="outline" size="sm" disabled={at <= 0 || fixedLast(stages[at - 1])} onClick={() => void moveStage(env.laneId, stages, at, at - 1)}>
                 <ArrowUp className="h-4 w-4" /> {t('environments.moveUp')}
               </Button>
-              <Button variant="outline" size="sm" disabled={at < 0 || at >= stages.length - 1 || fixedLast(stages[at + 1])} onClick={() => swap(stages[at + 1])}>
+              <Button variant="outline" size="sm" disabled={at < 0 || at >= stages.length - 1 || fixedLast(stages[at + 1])} onClick={() => void moveStage(env.laneId, stages, at, at + 1)}>
                 <ArrowDown className="h-4 w-4" /> {t('environments.moveDown')}
               </Button>
             </div>

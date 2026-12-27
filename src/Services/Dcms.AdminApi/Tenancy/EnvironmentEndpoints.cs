@@ -497,6 +497,72 @@ public static class EnvironmentEndpoints
         }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneUpdated, "lane")
           .Cli("environments.lanes.update", "Renames, recolours or reorders a lane.", CliRisk.Safe, crossEnvironment: true);
 
+        // ADR 0049: a lane's stages in another order, and the route deployments take through them.
+        app.MapGet("/api/admin/environments/lanes/{id:guid}/stages/preview", async (
+            Guid id, Guid[] stages, ITenantContext tenant, EnvironmentStore environments, CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            var all = await environments.ListAsync(tenantId, ct);
+            var before = EnvironmentLanes.StagesOf(all, id);
+            if (OrderRefusal(before, stages) is { } refusal) return Results.BadRequest(new { error = refusal });
+            string[] Names(IEnumerable<Guid> ids) => [.. all.Where(e => ids.Contains(e.Id)).Select(e => e.Name)];
+            var routes = EnvironmentLanes.Reorder(all, id, stages);
+            return Results.Ok(new
+            {
+                stages = routes.Select(r => new { id = r.Stage.Id, name = r.Stage.Name, before = Names(r.Stage.PromotesFrom), after = Names(r.PromotesFrom) }),
+                // Links from other lanes pair with stages by their distance from the live one.
+                live = before[^1].Id == routes[^1].Stage.Id ? null : new { before = before[^1].Name, after = routes[^1].Stage.Name },
+            });
+        }).RequireAuthorization().PermissionExempt(ProductionGate)
+          .Cli("environments.lanes.preview-stages", "What putting a lane's stages in another order changes: where each takes deployments from, and which is live.", CliRisk.Read, crossEnvironment: true);
+
+        app.MapPut("/api/admin/environments/lanes/{id:guid}/stages", async (
+            Guid id, OrderRequest body, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments, CurrentUser me,
+            IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            using var rls = RlsScope.Tenant(tenantId);
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"environments:{tenantId}", ct);
+            var all = await db.Environments.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ToListAsync(ct);
+            var order = body.Ids ?? [];
+            if (OrderRefusal(EnvironmentLanes.StagesOf(all, id), order) is { } refusal) return Results.BadRequest(new { error = refusal });
+            var routes = EnvironmentLanes.Reorder(all, id, order);
+            foreach (var route in routes) (route.Stage.Order, route.Stage.PromotesFrom) = (route.Order, route.PromotesFrom);
+            audit.Declared?.For("lane", id, (await db.EnvironmentLanes.IgnoreTenantFilter().FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Id == id, ct))?.Name)
+                .With("stages", routes.Select(r => r.Stage.Name).ToList());
+            await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
+            environments.Evict(tenantId);
+            return Results.NoContent();
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneStagesReordered, "lane")
+          .Cli("environments.lanes.order-stages", "Puts a lane's stages in another order (all of them, front first); each then takes deployments from the one before it.", CliRisk.Dangerous, crossEnvironment: true);
+
+        app.MapPut("/api/admin/environments/lanes/order", async (
+            OrderRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me,
+            IPermissionResolver permissions, IAuditRecorder audit, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
+            using var rls = RlsScope.Tenant(tenantId);
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"environments:{tenantId}", ct);
+            var lanes = await db.EnvironmentLanes.IgnoreTenantFilter().Where(l => l.TenantId == tenantId).ToListAsync(ct);
+            // The main lane stays first, named or not.
+            var order = (body.Ids ?? []).Where(l => l != tenantId).ToList();
+            var services = lanes.Where(l => !l.IsMain).ToDictionary(l => l.Id);
+            if (order.Count != services.Count || !services.Keys.ToHashSet().SetEquals(order))
+            {
+                return Results.BadRequest(new { error = "Name every service lane of the workspace once, in the order wanted." });
+            }
+            for (var i = 0; i < order.Count; i++) services[order[i]].Order = i + 1;
+            audit.Declared?.For("lane", tenantId, "lanes").With("order", order.Select(l => services[l].Name).ToList());
+            await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLanesReordered, "lane")
+          .Cli("environments.lanes.order", "Puts the service lanes in another order (all of them); the main lane stays first.", CliRisk.Safe, crossEnvironment: true);
+
         app.MapDelete("/api/admin/environments/lanes/{id:guid}", async (
             Guid id, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments, CurrentUser me,
             IPermissionResolver permissions, IAuditRecorder audit, Dcms.AdminApi.Environments.Config.ConfigRepository repos, CancellationToken ct) =>
@@ -949,6 +1015,13 @@ public static class EnvironmentEndpoints
 
     private const string RealmTaken = "Another workspace signs its users in under that name already: choose another name.";
 
+    /// <summary>Why a lane's stages cannot be put in this order, or null.</summary>
+    private static string? OrderRefusal(List<TenantEnvironment> stages, IReadOnlyList<Guid> order) =>
+        stages.Count == 0 || order.Count != stages.Count || !stages.Select(e => e.Id).ToHashSet().SetEquals(order)
+            ? "Name every stage of the lane once, in the order wanted."
+        : stages.Any(e => e.IsProduction && e.Id != order[^1]) ? "Production stays the last stage of the main lane."
+        : null;
+
     private static bool IsEnvironmentName(string value) =>
         value.Length is > 0 and <= 32
         && value.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')
@@ -965,6 +1038,8 @@ public static class EnvironmentEndpoints
         string? Name, bool? Empty, Guid? From, List<string>? Copy, bool? Feature, bool? MergesOwnChangesOnly, bool? DeleteWhenMerged,
         bool? Service, Guid? Lane = null, int? Position = null);
     private sealed record LaneRequest(string? Name, string? Color, int? Order);
+    /// <param name="Ids">All of them, in the order wanted.</param>
+    private sealed record OrderRequest(List<Guid>? Ids);
 
     private sealed record EnableRequest(string? Name);
     private sealed record UpdateEnvironmentRequest(

@@ -3909,6 +3909,16 @@
     }
   },
   "lanes": {
+    "up": "Posunout linku {{name}} nahoru",
+    "down": "Posunout linku {{name}} dolů",
+    "move": {
+      "title": "Přesunout {{name}}?",
+      "routes": "Odkud přicházejí nasazení",
+      "nothing": "odnikud",
+      "becomes": "se změní na",
+      "live": "Živou fází této linky bude {{after}} místo {{before}}. Propojení, která už ostatní linky mají, zůstanou, kam vedou; propojení nasazená od teď spojí jejich živou fázi s {{after}}.",
+      "confirm": "Přesunout"
+    },
     "lane": "Linka {{name}}",
     "main": "Main",
     "live": "živé",

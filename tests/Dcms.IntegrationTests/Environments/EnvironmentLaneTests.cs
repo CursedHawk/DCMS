@@ -122,6 +122,57 @@ public class EnvironmentLaneTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task Stages_and_lanes_are_put_in_another_order_and_deployments_take_the_new_route()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ws = await WorkspaceAsync(ct);
+        var development = await ws.StageAsync("development", ct);
+        var staging = await ws.StageAsync("staging", ct, position: 1);
+        var hr = (await ws.OkAsync(HttpMethod.Post, "/api/admin/environments/lanes", new { name = "HR" }, ct)).GetProperty("id").GetGuid();
+        var billing = (await ws.OkAsync(HttpMethod.Post, "/api/admin/environments/lanes", new { name = "Billing" }, ct)).GetProperty("id").GetGuid();
+        var hrDev = await ws.StageAsync("hr-dev", ct, hr);
+        var hrLive = await ws.StageAsync("hr-live", ct, hr, position: 1);
+        string Stages(Guid lane) => $"/api/admin/environments/lanes/{lane}/stages";
+        string Preview(Guid lane, params Guid[] ids) => $"{Stages(lane)}/preview?{string.Join('&', ids.Select(i => $"stages={i}"))}";
+
+        // Looking changes nothing.
+        var preview = await ws.OkAsync(HttpMethod.Get, Preview(ws.TenantId, staging, development, ws.TenantId), null, ct);
+        preview.GetProperty("live").ValueKind.Should().Be(JsonValueKind.Null, "production stays live");
+        var production = preview.GetProperty("stages").EnumerateArray().Last();
+        production.GetProperty("before")[0].GetString().Should().Be("staging");
+        production.GetProperty("after")[0].GetString().Should().Be("development");
+        Sources((await ws.ListAsync(ct)).Environments, ws.TenantId).Should().Equal(staging);
+
+        await ws.OkAsync(HttpMethod.Put, Stages(ws.TenantId), new { ids = new[] { staging, development, ws.TenantId } }, ct);
+        var (all, _) = await ws.ListAsync(ct);
+        Sources(all, staging).Should().BeEmpty();
+        Sources(all, development).Should().Equal(staging);
+        Sources(all, ws.TenantId).Should().Equal(development);
+
+        foreach (var wrong in new Guid[][] { [staging, ws.TenantId, development], [staging, ws.TenantId], [staging, staging, ws.TenantId], [staging, hrDev, ws.TenantId], [] })
+        {
+            (await ws.SendAsync(HttpMethod.Put, Stages(ws.TenantId), new { ids = wrong }, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        (await ws.SendAsync(HttpMethod.Put, Stages(Guid.NewGuid()), new { ids = new[] { staging } }, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // A service lane may get another live stage, and says so first.
+        var live = (await ws.OkAsync(HttpMethod.Get, Preview(hr, hrLive, hrDev), null, ct)).GetProperty("live");
+        live.GetProperty("before").GetString().Should().Be("hr-live");
+        live.GetProperty("after").GetString().Should().Be("hr-dev");
+
+        // Lanes: the main one stays first.
+        await ws.OkAsync(HttpMethod.Put, "/api/admin/environments/lanes/order", new { ids = new[] { billing, hr } }, ct);
+        (await ws.ListAsync(ct)).Lanes.Select(l => l.GetProperty("id").GetGuid()).Should().Equal(ws.TenantId, billing, hr);
+        (await ws.SendAsync(HttpMethod.Put, "/api/admin/environments/lanes/order", new { ids = new[] { hr } }, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Someone from another workspace changes nothing here.
+        var other = await WorkspaceAsync(ct);
+        (await ws.Client.SendAsync(Req(HttpMethod.Put, Stages(ws.TenantId), other.Owner, ws.Slug, new { ids = new[] { development, staging, ws.TenantId } }), ct))
+            .IsSuccessStatusCode.Should().BeFalse();
+        (await other.SendAsync(HttpMethod.Put, Stages(hr), new { ids = new[] { hrLive, hrDev } }, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [DockerFact]
     public async Task A_service_environment_becomes_a_lane_of_its_own_and_its_features_follow()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -36,6 +36,8 @@ public static class AuditActions
     public const string EnvironmentDeleted = "environment.deleted";
     public const string EnvironmentLaneCreated = "environment.lane.created";
     public const string EnvironmentLaneUpdated = "environment.lane.updated";
+    public const string EnvironmentLaneStagesReordered = "environment.lane.stages_reordered";
+    public const string EnvironmentLanesReordered = "environment.lanes.reordered";
     public const string EnvironmentLaneDeleted = "environment.lane.deleted";
     public const string EnvironmentLinkCreated = "environment.link.created";
     public const string EnvironmentLinkDeleted = "environment.link.deleted";

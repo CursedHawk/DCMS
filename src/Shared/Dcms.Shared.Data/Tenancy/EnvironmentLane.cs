@@ -37,6 +37,9 @@ public sealed class EnvironmentLane : TenantEntity
     public static readonly string[] Colors = ["harbor", "lagoon", "ochre", "heath", "fern", "slate"];
 }
 
+/// <summary>A stage's place in its lane and what it takes deployments from.</summary>
+public sealed record StageRoute(TenantEnvironment Stage, int Order, List<Guid> PromotesFrom);
+
 /// <summary>How environments sit in lanes (ADR 0046): which stage of one lane pairs with which of another.</summary>
 public static class EnvironmentLanes
 {
@@ -70,6 +73,31 @@ public static class EnvironmentLanes
         var fromLive = Math.Max(0, own.Count - 1 - own.FindIndex(e => e.Id == stage.Id));
         var target = StagesOf(all, targetLane);
         return target.Count == 0 ? null : target[Math.Max(0, target.Count - 1 - fromLive)];
+    }
+
+    /// <summary>
+    /// The lane's stages put in another order (ADR 0049), and where each then takes deployments from:
+    /// one that took from the stage before it takes from the stage now before it. Whatever else it was
+    /// set to take from stays, and one set not to take from the stage before it still does not.
+    /// </summary>
+    /// <param name="order">Every stage of the lane, front first.</param>
+    public static List<StageRoute> Reorder(IReadOnlyList<TenantEnvironment> all, Guid lane, IReadOnlyList<Guid> order)
+    {
+        var before = StagesOf(all, lane);
+        return [.. order.Select((id, i) =>
+        {
+            var at = before.FindIndex(e => e.Id == id);
+            var old = at > 0 ? before[at - 1].Id : (Guid?)null;
+            var next = i > 0 ? order[i - 1] : (Guid?)null;
+            var from = before[at].PromotesFrom;
+            // The front stage had nothing before it to take from.
+            if (next != old && (old is null || from.Contains(old.Value)))
+            {
+                from = [.. from.Where(p => p != old), .. next is { } n ? new[] { n } : []];
+            }
+            // Live is 0, the stages before it -1, -2, …
+            return new StageRoute(before[at], i - (order.Count - 1), [.. from.Distinct()]);
+        })];
     }
 
     /// <summary>The first of <paramref name="sources"/> outside <paramref name="target"/>'s lane, if any: deployments stay within a lane.</summary>

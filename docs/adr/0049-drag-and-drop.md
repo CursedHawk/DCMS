@@ -32,6 +32,10 @@ collections the API serves.
   neighbour, not a number, because the console holds only the pages it has loaded. Between
   environments the order is a kind of its own, `content-order`, that goes where its content goes and is
   locked when its content is.
+- **Moving a stage moves the route.** A stage takes deployments from the one before it, so a new order
+  that kept the old routes would draw one pipeline and run another. The new order and the routes are
+  one save, shown and confirmed first; what a stage takes from beyond its neighbour was set by hand
+  and stays. Production is always last, and stages do not change lanes: each lane is a repository.
 - **Left alone:** the GrapesJS canvases, whose sorter is part of the editor, and the IDE's file tree.
 
 ## Consequences

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toastApiError } from '@dcms/ui';
 import { api } from '../../lib/api';
 import { runtimeConfig } from '../../runtime-config';
 import { adminHeaders, getCurrentEnvironment, switchEnvironment } from '../../tenants';
@@ -156,6 +158,38 @@ export function useLaneMutations() {
     ),
     remove: useEnvironmentMutation((id: string) => api.del(`/admin/environments/lanes/${id}`)),
   };
+}
+
+/** What putting a lane's stages in another order changes (ADR 0049): names, not ids. */
+export interface Rerouting {
+  stages: { id: string; name: string; before: string[]; after: string[] }[];
+  /** Set when another stage becomes the live one. */
+  live: { before: string; after: string } | null;
+}
+
+export const previewStages = (lane: string, ids: string[]) =>
+  api.get<Rerouting>(`/admin/environments/lanes/${lane}/stages/preview?${ids.map((id) => `stages=${id}`).join('&')}`);
+
+export const useOrderStages = () =>
+  useEnvironmentMutation(({ lane, ids }: { lane: string; ids: string[] }) => api.put(`/admin/environments/lanes/${lane}/stages`, { ids }));
+
+/** The service lanes in another order; the main lane is always first. */
+export function useOrderLanes() {
+  const qc = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: (ids: string[]) => api.put('/admin/environments/lanes/order', { ids }),
+    // Shown at once: a dragged lane is already where it was dropped.
+    onMutate: (ids) =>
+      qc.setQueryData<Environments>(['environments'], (data) =>
+        data?.lanes && {
+          ...data,
+          lanes: [...data.lanes].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)),
+        },
+      ),
+    onError: (e) => toastApiError(e, t),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['environments'], exact: true }),
+  });
 }
 
 /** What duplicating can copy besides configuration (ADR 0028). */

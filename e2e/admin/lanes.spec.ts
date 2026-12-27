@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/test';
 import { TENANT } from '../fixtures/data';
+import { pointerDrag } from '../fixtures/dnd';
 
 /**
  * Lanes (ADR 0046): the switch groups environments by lane, the strip under the top bar says where
@@ -117,4 +118,78 @@ test('the board shows each lane and makes a service lane with its first stage', 
   await stageDialog.getByRole('button', { name: 'Create billing-dev' }).click();
   await expect.poll(() => api.requestsTo('POST', '/api/admin/environments').map((r) => r.body))
     .toEqual([{ name: 'billing-dev', empty: true, lane: 'lane-new', position: 0 }]);
+});
+
+test('a stage is moved by its handle or its settings, once the new route is confirmed', async ({ page, api }) => {
+  const url = `/api/admin/environments/lanes/${HR}/stages`;
+  api.on('GET', `${url}/preview`, {
+    stages: [
+      { id: HR_LIVE, name: 'hr-live', before: ['hr-dev'], after: [] },
+      { id: HR_DEV, name: 'hr-dev', before: [], after: ['hr-live'] },
+    ],
+    live: { before: 'hr-live', after: 'hr-dev' },
+  });
+  let moved = false;
+  api.on('PUT', url, () => {
+    moved = true;
+    return null;
+  });
+  api.on('GET', '/api/admin/environments', () =>
+    moved
+      ? { ...LANES, environments: LANES.environments.map((e) => (e.id === HR_DEV ? { ...e, order: 0, promotesFrom: [HR_LIVE] } : e.id === HR_LIVE ? { ...e, order: -1, promotesFrom: [] } : e)) }
+      : LANES,
+  );
+  await page.goto('/settings/environments');
+  const hr = page.getByRole('list', { name: 'HR lane' });
+  const names = () => hr.getByRole('button', { name: /^hr-(dev|live)/ }).evaluateAll((all) => all.map((b) => b.textContent!.match(/^hr-(dev|live)/)![0]));
+  await expect.poll(names).toEqual(['hr-dev', 'hr-live']);
+  // Production keeps its place, and the only stage before it has nowhere to go.
+  await expect(page.getByRole('button', { name: 'Reorder production' })).toBeHidden();
+
+  // Not confirmed: back where it was.
+  const handle = (name: string) => hr.getByRole('button', { name: `Reorder ${name}` });
+  await pointerDrag(handle('hr-dev'), handle('hr-live'));
+  const dialog = page.getByRole('dialog', { name: 'Move hr-dev?' });
+  await expect(dialog).toContainText('hr-live → hr-dev');
+  await expect(dialog).toContainText('hr-dev becomes the live stage of this lane instead of hr-live.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(names).toEqual(['hr-dev', 'hr-live']);
+  expect(api.requestsTo('PUT', url)).toHaveLength(0);
+
+  await pointerDrag(handle('hr-dev'), handle('hr-live'));
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect.poll(() => api.requestsTo('PUT', url).map((r) => r.body)).toEqual([{ ids: [HR_LIVE, HR_DEV] }]);
+  await expect.poll(names).toEqual(['hr-live', 'hr-dev']);
+
+  // The same from the stage's own settings, one save for the whole lane.
+  await hr.getByRole('button', { name: /^hr-live/ }).click();
+  await page.getByRole('button', { name: 'Move later' }).click();
+  await page.getByRole('dialog', { name: 'Move hr-live?' }).getByRole('button', { name: 'Move', exact: true }).click();
+  await expect.poll(() => api.requestsTo('PUT', url).at(-1)?.body).toEqual({ ids: [HR_DEV, HR_LIVE] });
+  expect(api.requestsTo('PATCH', `/api/admin/environments/${HR_LIVE}`)).toHaveLength(0);
+});
+
+test('service lanes are dragged or stepped into another order, the main one staying first', async ({ page, api }) => {
+  const BILLING = 'aaaaaaaa-0000-0000-0000-0000000000b1';
+  let lanes = [...LANES.lanes, { id: BILLING, name: 'Billing', color: 'ochre', order: 2, isMain: false }];
+  api.on('GET', '/api/admin/environments', () => ({ ...LANES, lanes }));
+  api.on('PUT', '/api/admin/environments/lanes/order', ({ body }) => {
+    const { ids } = body as { ids: string[] };
+    lanes = [lanes[0]!, ...ids.map((id) => lanes.find((l) => l.id === id)!)];
+    return null;
+  });
+  const orders = () => api.requestsTo('PUT', '/api/admin/environments/lanes/order').map((r) => (r.body as { ids: string[] }).ids);
+  await page.goto('/settings/environments');
+  const headings = page.getByRole('main').getByRole('heading', { level: 2, name: / lane$/ });
+  await expect(headings).toHaveText(['Website lane', 'HR lane', 'Billing lane']);
+  await expect(page.getByRole('button', { name: 'Reorder Website lane' })).toBeHidden();
+
+  await pointerDrag(page.getByRole('button', { name: 'Reorder HR lane' }), page.getByRole('button', { name: 'Reorder Billing lane' }));
+  await expect(headings).toHaveText(['Website lane', 'Billing lane', 'HR lane']);
+  await expect.poll(orders).toEqual([[BILLING, HR]]);
+
+  await expect(page.getByRole('button', { name: 'Move the Billing lane up' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Move the HR lane up' }).click();
+  await expect(headings).toHaveText(['Website lane', 'HR lane', 'Billing lane']);
+  await expect.poll(orders).toEqual([[BILLING, HR], [HR, BILLING]]);
 });

@@ -405,3 +405,27 @@ test.describe('at 360px, a solution', () => {
     });
   }
 });
+
+test('the lanes board fits at 360px, handles and all', async ({ page, api }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const stage = (id: string, name: string, order: number, laneId: string, promotesFrom: string[] = []) => ({
+    id, name, order, laneId, promotesFrom, purpose: 'stage', isProduction: id === 'w', forkedFrom: null, isMember: true, ready: true,
+  });
+  api.on('GET', '/api/admin/environments', {
+    enabled: true, workspaceId: 'w',
+    lanes: [
+      { id: 'w', name: 'Website', color: 'harbor', order: 0, isMain: true },
+      { id: 'hr', name: 'Human resources and payroll administration', color: 'lagoon', order: 1, isMain: false },
+      { id: 'b', name: 'Billing', color: 'ochre', order: 2, isMain: false },
+    ],
+    environments: [
+      stage('d', 'development', -2, 'w'), stage('s', 'staging-for-every-subsidiary', -1, 'w', ['d']), stage('w', 'production', 0, 'w', ['s']),
+      stage('hd', 'hr-dev', -1, 'hr'), stage('hl', 'hr-live', 0, 'hr', ['hd']),
+    ],
+  });
+  await page.goto('/environments');
+  await expect(page.getByRole('button', { name: 'Reorder hr-dev' })).toBeVisible();
+  expect(await unreachableControls(page)).toEqual([]);
+  expect(await spillingContent(page)).toEqual([]);
+  expect(await mainOverflow(page)).toBeLessThanOrEqual(1);
+});
