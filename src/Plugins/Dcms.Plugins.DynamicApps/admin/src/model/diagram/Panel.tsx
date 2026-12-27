@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { Badge, Button, SortableList } from '@dcms/ui';
 import { usePluginHost, usePluginT } from '@dcms/plugin-ui';
@@ -32,7 +32,7 @@ export function Panel({ slug, appName, apps, functions, editor, table, relations
               <>
                 <Table editor={editor} table={table} onSelectRelationship={onSelectRelationship} />
                 <Access editor={editor} table={table} />
-                {apps.length > 0 ? <Functions slug={slug} appName={appName} apps={apps} functions={functions.get(table.id) ?? []} /> : null}
+                {apps.length > 0 ? <Functions key={table.id} slug={slug} appName={appName} apps={apps} functions={functions.get(table.id) ?? []} /> : null}
               </>
             )
             : (
@@ -155,16 +155,20 @@ function Access({ editor, table }: { editor: ModelEditor; table: TableDef }) {
   );
 }
 
+/** A table everything refers to can have a hundred. */
+const FIRST = 10;
+
 /** Functions are code, so they are shown here and written in their own app. */
 function Functions({ slug, appName, apps, functions }: { slug: string; appName: string; apps: { app: FunctionsApp }[]; functions: TableFunction[] }) {
   const { t } = usePluginT();
   const host = usePluginHost();
   const automate = useAutomate(slug, appName);
+  const [all, setAll] = useState(false);
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold">{t('diagram.layers.functions')}</h3>
+      <h3 className="text-sm font-semibold">{t('diagram.layers.functions')}{functions.length > 0 ? ` (${functions.length})` : ''}</h3>
       <div className="divide-y rounded-md border">
-        {functions.length === 0 ? <Muted>{t('diagram.layers.noFunctions')}</Muted> : functions.map((f) => (
+        {functions.length === 0 ? <Muted>{t('diagram.layers.noFunctions')}</Muted> : functions.slice(0, all ? undefined : FIRST).map((f) => (
           <button key={`${f.app.slug}:${f.name}`} type="button" title={t('functions.open')} onClick={() => host.navigate(`/apps/${f.app.slug}/code`)}
             className="block w-full px-3 py-2 text-left text-sm hover:bg-muted">
             <span className="block truncate font-mono">{f.name}</span>
@@ -172,6 +176,9 @@ function Functions({ slug, appName, apps, functions }: { slug: string; appName: 
           </button>
         ))}
       </div>
+      {functions.length > FIRST && !all ? (
+        <Button variant="ghost" size="sm" onClick={() => setAll(true)}>{t('diagram.more', { count: functions.length - FIRST })}</Button>
+      ) : null}
       {automate ? apps.map(({ app }) => (
         <Button key={app.id} variant="outline" size="sm" onClick={() => void automate(app)}>
           <Sparkles className="size-4" aria-hidden /> {t('functions.automate')}{apps.length > 1 ? ` (${app.name})` : ''}

@@ -432,6 +432,21 @@ test('functions are named on the tables that start them or that they use, and le
   await expect(page).toHaveURL(/\/apps\/fn\/code$/);
 });
 
+test('a table that very many functions use lists the first of them', async ({ page, api }) => {
+  crm().install(api);
+  installFunctions(api, { live: 1, builds: [], functions: [
+    ...Array.from({ length: 30 }, (_, i) => ({ name: `use-${i}`, triggers: [], http: [], uses: { tables: { 'crm.deals': ['read'] } } })),
+    { name: 'started', triggers: [{ kind: 'row', table: 'crm.deals', event: 'created' }], http: [], uses: {} },
+  ] });
+  await openDiagram(page);
+  await box(page, DEAL!).getByText('Deal', { exact: true }).click();
+  await expect(panel(page).getByRole('heading', { name: 'Functions (31)' })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^started/ })).toBeVisible();
+  await expect(panel(page).getByTitle('Open code')).toHaveCount(10);
+  await panel(page).getByRole('button', { name: '+21 more' }).click();
+  await expect(panel(page).getByTitle('Open code')).toHaveCount(31);
+});
+
 test('who may not see functions gets the diagram without them', async ({ page, api }) => {
   crm().install(api);
   installFunctions(api, ({ route }: { route: import('@playwright/test').Route }) =>
