@@ -62,8 +62,11 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
   const [made, setMade] = useState<string | null>(null);
 
   const typed = useRef(false);
+  /** The configuration the open form was filled in from. */
+  const basis = useRef<AppConfig | null>(null);
   const edit = (next: Editing | null) => {
     typed.current = false;
+    basis.current = config;
     setEditing(next);
   };
   /** Whether the open form may go: it may when nothing was typed in it, or its loss is agreed to. */
@@ -89,8 +92,8 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
     drafted.current = hasDraft;
   }, [hasDraft]);
 
-  const run = async (operations: ChangeOperation[]) => {
-    const { before, changes, issues: found } = await apply.mutateAsync({ operations });
+  const run = async (operations: ChangeOperation[], from?: AppConfig | null) => {
+    const { before, changes, issues: found } = await apply.mutateAsync({ operations, basis: from ?? undefined });
     setIssues(found);
     return { kind: 'model' as const, before, changes };
   };
@@ -130,11 +133,12 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
 
   // ---------------------------------------------------------------- changes
 
-  const save = async (operations: ChangeOperation[]) => {
+  /** `from`: the configuration the change was decided on. */
+  const save = async (operations: ChangeOperation[], from: AppConfig | null) => {
     const placed = editing?.kind === 'table' ? editing.placed : undefined;
     try {
       if (placed) moveTables(placed.positions);
-      const done = await run(operations);
+      const done = await run(operations, from);
       if (done.changes.length > 0) remember(done);
       setMade(done.changes.find((c) => c.op === 'create' && c.resourceType === 'table')?.resourceId ?? null);
       edit(null);
@@ -162,7 +166,7 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
 
   // ---------------------------------------------------------------- what is open
 
-  const common = { pending: apply.isPending, onCancel: () => edit(null), onSave: (operations: ChangeOperation[]) => void save(operations) };
+  const common = { pending: apply.isPending, onCancel: () => edit(null), onSave: (operations: ChangeOperation[]) => void save(operations, basis.current) };
   let form: ReactNode = null;
   switch (editing?.kind) {
     case 'table':
@@ -235,7 +239,7 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
         )}
         confirmLabel={t('actions.delete')}
         pending={apply.isPending}
-        onConfirm={() => deleting && void save([{ op: 'delete', type: deleting.type, target: deleting.id }]).then((done) => done && setDeleting(null))}
+        onConfirm={() => deleting && void save([{ op: 'delete', type: deleting.type, target: deleting.id }], config).then((done) => done && setDeleting(null))}
       />
     ),
     canUndo: past.length > 0 && !stepping,

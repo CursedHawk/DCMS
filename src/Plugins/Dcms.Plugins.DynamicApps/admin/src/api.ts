@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast, toastApiError } from '@dcms/ui';
 import { instancePath, useOpenAssistant, usePluginApi, usePluginScreen, usePluginT } from '@dcms/plugin-ui';
+import { stillAs } from './model/undo';
 
 // ---------------------------------------------------------------------------------------------
 // The configuration document (Dcms.Plugins.DynamicApps.Api.Model), as the server sends it.
@@ -250,6 +251,9 @@ export function useAppState(slug: string) {
   });
 }
 
+/** What a form would save was changed by somebody else since it was opened. */
+class StaleFormError extends Error {}
+
 const EMPTY: AppConfig = { schemaVersion: 1, settings: {}, tables: [], relationships: [], choiceSets: [], views: [], flows: [] };
 
 /** The configuration a hash stands for: that never changes, so it is read once. */
@@ -298,9 +302,12 @@ export function useApplyChanges(slug: string) {
   const stateKey = [rootKey(slug), 'state'];
   return useMutation({
     scope: { id: `${rootKey(slug)}:changes` },
-    mutationFn: async (input: { operations: ChangeOperation[]; description?: string }): Promise<AppliedChanges> => {
+    // `basis`: the configuration the operations were decided on, when that was not just now.
+    mutationFn: async (input: { operations: ChangeOperation[]; description?: string; basis?: AppConfig }): Promise<AppliedChanges> => {
       const state = qc.getQueryData<AppState>(stateKey) ?? (await api.get<AppState>(instancePath(slug, '/_model')));
       const before = await qc.ensureQueryData(documentQuery(api, slug, state));
+      // Against the very version the hash below names, so nothing slips in between.
+      if (input.basis && !stillAs(input.basis, before?.config ?? EMPTY, input.operations)) throw new StaleFormError();
       const result = await api.post<Omit<AppliedChanges, 'before'>>(
         instancePath(slug, '/_model/draft/changes'),
         { expectedHash: state.hash, operations: input.operations, description: input.description },
@@ -316,7 +323,9 @@ export function useApplyChanges(slug: string) {
       if (errors > 0) toast.warning(t('config.savedWithIssues', { count: errors }));
     },
     onError: (error) => {
-      if ((error as { status?: number }).status === 409) {
+      if (error instanceof StaleFormError) {
+        toast.error(t('config.stale'));
+      } else if ((error as { status?: number }).status === 409) {
         toast.error(t('config.conflict'));
       } else {
         toastApiError(error, t);

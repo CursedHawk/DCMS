@@ -29,7 +29,8 @@
   },
   "config": {
     "conflict": "Koncept mezitím změnil někdo jiný (kolega nebo asistent). Načetl se znovu — zopakujte prosím svou změnu.",
-    "savedWithIssues": "Uloženo do konceptu; před publikováním je třeba opravit {{count}} problém(ů)."
+    "savedWithIssues": "Uloženo do konceptu; před publikováním je třeba opravit {{count}} problém(ů).",
+    "stale": "Někdo to mezitím změnil, takže se nic neuložilo. Zrušte úpravy a otevřete formulář znovu, ať vidíte aktuální verzi."
   },
   "validate": {
     "valid": "Koncept je platný a lze ho publikovat.",

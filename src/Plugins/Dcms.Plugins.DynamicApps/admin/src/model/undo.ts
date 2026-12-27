@@ -44,10 +44,12 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
 }
 
+const byText = (a: string, b: string) => a.localeCompare(b);
+
 function tidy(x: unknown): unknown {
   if (Array.isArray(x)) return x.map(tidy);
   if (!isObject(x)) return x ?? null;
-  return Object.fromEntries(Object.keys(x).sort().filter((k) => (x[k] ?? null) !== null).map((k) => [k, tidy(x[k])]));
+  return Object.fromEntries(Object.keys(x).sort(byText).filter((k) => (x[k] ?? null) !== null).map((k) => [k, tidy(x[k])]));
 }
 
 // What others refer to comes back first, and goes last.
@@ -120,6 +122,19 @@ export function untouched(now: AppConfig, changes: ConfigChange[]): boolean {
         && now.relationships.every((r) => (r.sourceTableId !== c.resourceId && r.targetTableId !== c.resourceId) || mine.has(r.id))
         && now.views.every((v) => v.tableId !== c.resourceId || mine.has(v.id));
     }
-    return same(fields.map((f) => f.id).sort(), [...(fieldOrder ?? [])].sort());
+    return same(fields.map((f) => f.id).sort(byText), [...(fieldOrder ?? [])].sort(byText));
+  });
+}
+
+/**
+ * Whether what `operations` would replace is still what it was in `then`, when their form was
+ * opened. Live updates move the draft on under an open form, so the draft's hash alone would let
+ * the form put back what a colleague has just changed: access they closed, for one.
+ */
+export function stillAs(then: AppConfig, now: AppConfig, operations: ChangeOperation[]): boolean {
+  return operations.filter((o) => o.op === 'update').every((o) => {
+    const was = find(then, o.type, o.target)?.value;
+    const is = find(now, o.type, o.target)?.value;
+    return !!was && !!is && Object.keys(o.value as Json).every((key) => same(was[key], is[key]));
   });
 }

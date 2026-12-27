@@ -219,6 +219,35 @@ test('a colleague\'s change appears, and is not undone with mine', async ({ page
   expect(model.config.tables[0]!.fields[1]!.displayName).toBe('Worth');
 });
 
+test('a form left open does not put back access a colleague has closed meanwhile', async ({ page, api, hub }) => {
+  const model = crm();
+  model.config.tables[0]!.public = { read: 'all', create: true, updateOwn: false, deleteOwn: false };
+  model.install(api);
+  await openDiagram(page);
+  await box(page, DEAL!).getByText('Deal', { exact: true }).click();
+  await panel(page).getByRole('button', { name: 'Change' }).click();
+  const form = panel(page).getByRole('form', { name: 'Site access: Deal' });
+  await form.getByLabel('change own').click();
+
+  const closed = { read: 'none', create: false, updateOwn: false, deleteOwn: false };
+  model.apply([{ op: 'update', type: 'table', target: DEAL, value: { public: closed } }]);
+  await hub.connected;
+  hub.resourceChanged('plugin:dynamic-apps:model');
+  await expect(box(page, DEAL!).getByText(/^Read:/)).toHaveCount(0);
+
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(/changed this while you had it open/)).toBeVisible();
+  expect(model.config.tables[0]!.public).toEqual(closed);
+
+  // Opened again, it starts from what the colleague left.
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await panel(page).getByRole('button', { name: 'Change' }).click();
+  await form.getByLabel('change own').click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(box(page, DEAL!).getByText('change own', { exact: true })).toBeVisible();
+  expect(model.config.tables[0]!.public).toEqual({ ...closed, updateOwn: true, rules: [] });
+});
+
 test('changes made quickly after one another wait for each other', async ({ page, api }) => {
   const model = crm().install(api);
   await openDiagram(page);

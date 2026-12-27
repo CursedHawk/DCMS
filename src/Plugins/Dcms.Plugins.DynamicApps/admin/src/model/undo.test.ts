@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig, ChangeOperation, ConfigChange } from '../api';
 import fixture from './undo.fixture.json';
-import { inverseOf, untouched } from './undo';
+import { inverseOf, stillAs, untouched } from './undo';
 
 const before = fixture.before as unknown as AppConfig;
 const cases = fixture.cases as unknown as { name: string; operations: ChangeOperation[]; changes: ConfigChange[]; inverse: ChangeOperation[] }[];
@@ -55,5 +55,25 @@ describe('what somebody else has worked on since', () => {
     expect(untouched(now, made)).toBe(true);
     now.tables.at(-1)!.fields.push({ id: 'theirs' } as never);
     expect(untouched(now, made)).toBe(false);
+  });
+});
+
+describe('a form that was open while somebody else worked', () => {
+  const table = before.tables[1]!;
+  const access = (value: Record<string, unknown>): ChangeOperation[] => [{ op: 'update', type: 'table', target: table.id, value }];
+  const closed = structuredClone(before);
+  closed.tables[1]!.public = { read: 'none', create: false, updateOwn: false, deleteOwn: false, rules: [] };
+
+  it('does not put back access they closed', () => {
+    expect(stillAs(before, closed, access({ public: table.public }))).toBe(false);
+  });
+
+  it('is saved when what they changed is not in it', () => {
+    expect(stillAs(before, closed, access({ displayName: 'Renamed' }))).toBe(true);
+    expect(stillAs(before, structuredClone(before), access({ public: table.public }))).toBe(true);
+  });
+
+  it('does not save to what they deleted', () => {
+    expect(stillAs(before, { ...before, tables: [before.tables[0]!] }, access({ displayName: 'Renamed' }))).toBe(false);
   });
 });

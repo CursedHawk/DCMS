@@ -36,6 +36,10 @@ access and functions, its arrangement is shared by the team, and edits save at o
 - **Open screens hear of each other's changes** through the hint that already exists for plugins
   (`plugin:dynamic-apps:model`). It reaches every console of the tenant, so it names no app and
   carries nothing; a screen that hears it looks at its own app again.
+- **A form saves only over what it was opened on.** Live updates move the draft on under an open form, so
+  the draft's hash no longer catches a stale form. Each save compares what it would replace with what the
+  form was filled in from, and is refused if a colleague changed it: otherwise it could reopen access they
+  had just closed.
 - **Access and functions are layers over the same tables.** Access is edited in the panel with the form
   the Public access tab has, and is undone like any other change. Functions are code (ADR 0029), so the
   diagram names them, leads to them and asks the assistant for one, but does not edit them. A member who may

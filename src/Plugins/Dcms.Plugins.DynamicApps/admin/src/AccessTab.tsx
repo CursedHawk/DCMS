@@ -80,7 +80,7 @@ function TableAccess({ table, config, editor }: { table: TableDef; config: AppCo
       </div>
       <Rights table={table} access={access} onChange={setAccess} />
       {editor.editable ? (
-        <Button size="sm" disabled={!dirty || editor.pending} onClick={() => void editor.save(save(table, access))}>{t('actions.save')}</Button>
+        <Button size="sm" disabled={!dirty || editor.pending} onClick={() => void editor.save(save(table, access), config)}>{t('actions.save')}</Button>
       ) : <span />}
       <div className="sm:col-span-4"><Rules table={table} config={config} editable={editor.editable} access={access} onChange={setAccess} /></div>
     </div>

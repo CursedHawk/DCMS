@@ -29,7 +29,8 @@
   },
   "config": {
     "conflict": "This draft was changed elsewhere (by a colleague or the assistant). It has been reloaded — please redo your change.",
-    "savedWithIssues": "Saved to the draft, with {{count}} issue(s) to fix before publishing."
+    "savedWithIssues": "Saved to the draft, with {{count}} issue(s) to fix before publishing.",
+    "stale": "Someone changed this while you had it open, so nothing was saved. Cancel and open it again to see their version."
   },
   "validate": {
     "valid": "The draft is valid and can be published.",
