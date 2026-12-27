@@ -17,6 +17,7 @@ import {
   cn,
   useConfirm,
 } from '@dcms/ui';
+import { MenuOrder } from '../../components/MenuOrder';
 import { HelpLink } from './help/HelpLink';
 import { useContentCatalog } from './data';
 import { useVfs } from '../site-source';
@@ -24,6 +25,7 @@ import {
   createPage,
   deletePage,
   inMainMenu,
+  moveInMenu,
   parseStateValue,
   readPage,
   setRoutePath,
@@ -63,6 +65,7 @@ export function PagesPanel() {
   const orphans = pages.filter((id) => !routed.has(id));
 
   if (!app) return <p className="p-4 text-sm text-muted-foreground">{t('visual.pages.noApp')}</p>;
+  const menus = Object.entries(app.navigation ?? {}).filter(([, items]) => items.length > 1);
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -125,6 +128,20 @@ export function PagesPanel() {
       {orphans.length > 0 && (
         <div className="border-t p-3 text-xs text-muted-foreground">
           {t('visual.pages.unrouted')}: {orphans.join(', ')}
+        </div>
+      )}
+
+      {menus.length > 0 && (
+        <div className="space-y-3 border-t p-1 py-2">
+          <h3 className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('siteMenus.title')}</h3>
+          {menus.map(([name, items]) => (
+            <MenuOrder
+              key={name}
+              title={name === 'main' ? t('siteMenus.main') : name}
+              items={items}
+              onMove={(from, to) => report(moveInMenu(name, from, to), t)}
+            />
+          ))}
         </div>
       )}
 

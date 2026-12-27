@@ -41,6 +41,10 @@ collections the API serves.
 - **The menu is each member's own**, per workspace (`tenancy.menu_layouts`): the order within each
   section and what is left out. It arranges what the server already allows, so it grants and
   refuses nothing; an entry it does not name, a new app, comes last in its section.
+- **A site's menus are ordered where they are written.** In the React builder that is `navigation` in
+  `dcms/app.json`. In the HTML builder it is the links inside each `data-dcms-nav="menu"` of a header,
+  footer or page, moved in the file itself: `site.json.nav` is rendered only on sites with
+  `renderNav`, which new ones switch off, so ordering that alone would change nothing visitors see.
 - **Left alone:** the GrapesJS canvases, whose sorter is part of the editor, and the IDE's file tree.
 
 ## Consequences

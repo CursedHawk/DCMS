@@ -1,10 +1,12 @@
 import { isDetailRoute, makePageEntry, slugFromRoutePath, type PageEntry } from '@dcms/gjs-schema';
 import { FileText, Home, Layers, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button, cn, Input } from '@dcms/ui';
+import { MenuOrder } from '../../../components/MenuOrder';
 import { useVfs } from '../../site-source';
+import { moveMenuItem, siteMenus, type SiteMenu } from '../menus';
 import { pageFiles } from '../project';
 import { useBuilder } from '../store';
 
@@ -28,6 +30,7 @@ export function PagesPanel() {
   // (`/about/team`) and a detail route (`/events/:slug`), which is the page one
   // item of a collection is shown on.
   const [newPath, setNewPath] = useState('');
+  const menus = useMemo(() => (project ? siteMenus(project) : []), [project]);
 
   if (!project) {
     return <div className="p-4 text-sm text-muted-foreground">{t('builder.noProject')}</div>;
@@ -102,6 +105,13 @@ export function PagesPanel() {
     }));
   };
 
+  const moveInMenu = (menu: SiteMenu, from: number, to: number) => {
+    const builder = useBuilder.getState();
+    builder.update((current) => moveMenuItem(current, menu, from, to));
+    // The canvas holds its own copy of an open document, and would write the old order back.
+    if (builder.activeKind === menu.kind && builder.activeSlug === menu.slug) builder.requestReload();
+  };
+
   const setHome = (entry: PageEntry) => {
     useBuilder.getState().updateManifest((manifest) => ({
       ...manifest,
@@ -152,62 +162,81 @@ export function PagesPanel() {
         </div>
       )}
 
-      <ul className="min-h-0 flex-1 overflow-auto p-1">
-        {project.manifest.pages.map((entry) => (
-          <li key={entry.slug}>
-            <div
-              className={cn(
-                'group flex items-center gap-1 rounded-md px-2 py-1.5 text-sm',
-                onAPage && entry.slug === activeSlug
-                  ? 'bg-accent text-accent-foreground'
-                  : 'hover:bg-accent/50',
-              )}
-            >
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                onClick={() => useBuilder.getState().setActiveSlug(entry.slug)}
-                onDoubleClick={() => {
-                  const title = prompt(t('builder.pageTitle'), entry.title);
-                  if (title !== null) renamePage(entry, title);
-                }}
-              >
-                {isDetailRoute(entry.path) ? (
-                  <Layers className="h-4 w-4 shrink-0 text-primary" />
-                ) : (
-                  <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                )}
-                <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                <span
-                  className="shrink-0 text-xs text-muted-foreground"
-                  title={isDetailRoute(entry.path) ? t('builder.pageDetailRoute') : undefined}
-                >
-                  {entry.path}
-                </span>
-              </button>
-              <button
-                type="button"
-                title={t('builder.setHome')}
-                onClick={() => setHome(entry)}
+      <div className="min-h-0 flex-1 overflow-auto">
+        <ul className="p-1">
+          {project.manifest.pages.map((entry) => (
+            <li key={entry.slug}>
+              <div
                 className={cn(
-                  'shrink-0 rounded p-1',
-                  entry.home ? 'text-primary' : 'text-muted-foreground can-hover:opacity-0 group-hover:opacity-100',
+                  'group flex items-center gap-1 rounded-md px-2 py-1.5 text-sm',
+                  onAPage && entry.slug === activeSlug
+                    ? 'bg-accent text-accent-foreground'
+                    : 'hover:bg-accent/50',
                 )}
               >
-                <Home className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title={t('actions.delete')}
-                onClick={() => removePage(entry)}
-                className="shrink-0 rounded p-1 text-muted-foreground can-hover:opacity-0 hover:text-destructive group-hover:opacity-100"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  onClick={() => useBuilder.getState().setActiveSlug(entry.slug)}
+                  onDoubleClick={() => {
+                    const title = prompt(t('builder.pageTitle'), entry.title);
+                    if (title !== null) renamePage(entry, title);
+                  }}
+                >
+                  {isDetailRoute(entry.path) ? (
+                    <Layers className="h-4 w-4 shrink-0 text-primary" />
+                  ) : (
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                  <span
+                    className="shrink-0 text-xs text-muted-foreground"
+                    title={isDetailRoute(entry.path) ? t('builder.pageDetailRoute') : undefined}
+                  >
+                    {entry.path}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  title={t('builder.setHome')}
+                  onClick={() => setHome(entry)}
+                  className={cn(
+                    'shrink-0 rounded p-1',
+                    entry.home ? 'text-primary' : 'text-muted-foreground can-hover:opacity-0 group-hover:opacity-100',
+                  )}
+                >
+                  <Home className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title={t('actions.delete')}
+                  onClick={() => removePage(entry)}
+                  className="shrink-0 rounded p-1 text-muted-foreground can-hover:opacity-0 hover:text-destructive group-hover:opacity-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {menus.length > 0 && (
+          <div className="space-y-3 border-t p-1 pt-2">
+            <div className="px-2">
+              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('siteMenus.title')}</h3>
+              <p className="text-2xs leading-snug text-muted-foreground">{t('siteMenus.hint')}</p>
             </div>
-          </li>
-        ))}
-      </ul>
+            {menus.map((menu) => (
+              <MenuOrder
+                key={`${menu.kind}:${menu.slug}:${menu.at}`}
+                title={menu.label || t('siteMenus.main')}
+                items={menu.items}
+                onMove={(from, to) => moveInMenu(menu, from, to)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

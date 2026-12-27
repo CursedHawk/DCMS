@@ -24,6 +24,7 @@ import {
   type Page,
   type TenantComponentDoc,
 } from '@dcms/site-runtime';
+import { arrayMove } from '@dcms/ui';
 import { CodeIsland } from './canvas/CodeIsland';
 import { useVfs } from '../site-source/vfs';
 import { newNodeId } from './canvas/tree';
@@ -177,6 +178,11 @@ export function toggleMainMenu(path: string, label: string): Result {
     const next = main.some((i) => i.to === path) ? main.filter((i) => i.to !== path) : [...main, { label, to: path }];
     return { ...a, navigation: { ...a.navigation, main: next } };
   });
+}
+
+/** Put one entry of a menu in another place. */
+export function moveInMenu(menu: string, from: number, to: number): Result {
+  return updateApp((a) => ({ ...a, navigation: { ...a.navigation, [menu]: arrayMove(a.navigation?.[menu] ?? [], from, to) } }));
 }
 
 /** The app shell a site gets the first time someone opens it: the main menu, then the page. */

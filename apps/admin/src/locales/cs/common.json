@@ -3984,6 +3984,13 @@
     "workingEnvironmentHint": "Výběr jiného prostředí přepne celou konzoli, stejně jako přepínač v horní liště.",
     "renameRepo": "Jeho repozitář se přejmenuje s ním. Existující klony musí ukazovat na novou adresu: git remote set-url origin <nová adresa klonu> (najdete ji v nastavení Gitu)."
   },
+  "siteMenus": {
+    "title": "Menu",
+    "hint": "Odkazy v záhlaví, zápatí a na stránkách v pořadí, v jakém je vidí návštěvníci.",
+    "main": "Hlavní menu",
+    "up": "Posunout {{name}} nahoru",
+    "down": "Posunout {{name}} dolů"
+  },
   "dnd": {
     "item": "položka {{position}}",
     "handle": "Přesunout {{name}}",

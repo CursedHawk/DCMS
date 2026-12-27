@@ -3898,6 +3898,13 @@
     "workingEnvironmentHint": "Choosing another environment moves the whole console there, as the switch in the top bar does.",
     "renameRepo": "Its repository is renamed with it. Existing clones must point at the new address: git remote set-url origin <its new clone address> (Git settings lists it)."
   },
+  "siteMenus": {
+    "title": "Menus",
+    "hint": "The links in your header, footer and pages, in the order visitors see them.",
+    "main": "Main menu",
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down"
+  },
   "dnd": {
     "item": "item {{position}}",
     "handle": "Reorder {{name}}",
