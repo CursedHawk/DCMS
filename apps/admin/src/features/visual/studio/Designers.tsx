@@ -3,7 +3,7 @@ import type { Editor } from 'grapesjs';
 import { ArrowDown, ArrowUp, Link2, Plus, SquareDashed, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dcms/ui';
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SortableList } from '@dcms/ui';
 import { findNode } from '../canvas/operations';
 import {
   LIKELY_GROUPS,
@@ -51,41 +51,51 @@ export function SettingsDesigner({ editor, registry, studio }: { editor: Editor 
           {t('visual.studio.given')}
         </h3>
         {doc.props.length === 0 && <p className="text-xs text-muted-foreground">{t('visual.studio.noSettings')}</p>}
-        {doc.props.map((p, i) => (
-          <div key={p.name} role="group" aria-label={p.label} className="space-y-1.5 rounded-md border p-2">
-            <div className="flex items-center gap-1">
-              <button type="button" onClick={() => point(editor, doc.bindings[p.name]?.[0]?.node)} className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground hover:text-foreground">
-                {p.name} · {p.kind}
-              </button>
-              <Button size="icon" variant="ghost" className="h-6 w-6" disabled={i === 0} onClick={() => change((d) => moveSetting(d, p.name, -1))} aria-label={t('visual.studio.earlier', { name: p.label })}>
-                <ArrowUp className="h-3.5 w-3.5" />
-              </Button>
-              <Button size="icon" variant="ghost" className="h-6 w-6" disabled={i === doc.props.length - 1} onClick={() => change((d) => moveSetting(d, p.name, 1))} aria-label={t('visual.studio.later', { name: p.label })}>
-                <ArrowDown className="h-3.5 w-3.5" />
-              </Button>
-              <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => change((d) => unexpose(d, p.name))} aria-label={t('visual.studio.remove', { name: p.label })}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
+        <SortableList
+          items={doc.props}
+          getId={(p) => p.name}
+          getLabel={(p) => p.label}
+          onMove={(from, to) => change((d) => moveSetting(d, from, to))}
+          className="space-y-2"
+          itemClassName="rounded-md border p-2"
+        >
+          {(p, handle, i) => (
+            <div role="group" aria-label={p.label} className="space-y-1.5">
+              <div className="flex items-center gap-1">
+                {handle}
+                <button type="button" onClick={() => point(editor, doc.bindings[p.name]?.[0]?.node)} className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground hover:text-foreground">
+                  {p.name} · {p.kind}
+                </button>
+                <Button size="icon" variant="ghost" className="h-6 w-6" disabled={i === 0} onClick={() => change((d) => moveSetting(d, i, i - 1))} aria-label={t('visual.studio.earlier', { name: p.label })}>
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </Button>
+                <Button size="icon" variant="ghost" className="h-6 w-6" disabled={i === doc.props.length - 1} onClick={() => change((d) => moveSetting(d, i, i + 1))} aria-label={t('visual.studio.later', { name: p.label })}>
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </Button>
+                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => change((d) => unexpose(d, p.name))} aria-label={t('visual.studio.remove', { name: p.label })}>
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <Field label={t('visual.studio.label')} value={p.label} onCommit={(label) => label && change((d) => editSetting(d, p.name, { label }))} />
+              <Field label={t('visual.studio.help')} value={p.description ?? ''} onCommit={(description) => change((d) => editSetting(d, p.name, { description: description || undefined }))} />
+              <div className="space-y-1">
+                <Label className="text-xs">{t('visual.studio.group')}</Label>
+                <Select value={p.group ?? 'content'} onValueChange={(group) => change((d) => editSetting(d, p.name, { group: group as (typeof PROP_GROUPS)[number] }))}>
+                  <SelectTrigger className="h-7 text-xs" aria-label={t('visual.studio.groupOf', { name: p.label })}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROP_GROUPS.map((g) => (
+                      <SelectItem key={g} value={g}>
+                        {t(`visual.groups.${g}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <Field label={t('visual.studio.label')} value={p.label} onCommit={(label) => label && change((d) => editSetting(d, p.name, { label }))} />
-            <Field label={t('visual.studio.help')} value={p.description ?? ''} onCommit={(description) => change((d) => editSetting(d, p.name, { description: description || undefined }))} />
-            <div className="space-y-1">
-              <Label className="text-xs">{t('visual.studio.group')}</Label>
-              <Select value={p.group ?? 'content'} onValueChange={(group) => change((d) => editSetting(d, p.name, { group: group as (typeof PROP_GROUPS)[number] }))}>
-                <SelectTrigger className="h-7 text-xs" aria-label={t('visual.studio.groupOf', { name: p.label })}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PROP_GROUPS.map((g) => (
-                    <SelectItem key={g} value={g}>
-                      {t(`visual.groups.${g}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        ))}
+          )}
+        </SortableList>
       </section>
 
       <section aria-labelledby="studio-could" className="space-y-2">

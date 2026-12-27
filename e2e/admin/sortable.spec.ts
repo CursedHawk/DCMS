@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { keyboardDrag, pointerDrag, touchDrag } from '../fixtures/dnd';
-import { expect, test } from '../fixtures/test';
+import { data, expect, test } from '../fixtures/test';
 
 /*
  * The shared ordered list (`SortableList`, ADR 0049), driven through a table's column chooser:
@@ -62,4 +62,70 @@ test.describe('on a touch screen', () => {
     await expect.poll(() => names(page)).toEqual(['Slug', 'Status', 'Title', ...rest]);
     expect(problems).toEqual([]);
   });
+});
+
+/** The console with a line-up field on the post type and a list in the Blog's settings. */
+function withLists(api: { on: (method: string, path: string, reply: unknown) => unknown }) {
+  const blog = data.PLUGIN_CATALOG[0]!;
+  const post = blog.contentTypes[0]!;
+  api.on('GET', '/api/admin/plugins/catalog', [
+    {
+      ...blog,
+      configJsonSchema: JSON.stringify({
+        type: 'object',
+        properties: { menu: { type: 'array', title: 'Menu', items: { type: 'string' }, default: ['one', 'two', 'three'] } },
+      }),
+      contentTypes: [
+        {
+          ...post,
+          fields: [...post.fields, { name: 'lineup', type: 'Json', required: false, reference: { targetPluginId: 'roster', contentType: 'member' } }],
+        },
+      ],
+    },
+  ]);
+}
+
+test('a gallery is put in order by dragging its pictures', async ({ page, api }) => {
+  withLists(api);
+  await page.goto('/apps/press-room/content/post');
+  await page.getByRole('button', { name: 'New item' }).first().click();
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: 'Add images' }).click();
+  await page.getByRole('button', { name: 'Add all' }).click();
+  await page.keyboard.press('Escape');
+
+  const pictures = () => editor.getByRole('button', { name: /^Reorder .*png$/ }).evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+  await expect.poll(pictures).toHaveLength(2);
+  const before = await pictures();
+  await pointerDrag(editor.getByRole('button', { name: before[0]! }), editor.getByRole('button', { name: before[1]! }));
+  await expect.poll(pictures).toEqual([...before].reverse());
+});
+
+test('a guest typed into a line-up takes the name along when dragged', async ({ page, api }) => {
+  withLists(api);
+  await page.goto('/apps/press-room/content/post');
+  await page.getByRole('button', { name: 'New item' }).first().click();
+  const editor = page.getByRole('dialog');
+  const guests = editor.getByPlaceholder('Performer name');
+  for (const [i, name] of ['Ada', 'Bob', 'Cyd'].entries()) {
+    await editor.getByRole('button', { name: 'Add guest' }).click();
+    await guests.nth(i).fill(name);
+  }
+  const names = () => guests.evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+  await pointerDrag(handle(page, 'Ada'), handle(page, 'Cyd'));
+  await expect.poll(names).toEqual(['Bob', 'Cyd', 'Ada']);
+  // Removing one keeps the others' rows.
+  await editor.getByRole('button', { name: 'remove' }).first().click();
+  await expect.poll(names).toEqual(['Cyd', 'Ada']);
+});
+
+test('a list in an app\u2019s settings is reordered by dragging', async ({ page, api }) => {
+  withLists(api);
+  await page.goto('/apps/press-room/settings');
+  const values = () => page.locator('.array-item input').evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+  await expect.poll(values).toEqual(['one', 'two', 'three']);
+  await pointerDrag(handle(page, 'item 1'), handle(page, 'item 3'));
+  await expect.poll(values).toEqual(['two', 'three', 'one']);
+  await page.getByRole('button', { name: 'Move item up' }).nth(2).click();
+  await expect.poll(values).toEqual(['two', 'one', 'three']);
 });

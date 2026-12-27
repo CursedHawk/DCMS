@@ -3863,6 +3863,7 @@
     "renameRepo": "Its repository is renamed with it. Existing clones must point at the new address: git remote set-url origin <its new clone address> (Git settings lists it)."
   },
   "dnd": {
+    "item": "item {{position}}",
     "handle": "Reorder {{name}}",
     "role": "drag handle",
     "instructions": "Press Space to pick the item up, the arrow keys to move it, Space again to drop it, or Escape to put it back.",

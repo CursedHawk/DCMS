@@ -1,3 +1,4 @@
+import { arrayMove } from '@dcms/ui';
 import { walk, type ComponentDefinition, type Node, type PropDefinition, type Registry, type TenantComponentDoc } from '@dcms/site-runtime';
 
 /**
@@ -48,18 +49,9 @@ export function editSetting(doc: TenantComponentDoc, name: string, patch: Partia
   return { ...doc, props: doc.props.map((p) => (p.name === name ? ({ ...p, ...patch } as PropDefinition) : p)) };
 }
 
-/** Move a setting (or slot) one place earlier or later: the order the inspector shows them in. */
-function shift<T extends { name: string }>(list: readonly T[], name: string, by: -1 | 1): T[] {
-  const i = list.findIndex((x) => x.name === name);
-  const j = i + by;
-  if (i < 0 || j < 0 || j >= list.length) return [...list];
-  const out = [...list];
-  [out[i], out[j]] = [out[j]!, out[i]!];
-  return out;
-}
-
-export function moveSetting(doc: TenantComponentDoc, name: string, by: -1 | 1): TenantComponentDoc {
-  return { ...doc, props: shift(doc.props, name, by) };
+/** Move a setting to another place: the order the inspector shows them in. */
+export function moveSetting(doc: TenantComponentDoc, from: number, to: number): TenantComponentDoc {
+  return { ...doc, props: arrayMove(doc.props, from, to) };
 }
 
 /** Let pages fill an empty slot of an inner node. */

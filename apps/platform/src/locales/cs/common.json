@@ -14,6 +14,7 @@
     "confirmType": "Pro potvrzení napište {{value}}"
   },
   "dnd": {
+    "item": "položka {{position}}",
     "handle": "Přesunout {{name}}",
     "role": "úchyt pro přesun",
     "instructions": "Mezerníkem položku uchopíte, šipkami ji přesunete, dalším mezerníkem ji položíte a klávesou Escape ji vrátíte zpět.",

@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, ImagePlus, Layers, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  arrayMove,
   Button,
   CenteredSpinner,
   cn,
@@ -16,6 +17,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SortableList,
   toastApiError,
   useDebounced,
 } from '@dcms/ui';
@@ -64,13 +66,7 @@ export function MediaMultiPicker({
   const toggle = (id: string) =>
     onChange(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   const remove = (id: string) => onChange(ids.filter((x) => x !== id));
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= ids.length) return;
-    const next = ids.slice();
-    [next[i], next[j]] = [next[j], next[i]];
-    onChange(next);
-  };
+  const move = (from: number, to: number) => onChange(arrayMove(ids, from, to));
 
   // "Serve a whole folder": every file that matches, not only the pages loaded so far.
   const [adding, setAdding] = useState(false);
@@ -90,11 +86,18 @@ export function MediaMultiPicker({
   return (
     <div className="space-y-2">
       {ids.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {ids.map((id, i) => {
+        <SortableList
+          items={ids}
+          getId={(id) => id}
+          getLabel={(id, i) => byId.get(id)?.fileName ?? t('dnd.item', { position: i + 1 })}
+          onMove={move}
+          className="flex flex-wrap gap-2"
+          itemClassName="group relative h-20 w-20 overflow-hidden rounded-md border bg-muted"
+        >
+          {(id, handle, i) => {
             const a = byId.get(id);
             return (
-              <div key={id} className="group relative h-20 w-20 overflow-hidden rounded-md border bg-muted">
+              <>
                 <MediaThumb id={id} category={a?.category ?? 'Image'} status={a?.status} />
                 <button
                   type="button"
@@ -104,30 +107,31 @@ export function MediaMultiPicker({
                 >
                   <X className="h-3 w-3" />
                 </button>
-                <div className="absolute inset-x-0 bottom-0 flex justify-between bg-background/70 can-hover:opacity-0 transition group-hover:opacity-100">
+                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-background/80 can-hover:opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
                   <button
                     type="button"
                     aria-label="move left"
-                    onClick={() => move(i, -1)}
+                    onClick={() => move(i, i - 1)}
                     disabled={i === 0}
                     className="p-0.5 disabled:opacity-30"
                   >
                     <ArrowLeft className="h-3 w-3" />
                   </button>
+                  {handle}
                   <button
                     type="button"
                     aria-label="move right"
-                    onClick={() => move(i, 1)}
+                    onClick={() => move(i, i + 1)}
                     disabled={i === ids.length - 1}
                     className="p-0.5 disabled:opacity-30"
                   >
                     <ArrowRight className="h-3 w-3" />
                   </button>
                 </div>
-              </div>
+              </>
             );
-          })}
-        </div>
+          }}
+        </SortableList>
       ) : (
         <p className="text-xs text-muted-foreground">{t('media.noImages')}</p>
       )}

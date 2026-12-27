@@ -1,8 +1,10 @@
-import Form from '@rjsf/core';
-import type { IconButtonProps, RJSFSchema, RegistryWidgetsType } from '@rjsf/utils';
+import Form, { getDefaultRegistry } from '@rjsf/core';
+import type { ArrayFieldTemplateItemType, ArrayFieldTemplateProps, IconButtonProps, RJSFSchema, RegistryWidgetsType } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { ArrowDown, ArrowUp, Copy, Plus, X } from 'lucide-react';
-import { Button } from '@dcms/ui';
+import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button, cn, SortableArea, useSortableItem } from '@dcms/ui';
 import { buildUiSchema } from './schemaUi';
 
 /**
@@ -69,7 +71,37 @@ const AddButton = ({
   </Button>
 );
 
+const { ArrayFieldTemplate: StockArray, ArrayFieldItemTemplate: StockItem } = getDefaultRegistry().templates;
+
+/** RJSF's own list, whose items can be dragged too (ADR 0049); its arrow buttons stay. */
+function SortableArray(props: ArrayFieldTemplateProps) {
+  return (
+    <SortableArea onMove={(from, to) => props.items[from]?.onReorderClick(from, to)()}>
+      <StockArray {...props} />
+    </SortableArea>
+  );
+}
+
+function SortableArrayItem(props: ArrayFieldTemplateItemType) {
+  const { t } = useTranslation();
+  const movable = (props.hasMoveUp || props.hasMoveDown) && !props.disabled && !props.readonly;
+  const { ref, handle, dragging } = useSortableItem({
+    id: useId(),
+    index: props.index,
+    label: t('dnd.item', { position: props.index + 1 }),
+    disabled: !movable,
+  });
+  return (
+    <div ref={ref} className={cn('flex items-start gap-1', dragging && 'relative z-10 bg-background shadow-lg')}>
+      <span className="mt-4 shrink-0">{handle}</span>
+      <StockItem {...props} className={`${props.className} min-w-0 flex-1`} />
+    </div>
+  );
+}
+
 const templates = {
+  ArrayFieldTemplate: SortableArray,
+  ArrayFieldItemTemplate: SortableArrayItem,
   ButtonTemplates: {
     AddButton,
     RemoveButton: toolbarButton(<X className="h-4 w-4" />, 'Remove item'),

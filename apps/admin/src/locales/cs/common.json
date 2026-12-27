@@ -3949,6 +3949,7 @@
     "renameRepo": "Jeho repozitář se přejmenuje s ním. Existující klony musí ukazovat na novou adresu: git remote set-url origin <nová adresa klonu> (najdete ji v nastavení Gitu)."
   },
   "dnd": {
+    "item": "položka {{position}}",
     "handle": "Přesunout {{name}}",
     "role": "úchyt pro přesun",
     "instructions": "Mezerníkem položku uchopíte, šipkami ji přesunete, dalším mezerníkem ji položíte a klávesou Escape ji vrátíte zpět.",

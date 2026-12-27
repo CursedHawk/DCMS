@@ -1,3 +1,4 @@
+import { pointerDrag } from '../fixtures/dnd';
 import { test, expect } from '../fixtures/test';
 import * as data from '../fixtures/data';
 
@@ -120,7 +121,8 @@ test("a site's rules are saved whole and in order", async ({ page, api }) => {
   await page.getByRole('combobox').filter({ hasText: 'Any signed-in user' }).nth(1).click();
   await page.getByRole('option', { name: 'Anyone' }).click();
   // The public exception must come before the rule it carves out of.
-  await page.getByRole('button', { name: 'Move up' }).nth(1).click();
+  await pointerDrag(page.getByRole('button', { name: 'Reorder /portal/news' }), page.getByRole('button', { name: 'Reorder /portal', exact: true }));
+  await expect(paths.first()).toHaveValue('/portal/news');
   await page.getByRole('button', { name: 'Save' }).click();
 
   await expect.poll(() => api.requestsTo('PUT', `/api/admin/plugins/users/sites/${SITE.id}/rules`).length).toBe(1);

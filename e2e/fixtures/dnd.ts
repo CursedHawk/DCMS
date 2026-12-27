@@ -11,6 +11,8 @@ async function centre(locator: Locator) {
 /** Drags with the mouse, for everything built on dnd-kit (`SortableList`, `DragArea`). */
 export async function pointerDrag(source: Locator, target: Locator, options: { drop?: boolean } = {}): Promise<void> {
   const { mouse } = source.page();
+  // The target first: reaching it can scroll, which would leave the source's place out of date.
+  await target.hover();
   const from = await centre(source);
   const to = await centre(target);
   await mouse.move(from.x, from.y);
@@ -26,6 +28,8 @@ export async function pointerDrag(source: Locator, target: Locator, options: { d
 /** The same with a finger: held still first, which is what tells a drag from a scroll. */
 export async function touchDrag(source: Locator, target: Locator): Promise<void> {
   const page = source.page();
+  // The target first: reaching it can scroll, which would leave the source's place out of date.
+  await target.hover();
   const from = await centre(source);
   const to = await centre(target);
   const cdp = await page.context().newCDPSession(page);

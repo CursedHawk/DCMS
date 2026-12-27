@@ -25,7 +25,7 @@ describe('the studio model', () => {
     d = exposeProp(d, 't', heading, heading.props.find((p) => p.name === 'level')!, '2');
     expect(d.props.map((p) => p.name)).toEqual(['text', 'level']);
     expect(d.props[0]).toMatchObject({ label: 'Heading: Text', default: 'Title' });
-    d = moveSetting(editSetting(d, 'level', { label: 'Size', description: 'How big' }), 'level', -1);
+    d = moveSetting(editSetting(d, 'level', { label: 'Size', description: 'How big' }), 1, 0);
     expect(d.props.map((p) => p.label)).toEqual(['Size', 'Heading: Text']);
     expect(tenantComponentSchema.safeParse(d).success).toBe(true);
     expect(unexpose(d, 'text').bindings).toEqual({ level: [{ node: 't', prop: 'level' }] });

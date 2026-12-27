@@ -1,3 +1,4 @@
+import { pointerDrag } from '../fixtures/dnd';
 import type { Locator, Page } from '@playwright/test';
 import type { MockApi } from '../fixtures/api';
 import { test, expect, data } from '../fixtures/test';
@@ -465,6 +466,12 @@ test('a selection becomes a component in the studio; editing it starts v2; a set
   await label.press('Enter');
   await expect.poll(() => saved(api, 'dcms/components/welcome-title/v2.json') ?? '', { timeout: 15000 }).toContain('"label": "Title"');
   expect(JSON.parse(saved(api, 'dcms/components/welcome-title/v2.json')!).props[0]).toMatchObject({ kind: 'text', name: 'text', default: 'Welcome home' });
+
+  // Settings are put in order by dragging: a second one, moved before the first.
+  await page.getByLabel('Show all').check();
+  await page.getByRole('button', { name: 'Level', exact: true }).click();
+  await pointerDrag(page.getByRole('button', { name: 'Reorder Heading: Level' }), page.getByRole('button', { name: 'Reorder Title', exact: true }));
+  await expect.poll(() => JSON.parse(saved(api, 'dcms/components/welcome-title/v2.json')!).props.map((p: { name: string }) => p.name), { timeout: 15000 }).toEqual(['level', 'text']);
 
   // Back on the page, the instance is still v1 — until it is updated.
   await page.getByRole('button', { name: 'Done' }).click();

@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowDown, ArrowUp, Globe, KeyRound, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  arrayMove,
   Badge,
   Button,
   Card,
@@ -19,12 +20,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SortableList,
   TagsInput,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   HostLink,
+  useRowIds,
 } from '@dcms/ui';
 import { useCan, usePluginApi, usePluginT } from '@dcms/plugin-ui';
 import {
@@ -129,14 +132,18 @@ function RulesEditor({ siteId, spa, saved, groups }: { siteId: string; spa: bool
   const path = usePath();
   const canEdit = useCan('access-manage');
   const [rules, setRules] = useState<Rule[]>(saved);
+  const rows = useRowIds(rules.length);
   const dirty = JSON.stringify(rules) !== JSON.stringify(saved);
   const save = useWrite(() => api.put(path(`/sites/${siteId}/rules`), rules));
 
   const update = (i: number, patch: Partial<Rule>) => setRules(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const move = (i: number, by: number) => {
-    const next = [...rules];
-    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
-    setRules(next);
+  const move = (from: number, to: number) => {
+    rows.move(from, to);
+    setRules(arrayMove(rules, from, to));
+  };
+  const remove = (i: number) => {
+    rows.remove(i);
+    setRules(rules.filter((_, j) => j !== i));
   };
 
   return (
@@ -144,10 +151,20 @@ function RulesEditor({ siteId, spa, saved, groups }: { siteId: string; spa: bool
       <p className="text-sm text-muted-foreground">{t('sites.intro')}</p>
       {spa ? <SpaNotice rules={rules} canEdit={canEdit} onFix={setRules} /> : null}
       {rules.length === 0 ? <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{t('sites.noRules')}</p> : null}
-      <ol className="space-y-3">
-        {rules.map((rule, i) => (
-          <li key={i} className="space-y-2 rounded-md border p-3">
+      <SortableList
+        as="ol"
+        items={rules}
+        getId={(_, i) => rows.ids[i]!}
+        getLabel={(rule) => rule.prefix}
+        onMove={move}
+        disabled={!canEdit}
+        className="space-y-3"
+        itemClassName="space-y-2 rounded-md border p-3"
+      >
+        {(rule, handle, i) => (
+          <>
             <div className="flex flex-wrap items-center gap-2">
+              {canEdit ? handle : null}
               <span className="w-6 text-sm tabular-nums text-muted-foreground">{i + 1}.</span>
               <Input
                 className="w-64 font-mono"
@@ -170,13 +187,13 @@ function RulesEditor({ siteId, spa, saved, groups }: { siteId: string; spa: bool
               </Select>
               {canEdit ? (
                 <div className="ml-auto flex gap-1">
-                  <Button variant="ghost" size="icon" disabled={i === 0} aria-label={t('sites.up')} onClick={() => move(i, -1)}>
+                  <Button variant="ghost" size="icon" disabled={i === 0} aria-label={t('sites.up')} onClick={() => move(i, i - 1)}>
                     <ArrowUp className="size-4" />
                   </Button>
-                  <Button variant="ghost" size="icon" disabled={i === rules.length - 1} aria-label={t('sites.down')} onClick={() => move(i, 1)}>
+                  <Button variant="ghost" size="icon" disabled={i === rules.length - 1} aria-label={t('sites.down')} onClick={() => move(i, i + 1)}>
                     <ArrowDown className="size-4" />
                   </Button>
-                  <Button variant="ghost" size="icon" aria-label={t('sites.remove')} onClick={() => setRules(rules.filter((_, j) => j !== i))}>
+                  <Button variant="ghost" size="icon" aria-label={t('sites.remove')} onClick={() => remove(i)}>
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
@@ -191,9 +208,9 @@ function RulesEditor({ siteId, spa, saved, groups }: { siteId: string; spa: bool
                 )}
               </div>
             ) : null}
-          </li>
-        ))}
-      </ol>
+          </>
+        )}
+      </SortableList>
       {canEdit ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setRules([...rules, { prefix: '/', access: 'signedIn', groups: [] }])}>
