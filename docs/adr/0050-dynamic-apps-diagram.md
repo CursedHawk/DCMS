@@ -36,6 +36,9 @@ access and functions, its arrangement is shared by the team, and edits save at o
 - **Open screens hear of each other's changes** through the hint that already exists for plugins
   (`plugin:dynamic-apps:model`). It reaches every console of the tenant, so it names no app and
   carries nothing; a screen that hears it looks at its own app again.
+- **The automatic arrangement keeps the shape of a screen.** Where most tables refer to the same few (the HR
+  app: 94 tables, 44 of 129 relationships to its employees), columns by relationship alone come out many
+  times taller than wide. The tall ones are split side by side.
 - **A form saves only over what it was opened on.** Live updates move the draft on under an open form, so
   the draft's hash no longer catches a stale form. Each save compares what it would replace with what the
   form was filled in from, and is refused if a colleague changed it: otherwise it could reopen access they

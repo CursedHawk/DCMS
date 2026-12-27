@@ -350,8 +350,9 @@ function Canvas({ slug, appName, config, editor, selected, onSelect, leading, po
         deleteKeyCode={null}
         zIndexMode="manual"
         onlyRenderVisibleElements={config.tables.length > 40}
-        fitView
-        fitViewOptions={fit}
+        // Not its own `fitView`: that waits for a table to be drawn, and with only those in view drawn
+        // a large model whose first corner is empty never got one.
+        onInit={() => void flow.fitView(fit)}
         minZoom={0.1}
         maxZoom={1.75}
         forceColorMode={theme}

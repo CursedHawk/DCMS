@@ -5,6 +5,7 @@ export const NODE_WIDTH = 240;
 export const HEAD_HEIGHT = 48;
 export const ROW_HEIGHT = 24;
 export const SHOWN_FIELDS = 12;
+const GAP = 40;
 
 export interface Box {
   x: number;
@@ -26,7 +27,7 @@ export function heightOf(table: TableDef, expanded: boolean, notes = 0): number 
 /** Every table placed anew: related ones side by side, unrelated ones out of the way. */
 export function arrange(config: AppConfig, height: (table: TableDef) => number): Positions {
   const graph = new graphlib.Graph({ multigraph: true });
-  graph.setGraph({ rankdir: 'LR', nodesep: 40, ranksep: 120, marginx: 0, marginy: 0 });
+  graph.setGraph({ rankdir: 'LR', nodesep: GAP, ranksep: 120, marginx: 0, marginy: 0 });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const table of config.tables) graph.setNode(table.id, { width: NODE_WIDTH, height: height(table) });
   for (const r of config.relationships) {
@@ -35,13 +36,57 @@ export function arrange(config: AppConfig, height: (table: TableDef) => number):
     }
   }
   dagre(graph);
-  return Object.fromEntries(config.tables.map((table) => {
+  const columns = new Map<number, { id: string; top: number; height: number }[]>();
+  for (const table of config.tables) {
     const { x, y } = graph.node(table.id) as { x: number; y: number };
-    return [table.id, { x: Math.round(x - NODE_WIDTH / 2), y: Math.round(y - height(table) / 2) }];
+    const size = height(table);
+    const column = columns.get(x) ?? [];
+    columns.set(x, [...column, { id: table.id, top: y - size / 2, height: size }]);
+  }
+  return shapely([...columns].sort(([a], [b]) => a - b).map(([, column]) => column.sort((a, b) => a.top - b.top)));
+}
+
+/** As wide for its height as the space a diagram usually has. */
+const SHAPE = 1.4;
+const COLUMN = NODE_WIDTH + 120;
+
+/**
+ * Columns of related tables, the too tall ones split side by side. Where most tables refer to the
+ * same few, as in a personnel system, they would otherwise make one column nobody can take in.
+ */
+function shapely(columns: { id: string; top: number; height: number }[][]): Positions {
+  const tall = (column: { height: number }[]) => column.reduce((sum, t) => sum + t.height + GAP, -GAP);
+  const top = Math.min(...columns.flat().map((t) => t.top));
+  const spread = Math.max(...columns.flat().map((t) => t.top + t.height)) - top;
+  // Fine as it is: each table beside the ones it is related to.
+  if (columns.length * COLUMN * SHAPE >= spread) {
+    return Object.fromEntries(columns.flatMap((column, i) => column.map((t) => [t.id, { x: i * COLUMN, y: Math.round(t.top - top) }])));
+  }
+  const split = (limit: number) => columns.flatMap((column) => {
+    const parts: (typeof column)[] = [[]];
+    for (const t of column) {
+      if (parts.at(-1)!.length > 0 && tall([...parts.at(-1)!, t]) > limit) parts.push([]);
+      parts.at(-1)!.push(t);
+    }
+    return parts;
+  });
+  let limit = spread;
+  let parts = columns;
+  while (parts.length * COLUMN < limit * SHAPE && parts.some((p) => p.length > 1)) {
+    limit *= 0.9;
+    parts = split(limit);
+  }
+  const most = Math.max(...parts.map(tall));
+  return Object.fromEntries(parts.flatMap((part, i) => {
+    let y = (most - tall(part)) / 2;
+    return part.map((t) => {
+      const at = { x: i * COLUMN, y: Math.round(y) };
+      y += t.height + GAP;
+      return [t.id, at];
+    });
   }));
 }
 
-const GAP = 40;
 const overlap = (a: Box, b: Box) =>
   a.x < b.x + b.width + GAP && b.x < a.x + a.width + GAP && a.y < b.y + b.height + GAP && b.y < a.y + a.height + GAP;
 

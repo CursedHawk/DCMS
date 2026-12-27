@@ -117,3 +117,21 @@ describe('what else a table shows', () => {
     expect(names(c.tables[2]!)).toEqual([]);
   });
 });
+
+describe('arranging a model where everything refers to the same table', () => {
+  const others = Array.from({ length: 80 }, (_, i) => table(`t${i}`));
+  const c = config([table('employee'), ...others], others.map((o) => relate(`r${o.id}`, o.id, 'employee')));
+  const at = Object.values(arrange(c, () => 200)).map((p) => ({ ...p, width: NODE_WIDTH, height: 200 }));
+
+  it('gives it the shape of a screen, not one endless column', () => {
+    const width = Math.max(...at.map((b) => b.x + b.width));
+    const height = Math.max(...at.map((b) => b.y + b.height));
+    expect(width / height).toBeGreaterThan(1);
+    expect(width / height).toBeLessThan(2.2);
+  });
+
+  it('puts no table over another', () => {
+    const hits = at.flatMap((a, i) => at.slice(i + 1).filter((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
+    expect(hits).toEqual([]);
+  });
+});

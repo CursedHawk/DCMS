@@ -201,6 +201,19 @@ test('changes are undone and redone, deleting included, and what was deleted ret
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
 });
 
+test('a large model is in view when it opens, wherever its tables stand', async ({ page, api }) => {
+  const model = new FakeModel({
+    tables: Array.from({ length: 60 }, (_, i) => table(`00000000-0000-0000-0000-0000000001${String(i).padStart(2, '0')}`, `t${i}`, `Table ${i}`, [field(`g${i}`, 'name', 'Name')])),
+  });
+  // Nothing near where the canvas starts, and only the tables in view are drawn.
+  model.positions = Object.fromEntries(model.config.tables.map((t, i) => [t.id as string, { x: 4000 + (i % 10) * 300, y: 3000 + Math.floor(i / 10) * 200 }]));
+  model.install(api);
+  await page.goto('/apps/crm/configuration');
+  await expect(page.locator('.react-flow__node')).toHaveCount(60, { timeout: 20_000 });
+  await expect(node(page, 'Table 0')).toBeInViewport();
+  await expect(node(page, 'Table 59')).toBeInViewport();
+});
+
 test('a colleague\'s change appears, and is not undone with mine', async ({ page, api, hub }) => {
   const model = crm().install(api);
   await openDiagram(page);
