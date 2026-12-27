@@ -3924,6 +3924,8 @@
     "move": {
       "title": "Přesunout {{name}}?",
       "routes": "Odkud přicházejí nasazení",
+      "auto": "Co se nasazuje samo",
+      "solutions": "Stejné pořadí převezmou i pipeline těchto řešení: {{names}}.",
       "nothing": "odnikud",
       "becomes": "se změní na",
       "live": "Živou fází této linky bude {{after}} místo {{before}}. Propojení, která už ostatní linky mají, zůstanou, kam vedou; propojení nasazená od teď spojí jejich živou fázi s {{after}}.",

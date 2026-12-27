@@ -69,6 +69,34 @@ public class EnvironmentLaneTests(AdminApiFixture fixture)
         return new(client, slug, (await res.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("tenantId").GetGuid(), owner);
     }
 
+    /// <summary>A solution's row and its installs, as the install job leaves them; each environment's in its own scope.</summary>
+    private async Task<Guid> SolutionInAsync(Guid tenantId, Guid first, Guid second, CancellationToken ct)
+    {
+        var solution = new Solution { Id = Guid.NewGuid(), TenantId = tenantId, UniqueName = "crm", DisplayName = "CRM" };
+        using var services = fixture.Factory.Services.CreateScope();
+        var db = services.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        using (RlsScope.Tenant(tenantId))
+        {
+            db.Solutions.Add(solution);
+            await db.SaveChangesAsync(ct);
+        }
+        foreach (var environment in new[] { first, second })
+        {
+            using var there = RlsScope.Environment(tenantId, environment);
+            db.SolutionEnvironments.Add(new SolutionEnvironment { Id = Guid.NewGuid(), TenantId = tenantId, EnvironmentId = environment, SolutionId = solution.Id });
+            await db.SaveChangesAsync(ct);
+        }
+        return solution.Id;
+    }
+
+    private async Task<List<Guid>> SolutionRouteAsync(Guid tenantId, Guid solution, Guid environment, CancellationToken ct)
+    {
+        using var services = fixture.Factory.Services.CreateScope();
+        using var there = RlsScope.Environment(tenantId, environment);
+        return (await services.ServiceProvider.GetRequiredService<TenancyDbContext>().SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+            .SingleAsync(s => s.SolutionId == solution && s.EnvironmentId == environment, ct)).PromotesFrom;
+    }
+
     private static Guid[] Sources(List<JsonElement> all, Guid id) =>
         [.. all.Single(e => e.GetProperty("id").GetGuid() == id).GetProperty("promotesFrom").EnumerateArray().Select(x => x.GetGuid())];
 
@@ -135,19 +163,30 @@ public class EnvironmentLaneTests(AdminApiFixture fixture)
         string Stages(Guid lane) => $"/api/admin/environments/lanes/{lane}/stages";
         string Preview(Guid lane, params Guid[] ids) => $"{Stages(lane)}/preview?{string.Join('&', ids.Select(i => $"stages={i}"))}";
 
+        // A solution in development and production only, with a route of its own, and staging deploying itself.
+        var crm = await SolutionInAsync(ws.TenantId, development, ws.TenantId, ct);
+        await ws.OkAsync(HttpMethod.Patch, $"/api/admin/environments/{staging}", new { autoDeployFrom = "development, feature/*" }, ct);
+
         // Looking changes nothing.
         var preview = await ws.OkAsync(HttpMethod.Get, Preview(ws.TenantId, staging, development, ws.TenantId), null, ct);
         preview.GetProperty("live").ValueKind.Should().Be(JsonValueKind.Null, "production stays live");
         var production = preview.GetProperty("stages").EnumerateArray().Last();
         production.GetProperty("before")[0].GetString().Should().Be("staging");
         production.GetProperty("after")[0].GetString().Should().Be("development");
+        preview.GetProperty("stages")[0].GetProperty("auto").GetProperty("after").GetString().Should().Be("feature/*");
+        preview.GetProperty("solutions").EnumerateArray().Select(s => s.GetString()).Should().Equal("CRM");
         Sources((await ws.ListAsync(ct)).Environments, ws.TenantId).Should().Equal(staging);
+        (await SolutionRouteAsync(ws.TenantId, crm, ws.TenantId, ct)).Should().BeEmpty();
 
         await ws.OkAsync(HttpMethod.Put, Stages(ws.TenantId), new { ids = new[] { staging, development, ws.TenantId } }, ct);
         var (all, _) = await ws.ListAsync(ct);
         Sources(all, staging).Should().BeEmpty();
         Sources(all, development).Should().Equal(staging);
         Sources(all, ws.TenantId).Should().Equal(development);
+        all.Single(e => e.GetProperty("id").GetGuid() == staging).GetProperty("autoDeployFrom").GetString().Should().Be("feature/*");
+        // The solution's own pipeline follows: production from development; staging does not have it, so development takes from the stage before.
+        (await SolutionRouteAsync(ws.TenantId, crm, ws.TenantId, ct)).Should().Equal(development);
+        (await SolutionRouteAsync(ws.TenantId, crm, development, ct)).Should().Equal(staging);
 
         foreach (var wrong in new Guid[][] { [staging, ws.TenantId, development], [staging, ws.TenantId], [staging, staging, ws.TenantId], [staging, hrDev, ws.TenantId], [] })
         {

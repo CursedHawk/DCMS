@@ -125,8 +125,9 @@ test('a stage is moved by its handle or its settings, once the new route is conf
   api.on('GET', `${url}/preview`, {
     stages: [
       { id: HR_LIVE, name: 'hr-live', before: ['hr-dev'], after: [] },
-      { id: HR_DEV, name: 'hr-dev', before: [], after: ['hr-live'] },
+      { id: HR_DEV, name: 'hr-dev', before: [], after: ['hr-live'], auto: { before: null, after: 'hr-live' } },
     ],
+    solutions: ['CRM'],
     live: { before: 'hr-live', after: 'hr-dev' },
   });
   let moved = false;
@@ -151,6 +152,8 @@ test('a stage is moved by its handle or its settings, once the new route is conf
   await pointerDrag(handle('hr-dev'), handle('hr-live'));
   const dialog = page.getByRole('dialog', { name: 'Move hr-dev?' });
   await expect(dialog).toContainText('hr-live → hr-dev');
+  await expect(dialog).toContainText('What deploys by itself');
+  await expect(dialog).toContainText('The pipelines of these solutions follow the same order: CRM.');
   await expect(dialog).toContainText('hr-dev becomes the live stage of this lane instead of hr-live.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(names).toEqual(['hr-dev', 'hr-live']);

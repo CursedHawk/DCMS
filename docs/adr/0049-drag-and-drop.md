@@ -34,8 +34,10 @@ collections the API serves.
   locked when its content is.
 - **Moving a stage moves the route.** A stage takes deployments from the one before it, so a new order
   that kept the old routes would draw one pipeline and run another. The new order and the routes are
-  one save, shown and confirmed first; what a stage takes from beyond its neighbour was set by hand
-  and stays. Production is always last, and stages do not change lanes: each lane is a repository.
+  one save, shown and confirmed first. The order is the whole pipeline: a route set by hand to another
+  stage gives way (decided 2026-12-27, it left the board and the deployments disagreeing), each
+  solution's own pipeline follows, and so does what deploys by itself. Temporary environments still
+  merge back. Production is always last, and stages do not change lanes: each lane is a repository.
 - **The menu is each member's own**, per workspace (`tenancy.menu_layouts`): the order within each
   section and what is left out. It arranges what the server already allows, so it grants and
   refuses nothing; an entry it does not name, a new app, comes last in its section.

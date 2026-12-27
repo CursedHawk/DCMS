@@ -499,7 +499,7 @@ public static class EnvironmentEndpoints
 
         // ADR 0049: a lane's stages in another order, and the route deployments take through them.
         app.MapGet("/api/admin/environments/lanes/{id:guid}/stages/preview", async (
-            Guid id, Guid[] stages, ITenantContext tenant, EnvironmentStore environments, CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
+            Guid id, Guid[] stages, ITenantContext tenant, TenancyDbContext db, EnvironmentStore environments, CurrentUser me, IPermissionResolver permissions, CancellationToken ct) =>
         {
             if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
             if (!await CanManageAsync(tenantId, me, permissions, ct)) return Results.Forbid();
@@ -508,9 +508,17 @@ public static class EnvironmentEndpoints
             if (OrderRefusal(before, stages) is { } refusal) return Results.BadRequest(new { error = refusal });
             string[] Names(IEnumerable<Guid> ids) => [.. all.Where(e => ids.Contains(e.Id)).Select(e => e.Name)];
             var routes = EnvironmentLanes.Reorder(all, id, stages);
+            var solutions = await RouteSolutionsAsync(db, routes, save: false, ct);
             return Results.Ok(new
             {
-                stages = routes.Select(r => new { id = r.Stage.Id, name = r.Stage.Name, before = Names(r.Stage.PromotesFrom), after = Names(r.PromotesFrom) }),
+                stages = routes.Select(r => new
+                {
+                    id = r.Stage.Id, name = r.Stage.Name, before = Names(r.Stage.PromotesFrom), after = Names(r.PromotesFrom),
+                    auto = r.AutoDeployFrom == r.Stage.AutoDeployFrom ? null : new { before = r.Stage.AutoDeployFrom, after = r.AutoDeployFrom },
+                }),
+                // Solutions with a pipeline of their own, which follows too.
+                solutions = await db.Solutions.IgnoreTenantFilter().AsNoTracking()
+                    .Where(s => s.TenantId == tenantId && solutions.Contains(s.Id)).OrderBy(s => s.DisplayName).Select(s => s.DisplayName).ToListAsync(ct),
                 // Links from other lanes pair with stages by their distance from the live one.
                 live = before[^1].Id == routes[^1].Stage.Id ? null : new { before = before[^1].Name, after = routes[^1].Stage.Name },
             });
@@ -529,15 +537,19 @@ public static class EnvironmentEndpoints
             var order = body.Ids ?? [];
             if (OrderRefusal(EnvironmentLanes.StagesOf(all, id), order) is { } refusal) return Results.BadRequest(new { error = refusal });
             var routes = EnvironmentLanes.Reorder(all, id, order);
-            foreach (var route in routes) (route.Stage.Order, route.Stage.PromotesFrom) = (route.Order, route.PromotesFrom);
+            foreach (var route in routes)
+            {
+                (route.Stage.Order, route.Stage.PromotesFrom, route.Stage.AutoDeployFrom) = (route.Order, route.PromotesFrom, route.AutoDeployFrom);
+            }
             audit.Declared?.For("lane", id, (await db.EnvironmentLanes.IgnoreTenantFilter().FirstOrDefaultAsync(l => l.TenantId == tenantId && l.Id == id, ct))?.Name)
                 .With("stages", routes.Select(r => r.Stage.Name).ToList());
             await db.SaveChangesAsync(ct);
+            await RouteSolutionsAsync(db, routes, save: true, ct);
             await exclusive.CommitAsync(ct);
             environments.Evict(tenantId);
             return Results.NoContent();
         }).RequireAuthorization().PermissionExempt(ProductionGate).WithAudit(AuditActions.EnvironmentLaneStagesReordered, "lane")
-          .Cli("environments.lanes.order-stages", "Puts a lane's stages in another order (all of them, front first); each then takes deployments from the one before it.", CliRisk.Dangerous, crossEnvironment: true);
+          .Cli("environments.lanes.order-stages", "Puts a lane's stages in another order (all of them, front first); each then takes deployments from the one before it, in every solution's pipeline too.", CliRisk.Dangerous, crossEnvironment: true);
 
         app.MapPut("/api/admin/environments/lanes/order", async (
             OrderRequest body, ITenantContext tenant, TenancyDbContext db, CurrentUser me,
@@ -1016,6 +1028,40 @@ public static class EnvironmentEndpoints
     private const string RealmTaken = "Another workspace signs its users in under that name already: choose another name.";
 
     /// <summary>Why a lane's stages cannot be put in this order, or null.</summary>
+    /// <summary>
+    /// The solutions installed in a lane's stages follow its new order in their own pipelines (ADR 0045):
+    /// each takes from the nearest stage before that has it. Answers those that change.
+    /// </summary>
+    private static async Task<List<Guid>> RouteSolutionsAsync(TenancyDbContext db, List<StageRoute> routes, bool save, CancellationToken ct)
+    {
+        // Row security shows each environment only its own installs: read, and saved, in each one's scope.
+        var installs = new List<SolutionEnvironment>();
+        foreach (var route in routes)
+        {
+            using var there = route.Stage.Scope();
+            installs.AddRange(await db.SolutionEnvironments.IgnoreTenantFilter().Where(s => s.EnvironmentId == route.Stage.Id).ToListAsync(ct));
+        }
+        var stages = routes.Select(r => r.Stage).ToList();
+        var changed = new HashSet<Guid>();
+        for (var i = 0; i < stages.Count; i++)
+        {
+            var before = stages.Take(i).ToList();
+            foreach (var install in installs.Where(s => s.EnvironmentId == stages[i].Id))
+            {
+                // In none of them yet: the stage before, as an install starts out.
+                var previous = before.LastOrDefault(e => installs.Any(s => s.SolutionId == install.SolutionId && s.EnvironmentId == e.Id)) ?? before.LastOrDefault();
+                var (from, auto) = EnvironmentLanes.Follow(install, stages, previous);
+                if (from.SequenceEqual(install.PromotesFrom) && auto == install.AutoDeployFrom) continue;
+                changed.Add(install.SolutionId);
+                if (save) (install.PromotesFrom, install.AutoDeployFrom) = (from, auto);
+            }
+            if (!save) continue;
+            using var here = stages[i].Scope();
+            await db.SaveChangesAsync(ct);
+        }
+        return [.. changed];
+    }
+
     private static string? OrderRefusal(List<TenantEnvironment> stages, IReadOnlyList<Guid> order) =>
         stages.Count == 0 || order.Count != stages.Count || !stages.Select(e => e.Id).ToHashSet().SetEquals(order)
             ? "Name every stage of the lane once, in the order wanted."

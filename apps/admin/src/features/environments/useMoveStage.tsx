@@ -15,9 +15,18 @@ export function useMoveStage() {
   return async (lane: string, stages: Environment[], from: number, to: number) => {
     const ids = arrayMove(stages, from, to).map((s) => s.id);
     try {
-      const { stages: routes, live } = await previewStages(lane, ids);
+      const { stages: routes, solutions = [], live } = await previewStages(lane, ids);
       const takes = (names: string[]) => (names.length > 0 ? names.join(', ') : t('lanes.move.nothing'));
       const changed = routes.filter((r) => takes(r.before) !== takes(r.after));
+      const autos = routes.filter((r) => r.auto);
+      const change = (id: string, name: string, before: string, after: string) => (
+        <span key={id} className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium text-foreground">{name}:</span>
+          <span className="line-through">{before}</span>
+          <ArrowRight className="h-3.5 w-3.5" role="img" aria-label={t('lanes.move.becomes')} />
+          <span className="text-foreground">{after}</span>
+        </span>
+      );
       const ok = await confirm({
         title: t('lanes.move.title', { name: stages[from]!.name }),
         // Spans: the description is a paragraph.
@@ -27,16 +36,16 @@ export function useMoveStage() {
             {changed.length > 0 ? (
               <span className="flex flex-col gap-1">
                 <span className="font-medium text-foreground">{t('lanes.move.routes')}</span>
-                {changed.map((r) => (
-                  <span key={r.id} className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-medium text-foreground">{r.name}:</span>
-                    <span className="line-through">{takes(r.before)}</span>
-                    <ArrowRight className="h-3.5 w-3.5" role="img" aria-label={t('lanes.move.becomes')} />
-                    <span className="text-foreground">{takes(r.after)}</span>
-                  </span>
-                ))}
+                {changed.map((r) => change(r.id, r.name, takes(r.before), takes(r.after)))}
               </span>
             ) : null}
+            {autos.length > 0 ? (
+              <span className="flex flex-col gap-1">
+                <span className="font-medium text-foreground">{t('lanes.move.auto')}</span>
+                {autos.map((r) => change(r.id, r.name, r.auto!.before ?? t('lanes.move.nothing'), r.auto!.after ?? t('lanes.move.nothing')))}
+              </span>
+            ) : null}
+            {solutions.length > 0 ? <span>{t('lanes.move.solutions', { names: solutions.join(', ') })}</span> : null}
             {live ? <span className="font-medium text-foreground">{t('lanes.move.live', live)}</span> : null}
           </span>
         ),

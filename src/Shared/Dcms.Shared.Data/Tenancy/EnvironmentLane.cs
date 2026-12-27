@@ -37,8 +37,8 @@ public sealed class EnvironmentLane : TenantEntity
     public static readonly string[] Colors = ["harbor", "lagoon", "ochre", "heath", "fern", "slate"];
 }
 
-/// <summary>A stage's place in its lane and what it takes deployments from.</summary>
-public sealed record StageRoute(TenantEnvironment Stage, int Order, List<Guid> PromotesFrom);
+/// <summary>A stage's place in its lane, what it takes deployments from and which of them deploy by themselves.</summary>
+public sealed record StageRoute(TenantEnvironment Stage, int Order, List<Guid> PromotesFrom, string? AutoDeployFrom);
 
 /// <summary>How environments sit in lanes (ADR 0046): which stage of one lane pairs with which of another.</summary>
 public static class EnvironmentLanes
@@ -76,28 +76,34 @@ public static class EnvironmentLanes
     }
 
     /// <summary>
-    /// The lane's stages put in another order (ADR 0049), and where each then takes deployments from:
-    /// one that took from the stage before it takes from the stage now before it. Whatever else it was
-    /// set to take from stays, and one set not to take from the stage before it still does not.
+    /// The lane's stages put in another order (ADR 0049): the order is the pipeline, so each stage then
+    /// takes deployments from the one before it and from no other stage of the lane.
     /// </summary>
     /// <param name="order">Every stage of the lane, front first.</param>
     public static List<StageRoute> Reorder(IReadOnlyList<TenantEnvironment> all, Guid lane, IReadOnlyList<Guid> order)
     {
-        var before = StagesOf(all, lane);
-        return [.. order.Select((id, i) =>
+        var stages = order.Select(id => all.First(e => e.Id == id && e.Lane == lane)).ToList();
+        return [.. stages.Select((stage, i) =>
         {
-            var at = before.FindIndex(e => e.Id == id);
-            var old = at > 0 ? before[at - 1].Id : (Guid?)null;
-            var next = i > 0 ? order[i - 1] : (Guid?)null;
-            var from = before[at].PromotesFrom;
-            // The front stage had nothing before it to take from.
-            if (next != old && (old is null || from.Contains(old.Value)))
-            {
-                from = [.. from.Where(p => p != old), .. next is { } n ? new[] { n } : []];
-            }
+            var (from, auto) = Follow(stage, stages, i > 0 ? stages[i - 1] : null);
             // Live is 0, the stages before it -1, -2, …
-            return new StageRoute(before[at], i - (order.Count - 1), [.. from.Distinct()]);
+            return new StageRoute(stage, i - (stages.Count - 1), from, auto);
         })];
+    }
+
+    /// <summary>
+    /// What <paramref name="state"/> (a stage, or a solution installed in one) takes from and deploys by
+    /// itself once <paramref name="previous"/> is the stage before it. Temporary environments merge back
+    /// as before, and branches it deploys by itself from stay; a stage named there becomes the new one.
+    /// </summary>
+    public static (List<Guid> PromotesFrom, string? AutoDeployFrom) Follow(
+        IConfigBranchState state, IReadOnlyList<TenantEnvironment> stages, TenantEnvironment? previous)
+    {
+        List<Guid> from = [.. state.PromotesFrom.Where(p => stages.All(e => e.Id != p)), .. previous is null ? [] : new[] { previous.Id }];
+        var named = (state.AutoDeployFrom ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!named.Any(n => stages.Any(e => e.Name == n))) return (from, state.AutoDeployFrom);
+        var auto = string.Join(", ", named.Select(n => stages.Any(e => e.Name == n) ? previous?.Name : n).OfType<string>().Distinct(StringComparer.Ordinal));
+        return (from, auto.Length > 0 ? auto : null);
     }
 
     /// <summary>The first of <paramref name="sources"/> outside <paramref name="target"/>'s lane, if any: deployments stay within a lane.</summary>

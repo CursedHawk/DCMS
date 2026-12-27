@@ -3839,6 +3839,8 @@
     "move": {
       "title": "Move {{name}}?",
       "routes": "Where deployments come from",
+      "auto": "What deploys by itself",
+      "solutions": "The pipelines of these solutions follow the same order: {{names}}.",
       "nothing": "nowhere",
       "becomes": "becomes",
       "live": "{{after}} becomes the live stage of this lane instead of {{before}}. Links other lanes already have keep pointing where they do; links deployed from now on pair their live stage with {{after}}.",

@@ -162,7 +162,16 @@ export function useLaneMutations() {
 
 /** What putting a lane's stages in another order changes (ADR 0049): names, not ids. */
 export interface Rerouting {
-  stages: { id: string; name: string; before: string[]; after: string[] }[];
+  stages: {
+    id: string;
+    name: string;
+    before: string[];
+    after: string[];
+    /** What deploys there by itself, when that changes. */
+    auto?: { before: string | null; after: string | null } | null;
+  }[];
+  /** Solutions whose own pipelines follow. */
+  solutions?: string[];
   /** Set when another stage becomes the live one. */
   live: { before: string; after: string } | null;
 }

@@ -43,19 +43,30 @@ public class EnvironmentLanesTests
         Route(Pipeline(), order).Should().Be(routes);
 
     [Fact]
-    public void Routes_set_by_hand_stay_when_a_stage_moves()
+    public void The_order_is_the_pipeline_whatever_routes_were_set_by_hand()
     {
-        // production also takes hotfixes straight from a; c was set to take nothing from b.
+        // As found on dev: production takes from the front stage and b from production.
         var all = Pipeline();
         TenantEnvironment Of(string name) => all.Single(e => e.Name == name);
-        Of("production").PromotesFrom = [Of("a").Id, Of("c").Id];
-        Of("c").PromotesFrom = [];
-        Route(all, "a,c,b,production").Should().Be("a< c< b<c production<a,b");
-        // The one it already takes from comes before it: once, not twice.
-        Route(all, "b,c,a,production").Should().Be("b< c< a<c production<a");
-        // Another lane's stages and temporary environments are not part of it.
+        (Of("production").PromotesFrom, Of("b").PromotesFrom, Of("c").PromotesFrom) = ([Of("a").Id, Of("c").Id], [Of("production").Id], []);
+        Route(all, "a,c,b,production").Should().Be("a< c<a b<c production<b");
+        // Temporary environments still merge back into the stage they branched from.
+        Of("b").PromotesFrom = [Of("a").Id, Of("fix").Id];
+        Route(all, "b,a,c,production").Should().Be("b<fix a<b c<a production<c");
         EnvironmentLanes.Reorder(all, Tenant, [.. EnvironmentLanes.StagesOf(all, Tenant).Select(e => e.Id)])
             .Select(r => r.Order).Should().Equal(-3, -2, -1, 0);
+    }
+
+    [Fact]
+    public void What_deploys_by_itself_follows_the_order()
+    {
+        var all = Pipeline();
+        TenantEnvironment Of(string name) => all.Single(e => e.Name == name);
+        (Of("b").AutoDeployFrom, Of("c").AutoDeployFrom, Of("production").AutoDeployFrom) = ("a", "b, feature/*", "release/*");
+        string?[] Auto(params string[] order) =>
+            [.. EnvironmentLanes.Reorder(all, Tenant, [.. order.Select(n => Of(n).Id)]).Select(r => r.AutoDeployFrom)];
+        Auto("a", "b", "c", "production").Should().Equal(null, "a", "b, feature/*", "release/*");
+        Auto("b", "a", "c", "production").Should().Equal(null, null, "a, feature/*", "release/*");
     }
 
     private static List<TenantEnvironment> Pipeline()
