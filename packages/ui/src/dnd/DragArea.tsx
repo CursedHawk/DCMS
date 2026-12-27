@@ -1,7 +1,8 @@
 import { pointerIntersection } from '@dnd-kit/collision';
-import { Accessibility, type defaultPreset, PointerSensor } from '@dnd-kit/dom';
+import { Accessibility, AutoScroller, type defaultPreset, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import type { ReactNode } from 'react';
+import { edgeScroll } from './edgeScroll';
 import { EscapeCancels } from './EscapeCancels';
 
 type Payload = Record<string, unknown>;
@@ -13,7 +14,10 @@ type Payload = Record<string, unknown>;
 const pointerOnly = [PointerSensor.configure({ preventActivation: (event) => isField(event.target) })];
 
 // Accessibility would make every card a button around its buttons, and tell a reader to press Space.
-const plugins = (defaults: (typeof defaultPreset)['plugins']) => defaults.filter((p) => p !== Accessibility);
+const plugins = (defaults: (typeof defaultPreset)['plugins']) => [
+  ...defaults.filter((p) => p !== Accessibility && p !== AutoScroller),
+  edgeScroll,
+];
 
 function isField(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('input, textarea, select, [role="menuitem"]') !== null;

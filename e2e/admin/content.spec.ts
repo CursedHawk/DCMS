@@ -378,3 +378,21 @@ test('a collection is put in order by hand, and dragging rests while the list sh
   await expect(page.getByText('Drag rows into place.')).toHaveCount(0);
   expect(api.requestsTo('PUT', '/api/admin/content/order').map((r) => (r.body as { manual: boolean }).manual)).toEqual([true, false]);
 });
+
+test('dragging to the edge scrolls a list longer than the screen', async ({ page, api }) => {
+  const base = data.CONTENT_ROWS[0]!;
+  const items = Array.from({ length: 40 }, (_, i) => ({ ...base, id: `eeeeeeee-0000-0000-0000-0000000002${10 + i}`, title: `Item ${i + 1}`, slug: `item-${i + 1}` }));
+  api.on('GET', '/api/admin/content/page', { items, nextCursor: null, total: items.length, manual: true });
+  await page.goto('/content');
+  const handle = page.getByRole('table').getByRole('button', { name: 'Reorder Item 1', exact: true });
+  await handle.hover();
+  const from = (await handle.boundingBox())!;
+  const scrolled = () => page.locator('main').first().evaluate((m) => m.scrollTop);
+  const start = await scrolled();
+  await page.mouse.down();
+  await page.mouse.move(from.x + 10, from.y + 60, { steps: 5 });
+  await page.mouse.move(from.x + 10, page.viewportSize()!.height - 6, { steps: 10 });
+  await expect.poll(scrolled).toBeGreaterThan(start + 200);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});

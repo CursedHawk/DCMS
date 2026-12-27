@@ -1,10 +1,11 @@
-import { Accessibility, type defaultPreset } from '@dnd-kit/dom';
+import { Accessibility, AutoScroller, type defaultPreset } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { GripVertical } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../cn';
+import { edgeScroll } from './edgeScroll';
 import { EscapeCancels } from './EscapeCancels';
 
 /**
@@ -52,7 +53,11 @@ export function SortableArea({ onMove, children }: { onMove: OnMove; children: R
             : t('dnd.dropped', { name: labelOf(source), position: source.index + 1 }),
       },
     };
-    return (defaults: Plugins) => [...defaults.filter((p) => p !== Accessibility), Accessibility.configure(options)];
+    return (defaults: Plugins) => [
+      ...defaults.filter((p) => p !== Accessibility && p !== AutoScroller),
+      edgeScroll,
+      Accessibility.configure(options),
+    ];
   }, [t]);
   return (
     <DragDropProvider
