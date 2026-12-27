@@ -75,6 +75,18 @@ public sealed class RenameDiffTests
     }
 
     [Fact]
+    public void A_collections_order_is_locked_with_its_content_unless_it_has_a_policy_of_its_own()
+    {
+        static EnvironmentPolicy Policy(string kind, string? key, EnvironmentOwnership mode) => new() { Kind = kind, ItemKey = key, Mode = mode };
+        var content = Policy("content", null, EnvironmentOwnership.Managed);
+
+        Assert.Equal(EnvironmentOwnership.Managed, EnvironmentPolicies.Ownership([content], "content-order", "news/post"));
+        Assert.Equal(EnvironmentOwnership.Mixed, EnvironmentPolicies.Ownership([Policy("content", "news/post", EnvironmentOwnership.Managed)], "content-order", "news/post"));
+        Assert.Equal(EnvironmentOwnership.Local, EnvironmentPolicies.Ownership([content, Policy("content-order", null, EnvironmentOwnership.Local)], "content-order", "news/post"));
+        Assert.Equal(EnvironmentOwnership.Managed, EnvironmentPolicies.Ownership([content, Policy("content-order", null, EnvironmentOwnership.Local)], "content", "news/post/a"));
+    }
+
+    [Fact]
     public void A_rename_is_local_or_managed_when_either_of_its_keys_is()
     {
         var rename = new ConfigChange("roles", "Writers", null, Role(), Role()) { PreviousKey = "Editors" };

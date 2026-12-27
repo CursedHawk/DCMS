@@ -94,7 +94,9 @@ public static class EnvironmentPolicies
     public static EnvironmentOwnership Ownership(IEnumerable<EnvironmentPolicy> policies, string kind, string key)
     {
         var mine = policies.Where(p => KindsFor(kind).Contains(p.Kind)).ToList();
-        return (mine.FirstOrDefault(p => p.Kind == kind && p.ItemKey == key) ?? mine.FirstOrDefault(p => p.ItemKey == null))?.Mode
+        return (mine.FirstOrDefault(p => p.Kind == kind && p.ItemKey == key)
+                ?? mine.FirstOrDefault(p => p.Kind == kind && p.ItemKey == null)
+                ?? mine.FirstOrDefault(p => p.ItemKey == null))?.Mode
                ?? EnvironmentOwnership.Mixed;
     }
 

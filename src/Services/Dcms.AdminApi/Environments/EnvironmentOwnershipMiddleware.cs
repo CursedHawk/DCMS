@@ -55,7 +55,7 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
             // Which of the duplicates a handler binds is its serializer's business; checking one
             // and writing another would walk round the policy.
             http.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await http.Response.WriteAsJsonAsync(new { error = "The request names the item more than once." }, http.RequestAborted);
+            await http.Response.WriteAsJsonAsync(new { error = "The request is not readable as UTF-8 JSON, or names the item more than once." }, http.RequestAborted);
             return;
         }
         // A new item (no key yet) is judged by the name it is given: an item exception covers creating it.
@@ -84,6 +84,8 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
             _ => null,
         };
         if (property is null || http.Request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true) return (null, false);
+        if (http.Request.ContentLength == 0) return (null, false);
+        if (OtherEncoding(http)) return (null, true);
         http.Request.EnableBuffering();
         try
         {
@@ -98,13 +100,18 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
         }
         catch (System.Text.Json.JsonException)
         {
-            return (null, false); // the handler answers a malformed body itself
+            return (null, true); // unread here is unchecked, whatever the handler makes of it
         }
         finally
         {
             http.Request.Body.Position = 0;
         }
     }
+
+    /// <summary>The handler decodes the body by its charset; this reads UTF-8, so nothing else is let past it.</summary>
+    private static bool OtherEncoding(HttpContext http) =>
+        http.Request.GetTypedHeaders().ContentType?.Charset is { HasValue: true, Length: > 0 } charset
+        && !charset.Value!.Trim('"').Equals("utf-8", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A new content item's key, <c>{app}/{type}/{slug}</c>, from the body that creates it:
@@ -114,6 +121,8 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
     private static async Task<(string? Key, bool Ambiguous)> ContentKeyAsync(string kind, HttpContext http, Guid tenantId, IServiceProvider services)
     {
         if (http.Request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true) return (null, false);
+        if (http.Request.ContentLength == 0) return (null, false);
+        if (OtherEncoding(http)) return (null, true);
         http.Request.EnableBuffering();
         try
         {
@@ -138,7 +147,7 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
         }
         catch (System.Text.Json.JsonException)
         {
-            return (null, false);
+            return (null, true);
         }
         finally
         {

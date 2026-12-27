@@ -890,6 +890,10 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
         twice.Content = new StringContent("""{"name":"Reviewers","Name":"Editors 2","permissions":["media:read"]}""",
             System.Text.Encoding.UTF8, "application/json");
         (await client.SendAsync(twice, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // Nor in an encoding the handler reads and the check does not.
+        var encoded = Req(HttpMethod.Put, $"/api/admin/roles/{reviewers}", ws.Owner, ws.Prod);
+        encoded.Content = new StringContent("{\"name\":\"Editors 2\",\"permissions\":[\"media:read\"]}", System.Text.Encoding.Unicode, "application/json");
+        (await client.SendAsync(encoded, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         // A new item under a name production keeps as its own may be made there.
         (await Role(client, ws.Owner, ws.Prod, "Auditors", ["content:read"])).StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await client.SendAsync(Req(HttpMethod.Put, $"/api/admin/environments/{ws.ProdId}/policies", ws.Owner, ws.Prod, new[]
