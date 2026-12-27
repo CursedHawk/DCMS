@@ -466,9 +466,13 @@
       "unfiled": "Unfiled",
       "new": "New folder",
       "namePlaceholder": "Folder name",
-      "deleteConfirm": "Delete folder “{{name}}”? Its files move back to Unfiled.",
+      "deleteConfirm": "Delete folder “{{name}}”? What it holds moves up one level.",
       "itemCount_one": "{{count}} file",
-      "itemCount_other": "{{count}} files"
+      "itemCount_other": "{{count}} files",
+      "newInside": "New folder inside",
+      "top": "Top level",
+      "path": "Folder path",
+      "inside": "Folders in {{name}}"
     },
     "detail": {
       "title": "Media detail",
@@ -498,11 +502,11 @@
     "movedCount_other": "Moved {{count}} files",
     "tour": {
       "railTitle": "Folders",
-      "railBody": "Filter the library, or drag files onto a folder to move them there. Unfiled takes them back out.",
+      "railBody": "Folders can hold folders. Drag files or a folder onto another to move them there, or drop files from your computer straight into one. Unfiled takes files back out.",
       "uploadTitle": "Adding files",
       "uploadBody": "Drop files here or click to browse. They upload one at a time so each progress bar means something.",
       "gridTitle": "Your files",
-      "gridBody": "Drag one onto a folder to move it. Select several first and the whole selection moves together.",
+      "gridBody": "Drag one onto a folder to move it. Ctrl or Shift selects several, and the whole selection moves together.",
       "usageTitle": "Storage",
       "usageBody": "What the library holds, split between originals and the optimised versions generated for the web."
     },
@@ -516,7 +520,26 @@
       "tooLarge": "Files can be at most 1 GB.",
       "imageTooLarge": "Images can be at most 50 MB.",
       "noRoom": "Not enough storage left: {{free}} free."
-    }
+    },
+    "undo": "Undo",
+    "moveToMenu": "Move to…",
+    "movedFolder": "Moved “{{name}}”",
+    "moveFolderTitle": "Move “{{name}}” to",
+    "moveFilesTitle_one": "Move {{count}} file to",
+    "moveFilesTitle_other": "Move {{count}} files to",
+    "clearSelection": "Clear selection",
+    "allTypes": "All types",
+    "sortBy": "Sort by",
+    "sort": {
+      "newest": "Newest first",
+      "oldest": "Oldest first",
+      "nameAsc": "Name A–Z",
+      "nameDesc": "Name Z–A",
+      "largest": "Largest first",
+      "smallest": "Smallest first"
+    },
+    "showList": "Show as a list",
+    "showGrid": "Show as a grid"
   },
   "sites": {
     "title": "Sites",
@@ -3838,5 +3861,14 @@
     "workingEnvironment": "Working environment (switches the console)",
     "workingEnvironmentHint": "Choosing another environment moves the whole console there, as the switch in the top bar does.",
     "renameRepo": "Its repository is renamed with it. Existing clones must point at the new address: git remote set-url origin <its new clone address> (Git settings lists it)."
+  },
+  "dnd": {
+    "handle": "Reorder {{name}}",
+    "role": "drag handle",
+    "instructions": "Press Space to pick the item up, the arrow keys to move it, Space again to drop it, or Escape to put it back.",
+    "picked": "Picked up {{name}}.",
+    "moved": "{{name}} is now at position {{position}}.",
+    "dropped": "Dropped {{name}} at position {{position}}.",
+    "cancelled": "{{name}} is back where it was."
   }
 }

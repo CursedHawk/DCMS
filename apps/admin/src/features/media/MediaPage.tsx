@@ -1,104 +1,159 @@
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
+  ChevronRight,
   FileX,
   Folder,
   FolderInput,
   Image as ImageIcon,
+  LayoutGrid,
+  List,
   Search,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import {
-  Badge,
   Button,
   CenteredSpinner,
   cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DragArea,
   EmptyState,
   Input,
+  LoadFailed,
   Page,
   PageHeader,
-  TourTarget,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  toast,
   toastApiError,
+  TourTarget,
   useCan,
-  usePageTour,
   useConfirm,
-  LoadFailed,
+  useDebounced,
+  usePageTour,
 } from '@dcms/ui';
+import { Perm } from '../../lib/permissions';
+import { useAiPageContext } from '../assistant/context';
+import { dragPayload, rangeOf, useFolderDrop, type FolderDrop, type MediaDrag } from './dnd';
 import { FolderRail } from './FolderRail';
 import { MediaDetailDialog } from './MediaDetailDialog';
-import { MediaThumb } from './MediaThumb';
-import { useAiPageContext } from '../assistant/context';
-import { assetDragProps, folderDropProps } from './dnd';
+import { FileItem, FolderItem, type MediaView } from './MediaItems';
 import { MediaUploader } from './MediaUploader';
-import { Perm } from '../../lib/permissions';
-import { StorageMeter, categoryMeta } from './StorageMeter';
+import { MoveDialog } from './MoveDialog';
+import { StorageMeter } from './StorageMeter';
+import { childFolders, folderPath } from './tree';
+import { useUploads } from './useUploads';
 import {
   ROOT_FOLDER,
-  type MediaStatus,
-  formatDate,
+  type MediaCategory,
+  type MediaFolder,
   formatSize,
   useDeleteAssets,
   useDeleteOriginals,
-  useMedia,
   useMediaFolders,
+  useMediaPages,
   useMediaUsage,
   useMoveAssets,
+  useMoveFolder,
 } from './api';
 
-const statusTone: Record<MediaStatus, 'success' | 'warning' | 'destructive' | 'secondary'> = {
-  Ready: 'success',
-  Processing: 'warning',
-  Uploaded: 'secondary',
-  Failed: 'destructive',
-};
+const SORTS = {
+  newest: { sort: 'created', dir: 'desc' },
+  oldest: { sort: 'created', dir: 'asc' },
+  nameAsc: { sort: 'name', dir: 'asc' },
+  nameDesc: { sort: 'name', dir: 'desc' },
+  largest: { sort: 'size', dir: 'desc' },
+  smallest: { sort: 'size', dir: 'asc' },
+} as const;
+type SortKey = keyof typeof SORTS;
+const SORT_KEYS = Object.keys(SORTS) as SortKey[];
+const VIEWS: readonly MediaView[] = ['grid', 'list'];
+
+/** How this browser last looked at the library. */
+function useRemembered<T extends string>(key: string, values: readonly T[]): [T, (next: string) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      return values.find((v) => v === saved) ?? values[0];
+    } catch {
+      return values[0]; // storage is blocked
+    }
+  });
+  const set = (next: string) => {
+    setValue(values.find((v) => v === next) ?? values[0]);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      // Not remembered, then.
+    }
+  };
+  return [value, set];
+}
 
 export function MediaPage() {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  const [folder, setFolder] = useState<string | undefined>(undefined);
+  const urlFolder = (useSearch({ strict: false }) as { folder?: unknown }).folder;
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<MediaCategory | 'all'>('all');
+  const [sort, setSort] = useRemembered('dcms.media.sort', SORT_KEYS);
+  const [view, setView] = useRemembered('dcms.media.view', VIEWS);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Where a Shift selection reaches from: the last file picked.
+  const [anchor, setAnchor] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [moving, setMoving] = useState<MediaDrag | null>(null);
   const [showUpload, setShowUpload] = useState(true);
   // A reader gets the library without the upload area: every way in (device, Drive) needs
   // media:write, and a drop zone that only ever answers 403 reads as a broken feature.
-  const canUpload = useCan(Perm.MediaWrite);
+  const canWrite = useCan(Perm.MediaWrite);
+  const uploads = useUploads();
 
-  const media = useMedia(folder);
   const folders = useMediaFolders();
   const usage = useMediaUsage();
   const move = useMoveAssets();
+  const moveFolder = useMoveFolder();
   const del = useDeleteAssets();
   const delOriginals = useDeleteOriginals();
+  const folderList = useMemo(() => folders.data ?? [], [folders.data]);
 
-  const folderList = folders.data ?? [];
+  // The open folder is in the address: a reload keeps it, and Back goes up the way you came.
+  const folder =
+    urlFolder === 'unfiled'
+      ? ROOT_FOLDER
+      : typeof urlFolder === 'string' && (folders.isLoading || folderList.some((f) => f.id === urlFolder))
+        ? urlFolder
+        : undefined;
+  const clearSelection = () => {
+    setSelected(new Set());
+    setAnchor(null);
+  };
+  const openFolder = (id: string | undefined) => {
+    clearSelection();
+    void navigate({ to: '.', search: { folder: id === ROOT_FOLDER ? 'unfiled' : id } as never });
+  };
 
-  /*
-   * Folders shown as tiles at the head of the grid, so the library browses like a
-   * file manager rather than only through the rail. "All media" shows the
-   * top-level folders; inside a folder you see its children. The Unfiled view is
-   * by definition folder-less, and the search results are a flat list of assets,
-   * so neither shows tiles.
-   */
-  const folderTiles = useMemo(() => {
-    if (folder === ROOT_FOLDER || search.trim()) return [];
-    const parentId = folder ?? null;
-    return folderList.filter((f) => (f.parentId ?? null) === parentId);
-  }, [folderList, folder, search]);
-  const items = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = media.data ?? [];
-    return q ? list.filter((a) => a.fileName.toLowerCase().includes(q)) : list;
-  }, [media.data, search]);
+  const query = useDebounced(search);
+  const media = useMediaPages({
+    folderId: folder,
+    search: query,
+    category: category === 'all' ? undefined : category,
+    ...SORTS[sort],
+  });
+  const items = useMemo(() => media.data?.pages.flatMap((p) => p.items) ?? [], [media.data]);
+  const total = media.data?.pages[0]?.total ?? 0;
+  const path = folderPath(folderList, folder);
+
+  // "All media" shows the top-level folders; inside a folder you see what it holds. Unfiled is by
+  // definition folder-less, and a search or a type answers with files alone.
+  const folderTiles =
+    folder === ROOT_FOLDER || search.trim() || category !== 'all' ? [] : childFolders(folderList, folder ?? null);
 
   /*
    * The selection, minus anything no longer on screen after a folder switch or a filter change.
@@ -114,37 +169,66 @@ export function MediaPage() {
     return [...selected].filter((id) => visibleIds.has(id));
   }, [items, selected]);
 
-  const toggle = (id: string) =>
+  const pick = (id: string, event: MouseEvent) => {
+    const ids = items.map((a) => a.id);
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (event.shiftKey) for (const each of rangeOf(ids, anchor, id)) next.add(each);
+      else if (!next.delete(id)) next.add(id);
       return next;
     });
-  const clearSelection = () => setSelected(new Set());
+    setAnchor(id);
+  };
 
-  /*
-   * Which folder a drag is currently over.
-   *
-   * Kept here rather than inside each tile so that only one can be lit at a time — `dragleave`
-   * on one tile and `dragenter` on the next arrive in that order, and per-tile state briefly
-   * lights both.
-   */
-  const [dropFolder, setDropFolder] = useState<string | null>(null);
-
-  /** Move whatever was dragged, which is not necessarily what is selected. */
-  const dropOnto = (folderId: string | null, ids: string[]) => {
-    if (ids.length === 0) return;
-    move.mutate(
-      { ids, folderId },
-      {
-        onSuccess: () => {
-          toast.success(t('media.movedCount', { count: ids.length }));
-          clearSelection();
+  /** Moves what is not there yet, and offers the way back: to wherever each file came from. */
+  const moveFiles = async (ids: string[], folderId: string | null) => {
+    const from = new Map<string | null, string[]>();
+    for (const a of items) {
+      const home = a.folderId ?? null;
+      if (ids.includes(a.id) && home !== folderId) from.set(home, [...(from.get(home) ?? []), a.id]);
+    }
+    const leaving = [...from.values()].flat();
+    if (leaving.length === 0) return;
+    try {
+      await move.mutateAsync({ ids: leaving, folderId });
+      clearSelection();
+      toast.success(t('media.movedCount', { count: leaving.length }), {
+        action: {
+          label: t('media.undo'),
+          onClick: () =>
+            void Promise.all([...from].map(([home, back]) => move.mutateAsync({ ids: back, folderId: home }))).catch((e) =>
+              toastApiError(e, t),
+            ),
         },
-        onError: (e) => toastApiError(e, t),
-      },
-    );
+      });
+    } catch (e) {
+      toastApiError(e, t);
+    }
+  };
+
+  const moveTreeFolder = async (id: string, parentId: string | null) => {
+    const moved = folderList.find((f) => f.id === id);
+    if (!moved) return;
+    try {
+      await moveFolder.mutateAsync({ id, parentId });
+      toast.success(t('media.movedFolder', { name: moved.name }), {
+        action: {
+          label: t('media.undo'),
+          onClick: () => moveFolder.mutate({ id, parentId: moved.parentId }, { onError: (e) => toastApiError(e, t) }),
+        },
+      });
+    } catch (e) {
+      toastApiError(e, t);
+    }
+  };
+
+  const moveTo = (what: MediaDrag, folderId: string | null) =>
+    void (what.kind === 'files' ? moveFiles(what.ids, folderId) : moveTreeFolder(what.id, folderId));
+
+  /** Files dropped on a folder: its progress shows in the upload area, so that has to be open. */
+  const uploadTo = (files: File[], folderId: string | null) => {
+    setShowUpload(true);
+    uploads.upload(files, folderId);
   };
 
   /*
@@ -179,14 +263,6 @@ export function MediaPage() {
     ),
   );
 
-  const bulkMove = (folderId: string | null) => {
-    if (activeSelection.length === 0) return;
-    move.mutate(
-      { ids: activeSelection, folderId },
-      { onSuccess: clearSelection, onError: () => toast.error(t('errors.generic')) },
-    );
-  };
-
   const bulkDelete = async () => {
     if (activeSelection.length === 0) return;
     if (!(await confirm({ title: t('media.deleteManyConfirm', { count: activeSelection.length }), destructive: true }))) return;
@@ -220,11 +296,7 @@ export function MediaPage() {
   };
 
   const currentFolderName =
-    folder === undefined
-      ? t('media.folders.all')
-      : folder === ROOT_FOLDER
-        ? t('media.folders.unfiled')
-        : (folderList.find((f) => f.id === folder)?.name ?? t('media.folders.all'));
+    folder === ROOT_FOLDER ? t('media.folders.unfiled') : (path.at(-1)?.name ?? t('media.folders.all'));
 
   /* What the assistant is told the reader is looking at. Memoised, or it re-registers on
      every keystroke in the search box. */
@@ -249,7 +321,7 @@ export function MediaPage() {
         title={t('media.title')}
         description={t('media.subtitle')}
         actions={
-          canUpload ? (
+          canWrite ? (
             <Button
               variant={showUpload ? 'secondary' : 'default'}
               onClick={() => setShowUpload((s) => !s)}
@@ -266,214 +338,190 @@ export function MediaPage() {
         </TourTarget>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <aside className="lg:sticky lg:top-6 lg:self-start">
-          {folders.isLoading ? (
-            <CenteredSpinner />
-          ) : (
-            <TourTarget id="media.rail">
-              <FolderRail
-                onMove={dropOnto}
-                folders={folderList}
-                value={folder}
-                onSelect={(v) => {
-                  setFolder(v);
-                  clearSelection();
-                }}
-                totalCount={usage.data?.assetCount ?? 0}
-              />
-            </TourTarget>
-          )}
-        </aside>
+      <DragArea<MediaDrag, FolderDrop>
+        onDrop={(what, { folderId }) => moveTo(what, folderId)}
+        overlay={(what) => (
+          <span className="flex w-max max-w-60 items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-lg">
+            {what.kind === 'folder' ? <Folder className="h-4 w-4 shrink-0" /> : <ImageIcon className="h-4 w-4 shrink-0" />}
+            <span className="truncate">
+              {what.kind === 'folder'
+                ? folderList.find((f) => f.id === what.id)?.name
+                : what.ids.length === 1
+                  ? items.find((a) => a.id === what.ids[0])?.fileName
+                  : t('media.folders.itemCount', { count: what.ids.length })}
+            </span>
+          </span>
+        )}
+      >
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <aside className="lg:sticky lg:top-6 lg:self-start">
+            {folders.isLoading ? (
+              <CenteredSpinner />
+            ) : (
+              <TourTarget id="media.rail">
+                <FolderRail
+                  folders={folderList}
+                  value={folder}
+                  onSelect={openFolder}
+                  totalCount={usage.data?.assetCount ?? 0}
+                  canWrite={canWrite}
+                  onFiles={uploadTo}
+                  onMoveFolder={(id) => setMoving({ kind: 'folder', id })}
+                />
+              </TourTarget>
+            )}
+          </aside>
 
-        <section className="min-w-0 space-y-4">
-          {canUpload && showUpload ? (
-            <TourTarget id="media.upload">
-              <MediaUploader folderId={folder && folder !== ROOT_FOLDER ? folder : null} />
-            </TourTarget>
-          ) : null}
+          <section className="flex min-w-0 flex-col gap-4">
+            {canWrite && showUpload ? (
+              <TourTarget id="media.upload">
+                <MediaUploader uploads={uploads} folderId={folder && folder !== ROOT_FOLDER ? folder : null} />
+              </TourTarget>
+            ) : null}
 
-          {/* Toolbar: title of current view + search, or the bulk-action bar. */}
-          {hasSelection ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-accent/40 px-3 py-2">
-              <span className="text-sm font-medium">
-                {t('media.selectedCount', { count: activeSelection.length })}
-              </span>
-              <div className="ml-auto flex items-center gap-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="sm" variant="outline">
+            {/* Toolbar: title of current view + search, or the bulk-action bar. */}
+            {hasSelection ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-accent/40 px-3 py-2">
+                <span className="text-sm font-medium">
+                  {t('media.selectedCount', { count: activeSelection.length })}
+                </span>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {canWrite ? (
+                    <Button size="sm" variant="outline" onClick={() => setMoving({ kind: 'files', ids: activeSelection })}>
                       <FolderInput className="h-4 w-4" /> {t('media.moveTo')}
                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuLabel>{t('media.moveTo')}</DropdownMenuLabel>
-                    <DropdownMenuItem onSelect={() => bulkMove(null)}>
-                      {t('media.folders.unfiled')}
-                    </DropdownMenuItem>
-                    {folderList.length > 0 ? <DropdownMenuSeparator /> : null}
-                    {folderList.map((f) => (
-                      <DropdownMenuItem key={f.id} onSelect={() => bulkMove(f.id)}>
-                        {f.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {canUpload && originalsToDelete.length > 0 ? (
-                  <Button size="sm" variant="outline" onClick={bulkDeleteOriginals} disabled={delOriginals.isPending}>
-                    <FileX className="h-4 w-4" /> {t('media.deleteOriginals', { count: originalsToDelete.length })}
+                  ) : null}
+                  {canWrite && originalsToDelete.length > 0 ? (
+                    <Button size="sm" variant="outline" onClick={bulkDeleteOriginals} disabled={delOriginals.isPending}>
+                      <FileX className="h-4 w-4" /> {t('media.deleteOriginals', { count: originalsToDelete.length })}
+                    </Button>
+                  ) : null}
+                  {canWrite ? (
+                    <Button size="sm" variant="destructive" onClick={bulkDelete} disabled={del.isPending}>
+                      <Trash2 className="h-4 w-4" /> {t('common.delete')}
+                    </Button>
+                  ) : null}
+                  <Button size="sm" variant="ghost" onClick={clearSelection} aria-label={t('media.clearSelection')}>
+                    <X className="h-4 w-4" />
                   </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={bulkDelete}
-                  disabled={del.isPending}
-                >
-                  <Trash2 className="h-4 w-4" /> {t('common.delete')}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={clearSelection}>
-                  <X className="h-4 w-4" />
-                </Button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">
-                {currentFolderName}
-                <span className="ml-2 font-normal text-muted-foreground">{items.length}</span>
-              </h2>
-              <div className="relative w-full max-w-xs">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={t('media.searchPlaceholder')}
-                  className="h-9 pl-8"
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <FolderPathNav
+                  path={path}
+                  name={currentFolderName}
+                  count={total}
+                  folders={folderList}
+                  onOpen={openFolder}
+                  onFiles={uploadTo}
+                  canWrite={canWrite}
                 />
-              </div>
-            </div>
-          )}
-
-          {media.isLoading ? (
-            <CenteredSpinner />
-          ) : media.isError ? (
-        <LoadFailed onRetry={() => void media.refetch()} />
-      ) : items.length > 0 || folderTiles.length > 0 ? (
-            <TourTarget id="media.grid">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                {folderTiles.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      setFolder(f.id);
-                      clearSelection();
-                    }}
-                    {...folderDropProps({
-                      onDropAssets: (ids) => dropOnto(f.id, ids),
-                      onOver: () => setDropFolder(f.id),
-                      onLeave: () =>
-                        setDropFolder((current) => (current === f.id ? null : current)),
-                    })}
-                    className={cn(
-                      'flex flex-col items-start gap-3 rounded-lg border bg-card p-4 text-left transition-shadow hover:border-primary/50 hover:shadow-md',
-                      dropFolder === f.id && 'border-primary ring-2 ring-primary/40',
-                    )}
+                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+                  <div className="relative w-full min-w-40 max-w-xs flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={t('media.searchPlaceholder')}
+                      aria-label={t('media.searchPlaceholder')}
+                      className="h-9 pl-8"
+                    />
+                  </div>
+                  <Select value={category} onValueChange={(v) => setCategory(v as MediaCategory | 'all')}>
+                    <SelectTrigger className="h-9 w-auto" aria-label={t('media.detail.type')}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">{t('media.allTypes')}</SelectItem>
+                      {(['Image', 'Video', 'Audio', 'File'] as const).map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {t(`media.category.${c}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={sort} onValueChange={setSort}>
+                    <SelectTrigger className="h-9 w-auto" aria-label={t('media.sortBy')}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SORT_KEYS.map((key) => (
+                        <SelectItem key={key} value={key}>
+                          {t(`media.sort.${key}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    className="h-9 w-9"
+                    onClick={() => setView(view === 'grid' ? 'list' : 'grid')}
+                    aria-label={t(view === 'grid' ? 'media.showList' : 'media.showGrid')}
+                    title={t(view === 'grid' ? 'media.showList' : 'media.showGrid')}
                   >
-                    <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-                      <Folder className="h-6 w-6" />
-                    </span>
-                    <span className="min-w-0 w-full">
-                      <span className="block truncate text-sm font-medium" title={f.name}>
-                        {f.name}
-                      </span>
-                      <span className="block text-2xs text-muted-foreground">
-                        {t('media.folders.itemCount', { count: f.assetCount })}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-                {items.map((a) => {
-                  const isSelected = selected.has(a.id);
-                  const CatIcon = categoryMeta[a.category].icon;
-                  const saved =
-                    a.variantBytes > 0 && a.variantBytes < a.sizeBytes
-                      ? Math.round((1 - a.variantBytes / a.sizeBytes) * 100)
-                      : 0;
-                  return (
-                    <div
-                      key={a.id}
-                      {...assetDragProps(a.id, selected)}
-                      className={cn(
-                        'group relative overflow-hidden rounded-lg border bg-card transition-shadow hover:shadow-md',
-                        isSelected && 'ring-2 ring-primary',
-                      )}
-                    >
-                      {/* Selection checkbox — always visible once anything is selected. */}
-                      <button
-                        type="button"
-                        onClick={() => toggle(a.id)}
-                        aria-label={t('media.select')}
-                        className={cn(
-                          'absolute left-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded border bg-background/90 transition-opacity',
-                          isSelected
-                            ? 'border-primary bg-primary text-primary-foreground opacity-100'
-                            : 'can-hover:opacity-0 group-hover:opacity-100',
-                        )}
-                      >
-                        {isSelected ? <span className="text-2xs font-bold">✓</span> : null}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setDetailId(a.id)}
-                        className="block aspect-square w-full overflow-hidden"
-                      >
-                        <MediaThumb id={a.id} category={a.category} status={a.status} />
-                      </button>
-
-                      <div className="space-y-1 p-2.5">
-                        <p
-                          className="flex items-center gap-1 truncate text-xs font-medium"
-                          title={a.fileName}
-                        >
-                          <CatIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
-                          <span className="truncate">{a.fileName}</span>
-                        </p>
-                        <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                          <span>{formatDate(a.createdAt)}</span>
-                          <span className="tabular-nums">{formatSize(a.sizeBytes)}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <Badge tone={statusTone[a.status]} className="text-2xs">
-                            {t(`media.${a.status.toLowerCase()}`, a.status)}
-                          </Badge>
-                          {saved > 0 ? (
-                            <span
-                              className="text-2xs font-medium text-success-foreground"
-                              title={t('media.optimizedHint')}
-                            >
-                              −{saved}%
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                    {view === 'grid' ? <List className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
+                  </Button>
+                </div>
               </div>
-            </TourTarget>
-          ) : (
-            <EmptyState
-              icon={ImageIcon}
-              title={search ? t('media.noResults') : t('media.emptyTitle')}
-              description={search ? t('media.noResultsHint') : t('media.dropHere')}
-            />
-          )}
-        </section>
-      </div>
+            )}
 
+            {media.isLoading ? (
+              <CenteredSpinner />
+            ) : media.isError ? (
+              <LoadFailed onRetry={() => void media.refetch()} />
+            ) : items.length > 0 || folderTiles.length > 0 ? (
+              <TourTarget id="media.grid">
+                <div
+                  className={
+                    view === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4' : 'grid grid-cols-1 gap-1.5'
+                  }
+                >
+                  {folderTiles.map((f) => (
+                    <FolderItem
+                      key={f.id}
+                      folder={f}
+                      folders={folderList}
+                      view={view}
+                      onOpen={() => openFolder(f.id)}
+                      onFiles={uploadTo}
+                      canWrite={canWrite}
+                    />
+                  ))}
+                  {items.map((a) => (
+                    <FileItem
+                      key={a.id}
+                      asset={a}
+                      view={view}
+                      selected={selected.has(a.id)}
+                      dragIds={dragPayload(a.id, selected)}
+                      onOpen={() => setDetailId(a.id)}
+                      onPick={(event) => pick(a.id, event)}
+                      canWrite={canWrite}
+                    />
+                  ))}
+                </div>
+                {media.hasNextPage ? (
+                  <div className="mt-4 flex justify-center">
+                    <Button variant="outline" size="sm" disabled={media.isFetchingNextPage} onClick={() => void media.fetchNextPage()}>
+                      {media.isFetchingNextPage ? t('common.loading') : t('content.loadMore')}
+                    </Button>
+                  </div>
+                ) : null}
+              </TourTarget>
+            ) : (
+              <EmptyState
+                icon={ImageIcon}
+                title={query || category !== 'all' ? t('media.noResults') : t('media.emptyTitle')}
+                description={query || category !== 'all' ? t('media.noResultsHint') : t('media.dropHere')}
+              />
+            )}
+          </section>
+        </div>
+      </DragArea>
+
+      <MoveDialog moving={moving} folders={folderList} onClose={() => setMoving(null)} onMove={moveTo} />
       <MediaDetailDialog
         assetId={detailId}
         folders={folderList}
@@ -481,5 +529,67 @@ export function MediaPage() {
         onDeleted={() => setDetailId(null)}
       />
     </Page>
+  );
+}
+
+/** Where you are in the tree. Every step up is a way back, and a place to drop things. */
+function FolderPathNav({
+  path,
+  name,
+  count,
+  ...rest
+}: {
+  path: MediaFolder[];
+  name: string;
+  count: number;
+  folders: MediaFolder[];
+  onOpen: (id: string | undefined) => void;
+  onFiles: (files: File[], folderId: string | null) => void;
+  canWrite: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <nav aria-label={t('media.folders.path')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1 text-sm">
+      {path.length > 0 ? <PathStep id={null} label={t('media.folders.all')} {...rest} /> : null}
+      {path.slice(0, -1).map((f) => (
+        <PathStep key={f.id} id={f.id} label={f.name} {...rest} />
+      ))}
+      <h2 className="min-w-0 truncate font-semibold">
+        {name}
+        <span className="ml-2 font-normal text-muted-foreground">{count}</span>
+      </h2>
+    </nav>
+  );
+}
+
+function PathStep({
+  id,
+  label,
+  folders,
+  onOpen,
+  onFiles,
+  canWrite,
+}: {
+  id: string | null;
+  label: string;
+  folders: MediaFolder[];
+  onOpen: (id: string | undefined) => void;
+  onFiles: (files: File[], folderId: string | null) => void;
+  canWrite: boolean;
+}) {
+  const { ref, over, handlers } = useFolderDrop({ id: `path:${id}`, folderId: id, folders, onFiles, disabled: !canWrite });
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        onClick={() => onOpen(id ?? undefined)}
+        {...handlers}
+        className={cn('max-w-40 truncate rounded px-1 py-0.5 text-muted-foreground hover:text-foreground', over && 'ring-2 ring-primary')}
+      >
+        {label}
+      </button>
+      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+    </>
   );
 }

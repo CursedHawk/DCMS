@@ -9,15 +9,18 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  useDebounced,
 } from '@dcms/ui';
+import { FolderSelectItems } from './FolderSelectItems';
 import { MediaThumb } from './MediaThumb';
 import { MediaUploader } from './MediaUploader';
-import { ROOT_FOLDER, type MediaCategory, formatDate, formatSize, useMedia, useMediaFolders } from './api';
+import { ROOT_FOLDER, type MediaCategory, formatDate, formatSize, useMediaFolders, useMediaPages } from './api';
 
 /** Form field that picks a media asset id from the library (with inline upload). */
 export function MediaPicker({
@@ -33,9 +36,10 @@ export function MediaPicker({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState<string>('all');
-  const media = useMedia(folder === 'all' ? undefined : folder);
+  const [search, setSearch] = useState('');
+  const media = useMediaPages({ folderId: folder === 'all' ? undefined : folder, category, search: useDebounced(search) });
   const folders = useMediaFolders();
-  const items = (media.data ?? []).filter((a) => !category || a.category === category);
+  const items = media.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
     <div className="flex items-center gap-3">
@@ -69,13 +73,16 @@ export function MediaPicker({
               <SelectContent>
                 <SelectItem value="all">{t('media.folders.all')}</SelectItem>
                 <SelectItem value={ROOT_FOLDER}>{t('media.folders.unfiled')}</SelectItem>
-                {(folders.data ?? []).map((f) => (
-                  <SelectItem key={f.id} value={f.id}>
-                    {f.name}
-                  </SelectItem>
-                ))}
+                <FolderSelectItems folders={folders.data ?? []} />
               </SelectContent>
             </Select>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('media.searchPlaceholder')}
+              aria-label={t('media.searchPlaceholder')}
+              className="h-8 min-w-0 flex-1"
+            />
           </div>
 
           <div className="mb-1">
@@ -118,6 +125,18 @@ export function MediaPicker({
               ))}
             </div>
           )}
+          {media.hasNextPage ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mx-auto"
+              disabled={media.isFetchingNextPage}
+              onClick={() => void media.fetchNextPage()}
+            >
+              {t('content.loadMore')}
+            </Button>
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

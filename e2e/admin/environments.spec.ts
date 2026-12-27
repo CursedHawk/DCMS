@@ -80,7 +80,7 @@ test('the pill switches environment and keeps the section', async ({ page, api }
   await expect(page).toHaveURL(/\/media$/);
   expect(await page.evaluate((slug) => localStorage.getItem(`dcms.environment:${slug}`), TENANT.slug)).toBe('development');
   // Every request from then on names it.
-  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media/page').at(-1)?.headers['x-dcms-environment']).toBe('development');
 });
 
 test('a tab keeps its environment when another tab switches', async ({ page, api }) => {
@@ -95,7 +95,7 @@ test('a tab keeps its environment when another tab switches', async ({ page, api
   await page.getByRole('link', { name: 'Media' }).first().click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Environment: development. Switch environment' })).toBeVisible();
-  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media/page').at(-1)?.headers['x-dcms-environment']).toBe('development');
 });
 
 test('an environment this browser remembers that the workspace no longer has falls back to production', async ({ page, api }) => {
@@ -110,7 +110,7 @@ test('an environment this browser remembers that the workspace no longer has fal
   await page.goto('/media');
   await expect(page.getByRole('button', { name: 'Environment: production. Switch environment' })).toBeVisible();
   expect(await page.evaluate((slug) => localStorage.getItem(`dcms.environment:${slug}`), TENANT.slug)).toBeNull();
-  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBeUndefined();
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media/page').at(-1)?.headers['x-dcms-environment']).toBeUndefined();
 });
 
 test('a duplicate copies the data ticked, and warns about personal data', async ({ page, api }) => {
@@ -327,5 +327,5 @@ test('a notification says which environment it came from, and opens there', asyn
   await expect(page).toHaveURL(/\/media$/);
   expect(await page.evaluate((slug) => localStorage.getItem(`dcms.environment:${slug}`), TENANT.slug)).toBe('development');
   expect(api.requestsTo('POST', '/api/admin/notifications/n1/read')).toHaveLength(1);
-  await expect.poll(() => api.requestsTo('GET', '/api/admin/media').at(-1)?.headers['x-dcms-environment']).toBe('development');
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media/page').at(-1)?.headers['x-dcms-environment']).toBe('development');
 });

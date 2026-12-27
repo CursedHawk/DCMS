@@ -105,7 +105,7 @@ public sealed class VisitorsDataSet(IPluginContext context, VisitorsDbContext db
         if (query.Search is { } search)
         {
             var like = $"%{search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-            accounts = accounts.Where(a => EF.Functions.ILike(a.Email, like) || EF.Functions.ILike(a.DisplayName ?? "", like));
+            accounts = accounts.Where(a => EF.Functions.ILike(a.Email, like, "\\") || EF.Functions.ILike(a.DisplayName ?? "", like, "\\"));
         }
         accounts = query.Filter("verified") switch
         {

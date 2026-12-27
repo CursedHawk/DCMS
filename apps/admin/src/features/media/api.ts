@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 
 export type MediaCategory = 'Image' | 'Video' | 'Audio' | 'File';
@@ -68,26 +68,61 @@ export interface MediaUsage {
   byCategory: { category: MediaCategory; count: number; originalBytes: number }[];
 }
 
+export type MediaSort = 'created' | 'name' | 'size';
+
+export interface MediaListQuery {
+  /** Undefined → the whole library; `ROOT_FOLDER` → only unfiled files; otherwise that folder's. */
+  folderId?: string;
+  search?: string;
+  category?: MediaCategory;
+  sort?: MediaSort;
+  dir?: 'asc' | 'desc';
+}
+
+export interface MediaListPage {
+  items: MediaAsset[];
+  /** Opaque; hand it back to continue. Null when this was the last page. */
+  nextCursor: string | null;
+  /** How many files match, loaded or not. */
+  total: number;
+}
+
+function fetchMediaPage(query: MediaListQuery, cursor: string | null, limit?: number) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...query, search: query.search?.trim(), cursor, limit })) {
+    if (value) params.set(key, String(value));
+  }
+  return api.get<MediaListPage>(`/admin/media/page?${params.toString()}`);
+}
+
 /**
- * Lists assets. `folderId` undefined → the whole library; `ROOT_FOLDER` → only
- * unfiled assets; a folder id → that folder's assets.
+ * The library's files a page at a time, searched and sorted by the server.
+ *
+ * Kept current by the hub alone: media-worker publishes `media.processed` / `media.failed`,
+ * admin-api turns those into a `media` resource change, and every query under `media` refetches.
+ * A dropped socket is covered by `useHubRevalidation` in the shell.
  */
-export function useMedia(folderId?: string) {
-  const qs = folderId !== undefined ? `?folderId=${folderId}` : '';
-  return useQuery({
-    queryKey: ['media', folderId ?? 'all'],
-    queryFn: () => api.get<MediaAsset[]>(`/admin/media${qs}`),
-    /*
-     * Pushed, and nothing else.
-     *
-     * media-worker publishes `media.processed` / `media.failed`, admin-api turns those into a
-     * `media` resource change, and the hub invalidates this query the moment a transcode
-     * finishes — so the grid is correct within a few hundred milliseconds without asking. The
-     * 15-second insurance policy that used to sit behind it is gone: it covered a dropped
-     * socket, and a dropped socket is now covered by `useHubRevalidation` in the shell, which
-     * refetches when the connection returns instead of every fifteen seconds in case it has.
-     */
+export function useMediaPages(query: MediaListQuery) {
+  return useInfiniteQuery({
+    queryKey: ['media', 'page', query],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => fetchMediaPage(query, pageParam),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    // Typing in the search box must not blank the grid between answers.
+    placeholderData: keepPreviousData,
   });
+}
+
+/** Every matching file, not only those loaded so far. */
+export async function fetchAllMedia(query: MediaListQuery): Promise<MediaAsset[]> {
+  const all: MediaAsset[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: MediaListPage = await fetchMediaPage(query, cursor, 200);
+    all.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return all;
 }
 
 export function useMediaDetail(id: string | undefined) {
@@ -140,6 +175,15 @@ export function useRenameFolder() {
   return useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) =>
       api.patch<void>(`/admin/media/folders/${id}`, { name }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useMoveFolder() {
+  const invalidate = useInvalidateMedia();
+  return useMutation({
+    mutationFn: ({ id, parentId }: { id: string; parentId: string | null }) =>
+      api.post<void>(`/admin/media/folders/${id}/move`, { parentId }),
     onSuccess: invalidate,
   });
 }

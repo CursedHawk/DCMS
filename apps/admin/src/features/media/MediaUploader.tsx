@@ -1,12 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, UploadCloud } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, cn, Progress, toast, toastApiError } from '@dcms/ui';
-import { ApiError, api } from '../../lib/api';
-import { formatSize, useMediaUsage } from './api';
+import { formatSize } from './api';
 import { DriveImportProgress } from './DriveImportProgress';
-import { isInternalDrag } from './dnd';
+import { desktopDrop } from './dnd';
 import {
   DriveCancelled,
   forgetDriveToken,
@@ -15,140 +13,36 @@ import {
   preloadDrive,
   useDriveConfig,
 } from './googleDrive';
-
-/** One queued file and how far it has got. */
-interface UploadItem {
-  id: number;
-  name: string;
-  size: number;
-  /** 0–1 of bytes sent; 1 while the server is still processing the request. */
-  progress: number;
-  status: 'pending' | 'uploading' | 'done' | 'error';
-  error?: string;
-}
-
-/** A file from this device to send. (Drive imports run on the server: DriveImportProgress.) */
-interface Job {
-  name: string;
-  size: number;
-  isImage?: boolean;
-  send: (onProgress: (fraction: number) => void) => Promise<{ id: string }>;
-}
-
-let nextId = 0;
-
-// The server's ceilings (MediaIngestService), checked here as well so a file that cannot be
-// accepted is refused before its bytes are sent rather than after.
-const MAX_UPLOAD_BYTES = 1024 ** 3;
-const MAX_IMAGE_BYTES = 50 * 1024 ** 2;
+import { useUploads, type Uploads } from './useUploads';
 
 /**
  * Drag-and-drop / click uploader, plus Google Drive when the platform has it configured.
- * Files are added one at a time to /admin/media, optionally filed into `folderId`, each
- * with its own row in the progress list — a Drive import is just another row.
- *
- * Sequential rather than parallel on purpose: media files are large, and the
- * per-file bars are only meaningful if the browser is not splitting bandwidth
- * between six of them at once.
+ * Files go into `folderId` through the upload queue (`useUploads`), each with its own row in the
+ * progress list — a Drive import is just another row.
  */
 export function MediaUploader({
+  uploads,
   onUploaded,
-  folderId,
+  folderId = null,
   multiple = true,
 }: {
+  /** The page's queue, when files can also be dropped elsewhere on it. */
+  uploads?: Uploads;
   onUploaded?: (id: string, fileName: string) => void;
   folderId?: string | null;
   /** False where only one file can be the answer (the single media picker). */
   multiple?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const qc = useQueryClient();
+  const own = useUploads();
+  const { items, busy, upload } = uploads ?? own;
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [items, setItems] = useState<UploadItem[]>([]);
-  const [busy, setBusy] = useState(false);
   // The Drive import the server is running for this uploader, if any.
   const [driveJob, setDriveJob] = useState<string | null>(null);
   const drive = useDriveConfig().data;
-  const usage = useMediaUsage().data;
 
-  const patch = (id: number, changes: Partial<UploadItem>) =>
-    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...changes } : it)));
-
-  async function run(jobs: Job[]) {
-    if (jobs.length === 0) return;
-
-    const queued: UploadItem[] = jobs.map((j) => ({
-      id: nextId++,
-      name: j.name,
-      size: j.size,
-      progress: 0,
-      status: 'pending',
-    }));
-    // Replace rather than append: the previous batch's rows have been read by
-    // now, and keeping them would grow the panel without bound across a session.
-    setItems(queued);
-    setBusy(true);
-
-    // Room left under the tenant's cap, spent as the batch goes. Possibly a little stale; the
-    // server checks again, so this only saves sending a file that will be refused.
-    let room = usage ? usage.quotaBytes - usage.totalBytes : Infinity;
-
-    try {
-      for (const [index, job] of jobs.entries()) {
-        const item = queued[index];
-        const refusal =
-          job.size > MAX_UPLOAD_BYTES
-            ? t('media.limits.tooLarge')
-            : job.isImage && job.size > MAX_IMAGE_BYTES
-              ? t('media.limits.imageTooLarge')
-              : job.size > room
-                ? t('media.limits.noRoom', { free: formatSize(Math.max(room, 0)) })
-                : null;
-        if (refusal) {
-          patch(item.id, { status: 'error', error: refusal });
-          continue;
-        }
-        room -= job.size;
-        patch(item.id, { status: 'uploading', progress: 0 });
-        try {
-          const res = await job.send((fraction) => patch(item.id, { progress: fraction }));
-          patch(item.id, { status: 'done', progress: 1 });
-          onUploaded?.(res.id, job.name);
-        } catch (e) {
-          const message = e instanceof ApiError ? e.message : t('errors.generic');
-          patch(item.id, { status: 'error', error: message });
-          toastApiError(e, t, job.name);
-        }
-      }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['media'] }),
-        qc.invalidateQueries({ queryKey: ['media-folders'] }),
-        qc.invalidateQueries({ queryKey: ['media-usage'] }),
-      ]);
-    } finally {
-      setBusy(false);
-      // Clear the finished rows, but keep failures on screen — they are the only
-      // record of what went wrong once the toast has gone.
-      setItems((prev) => prev.filter((it) => it.status === 'error'));
-    }
-  }
-
-  function upload(files: FileList | File[]) {
-    return run(
-      Array.from(files).map((file) => ({
-        name: file.name,
-        size: file.size,
-        isImage: file.type.startsWith('image/'),
-        send: (onProgress) => {
-          const form = new FormData();
-          form.append('file', file);
-          if (folderId) form.append('folderId', folderId);
-          return api.uploadWithProgress<{ id: string }>('/admin/media', form, onProgress);
-        },
-      })),
-    );
-  }
+  const add = (files: File[]) => upload(multiple ? files : files.slice(0, 1), folderId, onUploaded);
 
   async function importFromDrive() {
     if (!drive) return;
@@ -177,21 +71,7 @@ export function MediaUploader({
       {/* The dashed frame is the drop target and holds every way in: the device (the whole
           upper area) and, when configured, Drive beneath it. */}
       <div
-        // An asset being dragged between folders is a drop on this same page. Without this the
-        // upload zone lights up and then tries to upload a file it does not have — the whole
-        // reason the internal drag carries its own MIME type.
-        onDragOver={(e) => {
-          if (isInternalDrag(e)) return;
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          if (isInternalDrag(e)) return;
-          e.preventDefault();
-          setDragging(false);
-          if (e.dataTransfer.files.length) void upload(multiple ? e.dataTransfer.files : [e.dataTransfer.files[0]]);
-        }}
+        {...desktopDrop(add, setDragging)}
         className={cn(
           'rounded-lg border-2 border-dashed transition-colors',
           dragging ? 'border-primary bg-accent/40' : 'border-border hover:border-primary/50 hover:bg-accent/20',
@@ -216,7 +96,8 @@ export function MediaUploader({
           multiple={multiple}
           hidden
           onChange={(e) => {
-            if (e.target.files?.length) void upload(e.target.files);
+            // Copied first: clearing the input empties its list.
+            add([...(e.target.files ?? [])]);
             e.target.value = '';
           }}
         />

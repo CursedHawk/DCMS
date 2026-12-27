@@ -1,8 +1,10 @@
 using Dcms.Shared.Audit;
 using Dcms.Shared.Audit.Http;
+using System.Globalization;
 using System.Security.Cryptography;
 using Dcms.AdminApi.Tenancy;
 using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Media;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Media;
@@ -95,29 +97,86 @@ public static class MediaEndpoints
                     : query.Where(a => a.FolderId == fid);
             }
 
-            var assets = await query
-                .OrderByDescending(a => a.CreatedAt)
-                .Select(a => new
-                {
-                    id = a.Id,
-                    category = a.Category.ToString(),
-                    fileName = a.FileName,
-                    status = a.Status.ToString(),
-                    sizeBytes = a.SizeBytes,
-                    folderId = a.FolderId,
-                    createdAt = a.CreatedAt,
-                    // "Compressed" footprint: total bytes of derived renditions.
-                    variantBytes = a.Variants.Sum(v => (long?)v.SizeBytes) ?? 0,
-                    variantCount = a.Variants.Count,
-                    originalDeleted = a.OriginalDeletedAt != null,
-                    canDeleteOriginal = db.Assets.Where(MediaOriginals.Deletable).Any(d => d.Id == a.Id),
-                    width = a.Variants.OrderByDescending(v => v.Width).Select(v => v.Width).FirstOrDefault(),
-                    height = a.Variants.OrderByDescending(v => v.Width).Select(v => v.Height).FirstOrDefault(),
-                })
+            var assets = await Rows(db, query.OrderByDescending(a => a.CreatedAt))
                 .ToListAsync(ct);
             return Results.Ok(assets);
         }).RequirePermission(PlatformPermissions.MediaRead)
           .Cli("media.list", "The media library's files, optionally in one folder.", CliRisk.Read);
+
+        // The console's library: one page of it, searched and sorted here because the browser only
+        // ever holds the pages it has loaded. Reads `folderId` as the list above does.
+        app.MapGet("/api/admin/media/page", async (
+            Guid? folderId, string? search, MediaCategory? category, string? sort, string? dir,
+            string? cursor, int? limit, MediaDbContext db, CancellationToken ct) =>
+        {
+            if (sort is not (null or "" or "created" or "name" or "size"))
+            {
+                return Results.BadRequest(new { error = "sort is one of created, name, size." });
+            }
+            if (dir is not (null or "" or "asc" or "desc"))
+            {
+                return Results.BadRequest(new { error = "dir is asc or desc." });
+            }
+            sort = string.IsNullOrEmpty(sort) ? "created" : sort;
+            // Newest first, biggest first, A to Z: what each order means when nobody says otherwise.
+            var descending = string.IsNullOrEmpty(dir) ? sort != "name" : dir == "desc";
+
+            var query = db.Assets.AsQueryable();
+            if (folderId is { } fid)
+            {
+                query = fid == Guid.Empty ? query.Where(a => a.FolderId == null) : query.Where(a => a.FolderId == fid);
+            }
+            if (category is { } only)
+            {
+                query = query.Where(a => a.Category == only);
+            }
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var like = $"%{search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+                query = query.Where(a => EF.Functions.ILike(a.FileName, like, "\\"));
+            }
+            var total = await query.CountAsync(ct);
+
+            if (!string.IsNullOrEmpty(cursor))
+            {
+                // {sort}|{a|d}|{id}|{key}; the key last, as a file name may hold the separator.
+                var parts = cursor.Split('|', 4);
+                if (parts.Length != 4 || parts[0] != sort || parts[1] != (descending ? "d" : "a")
+                    || !Guid.TryParse(parts[2], out var id) || After(query, sort, descending, parts[3], id) is not { } rest)
+                {
+                    return Results.BadRequest(new { error = "The cursor does not belong to this order; start the list again." });
+                }
+                query = rest;
+            }
+
+            var ordered = (sort, descending) switch
+            {
+                ("name", false) => query.OrderBy(a => a.FileName.ToLower()).ThenBy(a => a.Id),
+                ("name", true) => query.OrderByDescending(a => a.FileName.ToLower()).ThenByDescending(a => a.Id),
+                ("size", false) => query.OrderBy(a => a.SizeBytes).ThenBy(a => a.Id),
+                ("size", true) => query.OrderByDescending(a => a.SizeBytes).ThenByDescending(a => a.Id),
+                (_, false) => query.OrderBy(a => a.CreatedAt).ThenBy(a => a.Id),
+                _ => query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id),
+            };
+            var take = Math.Clamp(limit ?? 60, 1, 200);
+            var items = await Rows(db, ordered.Take(take + 1)).ToListAsync(ct);
+            string? next = null;
+            if (items.Count > take)
+            {
+                items.RemoveAt(take);
+                var last = items[^1];
+                // Lowered by the database, whose rules the comparison uses, not by .NET.
+                var key = sort switch
+                {
+                    "name" => await db.Assets.Where(a => a.Id == last.Id).Select(a => a.FileName.ToLower()).FirstAsync(ct),
+                    "size" => last.SizeBytes.ToString(CultureInfo.InvariantCulture),
+                    _ => last.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
+                };
+                next = $"{sort}|{(descending ? 'd' : 'a')}|{last.Id}|{key}";
+            }
+            return Results.Ok(new { items, nextCursor = next, total });
+        }).RequirePermission(PlatformPermissions.MediaRead)
+          .Cli("media.page", "A sorted, searched page of the media library's files, as the console shows them.", CliRisk.Read);
 
         // Aggregate storage footprint for the whole tenant (originals + renditions),
         // with a per-category breakdown for the usage panel.
@@ -179,7 +238,7 @@ public static class MediaEndpoints
           .Cli("media.folders", "The media library's folders: id, name, parent and how many files each holds.", CliRisk.Read);
 
         app.MapPost("/api/admin/media/folders", async (
-            CreateFolderRequest body, MediaDbContext db, CurrentUser me, CancellationToken ct) =>
+            CreateFolderRequest body, MediaDbContext db, CurrentUser me, ITenantContext tenant, CancellationToken ct) =>
         {
             var name = body.Name?.Trim();
             if (string.IsNullOrEmpty(name))
@@ -190,6 +249,7 @@ public static class MediaEndpoints
             {
                 name = name[..200];
             }
+            await using var exclusive = await db.Database.BeginExclusiveAsync(FoldersKey(tenant), ct);
             if (body.ParentId is { } pid && !await db.Folders.AnyAsync(f => f.Id == pid, ct))
             {
                 return Results.BadRequest(new { error = "Unknown parent folder." });
@@ -204,37 +264,65 @@ public static class MediaEndpoints
             };
             db.Folders.Add(folder);
             await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
             return Results.Ok(new { id = folder.Id, name = folder.Name, parentId = folder.ParentId, createdAt = folder.CreatedAt, assetCount = 0 });
         }).RequirePermission(PlatformPermissions.MediaWrite).WithAudit(AuditActions.MediaFolderCreated, "media_folder")
           .Cli("media.create-folder", "Creates a media folder, optionally inside another.", CliRisk.Safe);
 
         app.MapPatch("/api/admin/media/folders/{id:guid}", async (
-            Guid id, UpdateFolderRequest body, MediaDbContext db, CancellationToken ct) =>
+            Guid id, RenameFolderRequest body, MediaDbContext db, CancellationToken ct) =>
         {
+            var name = body.Name?.Trim();
+            if (string.IsNullOrEmpty(name))
+            {
+                return Results.BadRequest(new { error = "A folder name is required." });
+            }
             var folder = await db.Folders.FirstOrDefaultAsync(f => f.Id == id, ct);
             if (folder is null)
             {
                 return Results.NotFound();
             }
-            if (!string.IsNullOrWhiteSpace(body.Name))
-            {
-                folder.Name = body.Name.Trim().Length > 200 ? body.Name.Trim()[..200] : body.Name.Trim();
-            }
-            // A folder cannot be reparented under itself.
-            if (body.ParentId != folder.Id)
-            {
-                folder.ParentId = body.ParentId;
-            }
+            folder.Name = name.Length > 200 ? name[..200] : name;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         }).RequirePermission(PlatformPermissions.MediaWrite).WithAudit(AuditActions.MediaFolderUpdated, "media_folder")
           .Cli("media.rename-folder", "Renames a media folder; what is in it stays where it is.", CliRisk.Safe);
 
-        // Deleting a folder keeps its assets — they fall back to "unfiled" — and
-        // reparents any child folders to the root so nothing is orphaned.
-        app.MapDelete("/api/admin/media/folders/{id:guid}", async (
-            Guid id, MediaDbContext db, IAuditRecorder audit, AuditScope scope, CancellationToken ct) =>
+        app.MapPost("/api/admin/media/folders/{id:guid}/move", async (
+            Guid id, MoveFolderRequest body, MediaDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
+            // One change to the tree at a time: two moves at once could each put a folder inside the other.
+            await using var exclusive = await db.Database.BeginExclusiveAsync(FoldersKey(tenant), ct);
+            var folders = await db.Folders.ToDictionaryAsync(f => f.Id, ct);
+            if (!folders.TryGetValue(id, out var folder))
+            {
+                return Results.NotFound();
+            }
+            if (body.ParentId is { } parentId && !folders.ContainsKey(parentId))
+            {
+                return Results.BadRequest(new { error = "Unknown parent folder." });
+            }
+            // Loops could be made before this check existed, so the walk remembers where it has been.
+            var seen = new HashSet<Guid>();
+            for (var at = body.ParentId; at is { } current && seen.Add(current); at = folders.GetValueOrDefault(current)?.ParentId)
+            {
+                if (current == id)
+                {
+                    return Results.BadRequest(new { error = "A folder cannot be moved into itself." });
+                }
+            }
+            folder.ParentId = body.ParentId;
+            await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
+            return Results.NoContent();
+        }).RequirePermission(PlatformPermissions.MediaWrite).WithAudit(AuditActions.MediaFolderUpdated, "media_folder")
+          .Cli("media.move-folder", "Moves a media folder, with all it holds, into another, or to the top level without parentId.", CliRisk.Safe);
+
+        // Deleting a folder keeps what it holds: files and subfolders move up to the folder it was in.
+        app.MapDelete("/api/admin/media/folders/{id:guid}", async (
+            Guid id, MediaDbContext db, IAuditRecorder audit, AuditScope scope, ITenantContext tenant, CancellationToken ct) =>
+        {
+            await using var exclusive = await db.Database.BeginExclusiveAsync(FoldersKey(tenant), ct);
             var folder = await db.Folders.FirstOrDefaultAsync(f => f.Id == id, ct);
             if (folder is null)
             {
@@ -245,16 +333,17 @@ public static class MediaEndpoints
             // own — but how much they moved is the interesting part, since an emptied folder
             // and a folder holding a thousand assets look identical afterwards.
             using var _ = scope.SuppressBulkCapture();
-            var unfiled = await db.Assets.Where(a => a.FolderId == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.FolderId, (Guid?)null), ct);
-            var reparented = await db.Folders.Where(f => f.ParentId == id).ExecuteUpdateAsync(s => s.SetProperty(f => f.ParentId, (Guid?)null), ct);
+            var files = await db.Assets.Where(a => a.FolderId == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.FolderId, folder.ParentId), ct);
+            var reparented = await db.Folders.Where(f => f.ParentId == id).ExecuteUpdateAsync(s => s.SetProperty(f => f.ParentId, folder.ParentId), ct);
 
-            audit.Declared?.With("assets_unfiled", unfiled).With("subfolders_reparented", reparented);
+            audit.Declared?.With("assets_moved", files).With("subfolders_reparented", reparented);
 
             db.Folders.Remove(folder);
             await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
             return Results.NoContent();
         }).RequirePermission(PlatformPermissions.MediaWrite).WithAudit(AuditActions.MediaFolderDeleted, "media_folder")
-          .Cli("media.delete-folder", "Deletes a media folder (empty it first if the server refuses).", CliRisk.Dangerous, crossEnvironment: true);
+          .Cli("media.delete-folder", "Deletes a media folder; its files and subfolders move up to the folder it was in.", CliRisk.Dangerous, crossEnvironment: true);
 
         // ---- Asset detail / edit / delete ------------------------------------
 
@@ -503,8 +592,71 @@ public static class MediaEndpoints
         return app;
     }
 
+    /// <summary>One change to a workspace's folder tree at a time.</summary>
+    private static string FoldersKey(ITenantContext tenant) => $"media-folders:{tenant.TenantId}";
+
+    /// <summary>What comes after the row <paramref name="key"/> and <paramref name="id"/> name; null when the key is not one of this order's.</summary>
+    private static IQueryable<MediaAsset>? After(IQueryable<MediaAsset> query, string sort, bool descending, string key, Guid id)
+    {
+        switch (sort)
+        {
+            case "name":
+                return descending
+                    ? query.Where(a => string.Compare(a.FileName.ToLower(), key) < 0 || (a.FileName.ToLower() == key && a.Id.CompareTo(id) < 0))
+                    : query.Where(a => string.Compare(a.FileName.ToLower(), key) > 0 || (a.FileName.ToLower() == key && a.Id.CompareTo(id) > 0));
+            case "size" when long.TryParse(key, CultureInfo.InvariantCulture, out var size):
+                return descending
+                    ? query.Where(a => a.SizeBytes < size || (a.SizeBytes == size && a.Id.CompareTo(id) < 0))
+                    : query.Where(a => a.SizeBytes > size || (a.SizeBytes == size && a.Id.CompareTo(id) > 0));
+            case "created" when DateTimeOffset.TryParse(key, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at):
+                return descending
+                    ? query.Where(a => a.CreatedAt < at || (a.CreatedAt == at && a.Id.CompareTo(id) < 0))
+                    : query.Where(a => a.CreatedAt > at || (a.CreatedAt == at && a.Id.CompareTo(id) > 0));
+            default:
+                return null;
+        }
+    }
+
+    private static IQueryable<AssetRow> Rows(MediaDbContext db, IQueryable<MediaAsset> assets) => assets.Select(a => new AssetRow
+    {
+        Id = a.Id,
+        Category = a.Category.ToString(),
+        FileName = a.FileName,
+        Status = a.Status.ToString(),
+        SizeBytes = a.SizeBytes,
+        FolderId = a.FolderId,
+        CreatedAt = a.CreatedAt,
+        VariantBytes = a.Variants.Sum(v => (long?)v.SizeBytes) ?? 0,
+        VariantCount = a.Variants.Count,
+        OriginalDeleted = a.OriginalDeletedAt != null,
+        CanDeleteOriginal = db.Assets.Where(MediaOriginals.Deletable).Any(d => d.Id == a.Id),
+        Width = a.Variants.OrderByDescending(v => v.Width).Select(v => v.Width).FirstOrDefault(),
+        Height = a.Variants.OrderByDescending(v => v.Width).Select(v => v.Height).FirstOrDefault(),
+    });
+
+    /// <summary>A file as the lists show it.</summary>
+    private sealed class AssetRow
+    {
+        public Guid Id { get; init; }
+        public required string Category { get; init; }
+        public required string FileName { get; init; }
+        public required string Status { get; init; }
+        public long SizeBytes { get; init; }
+        public Guid? FolderId { get; init; }
+        public DateTimeOffset CreatedAt { get; init; }
+
+        /// <summary>The "compressed" footprint: total bytes of derived renditions.</summary>
+        public long VariantBytes { get; init; }
+        public int VariantCount { get; init; }
+        public bool OriginalDeleted { get; init; }
+        public bool CanDeleteOriginal { get; init; }
+        public int? Width { get; init; }
+        public int? Height { get; init; }
+    }
+
     private sealed record CreateFolderRequest(string? Name, Guid? ParentId);
-    private sealed record UpdateFolderRequest(string? Name, Guid? ParentId);
+    private sealed record RenameFolderRequest(string? Name);
+    private sealed record MoveFolderRequest(Guid? ParentId);
     private sealed record RenameAssetRequest(string? FileName);
     private sealed record MoveAssetsRequest(List<Guid>? Ids, Guid? FolderId);
     private sealed record DeleteAssetsRequest(List<Guid>? Ids);

@@ -54,3 +54,4 @@ as their implementation phase lands.
 - [0046](0046-environment-lanes.md) — environment lanes: services get stages of their own, deployments stay within a lane, links pair stages across lanes; the console always shows lane, stage and which solution new items join
 - [0047](0047-plugin-versions.md) — plugin versions side by side: versions declared per plugin project and released once per platform, older majors kept running per app until their support ends, then upgraded automatically or switched off with data kept
 - [0048](0048-lane-repositories.md) — service lines own their repositories (`default` until environments are switched on), an explicit enable step, environment exports, and an import that checks compatibility before it writes
+- [0049](0049-drag-and-drop.md) — drag and drop: one shared module on dnd-kit in `@dcms/ui` (sortable lists with keyboard and announcements, drop areas for pointer and touch), never the only way to move something

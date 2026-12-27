@@ -43,7 +43,7 @@ test.describe('a member who may only read content', () => {
 
     // And the page never ran its queries, so the refusal is a closed door rather than a screen
     // of 403s.
-    expect(api.requestsTo('GET', '/api/admin/media')).toEqual([]);
+    expect(api.requestsTo('GET', '/api/admin/media/page')).toEqual([]);
   });
 
   test('is refused the site editor, which is reached from a list rather than the menu', async ({

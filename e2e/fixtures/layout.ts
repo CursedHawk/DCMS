@@ -112,11 +112,17 @@ export function useLongStrings(api: MockApi): void {
       ...data.WORKSPACE,
       owners: [{ userId: '11111111-1111-1111-1111-111111111111', email: LONG_EMAIL }],
     })
-    .on(
-      'GET',
-      '/api/admin/media',
-      data.MEDIA_ASSETS.map((a) => ({ ...a, fileName: `${LONG}.png` })),
-    )
+    .on('GET', '/api/admin/media/page', {
+      items: data.MEDIA_ASSETS.map((a) => ({ ...a, fileName: `${LONG}.png` })),
+      nextCursor: null,
+      total: data.MEDIA_ASSETS.length,
+    })
+    // One folder inside another, both long: indentation must not push a row off the screen.
+    .on('GET', '/api/admin/media/folders', data.MEDIA_FOLDERS.map((f, i) => ({
+      ...f,
+      name: `${LONG} ${i}`,
+      parentId: i === 0 ? null : data.FOLDER_BRAND,
+    })))
     .on('GET', '/account/api/me', {
       email: LONG_EMAIL,
       displayName: LONG,

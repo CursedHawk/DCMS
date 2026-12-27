@@ -280,7 +280,7 @@ public sealed partial class DeploymentService(
         foreach (var word in SearchWords(filter.Search))
         {
             var like = Like(word);
-            query = query.Where(r => EF.Functions.ILike(r.Function, like));
+            query = query.Where(r => EF.Functions.ILike(r.Function, like, "\\"));
         }
         if (Enum.TryParse<FunctionRunStatus>(filter.Status, ignoreCase: true, out var wanted)) query = query.Where(r => r.Status == wanted);
         if (!string.IsNullOrWhiteSpace(filter.Trigger)) query = query.Where(r => r.TriggerKind == filter.Trigger);
@@ -291,7 +291,7 @@ public sealed partial class DeploymentService(
         if (!string.IsNullOrWhiteSpace(filter.RunBy))
         {
             var who = Like(filter.RunBy);
-            query = query.Where(r => r.RunBy != null && EF.Functions.ILike(r.RunBy, who));
+            query = query.Where(r => r.RunBy != null && EF.Functions.ILike(r.RunBy, who, "\\"));
         }
         var rows = await query.OrderByDescending(r => r.CreatedAt).Skip((page - 1) * size).Take(size + 1).ToListAsync(ct);
         return new RunPage(rows.Take(size).Select(RunSummaryOf).ToList(), page, rows.Count > size);

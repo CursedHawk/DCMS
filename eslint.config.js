@@ -145,6 +145,17 @@ export default tseslint.config(
     },
   },
   {
+    // dnd-kit's React package is not 1.0 yet, so an upgrade touches one folder (ADR 0049).
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['packages/ui/src/dnd/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['@dnd-kit/*'], message: 'Use SortableList or DragArea from @dcms/ui (ADR 0049).' }] },
+      ],
+    },
+  },
+  {
     files: ['apps/*/src/**/*.tsx'],
     plugins: { 'react-refresh': reactRefresh },
     rules: {

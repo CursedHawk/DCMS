@@ -1,94 +1,106 @@
-import type { DragEvent } from 'react';
+import { useCallback, useState, type DragEvent, type MouseEvent } from 'react';
+import { useDragSource, useDropTarget } from '@dcms/ui';
+import type { MediaFolder } from './api';
+import { canMoveFolder } from './tree';
 
-/**
- * Dragging assets onto folders.
- *
- * <p>Moving an asset used to mean selecting it, opening a dropdown and picking a folder from a
- * list — in a view that is otherwise a file manager, with folder tiles sitting right there.</p>
- *
- * <p>Native HTML5 drag and drop, not a library. The IDE's file tree already does exactly this
- * (`FileTree.tsx`), including the part that is easy to get wrong: a **custom MIME type** that
- * marks a drag as internal, so the uploader's drop zone can stand aside instead of trying to
- * upload the thing you are merely moving. A drag-and-drop library would be ~40 KB to re-solve a
- * problem this codebase has already solved once.</p>
+/*
+ * Two kinds of drag meet on this page. Files and folders of the library move with the shared
+ * `DragArea` (ADR 0049); files from the desktop arrive as the browser's own drag events, which
+ * that library does not handle. A folder takes both.
  */
-export const MEDIA_DND = 'application/x-dcms-media';
 
-/** Whether a drag came from inside the library, rather than from the operating system. */
-export function isInternalDrag(event: DragEvent): boolean {
-  return event.dataTransfer.types.includes(MEDIA_DND);
-}
-
-/**
- * The asset ids a drop is carrying.
- *
- * Returns an empty array for an external drag — files from the desktop — which the caller
- * should hand to the uploader instead.
- */
-export function draggedIds(event: DragEvent): string[] {
-  const raw = event.dataTransfer.getData(MEDIA_DND);
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+/** What is being dragged inside the library. */
+export type MediaDrag = { kind: 'files'; ids: string[] } | { kind: 'folder'; id: string };
+/** Where it lands; `null` is the top level (for files: Unfiled). */
+export type FolderDrop = { folderId: string | null };
 
 /**
- * What a drag of `id` should carry, given the current selection.
- *
- * <p>Dragging one of several selected assets moves the whole selection; dragging an unselected
- * one moves only it. That is what every file manager does, and getting it backwards — moving
- * only the dragged item while five others sit selected — is the kind of surprise that costs
- * somebody a re-sort of their library.</p>
+ * What a drag of `id` carries, given the current selection: the whole selection when it is part
+ * of it, otherwise only itself, as in every file manager.
  */
 export function dragPayload(id: string, selected: ReadonlySet<string>): string[] {
   return selected.has(id) ? [...selected] : [id];
 }
 
-export function assetDragProps(id: string, selected: ReadonlySet<string>) {
+/** The ids from `anchor` to `id`, in list order; just `id` when there is nothing to reach from. */
+export function rangeOf(ids: readonly string[], anchor: string | null, id: string): string[] {
+  const from = anchor === null ? -1 : ids.indexOf(anchor);
+  const to = ids.indexOf(id);
+  return from < 0 || to < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+
+/** Ctrl or Cmd adds one, Shift adds everything up to it. */
+export const selectsMore = (event: MouseEvent) => event.ctrlKey || event.metaKey || event.shiftKey;
+
+/** Handlers for files dragged in from the desktop. `preventDefault` on dragover is what permits the drop. */
+export function desktopDrop(onFiles: (files: File[]) => void, setOver: (over: boolean) => void) {
+  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
   return {
-    draggable: true,
-    onDragStart: (event: DragEvent) => {
-      const ids = dragPayload(id, selected);
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData(MEDIA_DND, JSON.stringify(ids));
+    onDragOver: (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      setOver(false);
+      const files = [...event.dataTransfer.files];
+      if (files.length > 0) onFiles(files);
     },
   };
 }
 
-/**
- * Drop-target props for a folder.
- *
- * `preventDefault` on dragover is what actually permits a drop — without it the browser
- * refuses, silently, and the target looks broken rather than unsupported.
- */
-export function folderDropProps({
-  onDropAssets,
-  onOver,
-  onLeave,
+/** A folder, wherever it is shown, as a place to drop things: the library's own, or the desktop's. */
+export function useFolderDrop({
+  id,
+  folderId,
+  folders,
+  accepts = 'both',
+  onFiles,
+  disabled,
 }: {
-  onDropAssets: (ids: string[]) => void;
-  onOver?: () => void;
-  onLeave?: () => void;
+  /** Unique on the page: one folder is shown in the tree, as a tile and in the path. */
+  id: string;
+  folderId: string | null;
+  folders: readonly MediaFolder[];
+  accepts?: 'files' | 'folders' | 'both';
+  onFiles: (files: File[], folderId: string | null) => void;
+  disabled?: boolean;
 }) {
+  const [desktopOver, setDesktopOver] = useState(false);
+  const { ref, over } = useDropTarget<MediaDrag, FolderDrop>({
+    id,
+    data: { folderId },
+    disabled,
+    accepts: (drag) =>
+      drag.kind === 'files' ? accepts !== 'folders' : accepts !== 'files' && canMoveFolder(folders, drag.id, folderId),
+  });
   return {
-    onDragOver: (event: DragEvent) => {
-      if (!isInternalDrag(event)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      onOver?.();
-    },
-    onDragLeave: () => onLeave?.(),
-    onDrop: (event: DragEvent) => {
-      if (!isInternalDrag(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      onLeave?.();
-      const ids = draggedIds(event);
-      if (ids.length > 0) onDropAssets(ids);
-    },
+    ref,
+    over: over || desktopOver,
+    handlers: disabled || accepts === 'folders' ? {} : desktopDrop((files) => onFiles(files, folderId), setDesktopOver),
   };
+}
+
+/** A folder that can also be picked up and put into another. */
+export function useMovableFolder(options: Parameters<typeof useFolderDrop>[0] & { folderId: string }) {
+  const drop = useFolderDrop(options);
+  const drag = useDragSource<MediaDrag>({
+    id: options.id,
+    data: { kind: 'folder', id: options.folderId },
+    disabled: options.disabled,
+  });
+  const { ref: dragRef } = drag;
+  const { ref: dropRef } = drop;
+  const ref = useCallback(
+    (element: Element | null) => {
+      dragRef(element);
+      dropRef(element);
+    },
+    [dragRef, dropRef],
+  );
+  return { ...drop, ref, dragging: drag.dragging };
 }

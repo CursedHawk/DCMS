@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { AuthedImage } from '../../components/AuthedImage';
+import { FolderSelectItems } from './FolderSelectItems';
 import {
   Badge,
   Button,
@@ -181,11 +182,7 @@ export function MediaDetailDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">{t('media.folders.unfiled')}</SelectItem>
-                      {folders.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>
-                          {f.name}
-                        </SelectItem>
-                      ))}
+                      <FolderSelectItems folders={folders} />
                     </SelectContent>
                   </Select>
                 </div>

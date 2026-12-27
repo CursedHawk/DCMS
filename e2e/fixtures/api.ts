@@ -217,6 +217,17 @@ export function adminApi(
       }
       return data.MEDIA_ASSETS.filter((a) => a.folderId === folderId);
     })
+    .on('GET', '/api/admin/media/page', ({ query }) => {
+      const folderId = query.get('folderId');
+      const search = (query.get('search') ?? '').toLowerCase();
+      const items = data.MEDIA_ASSETS.filter(
+        (a) =>
+          (!folderId || a.folderId === (folderId === '00000000-0000-0000-0000-000000000000' ? null : folderId)) &&
+          (!query.get('category') || a.category === query.get('category')) &&
+          a.fileName.includes(search),
+      );
+      return { items, nextCursor: null, total: items.length };
+    })
     .on('GET', '/api/admin/media/folders', data.MEDIA_FOLDERS)
     .on('GET', '/api/admin/media/usage', data.MEDIA_USAGE)
     .on('GET', '/api/admin/usage', data.USAGE)
@@ -279,6 +290,7 @@ export function adminApi(
       assetCount: 0,
     }))
     .on('PATCH', '/api/admin/media/folders/:id', {})
+    .on('POST', '/api/admin/media/folders/:id/move', {})
     .on('DELETE', '/api/admin/media/folders/:id', {})
 
     .on('GET', '/api/admin/plugins/instances', data.PLUGIN_INSTANCES)

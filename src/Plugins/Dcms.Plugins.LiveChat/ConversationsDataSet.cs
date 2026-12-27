@@ -58,7 +58,7 @@ public sealed class ConversationsDataSet(ChatDbContext db) : IPluginDataSet
         var rows = db.Conversations.AsNoTracking();
         if (query.Search is { } search)
         {
-            rows = rows.Where(c => EF.Functions.ILike(c.VisitorName, $"%{search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%"));
+            rows = rows.Where(c => EF.Functions.ILike(c.VisitorName, $"%{search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%", "\\"));
         }
         rows = query.Filter("status") switch
         {

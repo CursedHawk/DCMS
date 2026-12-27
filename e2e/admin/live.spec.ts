@@ -30,14 +30,15 @@ test('a media change pushed by the server updates the open grid', async ({ page,
   await mark(page);
 
   // What the server now holds. Nothing has told the browser yet.
-  api.on('GET', '/api/admin/media', [
+  const items = [
     ...data.MEDIA_ASSETS,
     {
       id: 'dddddddd-0000-0000-0000-00000000000a', category: 'Image', fileName: 'poster.png',
       status: 'Ready', sizeBytes: 4096, folderId: null, createdAt: '2026-09-08T10:00:00Z',
       variantBytes: 1024, variantCount: 1, width: 800, height: 600,
     },
-  ]);
+  ];
+  api.on('GET', '/api/admin/media/page', { items, nextCursor: null, total: items.length });
 
   hub.resourceChanged('media');
 
@@ -53,11 +54,11 @@ test('an unmapped tag costs the page nothing', async ({ page, api, hub }) => {
   await expect(page.getByText('logo.png')).toBeVisible();
   await hub.connected;
 
-  const before = api.requestsTo('GET', '/api/admin/media').length;
+  const before = api.requestsTo('GET', '/api/admin/media/page').length;
   hub.resourceChanged('quotas-and-billing');
   await page.waitForTimeout(500);
 
-  expect(api.requestsTo('GET', '/api/admin/media').length).toBe(before);
+  expect(api.requestsTo('GET', '/api/admin/media/page').length).toBe(before);
 });
 
 test('a notification pushed to this user reaches the bell without a reload', async ({
@@ -99,7 +100,7 @@ test('a dropped socket reconnects and refetches, because nothing replays what wa
   await expect(page.getByText('logo.png')).toBeVisible();
   await hub.connected;
 
-  const before = api.requestsTo('GET', '/api/admin/media').length;
+  const before = api.requestsTo('GET', '/api/admin/media/page').length;
 
   // The hub holds no backlog. A console that was disconnected has been looking at data that
   // could have changed for the length of the outage, so reconnecting invalidates the whole
@@ -108,6 +109,6 @@ test('a dropped socket reconnects and refetches, because nothing replays what wa
   await hub.drop();
 
   await expect
-    .poll(() => api.requestsTo('GET', '/api/admin/media').length, { timeout: 15_000 })
+    .poll(() => api.requestsTo('GET', '/api/admin/media/page').length, { timeout: 15_000 })
     .toBeGreaterThan(before);
 });

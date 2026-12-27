@@ -12,5 +12,14 @@
   },
   "common": {
     "confirmType": "Type {{value}} to confirm"
+  },
+  "dnd": {
+    "handle": "Reorder {{name}}",
+    "role": "drag handle",
+    "instructions": "Press Space to pick the item up, the arrow keys to move it, Space again to drop it, or Escape to put it back.",
+    "picked": "Picked up {{name}}.",
+    "moved": "{{name}} is now at position {{position}}.",
+    "dropped": "Dropped {{name}} at position {{position}}.",
+    "cancelled": "{{name}} is back where it was."
   }
 }

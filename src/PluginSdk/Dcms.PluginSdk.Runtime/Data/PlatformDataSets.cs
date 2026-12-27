@@ -103,7 +103,7 @@ internal sealed class StoredDocumentsDataSet(IPluginContext context, CmsDbContex
         };
         if (query.Search is { Length: > 0 } search)
         {
-            rows = rows.Where(d => EF.Functions.ILike(d.Key, $"%{Like(search)}%"));
+            rows = rows.Where(d => EF.Functions.ILike(d.Key, $"%{Like(search)}%", "\\"));
         }
         rows = (query.Sort, query.Descending) switch
         {

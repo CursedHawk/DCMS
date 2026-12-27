@@ -149,7 +149,7 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         var query = db.Participants.In(app).AsNoTracking().Where(p => p.Kind == CommunityParticipantKind.User && p.Id != me.Id);
         if (q?.Trim() is { Length: > 0 } term)
         {
-            query = query.Where(p => EF.Functions.ILike(p.DisplayName, Like(term)));
+            query = query.Where(p => EF.Functions.ILike(p.DisplayName, Like(term), "\\"));
         }
         if (app.Settings.DirectMessages == DirectAccess.Members)
         {
@@ -166,7 +166,7 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         var query = db.Participants.In(app).AsNoTracking().Where(p => p.Kind != CommunityParticipantKind.Team);
         if (q?.Trim() is { Length: > 0 } term)
         {
-            query = query.Where(p => EF.Functions.ILike(p.DisplayName, Like(term)));
+            query = query.Where(p => EF.Functions.ILike(p.DisplayName, Like(term), "\\"));
         }
         return (await query.OrderBy(p => p.DisplayName).Take(50).ToListAsync(ct)).Select(ChatDtos.Author).ToList();
     }
@@ -186,7 +186,7 @@ public sealed partial class ChatFlow(ChatApp app, ChatCaller caller, CommunityDb
         }
         var inside = db.Members.In(app).Where(m => m.ChannelId == channelId).Select(m => m.ParticipantId);
         var query = db.Participants.In(app).AsNoTracking()
-            .Where(p => p.Kind == CommunityParticipantKind.User && !inside.Contains(p.Id) && EF.Functions.ILike(p.DisplayName, Like(term)));
+            .Where(p => p.Kind == CommunityParticipantKind.User && !inside.Contains(p.Id) && EF.Functions.ILike(p.DisplayName, Like(term), "\\"));
         if (!caller.IsTeam && !caller.CanModerate)
         {
             // A channel's owner finds only people they already meet: no directory of the whole site.

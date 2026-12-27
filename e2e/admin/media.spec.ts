@@ -1,5 +1,5 @@
 import { test, expect, data } from '../fixtures/test';
-import { dragOnto } from '../fixtures/dnd';
+import { pointerDrag, touchDrag } from '../fixtures/dnd';
 
 /**
  * The media library: the drag-and-drop the brief asked for, and the page tour.
@@ -24,18 +24,35 @@ test('the library lists folders and assets together', async ({ page }) => {
   await expect(page.getByText('logo.png')).toBeVisible();
 });
 
-test('dragging an asset onto a folder moves it', async ({ page, api }) => {
+/** A file's card or row. */
+const file = (page: import('@playwright/test').Page, name: string) => page.locator('div.group').filter({ hasText: name }).first();
+/** A folder's row in the tree. */
+const row = (page: import('@playwright/test').Page, name: string) =>
+  page.locator('aside div.group').filter({ hasText: name }).first();
+
+const FOLDER_LOGOS = 'bbbbbbbb-0000-0000-0000-000000000003';
+/** Brand holds Logos; Press kit stands beside it. */
+const NESTED = [
+  ...data.MEDIA_FOLDERS,
+  { id: FOLDER_LOGOS, name: 'Logos', parentId: data.FOLDER_BRAND, createdAt: '2026-08-03T09:00:00Z', assetCount: 0 },
+];
+
+test('dragging an asset onto a folder moves it, and Undo moves it back', async ({ page, api }) => {
   await page.goto('/media');
   await expect(page.getByText('unfiled-shot.png')).toBeVisible();
 
-  const asset = page.locator('div.group').filter({ hasText: 'unfiled-shot.png' }).first();
-
-  await dragOnto(asset, tile(page, 'Press kit'));
+  await pointerDrag(file(page, 'unfiled-shot.png'), tile(page, 'Press kit'));
 
   await expect(page.getByText('Moved 1 file')).toBeVisible();
 
   const move = api.requestsTo('POST', '/api/admin/media/move').at(-1);
   expect(move?.body).toEqual({ ids: [data.ASSET_LOOSE], folderId: data.FOLDER_PRESS });
+  // The drag was not also a click: the file did not open.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/media/move').length).toBe(2);
+  expect(api.requestsTo('POST', '/api/admin/media/move').at(-1)?.body).toEqual({ ids: [data.ASSET_LOOSE], folderId: null });
 });
 
 test('dragging one of several selected assets moves the whole selection', async ({ page, api }) => {
@@ -44,7 +61,7 @@ test('dragging one of several selected assets moves the whole selection', async 
 
   // What every file manager does. Getting it backwards — moving only the dragged item while five
   // others sit selected — is the kind of surprise that costs somebody a re-sort of their library.
-  const checkboxes = page.getByRole('button', { name: 'Select' });
+  const checkboxes = page.getByRole('button', { name: 'Select', exact: true });
   await expect(checkboxes).toHaveCount(data.MEDIA_ASSETS.length);
   for (let i = 0; i < data.MEDIA_ASSETS.length; i++) {
     // `force` because the checkbox is only opaque on hover; it is in the layout either way.
@@ -58,7 +75,7 @@ test('dragging one of several selected assets moves the whole selection', async 
    */
   await expect(page.getByText(`${data.MEDIA_ASSETS.length} selected`)).toBeVisible();
 
-  await dragOnto(page.locator('div.group').filter({ hasText: 'logo.png' }).first(), tile(page, 'Press kit'));
+  await pointerDrag(file(page, 'logo.png'), tile(page, 'Press kit'));
 
   await expect
     .poll(() => api.requestsTo('POST', '/api/admin/media/move').length)
@@ -67,19 +84,161 @@ test('dragging one of several selected assets moves the whole selection', async 
   expect((move?.body as { ids: string[] }).ids).toHaveLength(data.MEDIA_ASSETS.length);
 });
 
-test('an external drag is left to the uploader', async ({ page, api }) => {
+test('files from the desktop dropped on a folder are uploaded into it', async ({ page, api }) => {
+  api.on('POST', '/api/admin/media', { id: 'new-file' });
   await page.goto('/media');
   await expect(tile(page, 'Press kit')).toBeVisible();
 
-  // A drag with no `application/x-dcms-media` marker is a file from the desktop. The folder tile
-  // has to stand aside rather than treat it as a move of nothing — that marker is the whole
-  // reason the drop zone and the folder tiles can share a page.
+  // Text dragged over a folder is nothing to it.
   await tile(page, 'Press kit').dispatchEvent('drop', {
-    dataTransfer: await page.evaluateHandle(() => new DataTransfer()),
+    dataTransfer: await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.setData('text/plain', 'hello');
+      return transfer;
+    }),
+  });
+  const upload = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/admin/media'));
+  await tile(page, 'Press kit').dispatchEvent('drop', {
+    dataTransfer: await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'poster.png', { type: 'image/png' }));
+      return transfer;
+    }),
   });
 
-  await page.waitForTimeout(300);
+  const body = (await upload).postDataBuffer()?.toString() ?? '';
+  expect(body).toContain('poster.png');
+  expect(body).toContain(data.FOLDER_PRESS);
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/media').length).toBe(1);
   expect(api.requestsTo('POST', '/api/admin/media/move')).toEqual([]);
+});
+
+test('a folder dragged into another moves there, and never into what it holds', async ({ page, api }) => {
+  api.on('GET', '/api/admin/media/folders', NESTED);
+  await page.goto('/media');
+
+  await page.getByRole('button', { name: 'Folders in Brand' }).click();
+  await pointerDrag(row(page, 'Brand'), row(page, 'Logos'));
+  await page.waitForTimeout(300);
+  expect(api.requestsTo('POST', `/api/admin/media/folders/${data.FOLDER_BRAND}/move`)).toEqual([]);
+
+  await pointerDrag(tile(page, 'Press kit'), row(page, 'Logos'));
+  await expect(page.getByText('Moved “Press kit”')).toBeVisible();
+  expect(api.requestsTo('POST', `/api/admin/media/folders/${data.FOLDER_PRESS}/move`).map((r) => r.body))
+    .toEqual([{ parentId: FOLDER_LOGOS }]);
+});
+
+test('a drag resting on a closed folder opens it', async ({ page, api }) => {
+  api.on('GET', '/api/admin/media/folders', NESTED);
+  await page.goto('/media');
+  await expect(row(page, 'Logos')).toHaveCount(0);
+
+  await pointerDrag(file(page, 'unfiled-shot.png'), row(page, 'Brand'), { drop: false });
+  await expect(row(page, 'Logos')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  expect(api.requestsTo('POST', '/api/admin/media/move')).toEqual([]);
+});
+
+test('the open folder is in the address, and its path leads back up', async ({ page, api }) => {
+  api.on('GET', '/api/admin/media/folders', NESTED);
+  await page.goto(`/media?folder=${FOLDER_LOGOS}`);
+  await expect(page.getByRole('heading', { name: /^Logos/ })).toBeVisible();
+  await expect.poll(() => api.requestsTo('GET', '/api/admin/media/page').at(-1)?.query.get('folderId')).toBe(FOLDER_LOGOS);
+
+  const path = page.getByRole('navigation', { name: 'Folder path' });
+  await path.getByRole('button', { name: 'Brand' }).click();
+  await expect(page).toHaveURL(new RegExp(`folder=${data.FOLDER_BRAND}`));
+  await expect(tile(page, 'Logos')).toBeVisible();
+
+  // A step of the path is a place to drop things as well: the way out of a folder.
+  await pointerDrag(file(page, 'logo.png'), path.getByRole('button', { name: 'All media' }));
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/media/move').at(-1)?.body)
+    .toEqual({ ids: [data.ASSET_LOGO], folderId: null });
+});
+
+test('files and folders move without dragging too', async ({ page, api }) => {
+  api.on('GET', '/api/admin/media/folders', NESTED);
+  await page.goto('/media');
+
+  await file(page, 'unfiled-shot.png').getByRole('button', { name: 'Select' }).click();
+  await page.getByRole('button', { name: 'Move to' }).click();
+  await page.getByRole('dialog', { name: 'Move 1 file to' }).getByRole('button', { name: 'Logos' }).click();
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/media/move').at(-1)?.body)
+    .toEqual({ ids: [data.ASSET_LOOSE], folderId: FOLDER_LOGOS });
+
+  await row(page, 'Brand').hover();
+  await row(page, 'Brand').getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Move “Brand” to' });
+  await expect(dialog.getByRole('button', { name: 'Logos' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Press kit' }).click();
+  await expect.poll(() => api.requestsTo('POST', `/api/admin/media/folders/${data.FOLDER_BRAND}/move`).at(-1)?.body)
+    .toEqual({ parentId: data.FOLDER_PRESS });
+});
+
+test('a new folder can be made inside another', async ({ page, api }) => {
+  await page.goto('/media');
+  await row(page, 'Brand').hover();
+  await row(page, 'Brand').getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'New folder inside' }).click();
+  await page.getByRole('textbox', { name: 'Folder name' }).fill('Icons');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => api.requestsTo('POST', '/api/admin/media/folders').at(-1)?.body)
+    .toEqual({ name: 'Icons', parentId: data.FOLDER_BRAND });
+});
+
+test('Ctrl and Shift select files instead of opening them', async ({ page, api }) => {
+  const many = Array.from({ length: 5 }, (_, i) => ({ ...data.MEDIA_ASSETS[1], id: `file-${i}`, fileName: `shot-${i}.png` }));
+  api.on('GET', '/api/admin/media/page', { items: many, nextCursor: null, total: many.length });
+  await page.goto('/media');
+
+  const open = (i: number) => page.getByRole('button', { name: `shot-${i}.png`, exact: true });
+  await open(1).click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await open(3).click({ modifiers: ['Shift'] });
+  await expect(page.getByText('3 selected')).toBeVisible();
+  await open(2).click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.getByText('2 selected')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('the list is searched, sorted and paged by the server', async ({ page, api }) => {
+  const at = (i: number) => ({ ...data.MEDIA_ASSETS[1], id: `file-${i}`, fileName: `shot-${i}.png` });
+  api.on('GET', '/api/admin/media/page', ({ query }) =>
+    query.get('cursor') === 'next'
+      ? { items: [at(2)], nextCursor: null, total: 2 }
+      : { items: [at(1)], nextCursor: 'next', total: 2 });
+  await page.goto('/media');
+  await expect(page.getByText('shot-1.png')).toBeVisible();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByText('shot-2.png')).toBeVisible();
+  await expect(page.getByText('shot-1.png')).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Sort by' }).click();
+  await page.getByRole('option', { name: 'Largest first' }).click();
+  await page.getByPlaceholder('Search by name…').fill('shot');
+  await expect.poll(() => {
+    const { query } = api.requestsTo('GET', '/api/admin/media/page').at(-1)!;
+    return [query.get('sort'), query.get('dir'), query.get('search')];
+  }).toEqual(['size', 'desc', 'shot']);
+
+  // Rows instead of cards, and still so after a reload.
+  await page.getByRole('button', { name: 'Show as a list' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show as a grid' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Largest first');
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+  test('a file held and dragged moves to a folder', async ({ page, api }) => {
+    await page.goto('/media');
+    await touchDrag(file(page, 'unfiled-shot.png'), tile(page, 'Press kit'));
+    await expect.poll(() => api.requestsTo('POST', '/api/admin/media/move').at(-1)?.body)
+      .toEqual({ ids: [data.ASSET_LOOSE], folderId: data.FOLDER_PRESS });
+  });
 });
 
 test('the page tour walks the library and can be left at any point', async ({ page }) => {
@@ -241,7 +400,7 @@ test('the selection bar deletes only the originals that can go', async ({ page, 
   await page.goto('/media');
   await expect(page.getByText('logo.png')).toBeVisible();
 
-  const checkboxes = page.getByRole('button', { name: 'Select' });
+  const checkboxes = page.getByRole('button', { name: 'Select', exact: true });
   for (let i = 0; i < data.MEDIA_ASSETS.length; i++) await checkboxes.nth(i).click({ force: true });
   await expect(page.getByText(`${data.MEDIA_ASSETS.length} selected`)).toBeVisible();
 
@@ -290,6 +449,7 @@ test.describe('a member who may only look', () => {
 
     await expect(page.getByText('Drop files here or click to upload')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Upload files' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New folder' })).toHaveCount(0);
   });
 
   test('is not offered deleting an original', async ({ page }) => {

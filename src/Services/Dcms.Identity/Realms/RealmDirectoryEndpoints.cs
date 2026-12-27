@@ -51,7 +51,7 @@ public static class RealmDirectoryEndpoints
                     return Results.BadRequest(new { error = "That search is too long." });
                 }
                 var pattern = $"%{search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-                people = people.Where(u => EF.Functions.ILike(u.Email, pattern) || (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, pattern)));
+                people = people.Where(u => EF.Functions.ILike(u.Email, pattern, "\\") || (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, pattern, "\\")));
             }
             var items = await people.OrderBy(u => u.DisplayName ?? u.Email).ThenBy(u => u.Email).Take(MaxIds)
                 .Select(u => new RealmPerson(u.Id, u.Email, u.DisplayName)).ToListAsync(ct);

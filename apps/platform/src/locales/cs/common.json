@@ -12,5 +12,14 @@
   },
   "common": {
     "confirmType": "Pro potvrzení napište {{value}}"
+  },
+  "dnd": {
+    "handle": "Přesunout {{name}}",
+    "role": "úchyt pro přesun",
+    "instructions": "Mezerníkem položku uchopíte, šipkami ji přesunete, dalším mezerníkem ji položíte a klávesou Escape ji vrátíte zpět.",
+    "picked": "Uchopeno: {{name}}.",
+    "moved": "{{name}} je teď na pozici {{position}}.",
+    "dropped": "Položeno: {{name}}, pozice {{position}}.",
+    "cancelled": "{{name}} je zpět na svém místě."
   }
 }

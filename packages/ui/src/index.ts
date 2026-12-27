@@ -25,3 +25,4 @@ export * from './views';
 export * from './permissions';
 export * from './shell';
 export * from './tour';
+export * from './dnd';

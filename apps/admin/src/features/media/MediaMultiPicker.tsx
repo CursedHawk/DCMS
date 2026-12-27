@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ImagePlus, Layers, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -10,15 +10,19 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toastApiError,
+  useDebounced,
 } from '@dcms/ui';
+import { FolderSelectItems } from './FolderSelectItems';
 import { MediaThumb } from './MediaThumb';
 import { MediaUploader } from './MediaUploader';
-import { ROOT_FOLDER, type MediaCategory, useMedia, useMediaFolders } from './api';
+import { fetchAllMedia, ROOT_FOLDER, type MediaCategory, type MediaListQuery, useMediaFolders, useMediaPages } from './api';
 
 /**
  * Form field that picks an *ordered* list of media asset ids from the library
@@ -37,12 +41,25 @@ export function MediaMultiPicker({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState<string>('all');
-  const media = useMedia(folder === 'all' ? undefined : folder);
+  const [search, setSearch] = useState('');
+  const query: MediaListQuery = { folderId: folder === 'all' ? undefined : folder, category, search: useDebounced(search) };
+  const media = useMediaPages(query);
   const folders = useMediaFolders();
 
   const ids = value ?? [];
-  const byId = new Map((media.data ?? []).map((a) => [a.id, a]));
-  const items = (media.data ?? []).filter((a) => !category || a.category === category);
+  const items = media.data?.pages.flatMap((p) => p.items) ?? [];
+  const byId = new Map(items.map((a) => [a.id, a]));
+
+  // Several files can finish uploading before this renders again, and a whole folder takes a while
+  // to read: both add to the list as it is by then.
+  const latest = useRef(ids);
+  latest.current = ids;
+  const add = (more: string[]) => {
+    const next = [...new Set([...latest.current, ...more])];
+    if (next.length === latest.current.length) return;
+    latest.current = next;
+    onChange(next);
+  };
 
   const toggle = (id: string) =>
     onChange(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
@@ -55,10 +72,17 @@ export function MediaMultiPicker({
     onChange(next);
   };
 
-  // "Serve a whole folder": append every not-yet-selected asset in the current view.
-  const addAllInView = () => {
-    const toAdd = items.map((a) => a.id).filter((id) => !ids.includes(id));
-    if (toAdd.length) onChange([...ids, ...toAdd]);
+  // "Serve a whole folder": every file that matches, not only the pages loaded so far.
+  const [adding, setAdding] = useState(false);
+  const addAllInView = async () => {
+    setAdding(true);
+    try {
+      add((await fetchAllMedia(query)).map((a) => a.id));
+    } catch (e) {
+      toastApiError(e, t);
+    } finally {
+      setAdding(false);
+    }
   };
 
   const inView = folder === 'all' ? null : folder;
@@ -127,14 +151,17 @@ export function MediaMultiPicker({
               <SelectContent>
                 <SelectItem value="all">{t('media.folders.all')}</SelectItem>
                 <SelectItem value={ROOT_FOLDER}>{t('media.folders.unfiled')}</SelectItem>
-                {(folders.data ?? []).map((f) => (
-                  <SelectItem key={f.id} value={f.id}>
-                    {f.name}
-                  </SelectItem>
-                ))}
+                <FolderSelectItems folders={folders.data ?? []} />
               </SelectContent>
             </Select>
-            <Button type="button" size="sm" variant="secondary" onClick={addAllInView} disabled={items.length === 0}>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('media.searchPlaceholder')}
+              aria-label={t('media.searchPlaceholder')}
+              className="h-8 min-w-0 flex-1"
+            />
+            <Button type="button" size="sm" variant="secondary" onClick={() => void addAllInView()} disabled={items.length === 0 || adding}>
               <Layers className="h-4 w-4" />
               {inView ? t('media.addFolder') : t('media.addAll')}
             </Button>
@@ -143,7 +170,7 @@ export function MediaMultiPicker({
           <div className="mb-1">
             <MediaUploader
               folderId={folder !== 'all' && folder !== ROOT_FOLDER ? folder : null}
-              onUploaded={(id) => onChange([...ids, id])}
+              onUploaded={(id) => add([id])}
             />
           </div>
           {media.isLoading ? (
@@ -174,6 +201,18 @@ export function MediaMultiPicker({
               })}
             </div>
           )}
+          {media.hasNextPage ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mx-auto"
+              disabled={media.isFetchingNextPage}
+              onClick={() => void media.fetchNextPage()}
+            >
+              {t('content.loadMore')}
+            </Button>
+          ) : null}
           <DialogFooter>
             <Button type="button" onClick={() => setOpen(false)}>
               {t('media.done')}

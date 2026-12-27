@@ -97,7 +97,7 @@ public static partial class RealmAdminEndpoints
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var pattern = $"%{search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-                users = users.Where(u => EF.Functions.ILike(u.Email, pattern) || (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, pattern)));
+                users = users.Where(u => EF.Functions.ILike(u.Email, pattern, "\\") || (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, pattern, "\\")));
             }
             var total = await users.CountAsync(ct);
             var items = await users.OrderBy(u => u.Email).Skip((number - 1) * size).Take(size).ToListAsync(ct);
