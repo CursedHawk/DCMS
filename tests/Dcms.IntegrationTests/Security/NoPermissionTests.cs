@@ -14,11 +14,12 @@ namespace Dcms.IntegrationTests.Security;
 [Collection(AdminApiCollection.Name)]
 public class NoPermissionTests(AdminApiFixture fixture)
 {
-    // A person's own: their account, tokens, notifications and saved table views, and an invitation, which comes before a membership.
+    // A person's own: their account, tokens, notifications, saved table views and menu, and an invitation, which comes before a membership.
     private static readonly string[] Own = [
         "DELETE /api/admin/me", "POST /api/admin/me/agent-tokens", "POST /api/admin/invitations/accept",
         "POST /api/admin/notifications/{id:guid}/read", "POST /api/admin/notifications/{id:guid}/dismiss", "POST /api/admin/notifications/read-all",
         "POST /api/admin/views/", "PUT /api/admin/views/default",
+        "PUT /api/admin/navigation/layout",
     ];
 
     [DockerFact]
