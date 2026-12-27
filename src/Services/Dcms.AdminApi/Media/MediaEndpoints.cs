@@ -601,9 +601,11 @@ public static class MediaEndpoints
         switch (sort)
         {
             case "name":
+#pragma warning disable CA1862 // SQL: a comparison with StringComparison has no translation
                 return descending
                     ? query.Where(a => string.Compare(a.FileName.ToLower(), key) < 0 || (a.FileName.ToLower() == key && a.Id.CompareTo(id) < 0))
                     : query.Where(a => string.Compare(a.FileName.ToLower(), key) > 0 || (a.FileName.ToLower() == key && a.Id.CompareTo(id) > 0));
+#pragma warning restore CA1862
             case "size" when long.TryParse(key, CultureInfo.InvariantCulture, out var size):
                 return descending
                     ? query.Where(a => a.SizeBytes < size || (a.SizeBytes == size && a.Id.CompareTo(id) < 0))

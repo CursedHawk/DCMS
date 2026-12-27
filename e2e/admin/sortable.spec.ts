@@ -94,8 +94,9 @@ test('a gallery is put in order by dragging its pictures', async ({ page, api })
   await page.getByRole('button', { name: 'Add all' }).click();
   await page.keyboard.press('Escape');
 
-  const pictures = () => editor.getByRole('button', { name: /^Reorder .*png$/ }).evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
-  await expect.poll(pictures).toHaveLength(2);
+  const handles = editor.getByRole('button', { name: /^Reorder .*png$/ });
+  const pictures = () => handles.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+  await expect(handles).toHaveCount(2);
   const before = await pictures();
   await pointerDrag(editor.getByRole('button', { name: before[0]! }), editor.getByRole('button', { name: before[1]! }));
   await expect.poll(pictures).toEqual([...before].reverse());
@@ -116,13 +117,16 @@ test('a guest typed into a line-up takes the name along when dragged', async ({ 
   await expect.poll(names).toEqual(['Bob', 'Cyd', 'Ada']);
   // Removing one keeps the others' rows.
   await editor.getByRole('button', { name: 'remove' }).first().click();
+  await expect(guests).toHaveCount(2);
   await expect.poll(names).toEqual(['Cyd', 'Ada']);
 });
 
 test('a list in an app\u2019s settings is reordered by dragging', async ({ page, api }) => {
   withLists(api);
   await page.goto('/apps/press-room/settings');
-  const values = () => page.locator('.array-item input').evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+  const inputs = page.locator('.array-item input');
+  await expect(inputs).toHaveCount(3);
+  const values = () => inputs.evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
   await expect.poll(values).toEqual(['one', 'two', 'three']);
   await pointerDrag(handle(page, 'item 1'), handle(page, 'item 3'));
   await expect.poll(values).toEqual(['two', 'three', 'one']);

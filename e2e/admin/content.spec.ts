@@ -393,6 +393,8 @@ test('dragging to the edge scrolls a list longer than the screen', async ({ page
   await page.mouse.move(from.x + 10, from.y + 60, { steps: 5 });
   await page.mouse.move(from.x + 10, page.viewportSize()!.height - 6, { steps: 10 });
   await expect.poll(scrolled).toBeGreaterThan(start + 200);
+  // Let go of with Escape, nothing has moved.
   await page.keyboard.press('Escape');
   await page.mouse.up();
+  expect(api.requestsTo('POST', '/api/admin/content/order/move')).toHaveLength(0);
 });

@@ -54,6 +54,15 @@ public sealed class OpsTests
     }
 
     [Fact]
+    public void A_list_is_sent_as_one_query_value_each_and_a_comma_elsewhere_is_kept()
+    {
+        var op = Route("GET", "/api/admin/environments/lanes");
+        op["query"] = JsonNode.Parse("""[{"name":"stages","type":"array"},{"name":"search","type":"string"}]""");
+        Commands.Request(op, [], Commands.Pairs(["stages=a", "stages=b", "search=x,y"]), null, [], [], null).Url
+            .Should().Be("/api/admin/environments/lanes?stages=a&stages=b&search=x%2Cy");
+    }
+
+    [Fact]
     public void A_missing_path_parameter_is_named()
     {
         var call = () => Commands.Request(Route("GET", "/api/admin/sites/{id:guid}"), [], [], null, [], [], null);

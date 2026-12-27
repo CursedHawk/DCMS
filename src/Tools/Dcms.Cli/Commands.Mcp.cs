@@ -149,7 +149,7 @@ internal sealed partial class Commands
             }
             foreach (var q in op["query"]?.AsArray() ?? [])
             {
-                properties[Api.Str(q?["name"])!] = new JsonObject { ["type"] = "string", ["description"] = $"Query parameter ({Api.Str(q?["type"])})." };
+                properties[Api.Str(q?["name"])!] = new JsonObject { ["type"] = "string", ["description"] = $"Query parameter ({(Api.Str(q?["type"]) is "array" ? "a list, separated by commas" : Api.Str(q?["type"]))})." };
                 if (q?["required"]?.GetValue<bool>() == true) required.Add(Api.Str(q?["name"])!);
             }
             if (op["body"] is JsonObject body)
@@ -310,7 +310,8 @@ internal sealed partial class Commands
     {
         var op = Find(await CatalogAsync(agent.Workspace, environment, ct), name);
         static Dictionary<string, string> Strings(JsonObject? o) =>
-            o?.ToDictionary(kv => kv.Key, kv => kv.Value is JsonValue v && v.TryGetValue<string>(out var s) ? s : kv.Value?.ToJsonString() ?? "") ?? [];
+            o?.ToDictionary(kv => kv.Key, kv => kv.Value is JsonArray list ? string.Join(',', list.Select(Text)) : Text(kv.Value)) ?? [];
+        static string Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : n?.ToJsonString() ?? "";
         var (verb, url, content) = Request(op, Strings(path), Strings(query), body?.ToJsonString(),
             [.. Strings(files).Select(f => $"{f.Key}={ProjectPath(cwd, f.Value)}")], [], instance);
         using var res = await api.RawAsync(verb, url, agent.Workspace, environment, content, null, ct);

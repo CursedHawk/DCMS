@@ -221,7 +221,9 @@ internal sealed partial class Commands
             throw new CliException($"{Api.Str(op["name"])} has no path parameter {string.Join(", ", unknown)}"
                 + (known.Count > 0 ? $"; it takes {string.Join(", ", known)}." : $". `dcms op describe {Api.Str(op["name"])}` says what it takes."));
         }
-        if (query.Count > 0) target += "?" + string.Join('&', query.Select(q => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(q.Value)}"));
+        var lists = op["query"]?.AsArray().Where(q => Api.Str(q?["type"]) == "array").Select(q => Api.Str(q?["name"])).ToHashSet() ?? [];
+        var asked = query.SelectMany(q => lists.Contains(q.Key) ? q.Value.Split(',').Select(v => (q.Key, Value: v)) : [(q.Key, q.Value)]);
+        if (query.Count > 0) target += "?" + string.Join('&', asked.Select(q => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(q.Value)}"));
         var verb = new HttpMethod(Api.Str(op["method"]) ?? "GET");
 
         if (op["files"] is JsonArray fields && fields.Count > 0)
@@ -242,14 +244,16 @@ internal sealed partial class Commands
         return (verb, target, Json());
     }
 
-    private static Dictionary<string, string> Pairs(string[]? values)
+    internal static Dictionary<string, string> Pairs(string[]? values)
     {
         var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var v in values ?? [])
         {
             var at = v.IndexOf('=');
             if (at <= 0) throw new CliException($"{v}: expected name=value.");
-            pairs[v[..at]] = v[(at + 1)..];
+            var (key, value) = (v[..at], v[(at + 1)..]);
+            // Given again, it is a list: Request sends each on its own.
+            pairs[key] = pairs.TryGetValue(key, out var earlier) ? $"{earlier},{value}" : value;
         }
         return pairs;
     }

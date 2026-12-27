@@ -187,6 +187,7 @@ test('a new folder can be made inside another', async ({ page, api }) => {
   await page.keyboard.press('Enter');
   await expect.poll(() => api.requestsTo('POST', '/api/admin/media/folders').at(-1)?.body)
     .toEqual({ name: 'Icons', parentId: data.FOLDER_BRAND });
+  await expect(page.getByRole('textbox', { name: 'Folder name' })).toHaveCount(0);
 });
 
 test('Ctrl and Shift select files instead of opening them', async ({ page, api }) => {
@@ -238,6 +239,7 @@ test.describe('on a touch screen', () => {
     await touchDrag(file(page, 'unfiled-shot.png'), tile(page, 'Press kit'));
     await expect.poll(() => api.requestsTo('POST', '/api/admin/media/move').at(-1)?.body)
       .toEqual({ ids: [data.ASSET_LOOSE], folderId: data.FOLDER_PRESS });
+    expect(api.requestsTo('POST', '/api/admin/media/move')).toHaveLength(1);
   });
 });
 
