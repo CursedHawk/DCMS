@@ -315,7 +315,7 @@ public static class MediaEndpoints
             await db.SaveChangesAsync(ct);
             await exclusive.CommitAsync(ct);
             return Results.NoContent();
-        }).RequirePermission(PlatformPermissions.MediaWrite).WithAudit(AuditActions.MediaFolderUpdated, "media_folder")
+        }).RequirePermission(PlatformPermissions.MediaWrite).WithAudit(AuditActions.MediaFolderMoved, "media_folder")
           .Cli("media.move-folder", "Moves a media folder, with all it holds, into another, or to the top level without parentId.", CliRisk.Safe);
 
         // Deleting a folder keeps what it holds: files and subfolders move up to the folder it was in.

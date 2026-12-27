@@ -157,6 +157,7 @@ public static class AuditActions
     public const string MediaProcessingFailed = "media.processing.failed";
     public const string MediaFolderCreated = "media.folder.created";
     public const string MediaFolderUpdated = "media.folder.updated";
+    public const string MediaFolderMoved = "media.folder.moved";
     public const string MediaFolderDeleted = "media.folder.deleted";
 
     // ---- sites ----
