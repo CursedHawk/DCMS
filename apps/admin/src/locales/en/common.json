@@ -4,6 +4,16 @@
     "tagline": "Manage tenants, plugins, content and sites."
   },
   "nav": {
+    "customise": {
+      "open": "Customise menu",
+      "title": "Your menu",
+      "hint": "Put entries in the order you want and switch off those you do not need. Only you see this, in this workspace. What is off is still in the search and at its address.",
+      "overview": "Overview",
+      "up": "Move {{name}} up",
+      "down": "Move {{name}} down",
+      "show": "Show {{name}}",
+      "reset": "Reset"
+    },
     "dashboard": "Dashboard",
     "tenants": "Tenants",
     "members": "Members",

@@ -1,4 +1,5 @@
 import { test, expect, data } from '../fixtures/test';
+import { pointerDrag } from '../fixtures/dnd';
 
 /**
  * The shell: what surrounds every page, and the three things it is responsible for getting
@@ -213,4 +214,42 @@ test('the platform’s announcement and maintenance mode show across the top', a
   await page.goto('/');
   await expect(page.getByRole('alert').filter({ hasText: 'Upgrade on Saturday at 22:00.' })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Changes cannot be saved for now.' })).toBeVisible();
+});
+
+test('a member arranges their own menu: order, what is left out, and back to the start', async ({ page, api }) => {
+  type Layout = { order: string[]; hidden: string[] };
+  let layout: Layout = { order: [], hidden: [] };
+  api.on('GET', '/api/admin/navigation', () => {
+    const at = (to: string) => (layout.order.includes(to) ? layout.order.indexOf(to) : 99);
+    return { items: [...data.NAVIGATION.items].sort((a, b) => at(a.to) - at(b.to)).map((i) => ({ ...i, hidden: layout.hidden.includes(i.to) })) };
+  });
+  api.on('PUT', '/api/admin/navigation/layout', ({ body }) => {
+    layout = body as Layout;
+    return null;
+  });
+  await page.goto('/');
+  const menu = page.getByRole('navigation', { name: 'Sections' });
+  const work = () => menu.getByRole('link', { name: /^(Sites|Content|Media)$/ }).allTextContents();
+  await expect.poll(work).toEqual(['Sites', 'Content', 'Media']);
+
+  const dialog = page.getByRole('dialog', { name: 'Your menu' });
+  await page.getByRole('button', { name: 'Customise menu' }).click();
+  await pointerDrag(dialog.getByRole('button', { name: 'Reorder Media' }), dialog.getByRole('button', { name: 'Reorder Sites' }));
+  await dialog.getByRole('button', { name: 'Move Content up' }).click();
+  await dialog.getByRole('switch', { name: 'Show Sites' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(work).toEqual(['Media', 'Content']);
+
+  // Left out of the menu, not taken away.
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Sites');
+  await expect(page.getByRole('option', { name: /^Sites/ }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Customise menu' }).click();
+  await expect(dialog.getByRole('switch', { name: 'Show Sites' })).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Reset' }).click();
+  await expect.poll(work).toEqual(['Sites', 'Content', 'Media']);
+  expect(layout).toEqual({ order: [], hidden: [] });
 });

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as icons from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Plug } from 'lucide-react';
@@ -21,6 +21,8 @@ export interface NavResponseItem {
   detail?: string | null;
   /** An app's work screens and content collections; the command palette lists them under the app's name. */
   children?: NavResponseChild[] | null;
+  /** Left out of this member's own menu; still in the command palette and at its address. */
+  hidden?: boolean;
 }
 
 export interface NavResponseChild {
@@ -59,6 +61,16 @@ export function useNavigation(enabled: boolean) {
     enabled,
     staleTime: 5 * 60_000,
     queryFn: () => api.get<{ items: NavResponseItem[] }>('/admin/navigation'),
+  });
+}
+
+/** This member's own menu in this workspace; both lists empty is the workspace's own again. */
+export function useSaveMenuLayout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (layout: { order: string[]; hidden: string[] }) => api.put('/admin/navigation/layout', layout),
+    // Waited for, so the menu has changed by the time the dialog closes.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['navigation'] }),
   });
 }
 

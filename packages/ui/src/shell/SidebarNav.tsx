@@ -21,6 +21,7 @@ export function SidebarNav({
   brand,
   renderLink,
   onNavigate,
+  footer,
   className,
   ariaLabel = 'Sections',
 }: {
@@ -35,6 +36,8 @@ export function SidebarNav({
   renderLink: (item: ShellNavItem, props: LinkRenderProps) => React.ReactNode;
   /** Called after any item is chosen — the drawer uses it to close itself. */
   onNavigate?: () => void;
+  /** Under the list, above the collapse toggle. */
+  footer?: React.ReactNode;
   className?: string;
   ariaLabel?: string;
 }) {
@@ -92,6 +95,8 @@ export function SidebarNav({
           </div>
         ))}
       </nav>
+
+      {footer}
 
       {onToggleCollapse ? (
         <button

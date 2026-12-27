@@ -4,6 +4,16 @@
     "tagline": "Spravujte nájemce, pluginy, obsah a weby."
   },
   "nav": {
+    "customise": {
+      "open": "Upravit menu",
+      "title": "Vaše menu",
+      "hint": "Seřaďte položky, jak potřebujete, a vypněte ty, které nevyužijete. Vidíte to jen vy, v tomto workspace. Vypnuté položky zůstanou ve vyhledávání a na své adrese.",
+      "overview": "Přehled",
+      "up": "Posunout {{name}} nahoru",
+      "down": "Posunout {{name}} dolů",
+      "show": "Zobrazit {{name}}",
+      "reset": "Obnovit výchozí"
+    },
     "dashboard": "Přehled",
     "tenants": "Nájemci",
     "members": "Členové",

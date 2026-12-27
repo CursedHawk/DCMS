@@ -34,6 +34,7 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
     public DbSet<TableView> TableViews => Set<TableView>();
     public DbSet<TableViewShare> TableViewShares => Set<TableViewShare>();
     public DbSet<TableViewDefault> TableViewDefaults => Set<TableViewDefault>();
+    public DbSet<MenuLayout> MenuLayouts => Set<MenuLayout>();
     public DbSet<EnvironmentMigration> EnvironmentMigrations => Set<EnvironmentMigration>();
     public DbSet<EnvironmentBaseline> EnvironmentBaselines => Set<EnvironmentBaseline>();
     public DbSet<EnvironmentPolicy> EnvironmentPolicies => Set<EnvironmentPolicy>();
@@ -179,6 +180,14 @@ public class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             e.HasIndex(s => s.ViewId);
             e.HasQueryFilter(QueryFilters.Tenant, s => s.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, s => CurrentEnvironmentId == null || s.EnvironmentId == CurrentEnvironmentId);
+        });
+
+        builder.Entity<MenuLayout>(e =>
+        {
+            e.ToTable("menu_layouts");
+            e.HasKey(m => m.Id);
+            e.HasIndex(m => new { m.TenantId, m.UserId }).IsUnique();
+            e.HasQueryFilter(QueryFilters.Tenant, m => m.TenantId == CurrentTenantId);
         });
 
         builder.Entity<TableViewDefault>(e =>

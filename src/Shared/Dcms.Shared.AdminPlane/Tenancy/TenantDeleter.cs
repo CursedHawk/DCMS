@@ -434,6 +434,7 @@ public sealed class TenantDeleter(
             ("edge.Certificates", () => edge.Certificates.Where(c => c.ManagedCertificateId == null && hostnames.Contains(c.Hostname)).ExecuteDeleteAsync(ct)));
 
         await SweepAsync(tenancy, manifest, ct,
+            ("tenancy.MenuLayouts", () => tenancy.MenuLayouts.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.TableViewShares", () => tenancy.TableViewShares.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.TableViewDefaults", () => tenancy.TableViewDefaults.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),
             ("tenancy.TableViews", () => tenancy.TableViews.IgnoreTenantFilter().Where(e => e.TenantId == tenantId).ExecuteDeleteAsync(ct)),

@@ -63,6 +63,7 @@ public static class RlsConfigurator
         ("tenancy", "environment_lanes"),
         // Desktop agents' tokens (ADR 0032): workspace-wide like memberships.
         ("tenancy", "agent_tokens"),
+        ("tenancy", "menu_layouts"),
         ("plugins", "plugin_instances"),
         // Every plugin's private documents and Transit-encrypted credentials, all tenants in
         // two tables: the policy is the only thing between one tenant's plugin state and another's.

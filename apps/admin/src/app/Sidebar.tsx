@@ -8,6 +8,7 @@ import {
   usePermissions,
   type ShellNavItem,
 } from '@dcms/ui';
+import { CustomiseMenu } from './CustomiseMenu';
 import { NAV, NAV_GROUPS, navGroup } from './nav';
 import { iconByName, navLabel, useNavigation } from './navApi';
 import { can } from '../lib/permissions';
@@ -53,7 +54,7 @@ export function Sidebar({
    */
   const items: ShellNavItem[] = (
     nav.data
-      ? nav.data.items.map((item) => ({
+      ? nav.data.items.filter((item) => !item.hidden).map((item) => ({
           to: item.to,
           // The product's own destinations have translation keys; an app carries its
           // instance's name, and its screens their own titles.
@@ -96,6 +97,7 @@ export function Sidebar({
       collapseLabel={t('nav.collapse')}
       ariaLabel={t('nav.sections')}
       onNavigate={onNavigate}
+      footer={nav.data ? <CustomiseMenu items={nav.data.items} collapsed={isCollapsed} /> : null}
       className={cn(
         // In the drawer the sheet owns the width; the rail's own width would leave a strip of
         // sheet background down one side.

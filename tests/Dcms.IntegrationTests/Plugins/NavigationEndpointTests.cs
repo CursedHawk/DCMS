@@ -51,6 +51,17 @@ public sealed class NavigationEndpointTests
             e => known.Should().Contain(e.Group, $"'{e.To}' is in group '{e.Group}'"));
     }
 
+    [Fact]
+    public void A_member_arranges_their_menu_and_what_it_does_not_name_comes_last()
+    {
+        NavigationEndpoints.NavItem Item(string to) => new(to, null, "Plug", "apps");
+        var items = new[] { Item("/a"), Item("/b"), Item("/c"), Item("/new") };
+
+        NavigationEndpoints.Arrange(items, null).Should().Equal(items);
+        NavigationEndpoints.Arrange(items, new() { Order = ["/c", "/gone", "/b", "/a"], Hidden = ["/b", "/gone"] })
+            .Select(i => (i.To, i.Hidden)).Should().Equal(("/c", false), ("/b", true), ("/a", false), ("/new", false));
+    }
+
     private static readonly PluginManifest Crm = PluginManifest.Create("dynamic-apps", "Dynamic Apps", "", true,
         iconName: "DatabaseZap",
         permissions: [new PermissionDefinition("data-read", "Read records")],

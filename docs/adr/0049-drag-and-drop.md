@@ -36,6 +36,9 @@ collections the API serves.
   that kept the old routes would draw one pipeline and run another. The new order and the routes are
   one save, shown and confirmed first; what a stage takes from beyond its neighbour was set by hand
   and stays. Production is always last, and stages do not change lanes: each lane is a repository.
+- **The menu is each member's own**, per workspace (`tenancy.menu_layouts`): the order within each
+  section and what is left out. It arranges what the server already allows, so it grants and
+  refuses nothing; an entry it does not name, a new app, comes last in its section.
 - **Left alone:** the GrapesJS canvases, whose sorter is part of the editor, and the IDE's file tree.
 
 ## Consequences

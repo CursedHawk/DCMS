@@ -1,5 +1,8 @@
 using Dcms.PluginSdk.Abstractions;
+using Dcms.Shared.Audit.Http;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Cms;
+using Dcms.Shared.Data.Tenancy;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Security;
 using Dcms.Shared.Security.Authorization;
@@ -81,10 +84,11 @@ public static class NavigationEndpoints
     /// A menu entry. Platform entries name an i18n <paramref name="LabelKey"/>; an app carries its
     /// instance's name as <paramref name="Label"/> (tenant-authored, never translated), the plugin's
     /// name as <paramref name="Detail"/>, and its work screens as <paramref name="Children"/>.
+    /// <paramref name="Hidden"/> is the member's own wish for their menu, not a permission.
     /// </summary>
     public sealed record NavItem(
         string To, string? LabelKey, string Icon, string Group,
-        string? Label = null, string? Detail = null, IReadOnlyList<NavChild>? Children = null);
+        string? Label = null, string? Detail = null, IReadOnlyList<NavChild>? Children = null, bool Hidden = false);
 
     /// <summary>A page of an app, for the command palette. <paramref name="Labels"/> by language, as the plugin declares them.</summary>
     public sealed record NavChild(string To, string Label, IReadOnlyDictionary<string, string>? Labels = null);
@@ -120,6 +124,23 @@ public static class NavigationEndpoints
         }
     }
 
+    /// <summary>
+    /// The menu as the member arranged it: the paths they put in order first, in that order, the rest
+    /// after them as they come. Sections stay whole, so this orders entries within each.
+    /// </summary>
+    public static List<NavItem> Arrange(IReadOnlyList<NavItem> items, MenuLayout? layout) =>
+        layout is null
+            ? [.. items]
+            : [.. items
+                .OrderBy(i => layout.Order.IndexOf(i.To) is >= 0 and var at ? at : int.MaxValue)
+                .Select(i => i with { Hidden = layout.Hidden.Contains(i.To) })];
+
+    /// <param name="Order">Paths of menu entries; with <paramref name="Hidden"/> empty too, the menu as it comes.</param>
+    public sealed record MenuLayoutRequest(List<string>? Order, List<string>? Hidden);
+
+    // Far more than a menu has: only what one member may store is bounded here.
+    private const int MaxEntries = 500;
+
     /// <summary><c>galleryImage</c> → "Gallery Image", as the console names a content type.</summary>
     public static string Humanize(string name)
     {
@@ -131,7 +152,7 @@ public static class NavigationEndpoints
     {
         app.MapGet("/api/admin/navigation", async (
             CurrentUser me, ITenantContext tenant, IPermissionResolver resolver,
-            IPluginCatalog catalog, CmsDbContext db, CancellationToken ct) =>
+            IPluginCatalog catalog, CmsDbContext db, TenancyDbContext tenancy, CancellationToken ct) =>
         {
             var userId = me.RequireUserId();
 
@@ -159,9 +180,42 @@ public static class NavigationEndpoints
                 .ToListAsync(ct);
             items.AddRange(Apps(enabled.Select(i => (i.PluginId, i.Slug, i.Name)), catalog.Find, May));
 
-            return Results.Ok(new { items });
+            var layout = tenant.TenantId is { } here
+                ? await tenancy.MenuLayouts.AsNoTracking().FirstOrDefaultAsync(m => m.TenantId == here && m.UserId == userId, ct)
+                : null;
+            return Results.Ok(new { items = Arrange(items, layout) });
         }).RequireAuthorization().AllowNonMemberTenant(AllowNonMemberTenantAttribute.SelfScoped)
           .Cli("console.navigation", "The console's navigation for you: apps and screens you may open.", CliRisk.Read);
+
+        app.MapPut("/api/admin/navigation/layout", async (
+            MenuLayoutRequest body, CurrentUser me, ITenantContext tenant, TenancyDbContext db, CancellationToken ct) =>
+        {
+            if (tenant.TenantId is not { } tenantId) return Results.BadRequest(new { error = "Select a workspace first." });
+            var userId = me.RequireUserId();
+            var (order, hidden) = ((body.Order ?? []).Distinct().ToList(), (body.Hidden ?? []).Distinct().ToList());
+            if (order.Count > MaxEntries || hidden.Count > MaxEntries
+                || order.Concat(hidden).Any(p => p is null || !p.StartsWith('/') || p.Length > 200))
+            {
+                return Results.BadRequest(new { error = "A menu entry is named by its path, such as /media." });
+            }
+            // Two tabs saving at once would both add the row.
+            await using var exclusive = await db.Database.BeginExclusiveAsync($"menu:{tenantId}:{userId}", ct);
+            var row = await db.MenuLayouts.FirstOrDefaultAsync(m => m.TenantId == tenantId && m.UserId == userId, ct);
+            if (order.Count == 0 && hidden.Count == 0)
+            {
+                if (row is not null) db.MenuLayouts.Remove(row);
+            }
+            else
+            {
+                if (row is null) db.MenuLayouts.Add(row = new MenuLayout { Id = Guid.NewGuid(), TenantId = tenantId, UserId = userId });
+                (row.Order, row.Hidden) = (order, hidden);
+            }
+            await db.SaveChangesAsync(ct);
+            await exclusive.CommitAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization().PermissionExempt("A member arranges only their own menu, which grants nothing; membership of the workspace is the gate.")
+          .AuditExempt("A member's own preference for how their menu is arranged.")
+          .Cli("console.arrange-navigation", "Puts your own console menu in order and hides entries, by path; both lists empty resets it.", CliRisk.Safe);
 
         return app;
     }

@@ -406,6 +406,20 @@ test.describe('at 360px, a solution', () => {
   }
 });
 
+test('the menu is arranged from the drawer, with everything in reach', async ({ page, api }) => {
+  api.on('PUT', '/api/admin/navigation/layout', null);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('button', { name: 'Customise menu' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your menu' });
+  await expect(dialog.getByRole('switch', { name: 'Show Media' })).toBeVisible();
+  expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.getByRole('button', { name: 'Move Media up' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  expect((api.requestsTo('PUT', '/api/admin/navigation/layout')[0]!.body as { order: string[] }).order.slice(-3)).toEqual(['/sites', '/media', '/content']);
+});
+
 test('the lanes board fits at 360px, handles and all', async ({ page, api }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   const stage = (id: string, name: string, order: number, laneId: string, promotesFrom: string[] = []) => ({
