@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2, Upload } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -54,42 +54,21 @@ import {
   useRecordsModel,
   useRecords,
   type AppConfig,
-  type FieldDef,
   type RecordPage,
   type RecordRow,
   type RelationshipDef,
   type TableDef,
 } from './api';
 import { SelectField } from './model/dialogs';
+import { MAX_BOARD_COLUMNS, RecordsBoard } from './RecordsBoard';
+import { display, isChoice, labelOf, membersOf, useSetChoice, type Member } from './members';
 
 const PAGE_SIZE = 25;
 
-/** A field or a lookup of the table: what a record holds, by api name. */
-interface Member {
-  id: string;
-  apiName: string;
-  label: string;
-  field?: FieldDef;
-  lookup?: RelationshipDef;
-  /** A choice or multi-choice field's options, from its choice set. */
-  options?: { value: string; label: string }[];
-}
+/** The layout that is not a board; no api name has a dash. */
+const TABLE = '-';
 
 type Choices = Record<string, string[]>;
-
-const isChoice = (m: Member) => m.field?.type === 'choice' || m.field?.type === 'multiChoice';
-
-function membersOf(config: AppConfig, table: TableDef): Member[] {
-  return [
-    ...table.fields.map((f) => ({
-      id: f.id, apiName: f.apiName, label: f.displayName, field: f,
-      options: config.choiceSets.find((c) => c.id === f.choiceSetId)?.options,
-    })),
-    ...config.relationships
-      .filter((r) => r.sourceTableId === table.id && r.kind !== 'manyToMany')
-      .map((r) => ({ id: r.id, apiName: r.apiName, label: r.displayName ?? r.apiName, lookup: r })),
-  ];
-}
 
 /** The app's records (instance screen "records"), as the published model defines them. */
 export function RecordsScreen({ instance }: PluginScreenProps) {
@@ -188,6 +167,7 @@ function TableRecords({ instance, config, table, tables, onTableChange }: {
     system: true,
     definition: {
       columns: v.columns.map(apiName).filter((x): x is string => !!x),
+      board: v.boardFieldId ? apiName(v.boardFieldId) : undefined,
       sort: v.sort.flatMap((s) => { const f = apiName(s.fieldId); return f ? [{ field: f, direction: s.descending ? 'desc' as const : 'asc' as const }] : []; }),
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,7 +189,11 @@ function TableRecords({ instance, config, table, tables, onTableChange }: {
   const quick = choiceFilter(members, choices);
   const filter = viewFilter && quick ? { and: [viewFilter, quick] } : (viewFilter ?? quick);
 
-  const records = useRecords(slug, table.apiName, {
+  // A field taken away since the view was saved leaves a plain table.
+  const boards = members.filter((m) => m.field?.type === 'choice' && m.options?.length && m.options.length <= MAX_BOARD_COLUMNS);
+  const board = boards.find((m) => m.apiName === definition.board);
+
+  const records = useRecords(slug, board || !views.ready ? null : table.apiName, {
     search: search.trim() || undefined,
     page,
     pageSize: PAGE_SIZE,
@@ -262,9 +246,39 @@ function TableRecords({ instance, config, table, tables, onTableChange }: {
         </div>
       </div>
       <TableViewControls views={views} fields={fields} columnFields={columnFields} />
+      {boards.length > 0 ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-56">
+            <SelectField id="records-layout" label={t('records.layout')} value={board?.apiName ?? TABLE}
+              onChange={(v) => views.setDefinition((d) => ({ ...d, board: v === TABLE ? null : v }))}
+              options={[{ value: TABLE, label: t('records.asTable') }, ...boards.map((m) => ({ value: m.apiName, label: t('records.asBoard', { field: m.label }) }))]} />
+          </div>
+          {board ? (
+            // A table is sorted by its headings; a board has none.
+            <>
+              <div className="w-56">
+                <SelectField id="records-sort" label={t('form.sortBy')} value={sort?.field ?? 'created_at'}
+                  onChange={(field) => views.setDefinition((d) => ({ ...d, sort: [{ field, direction: sort?.direction ?? 'desc' }] }))}
+                  options={fields.filter((f) => f.sortable !== false).map((f) => ({ value: f.key, label: f.label }))} />
+              </div>
+              <Button variant="outline" onClick={() => views.setDefinition((d) => ({ ...d,
+                sort: [{ field: sort?.field ?? 'created_at', direction: (sort?.direction ?? 'desc') === 'desc' ? 'asc' : 'desc' }] }))}>
+                {(sort?.direction ?? 'desc') === 'desc' ? <ArrowDown className="size-4" /> : <ArrowUp className="size-4" />}
+                {t((sort?.direction ?? 'desc') === 'desc' ? 'records.descending' : 'records.ascending')}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {importing ? <ImportDialog slug={slug} table={table} onClose={() => setImporting(false)} /> : null}
 
-      <DataTable rows={records.data?.items ?? []} columns={columns} rowKey={(r) => r.id} isLoading={records.isLoading}
+      {board ? (
+        <RecordsBoard key={board.id} slug={slug} config={config} table={table} member={board} shown={shown}
+          query={{ search: search.trim() || undefined, sort: definition.sort.length > 0 ? definition.sort : undefined, filter }}
+          mayMove={mayWrite && !board.field?.readOnly} onOpen={setEditing} />
+      ) : (
+      <>
+      <DataTable rows={records.data?.items ?? []} columns={columns} rowKey={(r) => r.id} isLoading={records.isLoading || !views.ready}
         sort={sort ? { columnId: sort.field, direction: sort.direction } : null}
         onSortChange={(next) => views.setDefinition((d) => ({ ...d, sort: next ? [{ field: next.columnId, direction: next.direction }] : [] }))}
         error={records.isError ? <LoadFailed title={t('common.loadFailed')} retryLabel={t('common.retry')} onRetry={() => void records.refetch()} /> : undefined}
@@ -282,6 +296,8 @@ function TableRecords({ instance, config, table, tables, onTableChange }: {
           <ChevronRight className="size-4" />
         </Button>
       </div>
+      </>
+      )}
 
       {editing ? (
         <RecordSheet slug={slug} config={config} table={table} members={members} record={editing === 'new' ? null : editing}
@@ -332,25 +348,11 @@ function ChoiceFilter({ member, picked, onChange }: { member: Member; picked: st
   );
 }
 
-/**
- * A choice cell that is its own editor: picking an option saves the record at the version it
- * was read, so a change made meanwhile is a conflict, not an overwrite.
- */
+/** A choice cell that is its own editor: picking an option saves the record. */
 function InlineChoice({ slug, table, member, row }: { slug: string; table: string; member: Member; row: RecordRow }) {
   const { t } = usePluginT();
-  const api = usePluginApi();
-  const qc = useQueryClient();
-  const save = useMutation({
-    mutationFn: (value: string | string[] | null) =>
-      api.patch(instancePath(slug, `/_records/${table}/${row.id}`), { [member.apiName]: value, version: row.version }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [rootKey(slug), 'records'] }),
-    onError: (error) => {
-      const fields = (error as { detail?: { fields?: Record<string, string> } }).detail?.fields;
-      if (fields?.[member.apiName]) toast.error(fields[member.apiName]);
-      else if ((error as { status?: number }).status === 409) toast.error(t('records.conflict'));
-      else toastApiError(error, t);
-    },
-  });
+  const set = useSetChoice(slug, table, member);
+  const save = { isPending: set.isPending, mutate: (value: string | string[]) => set.mutate({ row, value }) };
   const options = member.options ?? [];
   const value = row[member.apiName];
   // Clicks here edit the cell; they must not also open the record.
@@ -387,30 +389,6 @@ function InlineChoice({ slug, table, member, row }: { slug: string; table: strin
       <SelectContent onClick={stop}>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
   );
-}
-
-function labelOf(member: Member, value: string): string {
-  return member.options?.find((o) => o.value === value)?.label ?? value;
-}
-
-/** How a stored value reads in a table cell. */
-function display(value: unknown, member: Member, language: string): string {
-  if (value === null || value === undefined) return '';
-  if (member.lookup) return typeof value === 'object' ? String((value as Record<string, unknown>).id ?? '') : String(value);
-  switch (member.field?.type) {
-    case 'boolean':
-      return value ? '✓' : '—';
-    case 'dateTime':
-      return new Date(String(value)).toLocaleString(language);
-    case 'choice':
-      return labelOf(member, String(value));
-    case 'multiChoice':
-      return Array.isArray(value) ? value.map((v) => labelOf(member, String(v))).join(', ') : String(value);
-    case 'json':
-      return JSON.stringify(value);
-    default:
-      return String(value);
-  }
 }
 
 /** One record, created or edited: an input per field type; the server validates and says what is wrong where. */

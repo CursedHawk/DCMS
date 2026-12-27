@@ -274,7 +274,7 @@ public sealed record ChoiceOption
     public string? Color { get; init; }
 }
 
-/// <summary>A saved way of looking at a table: which columns, in which order.</summary>
+/// <summary>A saved way of looking at a table: which columns, in which order, as a list or a board.</summary>
 public sealed record ViewDef
 {
     public Guid Id { get; init; }
@@ -289,6 +289,12 @@ public sealed record ViewDef
     public IReadOnlyList<Guid> Columns { get; init; } = [];
 
     public IReadOnlyList<ViewSort> Sort { get; init; } = [];
+
+    /// <summary>
+    /// Shown as a board: the choice field whose options are its columns, a record a card in the
+    /// column of its value. Null for a list.
+    /// </summary>
+    public Guid? BoardFieldId { get; init; }
 
     /// <summary>The table's view when none is chosen.</summary>
     public bool IsDefault { get; init; }

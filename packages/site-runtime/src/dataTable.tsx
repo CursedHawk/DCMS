@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DataClientContext, DataError, useSignInGeneration } from './data';
+import { DataBoard, MAX_BOARD_COLUMNS } from './dataBoard';
 import type { ComponentDefinition, ComponentRenderProps } from './registry';
 import { useRenderMode } from './renderMode';
 import { SiteLink } from './site';
@@ -44,6 +45,8 @@ export interface ModelField {
   type: string;
   target?: string | null;
   options?: string[] | null;
+  /** The options as people read them; absent from an app served by an older version. */
+  choices?: { value: string; label: string; color?: string | null }[] | null;
   required?: boolean;
   readOnly?: boolean;
 }
@@ -68,6 +71,8 @@ interface SiteView {
 
 interface ViewList {
   signedIn: boolean;
+  /** This visitor may change some of the table's records. */
+  mayUpdate?: boolean;
   views: SiteView[];
   defaultView?: string | null;
 }
@@ -110,6 +115,11 @@ const SYSTEM_FIELDS: ViewField[] = [
   { key: 'updated_at', label: 'Updated', kind: 'date' },
 ];
 
+/** A choice field's options, by the labels its app gives them. */
+export function choicesOf(f: ModelField): { value: string; label: string }[] {
+  return f.choices?.map(({ value, label }) => ({ value, label })) ?? (f.options ?? []).map((o) => ({ value: o, label: o }));
+}
+
 /** What the table can do with a field of the app's public model; null for what a visitor cannot use. */
 function viewField(f: ModelField): ViewField | null {
   const base = { key: f.apiName, label: f.displayName };
@@ -128,9 +138,9 @@ function viewField(f: ModelField): ViewField | null {
     case 'dateTime':
       return { ...base, kind: 'date', ops: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'isEmpty', 'isNotEmpty'] };
     case 'choice':
-      return { ...base, kind: 'choice', options: (f.options ?? []).map((o) => ({ value: o, label: o })) };
+      return { ...base, kind: 'choice', options: choicesOf(f) };
     case 'multiChoice':
-      return { ...base, kind: 'choice', options: (f.options ?? []).map((o) => ({ value: o, label: o })), ops: ['contains', 'isEmpty', 'isNotEmpty'], sortable: false };
+      return { ...base, kind: 'choice', options: choicesOf(f), ops: ['contains', 'isEmpty', 'isNotEmpty'], sortable: false };
     case 'lookup':
       // Shown by the record it points at; an id is nothing a visitor can sort or filter by.
       return { ...base, kind: 'reference', sortable: false, filterable: false };
@@ -155,11 +165,14 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
   const showSearch = props.search !== false;
   const showFilters = props.filters !== false;
   const showViews = props.views !== false;
+  // A data board: opens as one, whatever view the table opens with elsewhere.
+  const boardBy = text(props.board).trim();
   // `/deals/:id`: each row's first cell links to the page of its record.
   const rowLink = text(props.rowLink).trim().startsWith('/') ? text(props.rowLink).trim() : '';
   const configured = NAME.test(instance) && NAME.test(tableName);
   const base = `/api/${instance}`;
 
+  const signedInAs = useSignInGeneration();
   const [model, setModel] = useState<{ table: ModelTable; tables: ModelTable[] } | 'missing' | null>(null);
   useEffect(() => {
     if (!configured) return;
@@ -183,30 +196,37 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
   const filterFields = useMemo(() => [...fields.filter((f) => f.filterable !== false), ...SYSTEM_FIELDS], [fields]);
   const baseline = useMemo<ViewDefinition>(() => {
     const wanted = text(props.columns).split(',').map((c) => c.trim()).filter((c) => fields.some((f) => f.key === c));
-    return { columns: wanted.length > 0 ? wanted : fields.slice(0, 6).map((f) => f.key), sort: [] };
-  }, [fields, props.columns]);
+    return { columns: wanted.length > 0 ? wanted : fields.slice(0, 6).map((f) => f.key), sort: [], ...(boardBy ? { board: boardBy } : {}) };
+  }, [fields, props.columns, boardBy]);
 
   // Views: the app's own for anyone, a signed-in user's and those shared with them on top.
   const [views, setViews] = useState<ViewList | null>(null);
   const [viewId, setViewId] = useState<string | null>(null);
   const [definition, setDefinition] = useState<ViewDefinition>(baseline);
+  // What the table opens with is known: a board asks a query per column, so not before.
+  const [opened, setOpened] = useState(false);
   const loadViews = useCallback(
     async (select?: string | null) => {
       const list = (await client.get(`${base}/views/${tableName}`)) as ViewList;
       setViews(list);
       const id = select !== undefined ? select : (list.defaultView ?? null);
-      const chosen = list.views.find((v) => v.id === id) ?? null;
+      const found = list.views.find((v) => v.id === id) ?? null;
+      const chosen = select === undefined && boardBy && !found?.definition.board ? null : found;
       setViewId(chosen?.id ?? null);
       setDefinition(chosen ? chosen.definition : baseline);
     },
-    [client, base, tableName, baseline],
+    [client, base, tableName, baseline, boardBy],
   );
   useEffect(() => {
     if (!table) return;
     setDefinition(baseline);
     setViewId(null);
-    if (showViews) loadViews().catch(() => setViews(null));
-  }, [table, showViews, loadViews, baseline]);
+    // Without the views to pick, still whether this visitor may move a board's cards.
+    if (!showViews && !boardBy) return setOpened(true);
+    setOpened(false);
+    loadViews(showViews ? undefined : null).catch(() => setViews(null)).finally(() => setOpened(true));
+    // Signing in changes whose views these are, and what may be changed.
+  }, [table, showViews, boardBy, loadViews, baseline, signedInAs]);
 
   const current = views?.views.find((v) => v.id === viewId) ?? null;
   const dirty = !sameDefinition(definition, current ? current.definition : baseline);
@@ -226,9 +246,12 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
   const shown = definition.columns.map((c) => fields.find((f) => f.key === c)).filter((f): f is ViewField => !!f);
   const shownKey = shown.map((f) => f.key).join(',');
   useEffect(() => setPage(1), [filterJson, sortJson, term]);
-  const signedInAs = useSignInGeneration();
+  // A field taken away since the view was saved leaves a plain table.
+  const boards = fields.filter((f) => table?.fields.some((m) => m.apiName === f.key && m.type === 'choice') && f.options?.length && f.options.length <= MAX_BOARD_COLUMNS);
+  const board = boards.find((f) => f.key === definition.board);
+  const isBoard = !!board;
   useEffect(() => {
-    if (!table) return;
+    if (!table || isBoard) return;
     let live = true;
     setResult({ state: 'loading' });
     const lookups = shown.filter((f) => f.kind === 'reference').map((f) => f.key);
@@ -251,7 +274,7 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
     };
     // filter and sort by their JSON: a re-render that rebuilds them equal asks nothing again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, base, tableName, table, page, pageSize, term, filterJson, sortJson, shownKey, signedInAs]);
+  }, [client, base, tableName, table, page, pageSize, term, filterJson, sortJson, shownKey, signedInAs, isBoard]);
 
   const [panel, setPanel] = useState<'filter' | 'columns' | 'save' | 'share' | null>(null);
   const toggle = (p: typeof panel) => setPanel((open) => (open === p ? null : p));
@@ -321,7 +344,7 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
               Filter{conditions > 0 ? ` (${conditions})` : ''}
             </button>
             <button type="button" className="dcms-button dcms-button-secondary dcms-button-sm" aria-expanded={panel === 'columns'} onClick={() => toggle('columns')}>
-              Columns
+              {boards.length > 0 ? 'Layout' : 'Columns'}
             </button>
           </>
         )}
@@ -369,6 +392,10 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
       </div>
       {mode === 'edit' && showViews && <div className="dcms-editor-note">Signed-in visitors can save views here and share them; the canvas only shows the table.</div>}
 
+      {mode === 'edit' && boardBy && !boards.some((f) => f.key === boardBy) && (
+        <div className="dcms-editor-note">“{boardBy}” is not a choice field of this table with at most {MAX_BOARD_COLUMNS} options, so it cannot be a board’s columns.</div>
+      )}
+
       {panel === 'filter' && (
         <div className="dcms-data-table-panel">
           <FilterGroup
@@ -380,7 +407,39 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
         </div>
       )}
       {panel === 'columns' && (
-        <div className="dcms-data-table-panel">
+        <div className="dcms-data-table-panel dcms-data-table-group">
+          {boards.length > 0 && (
+            <label className="dcms-data-table-row">
+              Show as
+              <select value={board?.key ?? ''} onChange={(e) => setDefinition({ ...definition, board: e.target.value || null })}>
+                <option value="">Table</option>
+                {boards.map((f) => (
+                  <option key={f.key} value={f.key}>
+                    Board by {f.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {board && (
+            // A table is sorted by its headings; a board has none.
+            <label className="dcms-data-table-row">
+              Sort by
+              <select
+                value={definition.sort[0] ? `${definition.sort[0].field} ${definition.sort[0].direction}` : ''}
+                onChange={(e) => {
+                  const [field, direction] = e.target.value.split(' ');
+                  setDefinition({ ...definition, sort: field ? [{ field, direction: direction as 'asc' | 'desc' }] : [] });
+                }}
+              >
+                <option value="">Newest first</option>
+                {[...fields, ...SYSTEM_FIELDS].filter((f) => f.sortable !== false).flatMap((f) => [
+                  <option key={`${f.key} asc`} value={`${f.key} asc`}>{f.label} ▲</option>,
+                  <option key={`${f.key} desc`} value={`${f.key} desc`}>{f.label} ▼</option>,
+                ])}
+              </select>
+            </label>
+          )}
           <ColumnChooser fields={fields} columns={definition.columns} onChange={(columns) => setDefinition({ ...definition, columns })} />
         </div>
       )}
@@ -409,6 +468,23 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
         </div>
       )}
 
+      {board && !opened ? (
+        <p className="dcms-data-table-state" aria-busy="true">Loading…</p>
+      ) : board ? (
+        <DataBoard
+          key={board.key}
+          path={`${base}/data/${tableName}`}
+          field={board}
+          required={table.fields.find((f) => f.apiName === board.key)?.required === true}
+          colors={Object.fromEntries((table.fields.find((f) => f.apiName === board.key)?.choices ?? []).map((c) => [c.value, c.color]))}
+          shown={shown}
+          query={{ search: term || undefined, filter: filter ?? undefined, sort: definition.sort }}
+          pageSize={pageSize}
+          onMove={mayMove(board.key) ? (row, value) => send('PATCH', `${base}/data/${tableName}/${encodeURIComponent(String(row.id))}`, { [board.key]: value, version: row.version }) : undefined}
+          cell={cellOf}
+        />
+      ) : (
+      <>
       <div className="dcms-data-table-scroll">
         <table>
           <thead>
@@ -434,20 +510,9 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
             {result.state === 'ready' &&
               result.page.items.map((row) => (
                 <tr key={String(row.id)}>
-                  {shown.map((f, index) => {
-                    const cell = <Cell field={f} value={row[f.key]} target={f.kind === 'reference' ? lookupTarget(f.key) : undefined} />;
-                    // The first column opens the record's page: a link in a cell, not a clickable
-                    // row, so it is reachable by keyboard and reads as a link to a screen reader.
-                    return (
-                      <td key={f.key}>
-                        {index === 0 && rowLink && typeof row.id === 'string' ? (
-                          <SiteLink to={rowLink.replace(/:id\b/g, encodeURIComponent(row.id))}>{cell}</SiteLink>
-                        ) : (
-                          cell
-                        )}
-                      </td>
-                    );
-                  })}
+                  {shown.map((f, index) => (
+                    <td key={f.key}>{cellOf(f, row, index === 0)}</td>
+                  ))}
                 </tr>
               ))}
           </tbody>
@@ -461,10 +526,24 @@ export function DataTable({ props }: ComponentRenderProps<Props>) {
       )}
       {result.state === 'ready' && result.page.items.length === 0 && <p className="dcms-data-table-state">Nothing matches.</p>}
       {result.state === 'ready' && <Pager page={page} pageSize={pageSize} total={result.page.total} capped={!!result.page.totalCapped} full={result.page.items.length === pageSize} onPage={setPage} />}
+      </>
+      )}
     </div>
   );
 
-  function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
+  // The first column opens the record's page: a link in a cell, not a clickable row, so it is
+  // reachable by keyboard and reads as a link to a screen reader.
+  function cellOf(f: ViewField, row: Record<string, unknown>, first: boolean) {
+    const cell = <Cell field={f} value={row[f.key]} target={f.kind === 'reference' ? lookupTarget(f.key) : undefined} />;
+    return first && rowLink && typeof row.id === 'string' ? <SiteLink to={rowLink.replace(/:id\b/g, encodeURIComponent(row.id))}>{cell}</SiteLink> : cell;
+  }
+
+  /** Offered, not granted: the server decides each move. The canvas has nothing to save with. */
+  function mayMove(field: string) {
+    return !!views?.mayUpdate && !!client.send && mode === 'live' && table?.fields.find((f) => f.apiName === field)?.readOnly !== true;
+  }
+
+  function send(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
     return client.send!(method, path, body).catch((e: unknown) => {
       const message = e instanceof DataError && e.body && typeof e.body === 'object' && 'error' in e.body ? String((e.body as { error: unknown }).error) : 'That did not work.';
       window.alert(message);
@@ -494,7 +573,9 @@ function Cell({ field, value, target }: { field: ViewField; value: unknown; targ
     const primary = target?.primaryField ? record[target.primaryField] : undefined;
     return <>{String(primary ?? record.id ?? '')}</>;
   }
-  if (Array.isArray(value)) return <>{value.join(', ')}</>;
+  const label = (v: unknown) => field.options?.find((o) => o.value === v)?.label ?? String(v);
+  if (Array.isArray(value)) return <>{value.map(label).join(', ')}</>;
+  if (field.kind === 'choice') return <>{label(value)}</>;
   if (field.kind === 'boolean') return <>{value === true ? '✓' : '—'}</>;
   if (field.kind === 'number' && typeof value === 'number') return <>{value.toLocaleString()}</>;
   if (field.kind === 'date' && typeof value === 'string') {
@@ -821,48 +902,67 @@ function ShareView({ base, view, onSave }: { base: string; view: SiteView; onSav
   );
 }
 
+const DATA_TABLE: ComponentDefinition = {
+  type: 'dcms.data-table',
+  version: 1,
+  label: 'Data table',
+  description: 'Records of one of your Dynamic Apps tables, with search, sorting, filters and columns. Signed-in visitors save views and share them.',
+  category: 'Data',
+  keywords: ['table', 'grid', 'records', 'list', 'dynamic apps', 'crm', 'filter', 'sort', 'views'],
+  component: DataTable,
+  // Its controls are for using, also on the canvas: sorting and filtering there shows the real thing.
+  interaction: 'interactive',
+  props: [
+    { kind: 'text', name: 'instance', label: 'App', required: true, maxLength: 64, group: 'data', description: 'The Dynamic Apps instance the table belongs to, e.g. “crm”.' },
+    { kind: 'text', name: 'table', label: 'Table', required: true, maxLength: 64, group: 'data', description: 'The table’s API name, e.g. “deals”. The site shows it only if it has public read access, or to users whose role allows it.' },
+    {
+      kind: 'text',
+      name: 'columns',
+      label: 'Columns',
+      maxLength: 500,
+      group: 'data',
+      description: 'Field API names, separated by commas, shown until a view is chosen. Empty: the first six fields.',
+    },
+    {
+      kind: 'text',
+      name: 'rowLink',
+      label: 'Open a record at',
+      maxLength: 200,
+      group: 'data',
+      description: 'A page of the site each row links to, with :id for the record — e.g. “/deals/:id”, a detail page over the same table. Empty: rows link nowhere.',
+    },
+    { kind: 'number', name: 'pageSize', label: 'Rows per page', default: 25, min: 5, max: 100, step: 1, group: 'data', description: 'How many records one page shows.' },
+    { kind: 'boolean', name: 'search', label: 'Search box', default: true, group: 'behaviour', description: 'Visitors can search the records.' },
+    { kind: 'boolean', name: 'filters', label: 'Filters and columns', default: true, group: 'behaviour', description: 'Visitors can filter the records and choose the columns.' },
+    {
+      kind: 'boolean',
+      name: 'views',
+      label: 'Saved views',
+      default: true,
+      group: 'behaviour',
+      description: 'Visitors can pick the app’s own views; signed-in users also save their own and share them.',
+    },
+  ],
+};
+
 export const DATA_TABLE_COMPONENTS: readonly ComponentDefinition[] = [
+  DATA_TABLE,
   {
-    type: 'dcms.data-table',
-    version: 1,
-    label: 'Data table',
-    description: 'Records of one of your Dynamic Apps tables, with search, sorting, filters and columns. Signed-in visitors save views and share them.',
-    category: 'Data',
-    keywords: ['table', 'grid', 'records', 'list', 'dynamic apps', 'crm', 'filter', 'sort', 'views'],
-    component: DataTable,
-    // Its controls are for using, also on the canvas: sorting and filtering there shows the real thing.
-    interaction: 'interactive',
-    props: [
-      { kind: 'text', name: 'instance', label: 'App', required: true, maxLength: 64, group: 'data', description: 'The Dynamic Apps instance the table belongs to, e.g. “crm”.' },
-      { kind: 'text', name: 'table', label: 'Table', required: true, maxLength: 64, group: 'data', description: 'The table’s API name, e.g. “deals”. The site shows it only if it has public read access, or to users whose role allows it.' },
-      {
-        kind: 'text',
-        name: 'columns',
-        label: 'Columns',
-        maxLength: 500,
-        group: 'data',
-        description: 'Field API names, separated by commas, shown until a view is chosen. Empty: the first six fields.',
-      },
-      {
-        kind: 'text',
-        name: 'rowLink',
-        label: 'Open a record at',
-        maxLength: 200,
-        group: 'data',
-        description: 'A page of the site each row links to, with :id for the record — e.g. “/deals/:id”, a detail page over the same table. Empty: rows link nowhere.',
-      },
-      { kind: 'number', name: 'pageSize', label: 'Rows per page', default: 25, min: 5, max: 100, step: 1, group: 'data', description: 'How many records one page shows.' },
-      { kind: 'boolean', name: 'search', label: 'Search box', default: true, group: 'behaviour', description: 'Visitors can search the records.' },
-      { kind: 'boolean', name: 'filters', label: 'Filters and columns', default: true, group: 'behaviour', description: 'Visitors can filter the records and choose the columns.' },
-      {
-        kind: 'boolean',
-        name: 'views',
-        label: 'Saved views',
-        default: true,
-        group: 'behaviour',
-        description: 'Visitors can pick the app’s own views; signed-in users also save their own and share them.',
-      },
-    ],
+    ...DATA_TABLE,
+    type: 'dcms.data-board',
+    label: 'Data board',
+    description:
+      'Records of one of your Dynamic Apps tables as cards, a column per option of a choice field — a pipeline or a task board. Signed-in visitors who may change a record move its card to another column.',
+    keywords: ['board', 'kanban', 'pipeline', 'cards', 'columns', 'stages', 'tasks', 'records', 'dynamic apps', 'crm'],
+    props: DATA_TABLE.props.flatMap((p) =>
+      p.name === 'columns'
+        ? [
+            { kind: 'text', name: 'board', label: 'Columns by', required: true, maxLength: 64, group: 'data', description: 'The choice field whose options are the board’s columns, by its API name, e.g. “stage”.' },
+            { ...p, label: 'On a card', description: 'Field API names, separated by commas: the first is the card’s title. Empty: the first six fields.' },
+          ]
+        : p.name === 'pageSize'
+          ? [{ ...p, label: 'Cards per column', description: 'How many cards a column shows before “Show more”.' }]
+          : [p],
+    ),
   },
 ];
-

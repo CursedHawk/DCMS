@@ -20,6 +20,9 @@ public static partial class ConfigValidator
     public const int MaxViews = 300;
     public const int MaxChoiceSets = 100;
     public const int MaxChoiceOptions = 500;
+
+    /// <summary>A board asks for each of its columns on its own; the console and the sites hold the same line.</summary>
+    public const int MaxBoardColumns = 30;
     public const int MaxIndexFields = 5;
     public const int MaxDisplayName = 120;
     public const int MaxTextLength = 100_000;
@@ -238,6 +241,21 @@ public static partial class ConfigValidator
             foreach (var column in view.Columns.Where(c => table.Fields.All(f => f.Id != c) && !lookups.Contains(c)))
             {
                 Error("invalid-view", path, $"Column {column} is not a field or lookup of {table.ApiName}.");
+            }
+            if (view.BoardFieldId is { } boardId)
+            {
+                if (table.Fields.FirstOrDefault(f => f.Id == boardId) is not { Type: FieldType.Choice } board)
+                {
+                    Error("invalid-view", path, $"A board is grouped by a choice field of {table.ApiName}.");
+                }
+                else if (config.ChoiceSets.FirstOrDefault(c => c.Id == board.ChoiceSetId) is { Options.Count: > MaxBoardColumns } set)
+                {
+                    Error("invalid-view", path, $"A board has at most {MaxBoardColumns} columns; {set.ApiName} has {set.Options.Count} options.");
+                }
+                else if (!board.Filterable)
+                {
+                    Warn("unindexed-board", path, $"Mark {table.ApiName}.{board.ApiName} filterable, so each column of the board is read from an index.");
+                }
             }
             foreach (var sort in view.Sort)
             {

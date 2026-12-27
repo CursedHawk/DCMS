@@ -45,6 +45,12 @@ collections the API serves.
   `dcms/app.json`. In the HTML builder it is the links inside each `data-dcms-nav="menu"` of a header,
   footer or page, moved in the file itself: `site.json.nav` is rendered only on sites with
   `renderNav`, which new ones switch off, so ordering that alone would change nothing visitors see.
+- **A board stores no card order** (decided 2026-12-27). A Dynamic Apps view may name a choice field
+  (`boardFieldId`; `board` in a saved view), and its options are the columns. A drop is the ordinary
+  update of that field, with the record's version; the view's sort says where the card then stands.
+  A position per record would cost a column and a second write per drag, and mean nothing under a
+  filter. On a tenant's site the board drags natively, beside a select on every card: visitors should
+  not download dnd-kit for it.
 - **Left alone:** the GrapesJS canvases, whose sorter is part of the editor, and the IDE's file tree.
 
 ## Consequences

@@ -37,8 +37,13 @@ then has two screens:
 | Table | `apiName` (lowercase snake_case) is the identity in the API; the display name is just a label. |
 | Field | Types: text, longText, integer, decimal, boolean, date, dateTime, email, url, choice, multiChoice, media, json. Flags: required, unique, searchable, sortable, filterable, readOnly (only automations, which are functions, may set it), hiddenFromPublic. |
 | Relationship | Many-to-one (a lookup field on the source table), one-to-one, or many-to-many. Has an `onDelete` rule. |
-| Choice set | Named options that choice fields share. |
-| View | A saved filter, sort and column list over a table; one view per table is the default. |
+| Choice set | Named options that choice fields share, in the order lists, forms and boards show them. |
+| View | A saved sort and column list over a table, as a list or a **board** (below); one view per table is the default. |
+
+**Order.** Drag a field by its handle, or use the arrows, to put a table's fields in order: forms, the
+first columns of a table and the public model follow it. It is a change to the draft like any other
+(`update` a table with `fieldOrder`, naming every field once). A choice set's options are ordered the
+same way. Lookups come after the fields.
 
 **Sortable and filterable fields get database indexes.** After a publish, the automation
 worker gives each sortable field two indexes (ascending and descending) and each filterable one
@@ -75,6 +80,14 @@ suggests the relationship with `copyFrom`.
 
 On the Records screen, choice fields can be changed straight from the list, and the list can
 be filtered by picking some of a choice field's options.
+
+**Boards.** *Show as → Board by …* draws the records as cards, a column per option of a choice field
+(at most 30) and one for records without a value. Dropping a card in another column, or picking one
+from its *Move to…* menu, saves that value with the version the card was read at, so a record changed
+meanwhile is not overwritten. Cards follow the view's sort; where a card stands in its column is not
+stored. The view's columns are what a card shows, the first as its title. A member saves and shares a
+board like any view; one made in the configuration (`boardFieldId`) comes with the app, to its other
+environments and its sites too. Mark the field filterable: each column is a query of its own.
 
 ## Automations
 
@@ -130,7 +143,7 @@ while deleting an old one is allowed. Old revisions still carry flows as data; n
   revision only, and it is in the site's OpenAPI document and generated client.
 - **Saved views on the site**: `/api/{slug}/views/{table}` — the app's views for anyone who may
   read the table, and a signed-in User Authentication user's own and shared ones. Visual sites
-  show them in the **Data table** component; see [table-views.md](table-views.md#on-the-tenants-sites).
+  show them in the **Data table** and **Data board** components; see [table-views.md](table-views.md#on-the-tenants-sites).
 - **Public writes are throttled** to 120 an hour per visitor and per IP. A signed-in user holding
   a role on the app (below) counts against their own 120 instead, and role holders together
   against 1,200 an hour per IP, so an office behind one address is not limited to 120.

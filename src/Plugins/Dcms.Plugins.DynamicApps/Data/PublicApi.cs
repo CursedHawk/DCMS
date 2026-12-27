@@ -62,6 +62,10 @@ public static class PublicApi
                 ["readOnly"] = !Writable(m),
                 ["target"] = m.IsLookup ? model.ById.GetValueOrDefault(m.Lookup!.TargetTableId)?.ApiName : null,
                 ["options"] = m.Options is { } options ? new JsonArray(options.Select(o => (JsonNode)o).ToArray()) : null,
+                // The same options as people read them.
+                ["choices"] = model.Config.ChoiceSets.FirstOrDefault(c => c.Id == m.Field?.ChoiceSetId) is { } set
+                    ? new JsonArray(set.Options.Select(o => (JsonNode)new JsonObject { ["value"] = o.Value, ["label"] = o.Label, ["color"] = o.Color }).ToArray())
+                    : null,
             }).ToArray()),
             ["relationships"] = new JsonArray(t.Navigations.Values
                 .Where(n => model.ById.TryGetValue(n.OtherTableId, out var other) && Readable(other))
@@ -306,6 +310,7 @@ public static class PublicApi
                 }, "field"),
             },
             ["filter"] = new JsonObject { ["type"] = "object", ["description"] = "As a query's filter." },
+            ["board"] = new JsonObject { ["type"] = "string", ["description"] = "Shown as a board: the choice field whose options are its columns." },
         });
         return new()
         {
@@ -324,6 +329,7 @@ public static class PublicApi
             [$"{slug}_view_list"] = Obj(new JsonObject
             {
                 ["signedIn"] = new JsonObject { ["type"] = "boolean" },
+                ["mayUpdate"] = new JsonObject { ["type"] = "boolean", ["description"] = "The caller may change some of the table's records; which is decided per record." },
                 ["views"] = new JsonObject { ["type"] = "array", ["items"] = Ref($"{slug}_view") },
                 ["defaultView"] = Nullable(new JsonObject { ["type"] = "string" }),
             }, "signedIn", "views"),

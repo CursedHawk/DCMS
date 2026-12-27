@@ -425,7 +425,7 @@ export const VISUAL_TOOLS: Tool[] = [
   {
     name: 'describe_apps',
     description:
-      'The Dynamic Apps applications of this workspace (a CRM, a booking system…) as this site may use them: each app’s tables, their fields (API name, type, required, choices, which table a lookup points at), relationships, and what the public may do with each table (read all/own/none, create, update own). Records are NOT plugin content: show a table with a Collection or detail page over source { app, table, expand?, sort? }, a dcms.data-table, or a dcms.record-form — never { instance, contentType }. A table missing here does not exist, is not published, or is closed to the site.',
+      'The Dynamic Apps applications of this workspace (a CRM, a booking system…) as this site may use them: each app’s tables, their fields (API name, type, required, choices, which table a lookup points at), relationships, and what the public may do with each table (read all/own/none, create, update own). Records are NOT plugin content: show a table with a Collection or detail page over source { app, table, expand?, sort? }, a dcms.data-table, a dcms.data-board (by a choice field), or a dcms.record-form — never { instance, contentType }. A table missing here does not exist, is not published, or is closed to the site.',
     input_schema: { type: 'object', properties: { app: { type: 'string', description: 'Only this app (its slug).' } }, additionalProperties: false },
     describe: (input) => (str(input, 'app') ? `describe app ${str(input, 'app')}` : 'describe apps'),
     maxResultChars: 20_000,

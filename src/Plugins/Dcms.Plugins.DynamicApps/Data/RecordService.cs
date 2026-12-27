@@ -92,6 +92,13 @@ public sealed class RecordService(
 
     private bool Member(RuntimeTable table, PublicOp op) => Members.Contains(Permission(table, op));
 
+    /// <summary>
+    /// Whether this caller may change some of the table's records on the site, so that a screen can
+    /// offer it. Which records is decided when one is changed.
+    /// </summary>
+    public bool MayUpdate(RuntimeTable table) =>
+        Member(table, PublicOp.Update) || (Visitor is not null && PublicApi.Updatable(table));
+
     /// <summary>Reaches every record for this action: through a bypassing role, or a role on a table with no row rules.</summary>
     private bool Unscoped(RuntimeTable table, PublicOp op) =>
         Member(table, op) && (table.Def.Public.Rules.Count == 0 || Bypass.Contains(Permission(table, op)));

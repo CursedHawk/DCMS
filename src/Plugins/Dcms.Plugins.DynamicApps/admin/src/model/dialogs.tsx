@@ -1,5 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ClipboardEvent, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import {
+  arrayMove,
   Button,
   Checkbox,
   Dialog,
@@ -15,7 +17,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SortableList,
   Textarea,
+  useRowIds,
 } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
 import {
@@ -372,6 +376,8 @@ export function IndexDialog({ table, index, pending, onCancel, onSave }: { table
   );
 }
 
+const NO_BOARD = '-';
+
 export function ViewDialog({ table, view, relationships, pending, onCancel, onSave }: {
   table: TableDef;
   view?: ViewDef;
@@ -390,6 +396,8 @@ export function ViewDialog({ table, view, relationships, pending, onCancel, onSa
   const [columns, setColumns] = useState<string[]>(view?.columns ?? []);
   const [sortField, setSortField] = useState(view?.sort[0]?.fieldId ?? '');
   const [descending, setDescending] = useState(view?.sort[0]?.descending ?? false);
+  const [board, setBoard] = useState(view?.boardFieldId ?? NO_BOARD);
+  const boards = table.fields.filter((f) => f.type === 'choice');
   const [isDefault, setIsDefault] = useState(view?.isDefault ?? false);
   const toggle = (id: string) => (checked: boolean) => setColumns((ids) => (checked ? [...ids, id] : ids.filter((x) => x !== id)));
   const save = () => {
@@ -399,6 +407,7 @@ export function ViewDialog({ table, view, relationships, pending, onCancel, onSa
       tableId: table.id,
       columns,
       sort: sortField ? [{ fieldId: sortField, descending }] : [],
+      boardFieldId: board === NO_BOARD ? undefined : board,
       isDefault,
     };
     onSave(view
@@ -419,6 +428,10 @@ export function ViewDialog({ table, view, relationships, pending, onCancel, onSa
           <CheckField id="view-desc" label={t('form.descending')} checked={descending} onChange={setDescending} />
         </div>
       </div>
+      {boards.length > 0 ? (
+        <SelectField id="view-board" label={t('records.layout')} value={board} onChange={setBoard}
+          options={[{ value: NO_BOARD, label: t('records.asTable') }, ...boards.map((f) => ({ value: f.id, label: t('records.asBoard', { field: f.displayName }) }))]} />
+      ) : null}
       <CheckField id="view-default" label={t('model.defaultView')} checked={isDefault} onChange={setIsDefault} />
     </FormDialog>
   );
@@ -487,14 +500,66 @@ export function RelationshipDialog({ relationship, tables, liveTables = [], pend
   );
 }
 
+type Option = ChoiceSetDef['options'][number];
+
+/** `value | label` lines, as a list copied from elsewhere has them. */
+const optionLines = (text: string): Option[] => text.split('\n').map((line) => line.split('|').map((part) => part.trim()))
+  .filter(([value]) => value).map(([value, label]) => ({ value: value!, label: label ?? '' }));
+
+/** The options in the order every list, form and board shows them, moved by handle or arrows (ADR 0049). */
+function OptionRows({ options, onChange }: { options: Option[]; onChange: (options: Option[]) => void }) {
+  const { t } = usePluginT();
+  const rows = useRowIds(options.length);
+  const name = (o: Option, i: number) => o.label || o.value || String(i + 1);
+  const move = (from: number, to: number) => {
+    rows.move(from, to);
+    onChange(arrayMove(options, from, to));
+  };
+  const set = (i: number, patch: Partial<Option>) => onChange(options.map((o, at) => (at === i ? { ...o, ...patch } : o)));
+  const paste = (i: number) => (e: ClipboardEvent) => {
+    const lines = optionLines(e.clipboardData.getData('text'));
+    if (lines.length < 2) return;
+    e.preventDefault();
+    onChange([...options.slice(0, i).concat(options[i]!.value ? [options[i]!] : []), ...lines, ...options.slice(i + 1)]);
+  };
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">{t('form.options')}</legend>
+      <SortableList items={options} getId={(_, i) => rows.ids[i]!} getLabel={name} onMove={move} className="space-y-1" itemClassName="flex items-center gap-1">
+        {(o, handle, i) => (
+          <>
+            {handle}
+            <Input value={o.value} aria-label={t('form.optionValue', { position: i + 1 })} placeholder={t('form.value')} className="font-mono"
+              onChange={(e) => set(i, { value: e.target.value })} onPaste={paste(i)} />
+            <Input value={o.label} aria-label={t('form.optionLabel', { position: i + 1 })} placeholder={o.value || t('form.label')}
+              onChange={(e) => set(i, { label: e.target.value })} />
+            <Button type="button" variant="ghost" size="icon" aria-label={t('model.moveUp', { name: name(o, i) })} disabled={i === 0} onClick={() => move(i, i - 1)}>
+              <ArrowUp className="size-4" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={t('model.moveDown', { name: name(o, i) })} disabled={i === options.length - 1}
+              onClick={() => move(i, i + 1)}>
+              <ArrowDown className="size-4" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={t('form.removeOption', { name: name(o, i) })}
+              onClick={() => { rows.remove(i); onChange(options.filter((_, at) => at !== i)); }}>
+              <Trash2 className="size-4" />
+            </Button>
+          </>
+        )}
+      </SortableList>
+      <Button type="button" variant="outline" size="sm" onClick={() => onChange([...options, { value: '', label: '' }])}>
+        <Plus className="size-4" /> {t('form.addOption')}
+      </Button>
+      <p className="text-xs text-muted-foreground">{t('form.optionsHint')}</p>
+    </fieldset>
+  );
+}
+
 export function ChoiceSetDialog({ set, pending, onCancel, onSave }: { set?: ChoiceSetDef; pending: boolean; onCancel: () => void; onSave: Save }) {
   const { t } = usePluginT();
   const names = useNames(set?.displayName ?? '', set?.apiName ?? '');
-  const [options, setOptions] = useState(set?.options.map((o) => (o.label === o.value ? o.value : `${o.value} | ${o.label}`)).join('\n') ?? '');
-  const parsed = options.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
-    const [value, label] = line.split('|').map((part) => part.trim());
-    return { value: value!, label: label || value! };
-  });
+  const [options, setOptions] = useState<Option[]>(set?.options ?? [{ value: '', label: '' }]);
+  const parsed = options.filter((o) => o.value.trim()).map((o) => ({ ...o, value: o.value.trim(), label: o.label.trim() || o.value.trim() }));
   const save = () => {
     const value = { apiName: names.api, displayName: names.label.trim(), options: parsed };
     onSave(set
@@ -505,7 +570,7 @@ export function ChoiceSetDialog({ set, pending, onCancel, onSave }: { set?: Choi
     <FormDialog title={t(set ? 'model.editChoiceSet' : 'model.newChoiceSet')} pending={pending}
       canSave={names.valid && parsed.length > 0} onCancel={onCancel} onSave={save}>
       <Names names={names} idPrefix="choices" />
-      <TextField id="choices-options" label={t('form.options')} value={options} onChange={setOptions} multiline mono hint={t('form.optionsHint')} />
+      <OptionRows options={options} onChange={setOptions} />
     </FormDialog>
   );
 }

@@ -42,6 +42,8 @@ export interface ViewDefinition {
   columns: string[];
   sort: ViewSort[];
   filter?: ViewFilter | null;
+  /** Shown as a board: the choice field whose values are its columns. */
+  board?: string | null;
 }
 
 /**
@@ -160,6 +162,6 @@ export function countConditions(f: ViewFilter | null | undefined): number {
 
 /** Whether two definitions show the same thing, ignoring half-made conditions. */
 export function sameDefinition(a: ViewDefinition, b: ViewDefinition): boolean {
-  const norm = (d: ViewDefinition) => JSON.stringify({ columns: d.columns, sort: d.sort, filter: cleanFilter(d.filter) ?? null });
+  const norm = (d: ViewDefinition) => JSON.stringify({ columns: d.columns, sort: d.sort, filter: cleanFilter(d.filter) ?? null, board: d.board ?? null });
   return norm(a) === norm(b);
 }

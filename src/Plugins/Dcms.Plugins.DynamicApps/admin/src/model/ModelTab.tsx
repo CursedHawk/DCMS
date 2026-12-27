@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, DataTable, EmptyState, type Column } from '@dcms/ui';
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { arrayMove, Badge, Button, DataTable, EmptyState, type Column } from '@dcms/ui';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { usePluginT } from '@dcms/plugin-ui';
 import {
@@ -52,6 +52,18 @@ export function ModelTab({ slug, config, editable, onSelect }: {
   const save = (operations: ChangeOperation[]) =>
     apply.mutate({ operations }, { onSuccess: () => setEditing(null) });
 
+  // The order just dropped, shown until the server has answered; its own again if it refused.
+  const [moved, setMoved] = useState<{ table: string; order: string[] } | null>(null);
+  const fields = table && moved?.table === table.id
+    ? moved.order.map((id) => table.fields.find((f) => f.id === id)).filter((f) => f !== undefined)
+    : (table?.fields ?? []);
+  const moveField = (from: number, to: number) => {
+    if (!table || apply.isPending) return false;
+    const fieldOrder = arrayMove(table.fields.map((f) => f.id), from, to);
+    setMoved({ table: table.id, order: fieldOrder });
+    apply.mutate({ operations: [{ op: 'update', type: 'table', target: table.id, value: { fieldOrder } }] }, { onSettled: () => setMoved(null) });
+  };
+
   const fieldColumns = useMemo<Column<FieldDef>[]>(() => [
     {
       id: 'name',
@@ -95,6 +107,14 @@ export function ModelTab({ slug, config, editable, onSelect }: {
       hideOnCard: true,
       cell: (f) => editable && table ? (
         <div className="flex justify-end gap-1">
+          <Button variant="ghost" size="icon" aria-label={t('model.moveUp', { name: f.displayName })} disabled={apply.isPending || fields[0]?.id === f.id}
+            onClick={() => moveField(fields.indexOf(f), fields.indexOf(f) - 1)}>
+            <ArrowUp className="size-4" />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label={t('model.moveDown', { name: f.displayName })} disabled={apply.isPending || fields.at(-1)?.id === f.id}
+            onClick={() => moveField(fields.indexOf(f), fields.indexOf(f) + 1)}>
+            <ArrowDown className="size-4" />
+          </Button>
           <Button variant="ghost" size="icon" aria-label={t('actions.edit')} onClick={() => setEditing({ kind: 'field', table, field: f })}>
             <Pencil className="size-4" />
           </Button>
@@ -105,7 +125,7 @@ export function ModelTab({ slug, config, editable, onSelect }: {
         </div>
       ) : null,
     },
-  ], [t, table, editable, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [t, table, editable, config, moved, apply.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A value, not a component defined in here: a component type re-created on every render
   // would remount the open dialog and lose what the operator typed.
@@ -209,7 +229,8 @@ export function ModelTab({ slug, config, editable, onSelect }: {
               ) : null}
             </div>
             {table.description ? <p className="text-sm text-muted-foreground">{table.description}</p> : null}
-            <DataTable rows={table.fields} columns={fieldColumns} rowKey={(f) => f.id} empty={t('model.noFields')} />
+            <DataTable rows={fields} columns={fieldColumns} rowKey={(f) => f.id} empty={t('model.noFields')}
+              reorder={editable && fields.length > 1 ? { onMove: moveField, label: (f) => f.displayName } : undefined} />
           </section>
 
           <Section title={t('model.indexes')} onAdd={editable ? () => setEditing({ kind: 'index', table }) : undefined}>

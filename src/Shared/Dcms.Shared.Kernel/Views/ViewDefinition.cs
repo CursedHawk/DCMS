@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Dcms.Shared.Kernel.Views;
 
@@ -16,6 +17,10 @@ public sealed record ViewDefinition
     public IReadOnlyList<ViewSort> Sort { get; init; } = [];
     public ViewFilter? Filter { get; init; }
 
+    /// <summary>Shown as a board: the choice field whose values are its columns. Null for a table.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Board { get; init; }
+
     /// <exception cref="ViewDefinitionException">Too much, or a filter that is not one.</exception>
     public void Validate()
     {
@@ -27,6 +32,7 @@ public sealed record ViewDefinition
             if (string.IsNullOrWhiteSpace(sort.Field) || sort.Field.Length > 200) throw new ViewDefinitionException("A sort is not a field name.");
             if (sort.Direction is not ("asc" or "desc")) throw new ViewDefinitionException("A sort's direction is asc or desc.");
         }
+        if (Board is not null && (string.IsNullOrWhiteSpace(Board) || Board.Length > 200)) throw new ViewDefinitionException("A board is not grouped by a field name.");
         Filter?.Validate();
     }
 }

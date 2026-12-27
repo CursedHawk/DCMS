@@ -200,6 +200,38 @@ public sealed class ConfigurationModelTests
     }
 
     [Fact]
+    public void Fields_are_put_in_order_by_naming_every_one_of_them_once()
+    {
+        var config = Build(Crm);
+        string Order(string names) => $$"""[ { "op": "update", "type": "table", "target": "contacts", "value": { "fieldOrder": [ {{names}} ] } } ]""";
+
+        var moved = Build(Order("\"status\", \"email\""), config).Tables.Single(t => t.ApiName == "contacts");
+        moved.Fields.Select(f => f.ApiName).Should().Equal("status", "email");
+        string Json(FieldDef f) => JsonSerializer.Serialize(f, ConfigJson.Options);
+        moved.Fields.Select(Json).Should().BeEquivalentTo(config.Tables.Single(t => t.ApiName == "contacts").Fields.Select(Json), "only their order changed");
+
+        foreach (var wrong in new[] { "\"status\"", "\"status\", \"status\"", "\"status\", \"email\", \"email\"", "\"status\", \"nope\"", "1, 2" })
+        {
+            FluentActions.Invoking(() => Build(Order(wrong), config)).Should().Throw<Exception>(wrong);
+        }
+    }
+
+    [Fact]
+    public void A_board_is_a_view_grouped_by_a_choice_field_of_its_table()
+    {
+        string Board(string field) => $$"""[ { "op": "update", "type": "view", "target": "contacts.active", "value": { "boardFieldId": "{{field}}" } } ]""";
+        var config = Build(Board("status"), Build(Crm));
+        Errors(config).Should().BeEmpty();
+        config.Views.Single().BoardFieldId.Should().Be(config.Tables.Single(t => t.ApiName == "contacts").Fields.Single(f => f.ApiName == "status").Id);
+
+        Errors(Build(Board("email"), config)).Should().Contain("invalid-view", "its values are not a fixed set");
+        ConfigJson.Canonical(Build(Crm)).Should().NotContain("boardFieldId", "a list reads as it did before boards existed");
+
+        // The field gone, the view is a list again.
+        Build("""[ { "op": "delete", "type": "field", "target": "contacts.status" } ]""", config).Views.Single().BoardFieldId.Should().BeNull();
+    }
+
+    [Fact]
     public void Deleting_a_field_removes_it_from_indexes_views_and_the_primary_field()
     {
         var config = Build("""

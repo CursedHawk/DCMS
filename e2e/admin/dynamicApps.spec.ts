@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/test';
 import * as data from '../fixtures/data';
+import { pointerDrag } from '../fixtures/dnd';
 
 /**
  * The Dynamic Apps screens (docs/adr/0021) in the real console against a mocked server: the
@@ -381,4 +382,112 @@ test("the maker's default view opens the table, and a member filters and saves a
     table: 'apps:crm:deals',
     definition: { columns: ['title', 'amount'], sort: [{ field: 'amount', direction: 'desc' }], filter: { and: [{ field: 'stage', op: 'in', value: ['won'] }] } },
   });
+});
+
+const CHANGES = '/api/admin/plugins/crm/_model/draft/changes';
+
+test('fields and choice options are put in order by dragging or with the arrows', async ({ page, api }) => {
+  api
+    .on('POST', CHANGES, { draft: DRAFT, changes: [], issues: [] })
+    .on('GET', '/api/admin/plugins/crm/_model/draft', {
+      revision: DRAFT,
+      config: { ...CONFIG, choiceSets: [{ ...STAGES, options: [{ value: 'lead', label: 'Lead', color: '#888888' }, ...STAGES.options.slice(1)] }] },
+    });
+  await page.goto('/apps/crm/configuration');
+
+  const sent = () => api.requestsTo('POST', CHANGES).map((r) => (r.body as { operations: unknown[] }).operations[0]);
+  const order = (ids: string[]) => ({ op: 'update', type: 'table', target: TABLE_ID, value: { fieldOrder: ids } });
+  const rows = page.getByRole('table').getByRole('row');
+  await pointerDrag(rows.filter({ hasText: 'Stage' }).getByRole('button', { name: /^Reorder|^Drag/ }), rows.filter({ hasText: 'Title' }));
+  await expect.poll(sent).toEqual([order([STAGE_ID, TITLE_ID, AMOUNT_ID])]);
+  await page.getByRole('table').getByRole('button', { name: 'Move Amount up' }).click();
+  await expect.poll(sent).toEqual([order([STAGE_ID, TITLE_ID, AMOUNT_ID]), order([AMOUNT_ID, TITLE_ID, STAGE_ID])]);
+
+  // The option keeps the colour it had: only the order is new.
+  await page.getByText('Stage (deal_stage)').locator('xpath=ancestor::*[.//button][1]').getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Move Lead down' }).click();
+  await expect(dialog.getByLabel('Value of option 1')).toHaveValue('won');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent()[2]).toMatchObject({
+    op: 'update', type: 'choiceSet', target: STAGES_ID,
+    value: { options: [{ value: 'won', label: 'Won' }, { value: 'lead', label: 'Lead', color: '#888888' }, { value: 'lost', label: 'Lost' }] },
+  });
+});
+
+/** The records query as the server answers a board: each column asks for its own. */
+const columnsOf = (rows: { stage?: string }[]) => ({ body }: { body: unknown }) => {
+  const find = (f: unknown): { op: string; value: unknown } | undefined => {
+    const node = f as { field?: string; op: string; value: unknown; and?: unknown[] } | undefined;
+    return node?.field === 'stage' ? node : node?.and?.map(find).find(Boolean);
+  };
+  const column = find((body as { filter?: unknown }).filter);
+  const items = rows.filter((r) => (!column ? true : column.op === 'eq' ? r.stage === column.value : !r.stage));
+  return { items, total: items.length, page: 1, pageSize: 25 };
+};
+
+test('records are a board by a choice field, and a card dropped in a column takes its value', async ({ page, api }) => {
+  const record = (n: number, title: string, stage?: string) => ({
+    id: `dddddddd-0000-0000-0000-00000000001${n}`, version: n, created_at: '2026-10-07T10:00:00Z', updated_at: '2026-10-07T10:00:00Z', title, amount: n * 100, stage,
+  });
+  const rows = [record(1, 'Acme'), record(2, 'Globex', 'lead'), record(3, 'Initech', 'lead')];
+  const patch = (n: number) => `/api/admin/plugins/crm/_records/deals/${rows[n]!.id}`;
+  api
+    .on('POST', '/api/admin/plugins/crm/_records/deals/query', columnsOf(rows))
+    .on('PATCH', '/api/admin/plugins/crm/_records/deals/:id', ({ body, params }: { body: unknown; params: Record<string, string> }) =>
+      Object.assign(rows.find((r) => r.id === params.id)!, body as object))
+    .on('POST', '/api/admin/views', { id: 'eeeeeeee-0000-0000-0000-000000000001', name: 'Pipeline', mine: true, definition: { columns: [], sort: [], board: 'stage' } });
+  await page.goto('/apps/crm/records');
+
+  await page.getByLabel('Show as').click();
+  await page.getByRole('option', { name: 'Board by Stage' }).click();
+  const column = (name: string) => page.getByRole('region', { name, exact: true });
+  await expect(column('Lead').getByRole('listitem')).toHaveCount(2);
+  await expect(column('No value').getByRole('listitem').filter({ hasText: 'Acme' })).toContainText('Amount:100');
+
+  await pointerDrag(column('Lead').getByText('Globex'), column('Won'));
+  await expect(column('Won').getByText('Globex')).toBeVisible();
+  await expect.poll(() => api.requestsTo('PATCH', patch(1)).map((r) => r.body)).toEqual([{ stage: 'won', version: 2 }]);
+  await expect(page.getByText('Moved to Won.')).toBeVisible();
+
+  // Without dragging, and out of every column.
+  await column('Lead').getByRole('button', { name: 'Move Initech to…' }).click();
+  await page.getByRole('menuitem', { name: 'No value' }).click();
+  await expect(column('No value').getByText('Initech')).toBeVisible();
+  await expect.poll(() => api.requestsTo('PATCH', patch(2)).map((r) => r.body)).toEqual([{ stage: null, version: 3 }]);
+
+  // Saved as a view, it is a board again for whoever opens it.
+  await page.getByRole('button', { name: 'Save as…' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Pipeline');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => (api.requestsTo('POST', '/api/admin/views')[0]?.body as { definition: { board: string } })?.definition.board).toBe('stage');
+});
+
+test("the maker's board is what a table opens with, and a refused move goes back", async ({ page, api }) => {
+  const row = { id: 'dddddddd-0000-0000-0000-000000000021', version: 1, created_at: '2026-10-07T10:00:00Z', updated_at: '2026-10-07T10:00:00Z', title: 'Hooli', stage: 'lead' };
+  const view = { id: 'eeeeeeee-0000-0000-0000-000000000002', apiName: 'pipeline', displayName: 'Pipeline', tableId: TABLE_ID,
+    columns: [TITLE_ID], sort: [], boardFieldId: STAGE_ID, isDefault: true };
+  api
+    .on('GET', '/api/admin/plugins/crm/_model/records', { revision: LIVE, config: { ...CONFIG, views: [view] } })
+    .on('POST', '/api/admin/plugins/crm/_records/deals/query', columnsOf([row]))
+    .on('PATCH', '/api/admin/plugins/crm/_records/deals/:id', ({ route }: { route: import('@playwright/test').Route }) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'changed' }) }).then(() => undefined));
+  await page.goto('/apps/crm/records');
+
+  const column = (name: string) => page.getByRole('region', { name, exact: true });
+  // "No value" starts out of sight: held at the board's edge, the card brings it in.
+  await expect(column('Lead').getByText('Hooli')).toBeVisible();
+  await expect(column('No value')).not.toBeInViewport();
+  const board = (await page.getByRole('group', { name: 'Board by Stage' }).boundingBox())!;
+  await pointerDrag(column('Lead').getByText('Hooli'), column('Won'), { drop: false });
+  await page.mouse.move(board.x + board.width - 4, board.y + 60, { steps: 8 });
+  await expect(column('No value')).toBeInViewport({ ratio: 0.8 });
+  const target = (await column('No value').boundingBox())!;
+  await page.mouse.move(target.x + 60, target.y + 60, { steps: 8 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect.poll(() => api.requestsTo('PATCH', `/api/admin/plugins/crm/_records/deals/${row.id}`).map((r) => r.body)).toEqual([{ stage: null, version: 1 }]);
+  await expect(page.getByText(/was changed meanwhile/)).toBeVisible();
+  await expect(column('Lead').getByText('Hooli')).toBeVisible();
+  await expect(column('No value').getByText('Hooli')).toHaveCount(0);
 });

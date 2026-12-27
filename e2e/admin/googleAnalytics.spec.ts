@@ -8,9 +8,9 @@ import * as data from '../fixtures/data';
  * told to add the tag itself.
  */
 
-const SHOP = { id: '11111111-0000-0000-0000-000000000001', name: 'Shop', renderMode: 'StaticPrerender' };
-const BLOG = { id: '11111111-0000-0000-0000-000000000002', name: 'Blog', renderMode: 'ReactBuilder' };
-const DROP = { id: '11111111-0000-0000-0000-000000000003', name: 'Landing zip', renderMode: 'StaticFiles' };
+const SHOP = { id: '11111111-0000-0000-0000-000000000001', environmentKey: '11111111-0000-0000-0000-000000000001', name: 'Shop', renderMode: 'StaticPrerender' };
+const BLOG = { id: '11111111-0000-0000-0000-000000000002', environmentKey: '11111111-0000-0000-0000-000000000002', name: 'Blog', renderMode: 'ReactBuilder' };
+const DROP = { id: '11111111-0000-0000-0000-000000000003', environmentKey: '11111111-0000-0000-0000-000000000003', name: 'Landing zip', renderMode: 'StaticFiles' };
 
 const INSTANCE = {
   id: 'cccccccc-0000-0000-0000-0000000000a7', pluginId: 'google-analytics', slug: 'google', name: 'Google Analytics',

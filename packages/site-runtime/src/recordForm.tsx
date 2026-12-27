@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useInRouterContext, useNavigate } from 'react-router';
 import { DataClientContext, DataError, useItem } from './data';
-import type { ModelField, ModelTable } from './dataTable';
+import { choicesOf, type ModelField, type ModelTable } from './dataTable';
 import type { ComponentDefinition, ComponentRenderProps } from './registry';
 import { useRenderMode } from './renderMode';
 
@@ -207,9 +207,9 @@ function RecordField({ field, app, value }: { field: ModelField; app: string; va
       return (
         <fieldset className="dcms-field dcms-field-group">
           <legend>{label}</legend>
-          {(field.options ?? []).map((option) => (
-            <label key={option} className="dcms-field-check">
-              <input type="checkbox" name={field.apiName} value={option} defaultChecked={picked.includes(option)} /> {option}
+          {choicesOf(field).map((option) => (
+            <label key={option.value} className="dcms-field-check">
+              <input type="checkbox" name={field.apiName} value={option.value} defaultChecked={picked.includes(option.value)} /> {option.label}
             </label>
           ))}
         </fieldset>
@@ -221,9 +221,9 @@ function RecordField({ field, app, value }: { field: ModelField; app: string; va
           <label htmlFor={id}>{label}</label>
           <select id={id} name={field.apiName} required={field.required} defaultValue={String(shown)}>
             <option value="">Choose…</option>
-            {(field.options ?? []).map((option) => (
-              <option key={option} value={option}>
-                {option}
+            {choicesOf(field).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </select>

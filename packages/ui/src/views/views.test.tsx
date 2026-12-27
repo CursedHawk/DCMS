@@ -42,6 +42,8 @@ describe('view model', () => {
     const a = { columns: ['title'], sort: [], filter: { and: [{ field: 'title', op: 'eq' as const, value: '' }] } };
     expect(sameDefinition(a, { columns: ['title'], sort: [], filter: null })).toBe(true);
     expect(sameDefinition(a, { columns: ['price'], sort: [], filter: null })).toBe(false);
+    expect(sameDefinition(a, { ...a, board: 'stage' })).toBe(false);
+    expect(sameDefinition(a, { ...a, board: null })).toBe(true);
   });
 });
 

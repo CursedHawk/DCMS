@@ -59,7 +59,7 @@ export function useTableViews({
     (id: string | null) => {
       const view = views.find((v) => v.id === id) ?? null;
       setCurrentId(view?.id ?? null);
-      setDefinition(view ? { columns: view.definition.columns ?? [], sort: view.definition.sort ?? [], filter: view.definition.filter ?? null } : baseline);
+      setDefinition(view ? { columns: view.definition.columns ?? [], sort: view.definition.sort ?? [], filter: view.definition.filter ?? null, board: view.definition.board ?? null } : baseline);
       onViewChange?.(view?.id ?? null);
     },
     [views, baseline, onViewChange],
@@ -67,12 +67,15 @@ export function useTableViews({
 
   // Once the list is in: the view the link named, else the member's default.
   const opened = useRef(false);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
+    if (list.isError) setReady(true);
     if (opened.current || !list.data) return;
     const wanted = initialViewId ?? list.data.defaultView ?? fallbackViewId;
     opened.current = true;
     if (wanted && views.some((v) => v.id === wanted)) select(wanted);
-  }, [list.data, initialViewId, fallbackViewId, views, select]);
+    setReady(true);
+  }, [list.data, list.isError, initialViewId, fallbackViewId, views, select]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: key });
   const save = useMutation({
@@ -104,6 +107,8 @@ export function useTableViews({
   });
 
   return {
+    /** The view it opens with is on screen, or there are no views to be had. */
+    ready,
     views,
     currentId,
     current,

@@ -128,7 +128,9 @@
     "emptyTitle": "No tables yet",
     "emptyHint": "Add a table and its fields, or describe the app to the assistant and let it draft the model.",
     "deleteTitle": "Delete {{name}}?",
-    "deleteHint": "Removed from the draft, with what cannot exist without it. Existing records keep their data until you publish, and a rollback brings it back."
+    "deleteHint": "Removed from the draft, with what cannot exist without it. Existing records keep their data until you publish, and a rollback brings it back.",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down"
   },
   "form": {
     "displayName": "Name",
@@ -162,10 +164,16 @@
     "inverseHint": "Lets the other table list these records; required for many-to-many.",
     "onDelete": "When the target is deleted",
     "options": "Options",
-    "optionsHint": "One per line: value | label (the label is optional).",
+    "optionsHint": "The value is what is stored, the label what people see. Paste several lines (value | label) to add them at once.",
     "copyFrom": "Copy values from",
     "copyNone": "Nothing (start empty)",
-    "copyFromHint": "When this replaces a live field, publishing copies that field's values into it. Values that do not fit are listed, not copied."
+    "copyFromHint": "When this replaces a live field, publishing copies that field's values into it. Values that do not fit are listed, not copied.",
+    "optionValue": "Value of option {{position}}",
+    "optionLabel": "Label of option {{position}}",
+    "value": "value",
+    "label": "Label",
+    "addOption": "Add option",
+    "removeOption": "Remove {{name}}"
   },
   "import": {
     "open": "Import CSV",
@@ -269,7 +277,16 @@
     "editField": "Change {{field}}",
     "createdAt": "Created",
     "updatedAt": "Updated",
-    "createdBy": "Created by"
+    "createdBy": "Created by",
+    "layout": "Show as",
+    "asTable": "Table",
+    "asBoard": "Board by {{field}}",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "noValue": "No value",
+    "moved": "Moved to {{column}}.",
+    "move": "Move {{name}} to…",
+    "more": "Show more"
   },
   "ai": {
     "enableTitle": "Let the assistant work on this app?",

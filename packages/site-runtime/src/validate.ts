@@ -252,7 +252,7 @@ function checkTree(
     }
 
     // A data table names its app and table as text: check them against what the site can read.
-    if (node.type === 'dcms.data-table' && content) {
+    if ((node.type === 'dcms.data-table' || node.type === 'dcms.data-board') && content) {
       const app = typeof node.props?.instance === 'string' ? node.props.instance.trim() : '';
       const table = typeof node.props?.table === 'string' ? node.props.table.trim() : '';
       const fields = app && table ? content.get(`apps/${app}/${table}`) : undefined;
@@ -267,6 +267,10 @@ function checkTree(
         for (const column of node.props.columns.split(',').map((c) => c.trim()).filter(Boolean)) {
           if (!fields.has(column)) problem('error', `The data table’s column “${column}” is not a field of ${app}/${table} the site can read.`, node.id);
         }
+      }
+      const board = typeof node.props?.board === 'string' ? node.props.board.trim() : '';
+      if (fields && board && !fields.has(board)) {
+        problem('error', `The board’s columns are by “${board}”, which is not a field of ${app}/${table} the site can read.`, node.id);
       }
     }
 

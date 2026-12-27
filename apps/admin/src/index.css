@@ -8,8 +8,11 @@
  * classes would be omitted from the build. Name that directory explicitly.
  */
 @source '../../../packages/ui/src';
-/* Built-in plugins' admin screens (docs/adr/0019) use the same utilities as the console. */
-@source '../../../src/Plugins/*/admin/src';
+/*
+ * Built-in plugins' admin screens (docs/adr/0019) use the same utilities as the console. A path with
+ * a wildcard matches files, not folders: without the last part it finds none, and says nothing.
+ */
+@source '../../../src/Plugins/*/admin/src/**/*.{ts,tsx}';
 
 :root {
   --background: 0 0% 100%;

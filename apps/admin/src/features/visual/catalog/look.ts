@@ -3,6 +3,7 @@ import { CODE_PREFIX, type ComponentDefinition } from '@dcms/site-runtime';
 import {
   AppWindow,
   ChevronsRight,
+  SquareKanban,
   SquarePen,
   ChevronsUpDown,
   CircleHelp,
@@ -72,6 +73,7 @@ export const COMPONENT_LOOKS: Readonly<Record<string, ComponentLook>> = {
   'dcms.spacer': { icon: MoveVertical, archetype: 'spacer' },
   'dcms.collection': { icon: LayoutList, archetype: 'cardGrid' },
   'dcms.data-table': { icon: Table2, archetype: 'table' },
+  'dcms.data-board': { icon: SquareKanban, archetype: 'cardGrid' },
   'dcms.record-form': { icon: SquarePen, archetype: 'form' },
   'dcms.sign-in': { icon: LogIn, archetype: 'form' },
   'dcms.signed-in': { icon: ShieldCheck, archetype: 'section' },

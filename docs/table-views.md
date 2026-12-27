@@ -15,6 +15,8 @@ Above the table:
   is / starts with, numbers and dates greater or less than, choices any of / none of, tags
   contain, and "is empty" for all of them.
 - **Columns** — tick what to show, move it up or down.
+- **Show as** (Dynamic Apps tables with a choice field) — a table, or a board with a column per option
+  ([dynamic-apps.md](dynamic-apps.md)). It is part of the view (`board`), saved and shared with it.
 - **Save** writes over your own view; **Save as…** makes a new one, yours alone.
 - **…** — open this table with this view, **Share…**, delete.
 
@@ -54,6 +56,9 @@ Dynamic Apps tables have views on the sites too (#297), for the people who use t
   page, and whether visitors get search, filters and columns, and saved views. Visitors sort by
   a column's header, search, filter in all/any groups (three levels) and choose columns — the
   same tree as in the console.
+- **Data board** is the same component opening as a board: also set **Columns by** to a choice field.
+  Whoever may read the table sees the cards; a signed-in user whom the app lets change records moves
+  them, each move judged by the server like any other update.
 - **Views on a site** are the app's own (everyone who may read the table picks from them) plus,
   for a user signed in through **User Authentication**, their own and those shared with them.
   **Save** / **Save as…**, **Share**, **Delete** and **Open with this view** work as above.

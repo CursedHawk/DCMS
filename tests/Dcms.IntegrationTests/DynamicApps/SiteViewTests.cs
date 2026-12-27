@@ -134,6 +134,53 @@ public sealed class SiteViewTests(ContentFlowFixture fixture)
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    private const string Pipeline = """
+        [
+          { "op": "create", "type": "choiceSet", "value": { "apiName": "stage", "displayName": "Stage",
+              "options": [ { "value": "lead", "label": "New lead", "color": "#888888" }, { "value": "won", "label": "Won" } ] } },
+          { "op": "create", "type": "table", "value": { "apiName": "leads", "displayName": "Lead", "primaryFieldId": "name",
+              "public": { "read": "all", "create": true, "updateOwn": true },
+              "fields": [ { "apiName": "name", "displayName": "Name", "required": true },
+                          { "apiName": "stage", "displayName": "Stage", "type": "choice", "choiceSetId": "stage", "filterable": true } ] } },
+          { "op": "create", "type": "view", "value": { "apiName": "board", "displayName": "Pipeline", "tableId": "leads",
+              "columns": ["name"], "boardFieldId": "stage", "isDefault": true } }
+        ]
+        """;
+
+    /// <summary>A board: the maker's reaches the site, a user keeps their own, and only one's own cards move.</summary>
+    [DockerFact]
+    public async Task A_board_is_a_view_by_a_choice_field_and_moves_only_what_its_viewer_may_change()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (app, tenantId) = await SetUpAsync(ct, Pipeline);
+        var ada = RealmTokens.Mint(tenantId, fixture.Realms.AddUser(tenantId, "ada@corp.test"));
+        var bob = RealmTokens.Mint(tenantId, fixture.Realms.AddUser(tenantId, "bob@corp.test"));
+
+        var open = await JsonAsync(await SiteAsync(app, HttpMethod.Get, "/api/crm/views/leads", null, ct), ct);
+        open.GetProperty("mayUpdate").GetBoolean().Should().BeFalse("nobody is signed in");
+        open.GetProperty("views")[0].GetProperty("definition").GetProperty("board").GetString().Should().Be("stage");
+        var model = await JsonAsync(await SiteAsync(app, HttpMethod.Get, "/api/crm/_model", null, ct), ct);
+        model.GetProperty("tables").EnumerateArray().Single(t => t.GetProperty("apiName").GetString() == "leads").GetProperty("fields").EnumerateArray()
+            .Single(f => f.GetProperty("apiName").GetString() == "stage").GetProperty("choices").EnumerateArray()
+            .Select(c => c.GetProperty("label").GetString()).Should().Equal("New lead", "Won");
+
+        (await SiteAsync(app, HttpMethod.Post, "/api/crm/views/leads", ada, ct, new { name = "By name", definition = new { board = "name" } }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "a name is not a fixed set of columns");
+        await JsonAsync(await SiteAsync(app, HttpMethod.Post, "/api/crm/views/leads", ada, ct,
+            new { name = "Mine", definition = new { columns = new[] { "name" }, board = "stage" } }), ct, HttpStatusCode.Created);
+        var adas = await JsonAsync(await SiteAsync(app, HttpMethod.Get, "/api/crm/views/leads", ada, ct), ct);
+        adas.GetProperty("mayUpdate").GetBoolean().Should().BeTrue();
+        adas.GetProperty("views").EnumerateArray().Single(v => v.GetProperty("name").GetString() == "Mine")
+            .GetProperty("definition").GetProperty("board").GetString().Should().Be("stage");
+
+        var card = await JsonAsync(await SiteAsync(app, HttpMethod.Post, "/api/crm/data/leads", ada, ct, new { name = "Acme", stage = "lead" }), ct, HttpStatusCode.Created);
+        var url = $"/api/crm/data/leads/{card.GetProperty("id").GetString()}";
+        var move = new { stage = "won", version = card.GetProperty("version").GetInt32() };
+        (await SiteAsync(app, HttpMethod.Patch, url, bob, ct, move)).IsSuccessStatusCode.Should().BeFalse("it is Ada's card");
+        (await JsonAsync(await SiteAsync(app, HttpMethod.Patch, url, ada, ct, move), ct)).GetProperty("stage").GetString().Should().Be("won");
+        (await SiteAsync(app, HttpMethod.Patch, url, ada, ct, move)).StatusCode.Should().Be(HttpStatusCode.Conflict, "the board it was dragged on is out of date");
+    }
+
     private const string Tasks = """
         [
           { "op": "create", "type": "table", "value": { "apiName": "tasks", "displayName": "Task", "primaryFieldId": "title",
@@ -214,11 +261,11 @@ public sealed class SiteViewTests(ContentFlowFixture fixture)
     private static IEnumerable<string?> Titles(JsonElement page) =>
         page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Order();
 
-    private async Task<(AppHarness App, Guid TenantId)> SetUpAsync(CancellationToken ct)
+    private async Task<(AppHarness App, Guid TenantId)> SetUpAsync(CancellationToken ct, string model = Model)
     {
         var app = await AppHarness.CreateAsync(fixture, ct);
         await app.InstallAsync("user-auth", "users", "{}", ct);
-        await app.PublishAsync(Model, ct);
+        await app.PublishAsync(model, ct);
         await using var conn = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString);
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();

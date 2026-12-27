@@ -217,6 +217,7 @@ public static class ChangeApplier
                     }
                     existing = Table(Require(target));
                     ResolveMember(patch, "primaryFieldId", existing);
+                    OrderFields(existing, patch);
                     break;
                 case "field":
                     existing = Field(Require(target)).Field;
@@ -258,6 +259,31 @@ public static class ChangeApplier
             }
             MergePatch(existing, patch);
             return existing;
+        }
+
+        /// <summary>
+        /// A table patch's <c>fieldOrder</c>: every one of its fields once, in the order wanted. All of
+        /// them, so a list made before someone else added a field is refused, not guessed at.
+        /// </summary>
+        private void OrderFields(JsonObject table, JsonObject patch)
+        {
+            if (!patch.Remove("fieldOrder", out var wanted))
+            {
+                return;
+            }
+            var fields = Array(table, "fields");
+            var byId = fields.Cast<JsonObject>().ToDictionary(f => IdOf(f).ToString());
+            var order = (wanted as JsonArray)?
+                .Select(n => n is JsonValue v && v.TryGetValue<string>(out var reference) ? MemberId(reference, table) : "").ToList();
+            if (order is null || order.Count != byId.Count || !byId.Keys.ToHashSet().SetEquals(order))
+            {
+                throw Invalid("fieldOrder must name each of the table's fields once.");
+            }
+            fields.Clear();
+            foreach (var id in order)
+            {
+                fields.Add(byId[id]);
+            }
         }
 
         // ---------------------------------------------------------------- delete
@@ -344,6 +370,10 @@ public static class ChangeApplier
             {
                 RemoveWhere(Array(view, "columns"), c => SameId(c, id));
                 RemoveWhere(Array(view, "sort"), s => SameId(s?["fieldId"], id));
+                if (SameId(view["boardFieldId"], id))
+                {
+                    view.Remove("boardFieldId");
+                }
             }
         }
 
@@ -481,6 +511,7 @@ public static class ChangeApplier
                 return; // the validator reports the missing table
             }
             ResolveMembers(view, "columns", table);
+            ResolveMember(view, "boardFieldId", table);
             if (view["sort"] is JsonArray sort)
             {
                 foreach (var entry in sort.OfType<JsonObject>())

@@ -128,7 +128,9 @@
     "emptyTitle": "Zatím žádné tabulky",
     "emptyHint": "Přidejte tabulku a její pole, nebo popište aplikaci asistentovi a nechte ho model navrhnout.",
     "deleteTitle": "Smazat {{name}}?",
-    "deleteHint": "Odstraní se z konceptu i s tím, co bez toho nemůže existovat. Existující záznamy si data ponechají, dokud nepublikujete, a návrat k revizi je vrátí."
+    "deleteHint": "Odstraní se z konceptu i s tím, co bez toho nemůže existovat. Existující záznamy si data ponechají, dokud nepublikujete, a návrat k revizi je vrátí.",
+    "moveUp": "Posunout {{name}} nahoru",
+    "moveDown": "Posunout {{name}} dolů"
   },
   "form": {
     "displayName": "Název",
@@ -162,10 +164,16 @@
     "inverseHint": "Druhá tabulka pak tyto záznamy vypíše; u mnoho k mnoha povinné.",
     "onDelete": "Když se cíl smaže",
     "options": "Možnosti",
-    "optionsHint": "Jedna na řádek: hodnota | popisek (popisek je volitelný).",
+    "optionsHint": "Hodnota se ukládá, popisek vidí lidé. Vložením více řádků (hodnota | popisek) přidáte všechny najednou.",
     "copyFrom": "Převzít hodnoty z",
     "copyNone": "Nic (začít prázdné)",
-    "copyFromHint": "Pokud nahrazuje živé pole, publikování do něj zkopíruje jeho hodnoty. Hodnoty, které se nehodí, se vypíší a nezkopírují."
+    "copyFromHint": "Pokud nahrazuje živé pole, publikování do něj zkopíruje jeho hodnoty. Hodnoty, které se nehodí, se vypíší a nezkopírují.",
+    "optionValue": "Hodnota možnosti {{position}}",
+    "optionLabel": "Popisek možnosti {{position}}",
+    "value": "hodnota",
+    "label": "Popisek",
+    "addOption": "Přidat možnost",
+    "removeOption": "Odebrat {{name}}"
   },
   "import": {
     "open": "Importovat CSV",
@@ -269,7 +277,16 @@
     "editField": "Změnit: {{field}}",
     "createdAt": "Vytvořeno",
     "updatedAt": "Upraveno",
-    "createdBy": "Vytvořil"
+    "createdBy": "Vytvořil",
+    "layout": "Zobrazit jako",
+    "asTable": "Tabulka",
+    "asBoard": "Nástěnka podle pole {{field}}",
+    "ascending": "Vzestupně",
+    "descending": "Sestupně",
+    "noValue": "Bez hodnoty",
+    "moved": "Přesunuto do sloupce {{column}}.",
+    "move": "Přesunout {{name}} do…",
+    "more": "Zobrazit další"
   },
   "ai": {
     "enableTitle": "Povolit asistentovi pracovat s touto aplikací?",

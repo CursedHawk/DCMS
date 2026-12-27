@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DataClientContext, type DataClient } from './data';
+import { DataClientContext, DataError, type DataClient } from './data';
 import { DataTable } from './dataTable';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -167,6 +167,99 @@ describe('data table', () => {
     await settle();
     expect(posts.at(-1)!.body.filter).toEqual({ and: [{ field: 'name', op: 'contains', value: { $user: 'email' } }] });
     expect(root.querySelector('input[aria-label="Value"]')).toBeNull();
+  });
+
+  describe('as a board', () => {
+    const boardModel = {
+      tables: [{ ...model.tables[0]!, fields: model.tables[0]!.fields.map((f) => (f.apiName === 'stage'
+        ? { ...f, options: ['lead', 'won'], choices: [{ value: 'lead', label: 'New lead', color: '#888888' }, { value: 'won', label: 'Won' }] }
+        : f)) }, model.tables[1]!],
+    };
+    /** Answers each column's own query from `rows`, and keeps a move like the server would. */
+    function boardClient(mayUpdate: boolean, refuse = false) {
+      const { posts, sent } = fakeClient(true);
+      const rows: Record<string, unknown>[] = [
+        { id: 'a', version: 3, name: 'Acme renewal', amount: 1200, stage: 'lead' },
+        { id: 'b', version: 1, name: 'Old one', amount: 5, stage: null },
+      ];
+      return {
+        posts,
+        sent,
+        client: {
+          async get(path: string) {
+            return path === '/api/crm/_model' ? boardModel : { signedIn: true, mayUpdate, views: [bigDeals], defaultView: 'system:1' };
+          },
+          async post(path: string, body: unknown) {
+            posts.push({ path, body: body as Record<string, unknown> });
+            const filter = (body as { filter: { op: string; value: unknown } }).filter;
+            const items = rows.filter((r) => (filter.op === 'eq' ? r.stage === filter.value : r.stage === null));
+            return { items, total: items.length };
+          },
+          async send(method: string, path: string, body?: unknown) {
+            sent.push({ method, path, body });
+            if (refuse) throw new DataError(403, path, { error: 'Out of your reach.' });
+            Object.assign(rows.find((r) => path.endsWith(`/${String(r.id)}`))!, body);
+            return undefined;
+          },
+        } satisfies DataClient,
+      };
+    }
+    const props = { board: 'stage', columns: 'name,amount' };
+    const column = (root: HTMLElement, label: string) => root.querySelector(`section[aria-label="${label}"]`)!;
+
+    it('has a column per option by its label, and moves a card with its version', async () => {
+      const { client, posts, sent } = boardClient(true);
+      const root = await render(client, props);
+      // The table's default view is no board; a data board opens as one all the same.
+      expect(posts.map((p) => p.body.filter)).toEqual([
+        { field: 'stage', op: 'eq', value: 'lead' },
+        { field: 'stage', op: 'eq', value: 'won' },
+        { field: 'stage', op: 'nin', value: ['lead', 'won'] },
+      ]);
+      expect(column(root, 'New lead').textContent).toContain('Acme renewal');
+      expect(column(root, 'No value').textContent).toContain('Old one');
+
+      const card = column(root, 'New lead').querySelector('li')!;
+      const drag = (type: string) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: {} });
+      act(() => void card.dispatchEvent(drag('dragstart')));
+      act(() => void column(root, 'Won').dispatchEvent(drag('dragover')));
+      await act(async () => void column(root, 'Won').dispatchEvent(drag('drop')));
+      await settle();
+      expect(sent).toEqual([{ method: 'PATCH', path: '/api/crm/data/deals/a', body: { stage: 'won', version: 3 } }]);
+      expect(column(root, 'Won').textContent).toContain('Acme renewal');
+      expect(column(root, 'New lead').textContent).not.toContain('Acme renewal');
+
+      // The same without dragging.
+      const select = column(root, 'No value').querySelector<HTMLSelectElement>('select[aria-label="Move Old one to"]')!;
+      await act(async () => {
+        select.value = 'lead';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await settle();
+      expect(sent[1]).toEqual({ method: 'PATCH', path: '/api/crm/data/deals/b', body: { stage: 'lead', version: 1 } });
+      expect(column(root, 'New lead').textContent).toContain('Old one');
+    });
+
+    it('puts a refused card back and says why', async () => {
+      const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+      const root = await render(boardClient(true, true).client, props);
+      const select = column(root, 'New lead').querySelector('select')!;
+      await act(async () => {
+        select.value = 'won';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await settle();
+      expect(alert).toHaveBeenCalledWith('Out of your reach.');
+      expect(column(root, 'New lead').textContent).toContain('Acme renewal');
+      alert.mockRestore();
+    });
+
+    it('only shows the cards to a visitor who may change none', async () => {
+      const root = await render(boardClient(false).client, props);
+      const card = column(root, 'New lead').querySelector('li')!;
+      expect(card.getAttribute('draggable')).toBe('false');
+      expect(card.querySelector('select')).toBeNull();
+    });
   });
 
   it('shows nothing on the site until it is set up', async () => {

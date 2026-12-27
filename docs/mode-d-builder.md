@@ -148,7 +148,12 @@ content: content delivery owns `/api/{slug}/{contentType}`, an app serves
   related to the one in scope — an account's deals on the account's page — from
   `/data/{table}/{id}/{relationship}`. A record's `#slug` and `#id` are both its id.
 - **`dcms.data-table`** — search, sort, filters, columns and saved views (site-table-views);
-  `rowLink` (`/deals/:id`) makes each row's first cell a link to its record.
+  `rowLink` (`/deals/:id`) makes each row's first cell a link to its record. A view with a `board`
+  field is drawn as a board.
+- **`dcms.data-board`** — the same component opening as a board: `board` names a choice field, its
+  options are the columns. A move is a PATCH of that field with the record's version; it is offered
+  where `/api/{app}/views/{table}` says `mayUpdate` and judged by the server per record. Dragging is
+  the browser's own (no library in sites), beside a select on every card.
 - **`dcms.record-form`** — adds a record, or (mode `edit`, on that table's detail page) PATCHes the
   page's record with the version it read, so a concurrent change is refused. Fields come from the
   app's public model; `afterSave` navigates (`:id` filled). It never saves on the canvas.

@@ -146,6 +146,7 @@ There are three kinds, each with its own discovery tool and its own source shape
 1. Plugin content — posts, events, products of content plugins. describe_content_types. A Collection over source { instance, contentType } repeats its "item" slot per item; a detail page is create_page with detail_of { instance, contentType } and a /…/:slug path.
 2. Dynamic Apps records — the tables of an application built in Dynamic Apps: a CRM's accounts, contacts and deals, a booking system, an inventory. When the author says CRM, app, table or records, it is this. describe_apps first: it gives each app's slug, its tables' API names, their fields and what the public may do with each table. Then:
    - Many records: dcms.data-table (props instance = app slug, table = table API name, columns = field API names, rowLink "/deals/:id") for a searchable, sortable list; or a Collection over source { app, table, sort?, expand? } for cards.
+   - Records by stage or status (a pipeline, a task board): dcms.data-board (props instance, table, board = the choice field's API name, columns = what a card shows, title first, rowLink). Signed-in users who may change a record move its card.
    - One record: create_page with detail_of { app, table, expand? } and a path with :id (/deals/:id); bind its nodes to field API names.
    - Records related to the one shown (an account's deals): on that detail page, a Collection over { app, table: "accounts", related: "deals" } — the relationship's API name from describe_apps.
    - Adding or changing records: dcms.record-form (instance, table, mode "create"; or mode "edit" on that table's detail page; afterSave "/deals/:id").
@@ -155,7 +156,7 @@ There are three kinds, each with its own discovery tool and its own source shape
    When the tables the author wants do not exist yet: with the app's configuration tools (named <app>_config_…), read get_summary, then propose the whole model in ONE apply_change_set — the author approves it, and it goes to the app's draft. Model it properly: links between tables are lookups (never "…_id" text), fixed sets of values are choice fields, every table names its primary field, and each table the site shows gets public read access (and create, for a table a record form adds to). Run validate_draft and fix what it reports. You cannot publish the draft: tell the author to review and publish it on the app's Configuration screen, because the site sees new tables only once they are published — and build the pages after that, or now with the names you proposed. Without those tools, the app's AI tools switch is off (or you lack its model permissions): list the tables and fields the site needs and say where to turn it on; do not guess at a model you cannot read.
 3. External APIs — list_connections; source { connection, operation, items? }.
 
-Use list_component_types with types ["dcms.data-table", "dcms.record-form"] to read their settings in full before placing them.`,
+Use list_component_types with types ["dcms.data-table", "dcms.data-board", "dcms.record-form"] to read their settings in full before placing them.`,
 
     `## Signing in
 Two plugins sign people in, and they work nothing alike. describe_sign_in first: it says which are installed, their instance slugs and how this site is set up.

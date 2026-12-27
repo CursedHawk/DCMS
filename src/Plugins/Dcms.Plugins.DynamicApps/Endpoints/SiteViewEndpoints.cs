@@ -7,6 +7,7 @@ using Dcms.Shared.Data.DynamicApps;
 using Dcms.Shared.Kernel.Views;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using FieldType = Dcms.Plugins.DynamicApps.Api.Model.FieldType;
 
 namespace Dcms.Plugins.DynamicApps.Endpoints;
 
@@ -68,13 +69,16 @@ internal static class SiteViewEndpoints
                             Sort = v.Sort.Select(s => runtime.ById.GetValueOrDefault(s.FieldId)).Zip(v.Sort)
                                 .Where(x => x.First is not null && RecordCodec.Visible(x.First, RecordPlane.Public))
                                 .Select(x => new ViewSort(x.First!.ApiName, x.Second.Descending ? "desc" : "asc")).ToList(),
+                            Board = v.BoardFieldId is { } b && runtime.ById.GetValueOrDefault(b) is { } board && RecordCodec.Visible(board, RecordPlane.Public)
+                                ? board.ApiName
+                                : null,
                         },
                     }).ToList<object>();
                     var makerDefault = model.Config.Views.FirstOrDefault(v => v.TableId == runtime.Id && v.IsDefault) is { } d ? $"system:{d.Id}" : null;
 
                     if (await UserAsync(context, ct) is not { } user)
                     {
-                        return Results.Ok(new { signedIn = false, views = system, defaultView = makerDefault });
+                        return Results.Ok(new { signedIn = false, mayUpdate = records.MayUpdate(runtime), views = system, defaultView = makerDefault });
                     }
                     var instanceId = context.Instance!.InstanceId;
                     var groups = user.Groups.ToList();
@@ -89,6 +93,7 @@ internal static class SiteViewEndpoints
                     return Results.Ok(new
                     {
                         signedIn = true,
+                        mayUpdate = records.MayUpdate(runtime),
                         views = system.Concat(mineOrShared.Select(v => Shape(v, user.Id))),
                         defaultView = chosen ?? makerDefault,
                     });
@@ -327,7 +332,13 @@ internal static class SiteViewEndpoints
         bool Known(string field) => SystemFields.Contains(field)
             || (table.ByName.TryGetValue(field, out var member) && RecordCodec.Visible(member, RecordPlane.Public));
         var unknown = definition.Columns.Concat(definition.Sort.Select(s => s.Field)).Concat(FilterFields(definition.Filter)).FirstOrDefault(f => !Known(f));
-        return unknown is null ? null : Results.BadRequest(new { error = $"{table.ApiName} has no field '{unknown}'." });
+        if (unknown is not null)
+        {
+            return Results.BadRequest(new { error = $"{table.ApiName} has no field '{unknown}'." });
+        }
+        return definition.Board is null || (Known(definition.Board) && table.ByName.GetValueOrDefault(definition.Board)?.Field?.Type == FieldType.Choice)
+            ? null
+            : Results.BadRequest(new { error = $"{table.ApiName} has no choice field '{definition.Board}' to make a board of." });
     }
 
     private static IEnumerable<string> FilterFields(ViewFilter? filter) => filter switch

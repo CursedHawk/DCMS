@@ -108,6 +108,8 @@ export interface ViewDef {
   tableId: string;
   columns: string[];
   sort: { fieldId: string; descending: boolean }[];
+  /** Shown as a board: the choice field whose options are its columns. */
+  boardFieldId?: string;
   isDefault: boolean;
 }
 
