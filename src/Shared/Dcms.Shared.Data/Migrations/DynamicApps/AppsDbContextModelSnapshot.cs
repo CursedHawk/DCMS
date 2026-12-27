@@ -520,6 +520,9 @@ namespace Dcms.Shared.Data.Migrations.DynamicApps
                     b.Property<int>("LastRevisionNumber")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Layout")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid?>("PublishedRevisionId")
                         .HasColumnType("uuid");
 

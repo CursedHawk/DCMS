@@ -12,7 +12,8 @@
     "validated": "validated",
     "noDraft": "No draft open — your next change opens one; the live app is not touched until you publish.",
     "empty": "Nothing published yet. Start with a table, or ask the assistant to build the app.",
-    "instanceOff": "This app is switched off: its public API and automations are not running."
+    "instanceOff": "This app is switched off: its public API and automations are not running.",
+    "managed": "This app's configuration arrives here by deployment, so it can't be changed in this environment. Change it in the environment that deploys here."
   },
   "actions": {
     "askAi": "Ask AI",
@@ -303,5 +304,60 @@
     "empty": "None of its functions work with this app yet.",
     "unreadable": "You cannot see this app's functions.",
     "prompt": "Using the Functions app \"{{functions}}\", write a function for the \"{{app}}\" app (tables {{slug}}.*) that "
+  },
+  "diagram": {
+    "view": "View",
+    "views": {
+      "diagram": "Diagram",
+      "list": "List"
+    },
+    "label": "Data model diagram",
+    "tools": "Diagram tools",
+    "palette": "Add to the diagram",
+    "panel": "Details",
+    "table": "Table",
+    "fields": "Fields",
+    "arrange": "Arrange",
+    "fit": "Fit",
+    "full": "Full screen",
+    "window": "Exit full screen",
+    "undo": "Undo",
+    "redo": "Redo",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "connect": "Drag to another table to relate them",
+    "hint": "Click a table or a line to see and edit it. Drag a table or a field from the left onto the diagram, and drag from a table's connector to another table to relate them.",
+    "readOnlyHint": "Click a table or a line to see its details.",
+    "dropOnTable": "Drop a field onto the table it belongs to.",
+    "selectTable": "Select the table to add the field to first.",
+    "deleteTable": "Delete table",
+    "more": "+{{count}} more",
+    "fewer": "Show fewer",
+    "issues": "Problems: {{count}}",
+    "state": {
+      "new": "New",
+      "changed": "Changed"
+    },
+    "tableLabel": "Table {{name}}, fields: {{count}}",
+    "relationshipLabel": "Relationship {{name}}: {{source}} to {{target}}",
+    "sentence": {
+      "manyToOne": "Each “{{source}}” record has one “{{target}}”. One “{{target}}” can have many “{{source}}” records.",
+      "oneToOne": "Each “{{source}}” record has one “{{target}}”, and no two share the same one.",
+      "manyToMany": "A “{{source}}” record can have many “{{target}}” records, and the other way round."
+    },
+    "liveRelationship": "This relationship is published, so its kind and tables cannot change. To join other tables, delete it and make a new one.",
+    "leaveTitle": "Leave without saving?",
+    "leaveHint": "What you typed in this form has not been saved.",
+    "leave": "Leave",
+    "undoChanged": "This can't be undone: the same item has been changed since.",
+    "alsoRelationships": "These relationships go with it: {{names}}.",
+    "alsoViews": "These views go with it: {{names}}.",
+    "a11y": {
+      "table": "Press Enter or Space to select. Move a selected table with the arrow keys. Press Escape to cancel.",
+      "select": "Press Enter or Space to select. Press Escape to cancel.",
+      "moved": "Table moved to {{x}}, {{y}}.",
+      "controls": "Zoom",
+      "map": "Overview map"
+    }
   }
 }

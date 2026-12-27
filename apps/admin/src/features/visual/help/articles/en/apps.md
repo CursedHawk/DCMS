@@ -8,6 +8,8 @@ An application built in **Dynamic Apps** — a CRM, a booking system, an invento
 - **One record:** add a page with an address like `/deals/:id` and choose the table as its **Detail page** content; its parts show the record's fields. On it, a Collection over the table's related records (an account's deals) lists those of this record.
 - **Adding and editing:** a **Record form** with the app and table. **Does: Edit the page's record** on a detail page changes the record that page shows; **Then open** can go to `/deals/:id` once it saved.
 
+The tables themselves are built on the app's **Configuration** screen: drag tables and fields onto its diagram, and draw a line between two tables to relate them.
+
 Who may read, add or change a table's records is set on the app's **Configuration** screen, not on a page. A table the site cannot read does not appear in the lists: publish it, or open its public access.
 
 The **Agent** knows the apps: ask it for a CRM and it can propose the tables, for you to approve and then publish on the app's Configuration screen.

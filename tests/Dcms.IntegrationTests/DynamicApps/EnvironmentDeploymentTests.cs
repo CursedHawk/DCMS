@@ -84,7 +84,9 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
         // not even as a draft, which could never be published and would hold up the next deployment.
         await As(HttpMethod.Put, $"/api/admin/environments/{prod}/policies", app.Tenant,
             new[] { new { kind = "dynamic-apps", itemKey = (string?)null, mode = "managed" } });
-        var prodHash = (await As(HttpMethod.Get, "/api/admin/plugins/crm/_model", app.Tenant)).GetProperty("hash").GetString();
+        var prodState = await As(HttpMethod.Get, "/api/admin/plugins/crm/_model", app.Tenant);
+        prodState.GetProperty("managed").GetBoolean().Should().BeTrue();
+        var prodHash = prodState.GetProperty("hash").GetString();
         var change = await app.Admin.SendAsync(AppHarness.Req(HttpMethod.Post, "/api/admin/plugins/crm/_model/draft/changes", app.Owner, app.Tenant,
             body: new
             {
@@ -96,7 +98,9 @@ public sealed class EnvironmentDeploymentTests(ContentFlowFixture fixture)
             .StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
 
         // Production's policy is production's alone: development still changes the application.
-        var devHash = (await As(HttpMethod.Get, "/api/admin/plugins/crm/_model", devSlug)).GetProperty("hash").GetString();
+        var devState = await As(HttpMethod.Get, "/api/admin/plugins/crm/_model", devSlug);
+        devState.GetProperty("managed").GetBoolean().Should().BeFalse();
+        var devHash = devState.GetProperty("hash").GetString();
         await As(HttpMethod.Post, "/api/admin/plugins/crm/_model/draft/changes", devSlug, new
         {
             expectedHash = devHash,

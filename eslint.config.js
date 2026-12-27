@@ -17,6 +17,10 @@ import globals from 'globals';
  * Type-aware linting is off. It needs a program per package and turns a two-second lint into a
  * minute on a four-core box that also has to build .NET.
  */
+const DIAGRAM = 'src/Plugins/Dcms.Plugins.DynamicApps/admin/src/model/diagram/**';
+const NO_DND_KIT = { group: ['@dnd-kit/*'], message: 'Use SortableList or DragArea from @dcms/ui (ADR 0049).' };
+const NO_DIAGRAM_LIB = { group: ['@xyflow/*', '@dagrejs/*'], message: 'Only the Dynamic Apps diagram draws with these (ADR 0050).' };
+
 export default tseslint.config(
   {
     ignores: [
@@ -147,13 +151,16 @@ export default tseslint.config(
   {
     // dnd-kit's React package is not 1.0 yet, so an upgrade touches one folder (ADR 0049).
     files: ['**/*.{ts,tsx}'],
-    ignores: ['packages/ui/src/dnd/**'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: [{ group: ['@dnd-kit/*'], message: 'Use SortableList or DragArea from @dcms/ui (ADR 0049).' }] },
-      ],
-    },
+    ignores: ['packages/ui/src/dnd/**', DIAGRAM],
+    rules: { 'no-restricted-imports': ['error', { patterns: [NO_DND_KIT, NO_DIAGRAM_LIB] }] },
+  },
+  {
+    files: [DIAGRAM],
+    rules: { 'no-restricted-imports': ['error', { patterns: [NO_DND_KIT] }] },
+  },
+  {
+    files: ['packages/ui/src/dnd/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [NO_DIAGRAM_LIB] }] },
   },
   {
     files: ['apps/*/src/**/*.tsx'],

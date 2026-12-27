@@ -1,68 +1,122 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
-import { arrayMove, Badge, Button, DataTable, EmptyState, type Column } from '@dcms/ui';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Badge, Button, CenteredSpinner, DataTable, EmptyState, type Column } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
-import {
-  useApplyChanges,
-  usePublished,
-  type AppConfig,
-  type ChangeOperation,
-  type ChoiceSetDef,
-  type FieldDef,
-  type IndexDef,
-  type RelationshipDef,
-  type TableDef,
-  type ViewDef,
-} from '../api';
-import { ChoiceSetDialog, FieldDialog, IndexDialog, RelationshipDialog, TableDialog, ViewDialog } from './dialogs';
+import type { AppConfig, FieldDef, TableDef } from '../api';
+import type { ModelEditor } from './useModelEditor';
 
-type Editing =
-  | { kind: 'table'; table?: TableDef }
-  | { kind: 'field'; table: TableDef; field?: FieldDef }
-  | { kind: 'index'; table: TableDef; index?: IndexDef }
-  | { kind: 'view'; table: TableDef; view?: ViewDef }
-  | { kind: 'relationship'; relationship?: RelationshipDef }
-  | { kind: 'choiceSet'; set?: ChoiceSetDef };
+// The diagram brings its library with it: only for who opens it.
+const Diagram = lazy(() => import('./diagram/Diagram'));
 
-type Deleting = { op: ChangeOperation; name: string } | null;
+const VIEW_KEY = 'dcms.dynamic-apps.model-view';
 
-/** Tables and what hangs off them, as the draft (or, before one is opened, the live app) has them. */
-export function ModelTab({ slug, config, editable, onSelect }: {
-  slug: string;
-  config: AppConfig | null;
-  editable: boolean;
-  onSelect: (id: string | null) => void;
-}) {
+/** The view chosen last in this browser; until one is, the diagram where there is room for it. */
+function initialView(): 'diagram' | 'list' {
+  const kept = localStorage.getItem(VIEW_KEY);
+  if (kept === 'diagram' || kept === 'list') return kept;
+  return window.matchMedia('(min-width: 1024px)').matches ? 'diagram' : 'list';
+}
+
+/** The data model as the draft (or, before one is opened, the live app) has it: as a diagram or a list. */
+export function ModelTab({ editor, onSelect }: { editor: ModelEditor; onSelect: (id: string | null) => void }) {
   const { t } = usePluginT();
-  const apply = useApplyChanges(slug);
-  // What is live, for "copy values from" when a new field or lookup replaces a live field.
-  const liveTables = usePublished(slug).data?.config.tables ?? [];
+  const [view, setView] = useState(initialView);
   const [selected, setSelected] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const [deleting, setDeleting] = useState<Deleting>(null);
-
-  const tables = config?.tables ?? [];
-  const table = tables.find((x) => x.id === selected) ?? tables[0] ?? null;
-  useEffect(() => onSelect(table?.id ?? null), [table?.id, onSelect]);
-
-  const tableName = (id: string) => tables.find((x) => x.id === id)?.apiName ?? id;
-  const choiceName = (id?: string) => config?.choiceSets.find((c) => c.id === id)?.apiName;
-
-  const save = (operations: ChangeOperation[]) =>
-    apply.mutate({ operations }, { onSuccess: () => setEditing(null) });
-
-  // The order just dropped, shown until the server has answered; its own again if it refused.
-  const [moved, setMoved] = useState<{ table: string; order: string[] } | null>(null);
-  const fields = table && moved?.table === table.id
-    ? moved.order.map((id) => table.fields.find((f) => f.id === id)).filter((f) => f !== undefined)
-    : (table?.fields ?? []);
-  const moveField = (from: number, to: number) => {
-    if (!table || apply.isPending) return false;
-    const fieldOrder = arrayMove(table.fields.map((f) => f.id), from, to);
-    setMoved({ table: table.id, order: fieldOrder });
-    apply.mutate({ operations: [{ op: 'update', type: 'table', target: table.id, value: { fieldOrder } }] }, { onSettled: () => setMoved(null) });
+  const { config } = editor;
+  const choose = async (next: typeof view) => {
+    if (next === view || !(await editor.leave())) return;
+    editor.edit(null);
+    localStorage.setItem(VIEW_KEY, next);
+    setView(next);
   };
+  const select = (id: string | null) => {
+    setSelected(id);
+    onSelect(id);
+  };
+
+  if (!config || config.tables.length === 0) {
+    return (
+      <div className="space-y-6 pt-2">
+        <EmptyState
+          title={t('model.emptyTitle')}
+          description={t('model.emptyHint')}
+          action={editor.editable ? <Button onClick={() => editor.edit({ kind: 'table' })}><Plus className="size-4" /> {t('model.newTable')}</Button> : undefined}
+        />
+        {editor.dialog}
+      </div>
+    );
+  }
+
+  const views = (
+    <div role="group" aria-label={t('diagram.view')} className="inline-flex rounded-md border p-0.5">
+      {(['diagram', 'list'] as const).map((v) => (
+        <Button key={v} variant={v === view ? 'secondary' : 'ghost'} size="sm" className="h-7" aria-pressed={v === view} onClick={() => void choose(v)}>
+          {t(`diagram.views.${v}`)}
+        </Button>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="pt-2">
+      {view === 'diagram' ? (
+        <Suspense fallback={<CenteredSpinner />}>
+          <Diagram config={config} editor={editor} selected={selected} onSelect={select} leading={views} />
+        </Suspense>
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {views}
+            {editor.editable ? <UndoButtons editor={editor} /> : null}
+          </div>
+          <ModelList config={config} editor={editor} selected={selected} onSelect={select} />
+          {editor.dialog}
+        </>
+      )}
+      {editor.confirmDelete}
+    </div>
+  );
+}
+
+/** Undo and redo, with their keys: Ctrl/⌘+Z, and with Shift (or Ctrl+Y) forward again. */
+export function UndoButtons({ editor }: { editor: ModelEditor }) {
+  const { t } = usePluginT();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      const key = e.key.toLowerCase();
+      const forward = key === 'y' || (key === 'z' && e.shiftKey);
+      if (key !== 'z' && !forward) return;
+      // A field has an undo of its own, and nothing changes behind an open dialog.
+      const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]');
+      if (typing || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      (forward ? editor.redo : editor.undo)();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return (
+    <div className="flex">
+      <Button variant="ghost" size="icon" aria-label={t('diagram.undo')} title={t('diagram.undo')} disabled={!editor.canUndo} onClick={editor.undo}><Undo2 className="size-4" /></Button>
+      <Button variant="ghost" size="icon" aria-label={t('diagram.redo')} title={t('diagram.redo')} disabled={!editor.canRedo} onClick={editor.redo}><Redo2 className="size-4" /></Button>
+    </div>
+  );
+}
+
+/** Tables on the left, what hangs off the selected one on the right. */
+function ModelList({ config, editor, selected, onSelect }: { config: AppConfig; editor: ModelEditor; selected: string | null; onSelect: (id: string | null) => void }) {
+  const { t } = usePluginT();
+  const { editable } = editor;
+  const tables = config.tables;
+  const table = tables.find((x) => x.id === selected) ?? tables[0] ?? null;
+  // The first table is shown before any is picked, and what is shown is what the assistant hears of.
+  useEffect(() => {
+    if (table && table.id !== selected) onSelect(table.id);
+  });
+  const tableName = (id: string) => tables.find((x) => x.id === id)?.apiName ?? id;
+  const choiceName = (id?: string) => config.choiceSets.find((c) => c.id === id)?.apiName;
+  const fields = table ? editor.fieldsOf(table) : [];
 
   const fieldColumns = useMemo<Column<FieldDef>[]>(() => [
     {
@@ -107,86 +161,35 @@ export function ModelTab({ slug, config, editable, onSelect }: {
       hideOnCard: true,
       cell: (f) => editable && table ? (
         <div className="flex justify-end gap-1">
-          <Button variant="ghost" size="icon" aria-label={t('model.moveUp', { name: f.displayName })} disabled={apply.isPending || fields[0]?.id === f.id}
-            onClick={() => moveField(fields.indexOf(f), fields.indexOf(f) - 1)}>
+          <Button variant="ghost" size="icon" aria-label={t('model.moveUp', { name: f.displayName })} disabled={editor.pending || fields[0]?.id === f.id}
+            onClick={() => editor.moveField(table, fields.indexOf(f), fields.indexOf(f) - 1)}>
             <ArrowUp className="size-4" />
           </Button>
-          <Button variant="ghost" size="icon" aria-label={t('model.moveDown', { name: f.displayName })} disabled={apply.isPending || fields.at(-1)?.id === f.id}
-            onClick={() => moveField(fields.indexOf(f), fields.indexOf(f) + 1)}>
+          <Button variant="ghost" size="icon" aria-label={t('model.moveDown', { name: f.displayName })} disabled={editor.pending || fields.at(-1)?.id === f.id}
+            onClick={() => editor.moveField(table, fields.indexOf(f), fields.indexOf(f) + 1)}>
             <ArrowDown className="size-4" />
           </Button>
-          <Button variant="ghost" size="icon" aria-label={t('actions.edit')} onClick={() => setEditing({ kind: 'field', table, field: f })}>
+          <Button variant="ghost" size="icon" aria-label={t('actions.edit')} onClick={() => editor.edit({ kind: 'field', table, field: f })}>
             <Pencil className="size-4" />
           </Button>
           <Button variant="ghost" size="icon" aria-label={t('actions.delete')}
-            onClick={() => setDeleting({ op: { op: 'delete', type: 'field', target: f.id }, name: `${table.apiName}.${f.apiName}` })}>
+            onClick={() => editor.askDelete('field', f.id, `${table.apiName}.${f.apiName}`)}>
             <Trash2 className="size-4" />
           </Button>
         </div>
       ) : null,
     },
-  ], [t, table, editable, config, moved, apply.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // A value, not a component defined in here: a component type re-created on every render
-  // would remount the open dialog and lose what the operator typed.
-  const dialogs = (
-      <>
-        {editing?.kind === 'table' ? (
-          <TableDialog table={editing.table} pending={apply.isPending} onCancel={() => setEditing(null)} onSave={save} />
-        ) : null}
-        {editing?.kind === 'field' && config ? (
-          <FieldDialog table={editing.table} field={editing.field} choiceSets={config.choiceSets} liveTables={liveTables} pending={apply.isPending}
-            onCancel={() => setEditing(null)} onSave={save} />
-        ) : null}
-        {editing?.kind === 'index' ? (
-          <IndexDialog table={editing.table} index={editing.index} pending={apply.isPending} onCancel={() => setEditing(null)} onSave={save} />
-        ) : null}
-        {editing?.kind === 'view' && config ? (
-          <ViewDialog table={editing.table} view={editing.view} relationships={config.relationships} pending={apply.isPending}
-            onCancel={() => setEditing(null)} onSave={save} />
-        ) : null}
-        {editing?.kind === 'relationship' && config ? (
-          <RelationshipDialog relationship={editing.relationship} tables={config.tables} liveTables={liveTables} pending={apply.isPending}
-            onCancel={() => setEditing(null)} onSave={save} />
-        ) : null}
-        {editing?.kind === 'choiceSet' ? (
-          <ChoiceSetDialog set={editing.set} pending={apply.isPending} onCancel={() => setEditing(null)} onSave={save} />
-        ) : null}
-        <ConfirmDialog
-          open={deleting !== null}
-          onOpenChange={(open) => !open && setDeleting(null)}
-          title={t('model.deleteTitle', { name: deleting?.name })}
-          description={t('model.deleteHint')}
-          confirmLabel={t('actions.delete')}
-          pending={apply.isPending}
-          onConfirm={() => deleting && apply.mutate({ operations: [deleting.op] }, { onSuccess: () => setDeleting(null) })}
-        />
-      </>
-  );
-
-  if (!config || tables.length === 0) {
-    return (
-      <div className="space-y-6 pt-2">
-        <EmptyState
-          title={t('model.emptyTitle')}
-          description={t('model.emptyHint')}
-          action={editable ? <Button onClick={() => setEditing({ kind: 'table' })}><Plus className="size-4" /> {t('model.newTable')}</Button> : undefined}
-        />
-        {dialogs}
-      </div>
-    );
-  }
+  ], [t, table, editable, config, fields, editor.pending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const relationships = config.relationships;
-  const views = config.views.filter((v) => v.tableId === table?.id);
 
   return (
-    <div className="grid grid-cols-1 gap-6 pt-2 lg:grid-cols-[14rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
       <nav aria-label={t('model.tables')} className="space-y-1">
         <div className="flex items-center justify-between px-1 pb-1">
           <h3 className="text-sm font-semibold">{t('model.tables')}</h3>
           {editable ? (
-            <Button variant="ghost" size="icon" aria-label={t('model.newTable')} onClick={() => setEditing({ kind: 'table' })}>
+            <Button variant="ghost" size="icon" aria-label={t('model.newTable')} onClick={() => editor.edit({ kind: 'table' })}>
               <Plus className="size-4" />
             </Button>
           ) : null}
@@ -195,7 +198,7 @@ export function ModelTab({ slug, config, editable, onSelect }: {
           <button
             key={x.id}
             type="button"
-            onClick={() => setSelected(x.id)}
+            onClick={() => onSelect(x.id)}
             aria-current={x.id === table?.id ? 'true' : undefined}
             className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted ${x.id === table?.id ? 'bg-muted font-medium' : ''}`}
           >
@@ -215,14 +218,14 @@ export function ModelTab({ slug, config, editable, onSelect }: {
               {table.system ? <Badge tone="secondary">{t('model.system')}</Badge> : null}
               {editable ? (
                 <div className="ml-auto flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setEditing({ kind: 'table', table })}>
+                  <Button variant="outline" size="sm" onClick={() => editor.edit({ kind: 'table', table })}>
                     <Pencil className="size-4" /> {t('actions.edit')}
                   </Button>
                   <Button variant="outline" size="sm"
-                    onClick={() => setDeleting({ op: { op: 'delete', type: 'table', target: table.id }, name: table.apiName })}>
+                    onClick={() => editor.askDelete('table', table.id, table.apiName)}>
                     <Trash2 className="size-4" /> {t('actions.delete')}
                   </Button>
-                  <Button size="sm" onClick={() => setEditing({ kind: 'field', table })}>
+                  <Button size="sm" onClick={() => editor.edit({ kind: 'field', table })}>
                     <Plus className="size-4" /> {t('model.newField')}
                   </Button>
                 </div>
@@ -230,63 +233,82 @@ export function ModelTab({ slug, config, editable, onSelect }: {
             </div>
             {table.description ? <p className="text-sm text-muted-foreground">{table.description}</p> : null}
             <DataTable rows={fields} columns={fieldColumns} rowKey={(f) => f.id} empty={t('model.noFields')}
-              reorder={editable && fields.length > 1 ? { onMove: moveField, label: (f) => f.displayName } : undefined} />
+              reorder={editable && fields.length > 1 ? { onMove: (from, to) => editor.moveField(table, from, to), label: (f) => f.displayName } : undefined} />
           </section>
 
-          <Section title={t('model.indexes')} onAdd={editable ? () => setEditing({ kind: 'index', table }) : undefined}>
-            {table.indexes.length === 0 ? <Muted>{t('model.noIndexes')}</Muted> : table.indexes.map((index) => (
-              <Item key={index.id}
-                title={index.apiName}
-                detail={`${index.fieldIds.map((id) => table.fields.find((f) => f.id === id)?.apiName ?? id).join(', ')}${index.unique ? ` · ${t('flags.unique')}` : ''}`}
-                onEdit={editable ? () => setEditing({ kind: 'index', table, index }) : undefined}
-                onDelete={editable ? () => setDeleting({ op: { op: 'delete', type: 'index', target: index.id }, name: `${table.apiName}.${index.apiName}` }) : undefined}
-              />
-            ))}
-          </Section>
-
-          <Section title={t('model.views')} onAdd={editable ? () => setEditing({ kind: 'view', table }) : undefined}>
-            {views.length === 0 ? <Muted>{t('model.noViews')}</Muted> : views.map((view) => (
-              <Item key={view.id}
-                title={`${view.displayName}${view.isDefault ? ` · ${t('model.defaultView')}` : ''}`}
-                detail={view.apiName}
-                onEdit={editable ? () => setEditing({ kind: 'view', table, view }) : undefined}
-                onDelete={editable ? () => setDeleting({ op: { op: 'delete', type: 'view', target: view.id }, name: `${table.apiName}.${view.apiName}` }) : undefined}
-              />
-            ))}
-          </Section>
+          <TableParts table={table} editor={editor} />
         </div>
       ) : null}
 
       <div className="space-y-6 lg:col-span-2">
-        <Section title={t('model.relationships')} onAdd={editable ? () => setEditing({ kind: 'relationship' }) : undefined}>
+        <Section title={t('model.relationships')} onAdd={editable ? () => editor.edit({ kind: 'relationship' }) : undefined}>
           {relationships.length === 0 ? <Muted>{t('model.noRelationships')}</Muted> : relationships.map((r) => (
             <Item key={r.id}
               title={`${tableName(r.sourceTableId)}.${r.apiName} → ${tableName(r.targetTableId)}`}
               detail={`${t(`kinds.rel.${r.kind}`)}${r.inverseApiName ? ` · ${tableName(r.targetTableId)}.${r.inverseApiName}` : ''}${r.required ? ` · ${t('flags.required')}` : ''} · ${t(`onDelete.${r.onDelete}`)}`}
-              onEdit={editable ? () => setEditing({ kind: 'relationship', relationship: r }) : undefined}
-              onDelete={editable ? () => setDeleting({ op: { op: 'delete', type: 'relationship', target: r.id }, name: `${tableName(r.sourceTableId)}.${r.apiName}` }) : undefined}
+              onEdit={editable ? () => editor.edit({ kind: 'relationship', relationship: r }) : undefined}
+              onDelete={editable ? () => editor.askDelete('relationship', r.id, `${tableName(r.sourceTableId)}.${r.apiName}`) : undefined}
             />
           ))}
         </Section>
 
-        <Section title={t('model.choiceSets')} onAdd={editable ? () => setEditing({ kind: 'choiceSet' }) : undefined}>
-          {config.choiceSets.length === 0 ? <Muted>{t('model.noChoiceSets')}</Muted> : config.choiceSets.map((c) => (
-            <Item key={c.id}
-              title={`${c.displayName} (${c.apiName})`}
-              detail={c.options.map((o) => o.label).join(', ')}
-              onEdit={editable ? () => setEditing({ kind: 'choiceSet', set: c }) : undefined}
-              onDelete={editable ? () => setDeleting({ op: { op: 'delete', type: 'choiceSet', target: c.id }, name: c.apiName }) : undefined}
-            />
-          ))}
-        </Section>
+        <ChoiceSets editor={editor} />
       </div>
-
-      {dialogs}
     </div>
   );
 }
 
-export function Section({ title, onAdd, children }: { title: string; onAdd?: () => void; children: React.ReactNode }) {
+/** A table's indexes and views. */
+export function TableParts({ table, editor }: { table: TableDef; editor: ModelEditor }) {
+  const { t } = usePluginT();
+  const { editable } = editor;
+  const views = editor.config?.views.filter((v) => v.tableId === table.id) ?? [];
+  return (
+    <>
+      <Section title={t('model.indexes')} onAdd={editable ? () => editor.edit({ kind: 'index', table }) : undefined}>
+        {table.indexes.length === 0 ? <Muted>{t('model.noIndexes')}</Muted> : table.indexes.map((index) => (
+          <Item key={index.id}
+            title={index.apiName}
+            detail={`${index.fieldIds.map((id) => table.fields.find((f) => f.id === id)?.apiName ?? id).join(', ')}${index.unique ? ` · ${t('flags.unique')}` : ''}`}
+            onEdit={editable ? () => editor.edit({ kind: 'index', table, index }) : undefined}
+            onDelete={editable ? () => editor.askDelete('index', index.id, `${table.apiName}.${index.apiName}`) : undefined}
+          />
+        ))}
+      </Section>
+
+      <Section title={t('model.views')} onAdd={editable ? () => editor.edit({ kind: 'view', table }) : undefined}>
+        {views.length === 0 ? <Muted>{t('model.noViews')}</Muted> : views.map((view) => (
+          <Item key={view.id}
+            title={`${view.displayName}${view.isDefault ? ` · ${t('model.defaultView')}` : ''}`}
+            detail={view.apiName}
+            onEdit={editable ? () => editor.edit({ kind: 'view', table, view }) : undefined}
+            onDelete={editable ? () => editor.askDelete('view', view.id, `${table.apiName}.${view.apiName}`) : undefined}
+          />
+        ))}
+      </Section>
+    </>
+  );
+}
+
+export function ChoiceSets({ editor }: { editor: ModelEditor }) {
+  const { t } = usePluginT();
+  const { editable } = editor;
+  const sets = editor.config?.choiceSets ?? [];
+  return (
+    <Section title={t('model.choiceSets')} onAdd={editable ? () => editor.edit({ kind: 'choiceSet' }) : undefined}>
+      {sets.length === 0 ? <Muted>{t('model.noChoiceSets')}</Muted> : sets.map((c) => (
+        <Item key={c.id}
+          title={`${c.displayName} (${c.apiName})`}
+          detail={c.options.map((o) => o.label).join(', ')}
+          onEdit={editable ? () => editor.edit({ kind: 'choiceSet', set: c }) : undefined}
+          onDelete={editable ? () => editor.askDelete('choiceSet', c.id, c.apiName) : undefined}
+        />
+      ))}
+    </Section>
+  );
+}
+
+export function Section({ title, onAdd, children }: { title: string; onAdd?: () => void; children: ReactNode }) {
   const { t } = usePluginT();
   return (
     <section className="space-y-2">
@@ -321,6 +343,6 @@ export function Item({ title, detail, onEdit, onDelete }: { title: string; detai
   );
 }
 
-export function Muted({ children }: { children: React.ReactNode }) {
+export function Muted({ children }: { children: ReactNode }) {
   return <p className="px-3 py-2 text-sm text-muted-foreground">{children}</p>;
 }

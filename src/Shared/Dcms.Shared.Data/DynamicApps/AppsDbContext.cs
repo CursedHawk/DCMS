@@ -26,6 +26,10 @@ public sealed class DynamicApp : EnvironmentEntity
     /// <summary>The last revision number handed out; numbers are per app and never reused.</summary>
     public int LastRevisionNumber { get; set; }
 
+    /// <summary>Where each table stands on the configuration diagram ({tableId: {x, y}}). Outside every revision: moving a box is no change to publish.</summary>
+    [AuditIgnore]
+    public string? Layout { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -299,6 +303,7 @@ public class AppsDbContext(DbContextOptions<AppsDbContext> options) : ScopedDbCo
             e.ToTable("apps");
             e.HasKey(a => a.Id);
             e.HasIndex(a => new { a.TenantId, a.EnvironmentId, a.InstanceId }).IsUnique();
+            e.Property(a => a.Layout).HasColumnType("jsonb");
             e.HasQueryFilter(QueryFilters.Tenant, a => a.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, a => CurrentEnvironmentId == null || a.EnvironmentId == CurrentEnvironmentId);
         });

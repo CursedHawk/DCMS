@@ -12,7 +12,8 @@
     "validated": "ověřeno",
     "noDraft": "Žádný koncept — další změna ho otevře; živá aplikace se nezmění, dokud ho nepublikujete.",
     "empty": "Zatím nic není publikováno. Začněte tabulkou, nebo nechte aplikaci postavit asistenta.",
-    "instanceOff": "Aplikace je vypnutá: její veřejné API a automatizace neběží."
+    "instanceOff": "Aplikace je vypnutá: její veřejné API a automatizace neběží.",
+    "managed": "Konfigurace této aplikace sem přichází nasazením, v tomto prostředí ji proto nelze měnit. Upravte ji v prostředí, ze kterého se sem nasazuje."
   },
   "actions": {
     "askAi": "Zeptat se AI",
@@ -303,5 +304,60 @@
     "empty": "Žádná z jejích funkcí s touto aplikací zatím nepracuje.",
     "unreadable": "Funkce této aplikace nemáte oprávnění vidět.",
     "prompt": "S pomocí aplikace Funkce „{{functions}}“ napiš funkci pro aplikaci „{{app}}“ (tabulky {{slug}}.*), která "
+  },
+  "diagram": {
+    "view": "Zobrazení",
+    "views": {
+      "diagram": "Diagram",
+      "list": "Seznam"
+    },
+    "label": "Diagram datového modelu",
+    "tools": "Nástroje diagramu",
+    "palette": "Přidat do diagramu",
+    "panel": "Podrobnosti",
+    "table": "Tabulka",
+    "fields": "Pole",
+    "arrange": "Uspořádat",
+    "fit": "Zobrazit vše",
+    "full": "Celá obrazovka",
+    "window": "Ukončit celou obrazovku",
+    "undo": "Zpět",
+    "redo": "Znovu",
+    "zoomIn": "Přiblížit",
+    "zoomOut": "Oddálit",
+    "connect": "Tažením na jinou tabulku je propojíte",
+    "hint": "Kliknutím na tabulku nebo čáru zobrazíte a upravíte podrobnosti. Tabulku nebo pole přetáhněte zleva do diagramu; tažením z konektoru tabulky na jinou tabulku je propojíte.",
+    "readOnlyHint": "Kliknutím na tabulku nebo čáru zobrazíte podrobnosti.",
+    "dropOnTable": "Pole pusťte na tabulku, do které patří.",
+    "selectTable": "Nejprve vyberte tabulku, do které se má pole přidat.",
+    "deleteTable": "Smazat tabulku",
+    "more": "+{{count}} dalších",
+    "fewer": "Zobrazit méně",
+    "issues": "Problémy: {{count}}",
+    "state": {
+      "new": "Nová",
+      "changed": "Změněná"
+    },
+    "tableLabel": "Tabulka {{name}}, počet polí: {{count}}",
+    "relationshipLabel": "Vazba {{name}}: {{source}} → {{target}}",
+    "sentence": {
+      "manyToOne": "Každý záznam „{{source}}“ má jeden záznam „{{target}}“. Jeden záznam „{{target}}“ může mít mnoho záznamů „{{source}}“.",
+      "oneToOne": "Každý záznam „{{source}}“ má jeden záznam „{{target}}“ a žádné dva nesdílejí stejný.",
+      "manyToMany": "Záznam „{{source}}“ může mít mnoho záznamů „{{target}}“ a naopak."
+    },
+    "liveRelationship": "Tato vazba je publikovaná, její druh a tabulky proto nelze změnit. Chcete-li propojit jiné tabulky, smažte ji a vytvořte novou.",
+    "leaveTitle": "Odejít bez uložení?",
+    "leaveHint": "Co jste do formuláře napsali, není uloženo.",
+    "leave": "Odejít",
+    "undoChanged": "Tohle nelze vrátit: stejnou položku mezitím někdo změnil.",
+    "alsoRelationships": "Spolu s ní zmizí tyto vazby: {{names}}.",
+    "alsoViews": "Spolu s ní zmizí tyto pohledy: {{names}}.",
+    "a11y": {
+      "table": "Vyberte klávesou Enter nebo mezerníkem. Vybranou tabulku posunete šipkami. Escape výběr zruší.",
+      "select": "Vyberte klávesou Enter nebo mezerníkem. Escape výběr zruší.",
+      "moved": "Tabulka přesunuta na {{x}}, {{y}}.",
+      "controls": "Přiblížení",
+      "map": "Přehledová mapa"
+    }
   }
 }

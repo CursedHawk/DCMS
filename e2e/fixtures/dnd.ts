@@ -22,7 +22,10 @@ export async function pointerDrag(source: Locator, target: Locator, options: { d
   await mouse.move(to.x, to.y, { steps: 12 });
   // The target is found a frame after the last move.
   await source.page().waitForTimeout(150);
-  if (options.drop !== false) await mouse.up();
+  if (options.drop === false) return;
+  await mouse.up();
+  // The drop is reported a frame or two later; under load the next click would come first.
+  await source.page().waitForFunction(() => !document.querySelector('[data-dnd-dragging]'));
 }
 
 /** The same with a finger: held still first, which is what tells a drag from a scroll. */

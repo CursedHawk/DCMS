@@ -32,10 +32,14 @@ function isField(target: EventTarget | null): boolean {
  */
 export function DragArea<S extends Payload, T extends Payload>({
   onDrop,
+  onMove,
   overlay,
   children,
 }: {
-  onDrop: (source: S, target: T) => void;
+  /** `point`: where the pointer let go, in the window. For a target with places of its own, a canvas. */
+  onDrop: (source: S, target: T, point: { x: number; y: number }) => void;
+  /** Follows the pointer while something is dragged; null when that ends. */
+  onMove?: (source: S, point: { x: number; y: number } | null) => void;
   /** What follows the pointer. */
   overlay: (source: S) => ReactNode;
   children: ReactNode;
@@ -44,8 +48,12 @@ export function DragArea<S extends Payload, T extends Payload>({
     <DragDropProvider
       sensors={pointerOnly}
       plugins={plugins}
-      onDragEnd={({ canceled, operation: { source, target } }) => {
-        if (!canceled && source && target) onDrop(source.data as S, target.data as T);
+      onDragMove={({ operation: { source, position } }) => {
+        if (source) onMove?.(source.data as S, position.current);
+      }}
+      onDragEnd={({ canceled, operation: { source, target, position } }) => {
+        if (source) onMove?.(source.data as S, null);
+        if (!canceled && source && target) onDrop(source.data as S, target.data as T, position.current);
       }}
     >
       <EscapeCancels />

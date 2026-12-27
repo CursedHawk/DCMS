@@ -5,6 +5,7 @@ using Dcms.Plugins.DynamicApps.Api.Model;
 using Dcms.Plugins.DynamicApps.Automation;
 using Dcms.PluginSdk.Abstractions;
 using Dcms.PluginSdk.Abstractions.Contracts;
+using Dcms.PluginSdk.Abstractions.Platform;
 using Dcms.Shared.Audit;
 using Dcms.Shared.Data.DynamicApps;
 using Dcms.Shared.Data.Rls;
@@ -15,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Dcms.Plugins.DynamicApps.Metadata;
 
@@ -59,11 +61,14 @@ public sealed class ConfigurationService(
         var app = await db.Apps.AsNoTracking().FirstOrDefaultAsync(a => a.InstanceId == InstanceId, ct);
         if (app is null)
         {
-            return new AppState(null, null, ConfigJson.EmptyHash);
+            return new AppState(null, null, ConfigJson.EmptyHash) { Managed = await IsManagedAsync(ct) };
         }
         var draft = app.DraftRevisionId is { } d ? await InfoAsync(d, ct) : null;
         var published = app.PublishedRevisionId is { } p ? await InfoAsync(p, ct) : null;
-        return new AppState(draft, published, draft?.Hash ?? published?.Hash ?? ConfigJson.EmptyHash);
+        return new AppState(draft, published, draft?.Hash ?? published?.Hash ?? ConfigJson.EmptyHash)
+        {
+            Managed = await IsManagedAsync(ct),
+        };
     }
 
     public async Task<RevisionDocument?> GetDraftAsync(CancellationToken ct)
@@ -164,6 +169,7 @@ public sealed class ConfigurationService(
         Declare(draft, "revision.created", ai);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await SignalAsync(ct);
         return Info(draft);
     }
 
@@ -203,6 +209,7 @@ public sealed class ConfigurationService(
         Declare(draft, "change.applied", ai).With("changes", changes.Count);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await SignalAsync(ct);
 
         var published = await PublishedConfigAsync(app, ct);
         return new ApplyChangesResult(Info(draft), changes, await IssuesAsync(after, published, ct));
@@ -330,6 +337,7 @@ public sealed class ConfigurationService(
         Declare(draft, "revision.published", ai).With("previous", previous?.Number);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await SignalAsync(ct);
         return new PublishResult(true, Info(draft), issues);
     }
 
@@ -411,6 +419,7 @@ public sealed class ConfigurationService(
         Declare(revision, "revision.rolled_back", ai).With("from", live.Number).With("to", target.Number);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await SignalAsync(ct);
         return new PublishResult(true, Info(revision), issues);
     }
 
@@ -431,9 +440,80 @@ public sealed class ConfigurationService(
         Declare(draft, "revision.discarded", ai);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await SignalAsync(ct);
     }
 
+    // ------------------------------------------------------------------ arrangement
+
+    /// <summary>More tables than any app may have; past it, positions of tables long gone are dropped.</summary>
+    private const int MaxPositions = 1000;
+    private const double MaxCoordinate = 1_000_000;
+
+    /// <summary>Where the team put each table on the diagram; a table nobody has placed is absent.</summary>
+    public async Task<ModelLayout> GetLayoutAsync(CancellationToken ct)
+    {
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var layout = await db.Apps.AsNoTracking().Where(a => a.InstanceId == InstanceId).Select(a => a.Layout).FirstOrDefaultAsync(ct);
+        return new ModelLayout(Positions(layout));
+    }
+
+    /// <summary>
+    /// Moves the tables named and leaves the rest where they are, so two people arranging at once
+    /// keep each other's work. Not configuration: it opens no draft, is in no revision and never
+    /// reaches git or another environment.
+    /// </summary>
+    public async Task<ModelLayout> MoveTablesAsync(ModelLayout moved, CancellationToken ct)
+    {
+        if (moved.Positions is not { Count: > 0 and <= MaxPositions })
+        {
+            throw new ContractValidationException($"positions must name 1 to {MaxPositions} tables.");
+        }
+        if (moved.Positions.Values.Any(p => p is null || !(Math.Abs(p.X) <= MaxCoordinate && Math.Abs(p.Y) <= MaxCoordinate)))
+        {
+            throw new ContractValidationException($"Each position needs x and y between -{MaxCoordinate:N0} and {MaxCoordinate:N0}.");
+        }
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var (app, tx) = await LockAsync(ct);
+        await using var _ = tx;
+        var positions = Positions(app.Layout);
+        foreach (var (table, position) in moved.Positions)
+        {
+            positions[table] = position;
+        }
+        if (positions.Count > MaxPositions)
+        {
+            var draft = app.DraftRevisionId is { } d ? (await DocumentAsync(d, ct)).Config : null;
+            var known = (draft?.Tables ?? []).Concat((await PublishedConfigAsync(app, ct))?.Tables ?? []).Select(t => t.Id)
+                .Concat(moved.Positions.Keys).ToHashSet();
+            positions = positions.Where(p => known.Contains(p.Key)).ToDictionary();
+        }
+        app.Layout = JsonSerializer.Serialize(positions, LayoutJson);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await SignalAsync(ct);
+        return new ModelLayout(positions);
+    }
+
+    private static readonly JsonSerializerOptions LayoutJson = new(JsonSerializerDefaults.Web);
+
+    private static Dictionary<Guid, TablePosition> Positions(string? layout) =>
+        layout is null ? [] : JsonSerializer.Deserialize<Dictionary<Guid, TablePosition>>(layout, LayoutJson) ?? [];
+
     // ------------------------------------------------------------------ internals
+
+    /// <summary>Open consoles look again. The hint carries no data, and names no app: it reaches every console of the tenant.</summary>
+    private async Task SignalAsync(CancellationToken ct)
+    {
+        try
+        {
+            await context.Contracts.Get<IPluginNotifications>().SignalChangeAsync(new ConsoleChange("model"), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The change is saved; a screen that missed the hint sees it when it next looks.
+            services.GetRequiredService<ILogger<ConfigurationService>>().LogDebug(ex, "Hinting consoles about a model change failed.");
+        }
+    }
 
     /// <summary>The most records a table may hold for a new unique rule to be checked against them at publish.</summary>
     public const int MaxRecordsForNewUnique = 200_000;
@@ -805,15 +885,20 @@ public sealed class ConfigurationService(
     /// </summary>
     private async Task EnsureNotManagedAsync(CancellationToken ct)
     {
-        var slug = context.Instance?.Slug;
-        if (slug is null) return;
-        using var rls = RlsScope.Tenant(context.TenantId);
-        var tenancy = services.GetRequiredService<Dcms.Shared.Data.Tenancy.TenancyDbContext>();
-        if (await Dcms.Shared.Data.Tenancy.EnvironmentPolicies.IsManagedAsync(tenancy, context.TenantId, context.EnvironmentId, "dynamic-apps", slug, ct))
+        if (await IsManagedAsync(ct))
         {
             throw new ContractConflictException(
                 "This application is managed by deployments: change it in the environment that deploys here, and deploy it.");
         }
+    }
+
+    private async Task<bool> IsManagedAsync(CancellationToken ct)
+    {
+        var slug = context.Instance?.Slug;
+        if (slug is null) return false;
+        using var rls = RlsScope.Tenant(context.TenantId);
+        var tenancy = services.GetRequiredService<Dcms.Shared.Data.Tenancy.TenancyDbContext>();
+        return await Dcms.Shared.Data.Tenancy.EnvironmentPolicies.IsManagedAsync(tenancy, context.TenantId, context.EnvironmentId, "dynamic-apps", slug, ct);
     }
 
     /// <summary>Permissions an import was given as already checked; null outside one.</summary>

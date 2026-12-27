@@ -97,7 +97,16 @@ public sealed record RevisionInfo
 /// What to send as <c>expectedHash</c> with the next change: the draft's hash, else the
 /// published revision's (a change then opens a draft from it), else the empty configuration's.
 /// </param>
-public sealed record AppState(RevisionInfo? Draft, RevisionInfo? Published, string Hash);
+public sealed record AppState(RevisionInfo? Draft, RevisionInfo? Published, string Hash)
+{
+    /// <summary>Deployments bring this application's configuration here; it cannot be changed in this environment.</summary>
+    public bool Managed { get; init; }
+}
+
+/// <summary>Where each table stands on the configuration diagram, by table id. Shared by the team; not configuration.</summary>
+public sealed record ModelLayout(IReadOnlyDictionary<Guid, TablePosition> Positions);
+
+public sealed record TablePosition(double X, double Y);
 
 public sealed record RevisionDocument(RevisionInfo Revision, AppConfig Config);
 

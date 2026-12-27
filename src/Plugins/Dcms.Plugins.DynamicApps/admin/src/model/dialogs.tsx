@@ -1,4 +1,4 @@
-import { useState, type ClipboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import {
   arrayMove,
@@ -40,6 +40,12 @@ import {
 // A small form kit shared by the editors
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Around an editor that belongs in a side panel instead of over the page: the diagram's. `onEdit`
+ * hears that something was typed, `onDelete` puts a delete button by the form's own.
+ */
+export const FormPanel = createContext<{ onEdit: () => void; onDelete?: () => void } | null>(null);
+
 export function FormDialog({ title, pending, canSave = true, onCancel, onSave, children, wide }: {
   title: string;
   pending: boolean;
@@ -50,6 +56,33 @@ export function FormDialog({ title, pending, canSave = true, onCancel, onSave, c
   wide?: boolean;
 }) {
   const { t } = usePluginT();
+  const panel = useContext(FormPanel);
+  if (panel) {
+    return (
+      <form
+        aria-label={title}
+        className="flex min-h-0 flex-1 flex-col"
+        onChange={panel.onEdit}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSave && !pending) onSave();
+        }}
+      >
+        <h3 className="border-b px-3 py-2 text-sm font-semibold">{title}</h3>
+        {/* The panel is as narrow as a phone, whatever the window is. */}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 [&_.grid]:grid-cols-1">{children}</div>
+        <div className="flex flex-wrap justify-end gap-2 border-t p-3">
+          {panel.onDelete ? (
+            <Button type="button" variant="outline" size="sm" className="mr-auto" onClick={panel.onDelete}>
+              <Trash2 className="size-4" aria-hidden /> {t('actions.delete')}
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" size="sm" onClick={onCancel}>{t('actions.cancel')}</Button>
+          <Button type="submit" size="sm" disabled={!canSave || pending}>{t('actions.save')}</Button>
+        </div>
+      </form>
+    );
+  }
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className={wide ? 'max-w-3xl' : 'max-w-lg'}>
@@ -131,18 +164,19 @@ function CopyFromField({ id, value, onChange, fields }: { id: string; value: str
   );
 }
 
-export function SelectField<T extends string>({ id, label, value, onChange, options, placeholder }: {
+export function SelectField<T extends string>({ id, label, value, onChange, options, placeholder, disabled }: {
   id: string;
   label: string;
   value: T | '';
   onChange: (value: T) => void;
   options: { value: T; label: string }[];
   placeholder?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="space-y-1">
       <Label htmlFor={id}>{label}</Label>
-      <Select value={value || undefined} onValueChange={(v) => onChange(v as T)}>
+      <Select value={value || undefined} onValueChange={(v) => onChange(v as T)} disabled={disabled}>
         <SelectTrigger id={id}><SelectValue placeholder={placeholder} /></SelectTrigger>
         <SelectContent>
           {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
@@ -153,10 +187,10 @@ export function SelectField<T extends string>({ id, label, value, onChange, opti
 }
 
 /** Display name and api name together: the api name follows the label until edited by hand. */
-function useNames(initialLabel: string, initialApi: string) {
+function useNames(initialLabel: string, initialApi: string, fixed = initialApi.length > 0) {
   const [label, setLabel] = useState(initialLabel);
-  const [api, setApi] = useState(initialApi);
-  const [touched, setTouched] = useState(initialApi.length > 0);
+  const [api, setApi] = useState(initialApi || apiNameOf(initialLabel));
+  const [touched, setTouched] = useState(fixed);
   return {
     label,
     api,
@@ -202,7 +236,14 @@ const number = (text: string) => (text.trim() === '' || Number.isNaN(Number(text
 
 type Save = (operations: ChangeOperation[]) => void;
 
-export function TableDialog({ table, pending, onCancel, onSave }: { table?: TableDef; pending: boolean; onCancel: () => void; onSave: Save }) {
+export function TableDialog({ table, id, pending, onCancel, onSave }: {
+  table?: TableDef;
+  /** The id a new table gets, when its place on the diagram is already kept under it. */
+  id?: string;
+  pending: boolean;
+  onCancel: () => void;
+  onSave: Save;
+}) {
   const { t } = usePluginT();
   const names = useNames(table?.displayName ?? '', table?.apiName ?? '');
   const [plural, setPlural] = useState(table?.pluralName ?? '');
@@ -215,7 +256,7 @@ export function TableDialog({ table, pending, onCancel, onSave }: { table?: Tabl
     onSave(table
       ? [{ op: 'update', type: 'table', target: table.id, value: patchOf(table, value) }]
       // A new table starts with the field that names its records.
-      : [{ op: 'create', type: 'table', value: { ...value, primaryFieldId: 'name', fields: [{ apiName: 'name', displayName: t('form.nameField'), type: 'text', required: true, searchable: true, sortable: true }] } }]);
+      : [{ op: 'create', type: 'table', value: { ...value, id, primaryFieldId: 'name', fields: [{ apiName: 'name', displayName: t('form.nameField'), type: 'text', required: true, searchable: true, sortable: true }] } }]);
   };
 
   return (
@@ -232,9 +273,11 @@ export function TableDialog({ table, pending, onCancel, onSave }: { table?: Tabl
 const TEXT_TYPES: FieldType[] = ['text', 'longText', 'email', 'url'];
 const NUMBER_TYPES: FieldType[] = ['integer', 'decimal'];
 
-export function FieldDialog({ table, field, choiceSets, liveTables = [], pending, onCancel, onSave }: {
+export function FieldDialog({ table, field, initial, choiceSets, liveTables = [], pending, onCancel, onSave }: {
   table: TableDef;
   field?: FieldDef;
+  /** What a new field starts as. */
+  initial?: { type: FieldType; choiceSet?: ChoiceSetDef };
   choiceSets: ChoiceSetDef[];
   liveTables?: TableDef[];
   pending: boolean;
@@ -242,9 +285,9 @@ export function FieldDialog({ table, field, choiceSets, liveTables = [], pending
   onSave: Save;
 }) {
   const { t } = usePluginT();
-  const names = useNames(field?.displayName ?? '', field?.apiName ?? '');
-  const [type, setType] = useState<FieldType>(field?.type ?? 'text');
-  const [choiceSetId, setChoiceSetId] = useState(field?.choiceSetId ?? '');
+  const names = useNames(field?.displayName ?? initial?.choiceSet?.displayName ?? '', field?.apiName ?? '');
+  const [type, setType] = useState<FieldType>(field?.type ?? initial?.type ?? 'text');
+  const [choiceSetId, setChoiceSetId] = useState(field?.choiceSetId ?? initial?.choiceSet?.id ?? '');
   const [description, setDescription] = useState(field?.description ?? '');
   const [flags, setFlags] = useState({
     required: field?.required ?? false,
@@ -437,8 +480,34 @@ export function ViewDialog({ table, view, relationships, pending, onCancel, onSa
   );
 }
 
-export function RelationshipDialog({ relationship, tables, liveTables = [], pending, onCancel, onSave }: {
+/** A name for the lookup that no other member of its table has. */
+function lookupName(source: TableDef | undefined, target: TableDef | undefined, relationships: RelationshipDef[]): string {
+  if (!source || !target) return '';
+  const taken = new Set([
+    ...source.fields.map((f) => f.apiName),
+    ...relationships.flatMap((r) => [r.sourceTableId === source.id ? r.apiName : '', r.targetTableId === source.id ? r.inverseApiName ?? '' : '']),
+  ]);
+  const name = apiNameOf(source.id === target.id ? `parent ${target.displayName}` : target.displayName);
+  let free = name;
+  for (let n = 2; taken.has(free); n++) free = `${name}_${n}`;
+  return free;
+}
+
+/** "Each Deal has one Company…": which way round a relationship goes, in words. */
+export function RelationshipSentence({ kind, source, target }: { kind: RelationshipDef['kind']; source?: TableDef; target?: TableDef }) {
+  const { t } = usePluginT();
+  if (!source || !target) return null;
+  return <p className="rounded-md bg-muted px-3 py-2 text-sm">{t(`diagram.sentence.${kind}`, { source: source.displayName, target: target.displayName })}</p>;
+}
+
+export function RelationshipDialog({ relationship, initial, relationships = [], isLive = false, tables, liveTables = [], pending, onCancel, onSave }: {
   relationship?: RelationshipDef;
+  /** The tables a new one joins, when they are already picked. */
+  initial?: { source: string; target?: string };
+  /** The app's others, whose names a new one keeps clear of. */
+  relationships?: RelationshipDef[];
+  /** Published: it keeps its kind and tables. */
+  isLive?: boolean;
   tables: TableDef[];
   liveTables?: TableDef[];
   pending: boolean;
@@ -447,9 +516,13 @@ export function RelationshipDialog({ relationship, tables, liveTables = [], pend
 }) {
   const { t } = usePluginT();
   const [kind, setKind] = useState<RelationshipDef['kind']>(relationship?.kind ?? 'manyToOne');
-  const [source, setSource] = useState(relationship?.sourceTableId ?? '');
-  const [target, setTarget] = useState(relationship?.targetTableId ?? '');
-  const names = useNames(relationship?.displayName ?? '', relationship?.apiName ?? '');
+  const [source, setSource] = useState(relationship?.sourceTableId ?? initial?.source ?? '');
+  const [target, setTarget] = useState(relationship?.targetTableId ?? initial?.target ?? '');
+  const byId = (id: string) => tables.find((x) => x.id === id);
+  const names = useNames(
+    relationship?.displayName ?? (relationship ? '' : byId(target)?.displayName ?? ''),
+    relationship?.apiName ?? lookupName(byId(source), byId(target), relationships),
+    relationship !== undefined);
   const [inverse, setInverse] = useState(relationship?.inverseApiName ?? '');
   const [required, setRequired] = useState(relationship?.required ?? false);
   const [onDelete, setOnDelete] = useState<RelationshipDef['onDelete']>(relationship?.onDelete ?? 'restrict');
@@ -479,11 +552,13 @@ export function RelationshipDialog({ relationship, tables, liveTables = [], pend
   return (
     <FormDialog title={t(relationship ? 'model.editRelationship' : 'model.newRelationship')} pending={pending} canSave={canSave} onCancel={onCancel} onSave={save}>
       <SelectField id="rel-kind" label={t('form.kind')} value={kind} onChange={setKind}
-        options={(['manyToOne', 'oneToOne', 'manyToMany'] as const).map((value) => ({ value, label: t(`kinds.rel.${value}`) }))} />
+        disabled={isLive} options={(['manyToOne', 'oneToOne', 'manyToMany'] as const).map((value) => ({ value, label: t(`kinds.rel.${value}`) }))} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <SelectField id="rel-source" label={t('form.source')} value={source} onChange={setSource} options={tableOptions} />
-        <SelectField id="rel-target" label={t('form.target')} value={target} onChange={setTarget} options={tableOptions} />
+        <SelectField id="rel-source" label={t('form.source')} value={source} onChange={setSource} options={tableOptions} disabled={isLive} />
+        <SelectField id="rel-target" label={t('form.target')} value={target} onChange={setTarget} options={tableOptions} disabled={isLive} />
       </div>
+      <RelationshipSentence kind={kind} source={byId(source)} target={byId(target)} />
+      {isLive ? <p className="text-xs text-muted-foreground">{t('diagram.liveRelationship')}</p> : null}
       <Names names={names} idPrefix="rel" />
       <TextField id="rel-inverse" label={t('form.inverseName')} value={inverse} onChange={setInverse} mono hint={t('form.inverseHint')} />
       {copyable.length > 0 ? (

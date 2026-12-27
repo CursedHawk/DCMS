@@ -1,0 +1,1906 @@
+{
+  "before": {
+    "schemaVersion": 1,
+    "settings": {},
+    "tables": [
+      {
+        "id": "00000000-0000-0000-0000-000000000010",
+        "apiName": "companies",
+        "displayName": "Company",
+        "primaryFieldId": "00000000-0000-0000-0000-000000000011",
+        "enabled": true,
+        "public": {
+          "read": "none",
+          "create": false,
+          "updateOwn": false,
+          "deleteOwn": false,
+          "rules": []
+        },
+        "fields": [
+          {
+            "id": "00000000-0000-0000-0000-000000000011",
+            "apiName": "name",
+            "displayName": "Name",
+            "type": "text",
+            "required": true,
+            "unique": false,
+            "searchable": false,
+            "sortable": true,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000012",
+            "apiName": "website",
+            "displayName": "Website",
+            "type": "url",
+            "required": false,
+            "unique": false,
+            "searchable": false,
+            "sortable": false,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false
+          }
+        ],
+        "indexes": []
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000020",
+        "apiName": "contacts",
+        "displayName": "Contact",
+        "description": "People",
+        "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+        "enabled": true,
+        "public": {
+          "read": "own",
+          "create": true,
+          "updateOwn": false,
+          "deleteOwn": false,
+          "rules": []
+        },
+        "fields": [
+          {
+            "id": "00000000-0000-0000-0000-000000000021",
+            "apiName": "email",
+            "displayName": "Email",
+            "type": "email",
+            "required": false,
+            "unique": true,
+            "searchable": false,
+            "sortable": true,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000022",
+            "apiName": "status",
+            "displayName": "Status",
+            "type": "choice",
+            "required": false,
+            "unique": false,
+            "searchable": false,
+            "sortable": false,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false,
+            "default": "active",
+            "choiceSetId": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000023",
+            "apiName": "note",
+            "displayName": "Note",
+            "type": "text",
+            "required": false,
+            "unique": false,
+            "searchable": false,
+            "sortable": false,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false,
+            "maxLength": 200
+          }
+        ],
+        "indexes": [
+          {
+            "id": "00000000-0000-0000-0000-000000000024",
+            "apiName": "by_status",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "unique": false
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000025",
+            "apiName": "by_both",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "unique": false
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "id": "00000000-0000-0000-0000-000000000030",
+        "apiName": "company",
+        "displayName": "Company",
+        "kind": "manyToOne",
+        "sourceTableId": "00000000-0000-0000-0000-000000000020",
+        "targetTableId": "00000000-0000-0000-0000-000000000010",
+        "inverseApiName": "contacts",
+        "required": false,
+        "onDelete": "restrict"
+      }
+    ],
+    "choiceSets": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "apiName": "status",
+        "displayName": "Status",
+        "options": [
+          {
+            "value": "active",
+            "label": "Active",
+            "color": "green"
+          },
+          {
+            "value": "off",
+            "label": "Off"
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "00000000-0000-0000-0000-000000000040",
+        "apiName": "active",
+        "displayName": "Active",
+        "tableId": "00000000-0000-0000-0000-000000000020",
+        "columns": [
+          "00000000-0000-0000-0000-000000000021",
+          "00000000-0000-0000-0000-000000000022",
+          "00000000-0000-0000-0000-000000000030"
+        ],
+        "sort": [
+          {
+            "fieldId": "00000000-0000-0000-0000-000000000021",
+            "descending": false
+          }
+        ],
+        "isDefault": false
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000041",
+        "apiName": "all",
+        "displayName": "All",
+        "tableId": "00000000-0000-0000-0000-000000000010",
+        "columns": [
+          "00000000-0000-0000-0000-000000000011"
+        ],
+        "sort": [],
+        "isDefault": false
+      }
+    ],
+    "flows": []
+  },
+  "cases": [
+    {
+      "name": "a new table with fields, a relationship to it and a view of it",
+      "operations": [
+        {
+          "op": "create",
+          "type": "table",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000050",
+            "apiName": "deals",
+            "displayName": "Deal",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000051",
+            "fields": [
+              {
+                "id": "00000000-0000-0000-0000-000000000051",
+                "apiName": "title",
+                "displayName": "Title",
+                "type": "text"
+              }
+            ],
+            "indexes": [
+              {
+                "id": "00000000-0000-0000-0000-000000000052",
+                "apiName": "by_title",
+                "fieldIds": [
+                  "00000000-0000-0000-0000-000000000051"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "op": "create",
+          "type": "relationship",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000053",
+            "apiName": "company",
+            "kind": "manyToOne",
+            "sourceTableId": "00000000-0000-0000-0000-000000000050",
+            "targetTableId": "00000000-0000-0000-0000-000000000010"
+          }
+        },
+        {
+          "op": "create",
+          "type": "view",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000054",
+            "apiName": "all",
+            "displayName": "All",
+            "tableId": "00000000-0000-0000-0000-000000000050",
+            "columns": [
+              "title"
+            ]
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "create",
+          "resourceType": "table",
+          "resourceId": "00000000-0000-0000-0000-000000000050",
+          "path": "deals",
+          "after": {
+            "apiName": "deals",
+            "displayName": "Deal",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000050",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000051",
+            "public": {
+              "create": false,
+              "deleteOwn": false,
+              "read": "none",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000051"
+            ]
+          },
+          "destructive": false
+        },
+        {
+          "op": "create",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000051",
+          "path": "deals.title",
+          "after": {
+            "apiName": "title",
+            "deprecated": false,
+            "displayName": "Title",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000051",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "text",
+            "unique": false
+          },
+          "destructive": false
+        },
+        {
+          "op": "create",
+          "resourceType": "relationship",
+          "resourceId": "00000000-0000-0000-0000-000000000053",
+          "path": "deals.company",
+          "after": {
+            "apiName": "company",
+            "id": "00000000-0000-0000-0000-000000000053",
+            "kind": "manyToOne",
+            "onDelete": "restrict",
+            "required": false,
+            "sourceTableId": "00000000-0000-0000-0000-000000000050",
+            "targetTableId": "00000000-0000-0000-0000-000000000010"
+          },
+          "destructive": false
+        },
+        {
+          "op": "create",
+          "resourceType": "index",
+          "resourceId": "00000000-0000-0000-0000-000000000052",
+          "path": "deals.by_title",
+          "after": {
+            "apiName": "by_title",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000051"
+            ],
+            "id": "00000000-0000-0000-0000-000000000052",
+            "unique": false
+          },
+          "destructive": false
+        },
+        {
+          "op": "create",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000054",
+          "path": "deals.all",
+          "after": {
+            "apiName": "all",
+            "columns": [
+              "00000000-0000-0000-0000-000000000051"
+            ],
+            "displayName": "All",
+            "id": "00000000-0000-0000-0000-000000000054",
+            "isDefault": false,
+            "sort": [],
+            "tableId": "00000000-0000-0000-0000-000000000050"
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "delete",
+          "type": "view",
+          "target": "00000000-0000-0000-0000-000000000054"
+        },
+        {
+          "op": "delete",
+          "type": "relationship",
+          "target": "00000000-0000-0000-0000-000000000053"
+        },
+        {
+          "op": "delete",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000050"
+        }
+      ]
+    },
+    {
+      "name": "a new field, index and choice set",
+      "operations": [
+        {
+          "op": "create",
+          "type": "choiceSet",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000060",
+            "apiName": "size",
+            "displayName": "Size",
+            "options": [
+              {
+                "value": "s",
+                "label": "S"
+              }
+            ]
+          }
+        },
+        {
+          "op": "create",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000010",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000061",
+            "apiName": "size",
+            "displayName": "Size",
+            "type": "choice",
+            "choiceSetId": "00000000-0000-0000-0000-000000000060"
+          }
+        },
+        {
+          "op": "create",
+          "type": "index",
+          "target": "00000000-0000-0000-0000-000000000010",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000062",
+            "apiName": "by_size",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000061"
+            ]
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "create",
+          "resourceType": "choiceSet",
+          "resourceId": "00000000-0000-0000-0000-000000000060",
+          "path": "size",
+          "after": {
+            "apiName": "size",
+            "displayName": "Size",
+            "id": "00000000-0000-0000-0000-000000000060",
+            "options": [
+              {
+                "label": "S",
+                "value": "s"
+              }
+            ]
+          },
+          "destructive": false
+        },
+        {
+          "op": "create",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000061",
+          "path": "companies.size",
+          "after": {
+            "apiName": "size",
+            "choiceSetId": "00000000-0000-0000-0000-000000000060",
+            "deprecated": false,
+            "displayName": "Size",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000061",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "choice",
+            "unique": false
+          },
+          "destructive": false
+        },
+        {
+          "op": "create",
+          "resourceType": "index",
+          "resourceId": "00000000-0000-0000-0000-000000000062",
+          "path": "companies.by_size",
+          "after": {
+            "apiName": "by_size",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000061"
+            ],
+            "id": "00000000-0000-0000-0000-000000000062",
+            "unique": false
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "delete",
+          "type": "index",
+          "target": "00000000-0000-0000-0000-000000000062"
+        },
+        {
+          "op": "delete",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000061"
+        },
+        {
+          "op": "delete",
+          "type": "choiceSet",
+          "target": "00000000-0000-0000-0000-000000000060"
+        }
+      ]
+    },
+    {
+      "name": "a renamed table with other public access and no description",
+      "operations": [
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "apiName": "people",
+            "displayName": "Person",
+            "description": null,
+            "public": {
+              "read": "all",
+              "updateOwn": true
+            }
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "update",
+          "resourceType": "table",
+          "resourceId": "00000000-0000-0000-0000-000000000020",
+          "path": "people",
+          "before": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "own",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          },
+          "after": {
+            "apiName": "people",
+            "displayName": "Person",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "all",
+              "rules": [],
+              "updateOwn": true
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "public": {
+              "read": "own",
+              "updateOwn": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a field that changed type and lost its limits",
+      "operations": [
+        {
+          "op": "update",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000023",
+          "value": {
+            "type": "longText",
+            "maxLength": null,
+            "required": true
+          }
+        },
+        {
+          "op": "update",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000022",
+          "value": {
+            "default": null
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "update",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000023",
+          "path": "contacts.note",
+          "before": {
+            "apiName": "note",
+            "deprecated": false,
+            "displayName": "Note",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000023",
+            "maxLength": 200,
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "text",
+            "unique": false
+          },
+          "after": {
+            "apiName": "note",
+            "deprecated": false,
+            "displayName": "Note",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000023",
+            "readOnly": false,
+            "required": true,
+            "searchable": false,
+            "sortable": false,
+            "type": "longText",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "update",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000022",
+          "path": "contacts.status",
+          "before": {
+            "apiName": "status",
+            "choiceSetId": "00000000-0000-0000-0000-000000000001",
+            "default": "active",
+            "deprecated": false,
+            "displayName": "Status",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000022",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "choice",
+            "unique": false
+          },
+          "after": {
+            "apiName": "status",
+            "choiceSetId": "00000000-0000-0000-0000-000000000001",
+            "deprecated": false,
+            "displayName": "Status",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000022",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "choice",
+            "unique": false
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "update",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000023",
+          "value": {
+            "maxLength": 200,
+            "required": false,
+            "type": "text"
+          }
+        },
+        {
+          "op": "update",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000022",
+          "value": {
+            "default": "active"
+          }
+        }
+      ]
+    },
+    {
+      "name": "fields in another order",
+      "operations": [
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000023",
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ]
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "update",
+          "resourceType": "table",
+          "resourceId": "00000000-0000-0000-0000-000000000020",
+          "path": "contacts",
+          "before": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "own",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          },
+          "after": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "own",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000023",
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ]
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a deleted field that is the name field, in indexes and in a view",
+      "operations": [
+        {
+          "op": "delete",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000021"
+        }
+      ],
+      "changes": [
+        {
+          "op": "update",
+          "resourceType": "table",
+          "resourceId": "00000000-0000-0000-0000-000000000020",
+          "path": "contacts",
+          "before": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "own",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          },
+          "after": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "own",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          },
+          "destructive": false
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000021",
+          "path": "contacts.email",
+          "before": {
+            "apiName": "email",
+            "deprecated": false,
+            "displayName": "Email",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000021",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": true,
+            "type": "email",
+            "unique": true
+          },
+          "destructive": true
+        },
+        {
+          "op": "update",
+          "resourceType": "index",
+          "resourceId": "00000000-0000-0000-0000-000000000025",
+          "path": "contacts.by_both",
+          "before": {
+            "apiName": "by_both",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "id": "00000000-0000-0000-0000-000000000025",
+            "unique": false
+          },
+          "after": {
+            "apiName": "by_both",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "id": "00000000-0000-0000-0000-000000000025",
+            "unique": false
+          },
+          "destructive": false
+        },
+        {
+          "op": "update",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000040",
+          "path": "contacts.active",
+          "before": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "after": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "create",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000021",
+            "apiName": "email",
+            "displayName": "Email",
+            "type": "email",
+            "required": false,
+            "unique": true,
+            "searchable": false,
+            "sortable": true,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false
+          }
+        },
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021"
+          }
+        },
+        {
+          "op": "update",
+          "type": "index",
+          "target": "00000000-0000-0000-0000-000000000025",
+          "value": {
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ]
+          }
+        },
+        {
+          "op": "update",
+          "type": "view",
+          "target": "00000000-0000-0000-0000-000000000040",
+          "value": {
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ]
+          }
+        },
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a deleted table that another one looks up",
+      "operations": [
+        {
+          "op": "delete",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000010"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "resourceType": "table",
+          "resourceId": "00000000-0000-0000-0000-000000000010",
+          "path": "companies",
+          "before": {
+            "apiName": "companies",
+            "displayName": "Company",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000010",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000011",
+            "public": {
+              "create": false,
+              "deleteOwn": false,
+              "read": "none",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000011",
+              "00000000-0000-0000-0000-000000000012"
+            ]
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000011",
+          "path": "companies.name",
+          "before": {
+            "apiName": "name",
+            "deprecated": false,
+            "displayName": "Name",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000011",
+            "readOnly": false,
+            "required": true,
+            "searchable": false,
+            "sortable": true,
+            "type": "text",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000012",
+          "path": "companies.website",
+          "before": {
+            "apiName": "website",
+            "deprecated": false,
+            "displayName": "Website",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000012",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "url",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "relationship",
+          "resourceId": "00000000-0000-0000-0000-000000000030",
+          "path": "contacts.company",
+          "before": {
+            "apiName": "company",
+            "displayName": "Company",
+            "id": "00000000-0000-0000-0000-000000000030",
+            "inverseApiName": "contacts",
+            "kind": "manyToOne",
+            "onDelete": "restrict",
+            "required": false,
+            "sourceTableId": "00000000-0000-0000-0000-000000000020",
+            "targetTableId": "00000000-0000-0000-0000-000000000010"
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000041",
+          "path": "companies.all",
+          "before": {
+            "apiName": "all",
+            "columns": [
+              "00000000-0000-0000-0000-000000000011"
+            ],
+            "displayName": "All",
+            "id": "00000000-0000-0000-0000-000000000041",
+            "isDefault": false,
+            "sort": [],
+            "tableId": "00000000-0000-0000-0000-000000000010"
+          },
+          "destructive": true
+        },
+        {
+          "op": "update",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000040",
+          "path": "contacts.active",
+          "before": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "after": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "create",
+          "type": "table",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000010",
+            "apiName": "companies",
+            "displayName": "Company",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000011",
+            "enabled": true,
+            "public": {
+              "read": "none",
+              "create": false,
+              "updateOwn": false,
+              "deleteOwn": false,
+              "rules": []
+            },
+            "fields": [
+              {
+                "id": "00000000-0000-0000-0000-000000000011",
+                "apiName": "name",
+                "displayName": "Name",
+                "type": "text",
+                "required": true,
+                "unique": false,
+                "searchable": false,
+                "sortable": true,
+                "filterable": false,
+                "deprecated": false,
+                "readOnly": false,
+                "hiddenFromPublic": false
+              },
+              {
+                "id": "00000000-0000-0000-0000-000000000012",
+                "apiName": "website",
+                "displayName": "Website",
+                "type": "url",
+                "required": false,
+                "unique": false,
+                "searchable": false,
+                "sortable": false,
+                "filterable": false,
+                "deprecated": false,
+                "readOnly": false,
+                "hiddenFromPublic": false
+              }
+            ],
+            "indexes": []
+          }
+        },
+        {
+          "op": "create",
+          "type": "relationship",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000030",
+            "apiName": "company",
+            "displayName": "Company",
+            "kind": "manyToOne",
+            "sourceTableId": "00000000-0000-0000-0000-000000000020",
+            "targetTableId": "00000000-0000-0000-0000-000000000010",
+            "inverseApiName": "contacts",
+            "required": false,
+            "onDelete": "restrict"
+          }
+        },
+        {
+          "op": "create",
+          "type": "view",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000041",
+            "apiName": "all",
+            "displayName": "All",
+            "tableId": "00000000-0000-0000-0000-000000000010",
+            "columns": [
+              "00000000-0000-0000-0000-000000000011"
+            ],
+            "sort": [],
+            "isDefault": false
+          }
+        },
+        {
+          "op": "update",
+          "type": "view",
+          "target": "00000000-0000-0000-0000-000000000040",
+          "value": {
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a deleted table with indexes, a view and a lookup of its own",
+      "operations": [
+        {
+          "op": "delete",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "resourceType": "table",
+          "resourceId": "00000000-0000-0000-0000-000000000020",
+          "path": "contacts",
+          "before": {
+            "apiName": "contacts",
+            "description": "People",
+            "displayName": "Contact",
+            "enabled": true,
+            "id": "00000000-0000-0000-0000-000000000020",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "public": {
+              "create": true,
+              "deleteOwn": false,
+              "read": "own",
+              "rules": [],
+              "updateOwn": false
+            },
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000021",
+          "path": "contacts.email",
+          "before": {
+            "apiName": "email",
+            "deprecated": false,
+            "displayName": "Email",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000021",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": true,
+            "type": "email",
+            "unique": true
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000023",
+          "path": "contacts.note",
+          "before": {
+            "apiName": "note",
+            "deprecated": false,
+            "displayName": "Note",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000023",
+            "maxLength": 200,
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "text",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000022",
+          "path": "contacts.status",
+          "before": {
+            "apiName": "status",
+            "choiceSetId": "00000000-0000-0000-0000-000000000001",
+            "default": "active",
+            "deprecated": false,
+            "displayName": "Status",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000022",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "choice",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "relationship",
+          "resourceId": "00000000-0000-0000-0000-000000000030",
+          "path": "contacts.company",
+          "before": {
+            "apiName": "company",
+            "displayName": "Company",
+            "id": "00000000-0000-0000-0000-000000000030",
+            "inverseApiName": "contacts",
+            "kind": "manyToOne",
+            "onDelete": "restrict",
+            "required": false,
+            "sourceTableId": "00000000-0000-0000-0000-000000000020",
+            "targetTableId": "00000000-0000-0000-0000-000000000010"
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "index",
+          "resourceId": "00000000-0000-0000-0000-000000000025",
+          "path": "contacts.by_both",
+          "before": {
+            "apiName": "by_both",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "id": "00000000-0000-0000-0000-000000000025",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "index",
+          "resourceId": "00000000-0000-0000-0000-000000000024",
+          "path": "contacts.by_status",
+          "before": {
+            "apiName": "by_status",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "id": "00000000-0000-0000-0000-000000000024",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000040",
+          "path": "contacts.active",
+          "before": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "destructive": true
+        }
+      ],
+      "inverse": [
+        {
+          "op": "create",
+          "type": "table",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000020",
+            "apiName": "contacts",
+            "displayName": "Contact",
+            "description": "People",
+            "primaryFieldId": "00000000-0000-0000-0000-000000000021",
+            "enabled": true,
+            "public": {
+              "read": "own",
+              "create": true,
+              "updateOwn": false,
+              "deleteOwn": false,
+              "rules": []
+            },
+            "fields": [
+              {
+                "id": "00000000-0000-0000-0000-000000000021",
+                "apiName": "email",
+                "displayName": "Email",
+                "type": "email",
+                "required": false,
+                "unique": true,
+                "searchable": false,
+                "sortable": true,
+                "filterable": false,
+                "deprecated": false,
+                "readOnly": false,
+                "hiddenFromPublic": false
+              },
+              {
+                "id": "00000000-0000-0000-0000-000000000022",
+                "apiName": "status",
+                "displayName": "Status",
+                "type": "choice",
+                "required": false,
+                "unique": false,
+                "searchable": false,
+                "sortable": false,
+                "filterable": false,
+                "deprecated": false,
+                "readOnly": false,
+                "hiddenFromPublic": false,
+                "default": "active",
+                "choiceSetId": "00000000-0000-0000-0000-000000000001"
+              },
+              {
+                "id": "00000000-0000-0000-0000-000000000023",
+                "apiName": "note",
+                "displayName": "Note",
+                "type": "text",
+                "required": false,
+                "unique": false,
+                "searchable": false,
+                "sortable": false,
+                "filterable": false,
+                "deprecated": false,
+                "readOnly": false,
+                "hiddenFromPublic": false,
+                "maxLength": 200
+              }
+            ],
+            "indexes": [
+              {
+                "id": "00000000-0000-0000-0000-000000000024",
+                "apiName": "by_status",
+                "fieldIds": [
+                  "00000000-0000-0000-0000-000000000022"
+                ],
+                "unique": false
+              },
+              {
+                "id": "00000000-0000-0000-0000-000000000025",
+                "apiName": "by_both",
+                "fieldIds": [
+                  "00000000-0000-0000-0000-000000000021",
+                  "00000000-0000-0000-0000-000000000022"
+                ],
+                "unique": false
+              }
+            ]
+          }
+        },
+        {
+          "op": "create",
+          "type": "relationship",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000030",
+            "apiName": "company",
+            "displayName": "Company",
+            "kind": "manyToOne",
+            "sourceTableId": "00000000-0000-0000-0000-000000000020",
+            "targetTableId": "00000000-0000-0000-0000-000000000010",
+            "inverseApiName": "contacts",
+            "required": false,
+            "onDelete": "restrict"
+          }
+        },
+        {
+          "op": "create",
+          "type": "view",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000040",
+            "apiName": "active",
+            "displayName": "Active",
+            "tableId": "00000000-0000-0000-0000-000000000020",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "sort": [
+              {
+                "fieldId": "00000000-0000-0000-0000-000000000021",
+                "descending": false
+              }
+            ],
+            "isDefault": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a deleted relationship that a view shows",
+      "operations": [
+        {
+          "op": "delete",
+          "type": "relationship",
+          "target": "00000000-0000-0000-0000-000000000030"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "resourceType": "relationship",
+          "resourceId": "00000000-0000-0000-0000-000000000030",
+          "path": "contacts.company",
+          "before": {
+            "apiName": "company",
+            "displayName": "Company",
+            "id": "00000000-0000-0000-0000-000000000030",
+            "inverseApiName": "contacts",
+            "kind": "manyToOne",
+            "onDelete": "restrict",
+            "required": false,
+            "sourceTableId": "00000000-0000-0000-0000-000000000020",
+            "targetTableId": "00000000-0000-0000-0000-000000000010"
+          },
+          "destructive": true
+        },
+        {
+          "op": "update",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000040",
+          "path": "contacts.active",
+          "before": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "after": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "destructive": false
+        }
+      ],
+      "inverse": [
+        {
+          "op": "create",
+          "type": "relationship",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000030",
+            "apiName": "company",
+            "displayName": "Company",
+            "kind": "manyToOne",
+            "sourceTableId": "00000000-0000-0000-0000-000000000020",
+            "targetTableId": "00000000-0000-0000-0000-000000000010",
+            "inverseApiName": "contacts",
+            "required": false,
+            "onDelete": "restrict"
+          }
+        },
+        {
+          "op": "update",
+          "type": "view",
+          "target": "00000000-0000-0000-0000-000000000040",
+          "value": {
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a deleted index and view",
+      "operations": [
+        {
+          "op": "delete",
+          "type": "index",
+          "target": "00000000-0000-0000-0000-000000000024"
+        },
+        {
+          "op": "delete",
+          "type": "view",
+          "target": "00000000-0000-0000-0000-000000000040"
+        }
+      ],
+      "changes": [
+        {
+          "op": "delete",
+          "resourceType": "index",
+          "resourceId": "00000000-0000-0000-0000-000000000024",
+          "path": "contacts.by_status",
+          "before": {
+            "apiName": "by_status",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "id": "00000000-0000-0000-0000-000000000024",
+            "unique": false
+          },
+          "destructive": true
+        },
+        {
+          "op": "delete",
+          "resourceType": "view",
+          "resourceId": "00000000-0000-0000-0000-000000000040",
+          "path": "contacts.active",
+          "before": {
+            "apiName": "active",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "displayName": "Active",
+            "id": "00000000-0000-0000-0000-000000000040",
+            "isDefault": false,
+            "sort": [
+              {
+                "descending": false,
+                "fieldId": "00000000-0000-0000-0000-000000000021"
+              }
+            ],
+            "tableId": "00000000-0000-0000-0000-000000000020"
+          },
+          "destructive": true
+        }
+      ],
+      "inverse": [
+        {
+          "op": "create",
+          "type": "index",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000024",
+            "apiName": "by_status",
+            "fieldIds": [
+              "00000000-0000-0000-0000-000000000022"
+            ],
+            "unique": false
+          }
+        },
+        {
+          "op": "create",
+          "type": "view",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000040",
+            "apiName": "active",
+            "displayName": "Active",
+            "tableId": "00000000-0000-0000-0000-000000000020",
+            "columns": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000030"
+            ],
+            "sort": [
+              {
+                "fieldId": "00000000-0000-0000-0000-000000000021",
+                "descending": false
+              }
+            ],
+            "isDefault": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "choices renamed and removed",
+      "operations": [
+        {
+          "op": "update",
+          "type": "choiceSet",
+          "target": "00000000-0000-0000-0000-000000000001",
+          "value": {
+            "displayName": "State",
+            "options": [
+              {
+                "value": "active",
+                "label": "On"
+              }
+            ]
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "update",
+          "resourceType": "choiceSet",
+          "resourceId": "00000000-0000-0000-0000-000000000001",
+          "path": "status",
+          "before": {
+            "apiName": "status",
+            "displayName": "Status",
+            "id": "00000000-0000-0000-0000-000000000001",
+            "options": [
+              {
+                "color": "green",
+                "label": "Active",
+                "value": "active"
+              },
+              {
+                "label": "Off",
+                "value": "off"
+              }
+            ]
+          },
+          "after": {
+            "apiName": "status",
+            "displayName": "State",
+            "id": "00000000-0000-0000-0000-000000000001",
+            "options": [
+              {
+                "label": "On",
+                "value": "active"
+              }
+            ]
+          },
+          "destructive": true
+        }
+      ],
+      "inverse": [
+        {
+          "op": "update",
+          "type": "choiceSet",
+          "target": "00000000-0000-0000-0000-000000000001",
+          "value": {
+            "displayName": "Status",
+            "options": [
+              {
+                "color": "green",
+                "label": "Active",
+                "value": "active"
+              },
+              {
+                "label": "Off",
+                "value": "off"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a field replaced by another in one go",
+      "operations": [
+        {
+          "op": "delete",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000023"
+        },
+        {
+          "op": "create",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000070",
+            "apiName": "note",
+            "displayName": "Note",
+            "type": "json"
+          }
+        }
+      ],
+      "changes": [
+        {
+          "op": "create",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000070",
+          "path": "contacts.note",
+          "after": {
+            "apiName": "note",
+            "deprecated": false,
+            "displayName": "Note",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000070",
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "json",
+            "unique": false
+          },
+          "destructive": false
+        },
+        {
+          "op": "delete",
+          "resourceType": "field",
+          "resourceId": "00000000-0000-0000-0000-000000000023",
+          "path": "contacts.note",
+          "before": {
+            "apiName": "note",
+            "deprecated": false,
+            "displayName": "Note",
+            "filterable": false,
+            "hiddenFromPublic": false,
+            "id": "00000000-0000-0000-0000-000000000023",
+            "maxLength": 200,
+            "readOnly": false,
+            "required": false,
+            "searchable": false,
+            "sortable": false,
+            "type": "text",
+            "unique": false
+          },
+          "destructive": true
+        }
+      ],
+      "inverse": [
+        {
+          "op": "create",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "id": "00000000-0000-0000-0000-000000000023",
+            "apiName": "note",
+            "displayName": "Note",
+            "type": "text",
+            "required": false,
+            "unique": false,
+            "searchable": false,
+            "sortable": false,
+            "filterable": false,
+            "deprecated": false,
+            "readOnly": false,
+            "hiddenFromPublic": false,
+            "maxLength": 200
+          }
+        },
+        {
+          "op": "delete",
+          "type": "field",
+          "target": "00000000-0000-0000-0000-000000000070"
+        },
+        {
+          "op": "update",
+          "type": "table",
+          "target": "00000000-0000-0000-0000-000000000020",
+          "value": {
+            "fieldOrder": [
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000022",
+              "00000000-0000-0000-0000-000000000023"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

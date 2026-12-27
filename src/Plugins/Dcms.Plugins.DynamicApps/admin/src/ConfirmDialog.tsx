@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
 
@@ -10,7 +11,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  description: ReactNode;
   confirmLabel: string;
   pending?: boolean;
   onConfirm: () => void;

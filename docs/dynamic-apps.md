@@ -40,6 +40,20 @@ then has two screens:
 | Choice set | Named options that choice fields share, in the order lists, forms and boards show them. |
 | View | A saved sort and column list over a table, as a list or a **board** (below); one view per table is the default. |
 
+**Diagram.** The Data model tab shows the tables and their relationships as a diagram; **List** switches
+to one table at a time (the browser remembers which, and phones start on the list).
+
+- **Add:** drag **Table**, a field type or a choice set from the left, or click it: a field then goes to
+  the selected table. Drag from a table's connector to another table, or back to itself, to relate them.
+- **Edit:** click a table, a field or a line and its form opens on the right.
+- **Arrange:** drag tables or move the selected one with the arrow keys; **Arrange** places them all.
+  The arrangement is the whole team's and no part of the configuration: moving a table opens no
+  draft, and each environment has its own (`GET`/`PUT /_model/layout`).
+- **Undo and redo** (Ctrl+Z, Ctrl+Shift+Z) cover your own last 50 steps until the draft is published or
+  discarded. A step is refused when somebody has changed the same item since.
+- Tables that are new or changed since the last publish say so, and problems are marked on them.
+- It is read-only without `model-write`, and where deployments manage the app.
+
 **Order.** Drag a field by its handle, or use the arrows, to put a table's fields in order: forms, the
 first columns of a table and the public model follow it. It is a change to the draft like any other
 (`update` a table with `fieldOrder`, naming every field once). A choice set's options are ordered the

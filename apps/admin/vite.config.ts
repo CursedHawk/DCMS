@@ -76,6 +76,10 @@ export default defineConfig({
           ) {
             return 'tiptap';
           }
+          // The Dynamic Apps diagram and the charts are each only for who opens them. The parts of d3
+          // both are built on stand apart, or opening one would download the other.
+          if (/@xyflow|@dagrejs|\/classcat\/|\/d3-(drag|zoom|selection|transition)\//.test(id)) return 'diagram';
+          if (/\/d3-(color|dispatch|ease|interpolate|timer)\//.test(id)) return 'd3';
           if (id.includes('recharts') || id.includes('/d3') || id.includes('victory')) return 'charts';
           if (id.includes('@rjsf') || id.includes('/ajv')) return 'rjsf';
           if (id.includes('@microsoft/signalr')) return 'signalr';

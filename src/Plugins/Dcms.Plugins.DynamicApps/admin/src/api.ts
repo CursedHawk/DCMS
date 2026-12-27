@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast, toastApiError } from '@dcms/ui';
 import { instancePath, useOpenAssistant, usePluginApi, usePluginScreen, usePluginT } from '@dcms/plugin-ui';
 
@@ -163,7 +164,12 @@ export interface AppState {
   draft: RevisionInfo | null;
   published: RevisionInfo | null;
   hash: string;
+  /** Deployments bring this app's configuration here: it cannot be changed in this environment. */
+  managed?: boolean;
 }
+
+/** Where tables stand on the diagram, by table id. */
+export type Positions = Record<string, { x: number; y: number }>;
 
 export interface RevisionDocument {
   revision: RevisionInfo;
@@ -244,35 +250,66 @@ export function useAppState(slug: string) {
   });
 }
 
-/** What the editor shows and changes: the draft when one is open, else the live configuration. */
-export function useWorkingConfig(slug: string, state: AppState | undefined) {
-  const api = usePluginApi();
+const EMPTY: AppConfig = { schemaVersion: 1, settings: {}, tables: [], relationships: [], choiceSets: [], views: [], flows: [] };
+
+/** The configuration a hash stands for: that never changes, so it is read once. */
+function documentQuery(api: ReturnType<typeof usePluginApi>, slug: string, state: AppState | undefined) {
   const which = state?.draft ? 'draft' : state?.published ? 'published' : null;
-  return useQuery({
+  return queryOptions({
     queryKey: [rootKey(slug), 'document', which, state?.hash],
     queryFn: async () =>
       which ? api.get<RevisionDocument>(instancePath(slug, `/_model/${which}`)) : null,
-    enabled: state !== undefined,
   });
+}
+
+/** What the editor shows and changes: the draft when one is open, else the live configuration. */
+export function useWorkingConfig(slug: string, state: AppState | undefined) {
+  const api = usePluginApi();
+  return useQuery({
+    ...documentQuery(api, slug, state),
+    enabled: state !== undefined,
+    // The next one replaces it when it is there: a blank screen in between would lose the reader's place.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Everything of an app's but its configurations, which their hash identifies. */
+const refresh = (qc: ReturnType<typeof useQueryClient>, slug: string) =>
+  qc.invalidateQueries({ predicate: ({ queryKey: [root, kind, which] }) => root === rootKey(slug) && (kind !== 'document' || which === 'published-only') });
+
+export interface AppliedChanges {
+  draft: RevisionInfo;
+  changes: ConfigChange[];
+  issues: ConfigIssue[];
+  /** The configuration they were made to. */
+  before: AppConfig;
 }
 
 /**
  * Applies a change set against the hash the screen last read. A conflict means someone — a
  * colleague, the assistant — changed the draft meanwhile: the screen says so and reloads rather
- * than overwriting their work.
+ * than overwriting their work. Changes made quickly after one another wait for each other, so
+ * nobody conflicts with themselves.
  */
 export function useApplyChanges(slug: string) {
   const api = usePluginApi();
   const qc = useQueryClient();
   const { t } = usePluginT();
+  const stateKey = [rootKey(slug), 'state'];
   return useMutation({
-    mutationFn: async (input: { operations: ChangeOperation[]; description?: string }) => {
-      const state = qc.getQueryData<AppState>([rootKey(slug), 'state'])
-        ?? (await api.get<AppState>(instancePath(slug, '/_model')));
-      return api.post<{ draft: RevisionInfo; changes: ConfigChange[]; issues: ConfigIssue[] }>(
+    scope: { id: `${rootKey(slug)}:changes` },
+    mutationFn: async (input: { operations: ChangeOperation[]; description?: string }): Promise<AppliedChanges> => {
+      const state = qc.getQueryData<AppState>(stateKey) ?? (await api.get<AppState>(instancePath(slug, '/_model')));
+      const before = await qc.ensureQueryData(documentQuery(api, slug, state));
+      const result = await api.post<Omit<AppliedChanges, 'before'>>(
         instancePath(slug, '/_model/draft/changes'),
         { expectedHash: state.hash, operations: input.operations, description: input.description },
       );
+      const next: AppState = { ...state, draft: result.draft, hash: result.draft.hash };
+      // Read before the screen is pointed at it, so it goes from one configuration to the next.
+      await qc.fetchQuery({ ...documentQuery(api, slug, next), staleTime: 0 }).catch(() => undefined);
+      qc.setQueryData(stateKey, next);
+      return { ...result, before: before?.config ?? EMPTY };
     },
     onSuccess: (result) => {
       const errors = result.issues.filter((i) => i.severity === 'error').length;
@@ -285,7 +322,64 @@ export function useApplyChanges(slug: string) {
         toastApiError(error, t);
       }
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: [rootKey(slug)] }),
+    onSettled: (_, error) => {
+      const done = refresh(qc, slug);
+      // After a conflict the next change waits for what is there now.
+      return error ? done : undefined;
+    },
+  });
+}
+
+/** The console-wide hint that some app's configuration changed (it does not say which). */
+const MODEL_CHANGED = 'plugin:dynamic-apps:model';
+
+/** Shows a colleague's change to this app's configuration or its diagram as it happens. */
+export function useModelChanges(slug: string) {
+  const api = usePluginApi();
+  const qc = useQueryClient();
+  // Its key is the hint, so the hint fetches it; what it finds decides what else is out of date.
+  const { data: latest } = useQuery({
+    queryKey: [MODEL_CHANGED, slug],
+    queryFn: () => api.get<AppState>(instancePath(slug, '/_model')),
+    initialData: null,
+    staleTime: Infinity,
+  });
+  useEffect(() => {
+    if (!latest) return;
+    const shown = qc.getQueryData<AppState>([rootKey(slug), 'state']);
+    if (shown?.hash === latest.hash && shown.published?.id === latest.published?.id && shown.draft?.id === latest.draft?.id) {
+      void qc.invalidateQueries({ queryKey: [rootKey(slug), 'layout'] });
+    } else {
+      void refresh(qc, slug);
+    }
+  }, [latest, qc, slug]);
+}
+
+export function useLayout(slug: string) {
+  const api = usePluginApi();
+  return useQuery({
+    queryKey: [rootKey(slug), 'layout'],
+    queryFn: async () => (await api.get<{ positions: Positions }>(instancePath(slug, '/_model/layout'))).positions,
+  });
+}
+
+/** Moves tables on the diagram, for everyone; the ones not named stay. Seen at once, taken back if it is refused. */
+export function useMoveTables(slug: string) {
+  const api = usePluginApi();
+  const qc = useQueryClient();
+  const { t } = usePluginT();
+  const key = [rootKey(slug), 'layout'];
+  return useMutation({
+    scope: { id: `${rootKey(slug)}:layout` },
+    mutationFn: (positions: Positions) => api.put(instancePath(slug, '/_model/layout'), { positions }),
+    onMutate: async (positions) => {
+      await qc.cancelQueries({ queryKey: key });
+      qc.setQueryData<Positions>(key, (now) => ({ ...now, ...positions }));
+    },
+    onError: (error) => {
+      toastApiError(error, t);
+      return qc.invalidateQueries({ queryKey: key });
+    },
   });
 }
 

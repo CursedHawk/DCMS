@@ -8,6 +8,8 @@ Aplikace postavená v **Dynamic Apps** — CRM, rezervační systém, sklad — 
 - **Jeden záznam:** přidejte stránku s adresou jako `/deals/:id` a v Pages jí jako obsah detailní stránky zvolte tabulku; její části ukazují pole záznamu. Collection nad souvisejícími záznamy (obchody zákazníka) na ní ukáže ty tohoto záznamu.
 - **Přidávání a úpravy:** **Record form** s aplikací a tabulkou. **Does: Edit the page’s record** na detailní stránce mění záznam, který stránka ukazuje; **Then open** po uložení otevře třeba `/deals/:id`.
 
+Samotné tabulky se staví na obrazovce **Konfigurace** aplikace: tabulky a pole přetáhnete do diagramu a čárou mezi dvěma tabulkami je propojíte.
+
 Kdo smí záznamy tabulky číst, přidávat nebo měnit, se nastavuje na obrazovce **Konfigurace** aplikace, ne na stránce. Tabulka, kterou web číst nesmí, se v nabídkách neobjeví: publikujte ji, nebo otevřete její veřejný přístup.
 
 **Agent** aplikace zná: požádejte ho o CRM a může navrhnout tabulky — vy je schválíte a pak publikujete na obrazovce Konfigurace aplikace.

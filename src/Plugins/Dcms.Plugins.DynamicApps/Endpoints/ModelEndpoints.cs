@@ -2,6 +2,7 @@ using Dcms.Plugins.DynamicApps.Api.Model;
 using Dcms.Plugins.DynamicApps.Data;
 using Dcms.Plugins.DynamicApps.Metadata;
 using Dcms.PluginSdk.Abstractions;
+using Dcms.Shared.Audit.Http;
 using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.Shared.Data.DynamicApps;
 using Microsoft.AspNetCore.Http;
@@ -50,6 +51,17 @@ internal static class ModelEndpoints
                 await models.GetAsync(ct) is { } model ? Results.Ok(PublicApi.Model(model)) : NotFound("Nothing has been published yet."))
             .RequirePluginPermission("model-read")
             .Cli("model-public", "What of the model sites may read.", OpRisk.Read);
+
+        endpoints.MapGet("/_model/layout", (ConfigurationService service, CancellationToken ct) =>
+                Run(async () => Results.Ok(await service.GetLayoutAsync(ct))))
+            .RequirePluginPermission("model-read")
+            .Cli("model-layout", "Where the tables stand on the configuration diagram.", OpRisk.Read);
+
+        endpoints.MapPut("/_model/layout", (ModelLayout body, ConfigurationService service, CancellationToken ct) =>
+                Run(async () => Results.Ok(await service.MoveTablesAsync(body, ct))))
+            .RequirePluginPermission("model-write")
+            .AuditExempt("Where boxes stand on a diagram. It changes nothing the app does, and every nudge would be a record.")
+            .Cli("arrange-model", "Moves tables on the configuration diagram. Changes nothing the app does.", OpRisk.Safe);
 
         endpoints.MapPost("/_model/draft", (CreateDraftRequest? body, ConfigurationService service, CancellationToken ct) =>
                 Run(async () => Results.Ok(await service.CreateDraftAsync(body?.Description, AppChangeSource.Human, ct))))

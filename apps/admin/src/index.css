@@ -1,3 +1,5 @@
+/* The diagram library's own styles come in a layer: under the utilities, whichever is loaded first. */
+@layer theme, base, xyflow, components, utilities;
 @import 'tailwindcss';
 @import '@dcms/ui/fonts.css';
 @import '@dcms/ui/theme.css';

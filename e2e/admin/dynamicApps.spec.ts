@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures/test';
 import * as data from '../fixtures/data';
 import { pointerDrag } from '../fixtures/dnd';
+import { CRM_GRANTS, CRM_INSTANCE, installCrm } from '../fixtures/dynamicApps';
 
 /**
  * The Dynamic Apps screens (docs/adr/0021) in the real console against a mocked server: the
@@ -9,23 +10,9 @@ import { pointerDrag } from '../fixtures/dnd';
  * records screen edits a record with its version.
  */
 
-test.use({
-  grants: [
-    ...data.ALL_TENANT_PERMISSIONS,
-    'plugin:dynamic-apps:crm:model-read',
-    'plugin:dynamic-apps:crm:model-write',
-    'plugin:dynamic-apps:crm:publish',
-    'plugin:dynamic-apps:crm:data-read',
-    'plugin:dynamic-apps:crm:data-write',
-    'plugin:dynamic-apps:crm:data-delete',
-    'plugin:dynamic-apps:crm:data-import',
-  ],
-});
+test.use({ grants: CRM_GRANTS });
 
-const INSTANCE = {
-  id: 'cccccccc-0000-0000-0000-0000000000d1', pluginId: 'dynamic-apps', slug: 'crm', name: 'CRM',
-  description: 'Sales CRM', enabled: true, config: '{}', aiToolsEnabled: true,
-};
+const INSTANCE = CRM_INSTANCE;
 
 const TABLE_ID = 'aaaaaaaa-0000-0000-0000-000000000001';
 const TITLE_ID = 'aaaaaaaa-0000-0000-0000-000000000002';
@@ -60,30 +47,11 @@ const revision = (number: number, status: string, hash: string) => ({
 const DRAFT = revision(2, 'draft', 'hash-draft');
 const LIVE = { ...revision(1, 'published', 'hash-live'), publishedAt: '2026-10-06T10:00:00Z' };
 
-test.beforeEach(async ({ api }) => {
+test.beforeEach(async ({ page, api }) => {
+  // The diagram has tests of its own: modelDiagram.spec.ts.
+  await page.addInitScript(() => localStorage.setItem('dcms.dynamic-apps.model-view', 'list'));
+  installCrm(api);
   api
-    .on('GET', '/api/admin/plugin-ui', [
-      ...data.PLUGIN_UI,
-      {
-        pluginId: 'dynamic-apps', name: 'Dynamic Apps', icon: 'DatabaseZap', source: 'builtin',
-        module: { kind: 'builtin', key: 'Dcms.Plugins.DynamicApps' },
-        screens: [
-          { id: 'configuration', title: 'Configuration', titles: { cs: 'Konfigurace' }, description: null, scope: 'instance',
-            icon: 'Blocks', permission: 'plugin:dynamic-apps:model-read', section: 'admin', allowed: true },
-          { id: 'records', title: 'Records', titles: { cs: 'Záznamy' }, description: null, scope: 'instance',
-            icon: 'Table', permission: 'plugin:dynamic-apps:data-read', section: 'work', allowed: true },
-        ],
-        instances: [{ id: INSTANCE.id, slug: 'crm', name: 'CRM', enabled: true }],
-      },
-    ])
-    .on('GET', '/api/admin/plugins/instances', [...data.PLUGIN_INSTANCES, INSTANCE])
-    .on('GET', '/api/admin/plugins/catalog', [
-      ...data.PLUGIN_CATALOG,
-      {
-        id: 'dynamic-apps', name: 'Dynamic Apps', version: '1.0.0', description: 'Your own tables.', allowMultipleInstances: true,
-        configJsonSchema: '{}', permissions: [], dependencies: [], publicConfigKeys: [], contentTypes: [], provides: [], consumes: [],
-      },
-    ])
     .on('GET', '/api/admin/plugins/crm/_model', { draft: DRAFT, published: LIVE, hash: DRAFT.hash })
     .on('GET', '/api/admin/plugins/crm/_model/draft', { revision: DRAFT, config: CONFIG })
     .on('GET', '/api/admin/plugins/crm/_model/published', { revision: LIVE, config: CONFIG })

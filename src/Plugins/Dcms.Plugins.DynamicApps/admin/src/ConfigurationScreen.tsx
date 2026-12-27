@@ -3,6 +3,7 @@ import { CheckCircle2, CircleDot, History, Rocket, Sparkles, Trash2 } from 'luci
 import {
   Badge,
   Button,
+  Callout,
   CenteredSpinner,
   Tabs,
   TabsContent,
@@ -20,8 +21,9 @@ import {
   type PluginScreenProps,
 } from '@dcms/plugin-ui';
 import { ConfirmDialog } from './ConfirmDialog';
-import { useAppState, useModelAction, useWorkingConfig, type ValidationResultLike } from './api';
+import { useAppState, useModelAction, useModelChanges, useWorkingConfig, type ValidationResultLike } from './api';
 import { ModelTab } from './model/ModelTab';
+import { useModelEditor } from './model/useModelEditor';
 import { AccessTab } from './AccessTab';
 import { FunctionsTab } from './FunctionsTab';
 import { RevisionsTab } from './RevisionsTab';
@@ -40,7 +42,7 @@ export function ConfigurationScreen({ instance }: PluginScreenProps) {
   const { t } = usePluginT();
   const slug = instance!.slug;
   const api = usePluginApi();
-  const mayEdit = useCan('model-write');
+  const mayWrite = useCan('model-write');
   const mayPublish = useCan('publish');
   const assistant = usePluginHost().assistant;
   // The assistant can only work on the app once its AI tools are on; offer that first.
@@ -66,8 +68,13 @@ export function ConfigurationScreen({ instance }: PluginScreenProps) {
 
   const state = useAppState(slug);
   const working = useWorkingConfig(slug, state.data);
+  useModelChanges(slug);
   const draft = state.data?.draft ?? null;
   const published = state.data?.published ?? null;
+  const managed = state.data?.managed === true;
+  const mayEdit = mayWrite && !managed;
+  // Here, not in the tab: what can be undone outlives a look at another tab.
+  const editor = useModelEditor(slug, working.data?.config ?? null, state.data, mayEdit);
 
   const context = useMemo(
     () => ({
@@ -141,6 +148,8 @@ export function ConfigurationScreen({ instance }: PluginScreenProps) {
 
       {!instance!.enabled ? <p className="text-sm text-muted-foreground">{t('status.instanceOff')}</p> : null}
 
+      {managed ? <Callout>{t('status.managed')}</Callout> : null}
+
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="model">{t('tabs.model')}</TabsTrigger>
@@ -151,7 +160,7 @@ export function ConfigurationScreen({ instance }: PluginScreenProps) {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="model">
-          <ModelTab slug={slug} config={config} editable={mayEdit} onSelect={setSelection} />
+          <ModelTab editor={editor} onSelect={setSelection} />
         </TabsContent>
         <TabsContent value="functions">
           <FunctionsTab slug={slug} appName={instance?.name ?? slug} />

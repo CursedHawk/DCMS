@@ -149,6 +149,37 @@ public sealed class ConfigurationRevisionTests(ContentFlowFixture fixture)
         (await other.JsonAsync(HttpMethod.Get, "/_model", ct)).GetProperty("draft").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [DockerFact]
+    public async Task Tables_are_arranged_beside_the_configuration_and_each_move_keeps_the_others()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var app = await AppHarness.CreateAsync(fixture, ct);
+        var before = (await app.JsonAsync(HttpMethod.Get, "/_model", ct)).GetRawText();
+        (await app.JsonAsync(HttpMethod.Get, "/_model/layout", ct)).GetProperty("positions").EnumerateObject().Should().BeEmpty();
+
+        // Two people at once, each with their own table: neither move is lost.
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        await Task.WhenAll(
+            app.JsonAsync(HttpMethod.Put, "/_model/layout", ct, Move(first, 10, 20)),
+            app.JsonAsync(HttpMethod.Put, "/_model/layout", ct, Move(second, -30.5, 40)));
+        await app.JsonAsync(HttpMethod.Put, "/_model/layout", ct, Move(first, 11, 21));
+        var positions = (await app.JsonAsync(HttpMethod.Get, "/_model/layout", ct)).GetProperty("positions");
+        positions.GetProperty(first.ToString()).GetProperty("x").GetDouble().Should().Be(11);
+        positions.GetProperty(second.ToString()).GetProperty("x").GetDouble().Should().Be(-30.5);
+
+        // Nothing to publish: no draft was opened and the hash an editor holds is still good.
+        (await app.JsonAsync(HttpMethod.Get, "/_model", ct)).GetRawText().Should().Be(before);
+
+        await app.JsonAsync(HttpMethod.Put, "/_model/layout", ct, Move(first, 1e9, 0), HttpStatusCode.BadRequest);
+        await app.JsonAsync(HttpMethod.Put, "/_model/layout", ct, new { positions = new { } }, HttpStatusCode.BadRequest);
+        var reader = await app.AddMemberAsync(["plugin:dynamic-apps:crm:model-read"], ct);
+        await app.JsonAsync(HttpMethod.Get, "/_model/layout", ct, @as: reader);
+        (await app.SendAsync(HttpMethod.Put, "/_model/layout", Move(first, 0, 0), ct, reader)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        static object Move(Guid table, double x, double y) =>
+            new { positions = new Dictionary<string, object> { [table.ToString()] = new { x, y } } };
+    }
+
     /// <summary>The audit chain is asynchronous and shared; behind this folder's bulk tests it runs well past 10 s.</summary>
     private async Task AuditedAsync(string action, CancellationToken ct)
     {

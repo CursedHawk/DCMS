@@ -52,6 +52,40 @@ public sealed class ConfigurationModelTests
             .Should().Contain("\"system\":true");
     }
 
+    /// <summary>
+    /// The console's undo builds the change set that takes an edit back from the changes this server
+    /// reports. undo.fixture.json is what both sides are held to: undo.test.ts that the console makes
+    /// these inverses of these changes, this test that the changes are ours and the inverses work.
+    /// </summary>
+    [Fact]
+    public void Every_kind_of_change_is_undone_by_the_change_set_the_console_makes_for_it()
+    {
+        var path = Path.Combine(RepoRoot(), "src", "Plugins", "Dcms.Plugins.DynamicApps", "admin", "src", "model", "undo.fixture.json");
+        var fixture = JsonNode.Parse(File.ReadAllText(path))!;
+        var before = ConfigJson.Parse(fixture["before"]!.ToJsonString());
+        ConfigValidator.Validate(before).Should().NotContain(i => i.Severity == IssueSeverity.Error);
+
+        foreach (var example in fixture["cases"]!.AsArray())
+        {
+            var name = example!["name"]!.GetValue<string>();
+            var after = ChangeApplier.Apply(before, Read(example["operations"]!));
+            var changes = JsonSerializer.SerializeToNode(ConfigDiff.Between(before, after), ConfigJson.Options);
+            JsonNode.DeepEquals(changes, example["changes"]).Should().BeTrue($"the changes of \"{name}\" should be {changes}");
+
+            var undone = ChangeApplier.Apply(after, Read(example["inverse"]!));
+            ConfigDiff.Between(before, undone).Should().BeEmpty($"\"{name}\" should be undone");
+        }
+
+        static List<ChangeOperation> Read(JsonNode operations) => operations.Deserialize<List<ChangeOperation>>(ConfigJson.Options)!;
+
+        static string RepoRoot()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Dcms.sln"))) dir = dir.Parent;
+            return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+        }
+    }
+
     [Fact]
     public void The_largest_model_the_validator_allows_fits_in_a_configuration()
     {

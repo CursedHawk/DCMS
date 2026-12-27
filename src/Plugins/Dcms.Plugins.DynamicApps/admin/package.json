@@ -10,9 +10,11 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@dagrejs/dagre": "3.1.5",
     "@dcms/plugin-ui": "workspace:*",
     "@dcms/ui": "workspace:*",
     "@tanstack/react-query": "^5",
+    "@xyflow/react": "13.1.0",
     "lucide-react": "^0.469",
     "react": "^19",
     "react-i18next": "^15"

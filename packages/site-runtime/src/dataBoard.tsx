@@ -69,7 +69,7 @@ export function DataBoard({ path, field, required, colors, shown, query, pageSiz
         return { status: e instanceof DataError ? e.status : 0 };
       }
     };
-    Promise.all(columns.map(async (c) => [keyOf(c.value), await read(c.value)] as const)).then((all) => {
+    void Promise.all(columns.map(async (c) => [keyOf(c.value), await read(c.value)] as const)).then((all) => {
       if (!live) return;
       setLoaded(Object.fromEntries(all));
       done.forEach((id) => saved.current.delete(id));
@@ -86,7 +86,7 @@ export function DataBoard({ path, field, required, colors, shown, query, pageSiz
     const id = String(row.id);
     if (!onMove || from === to || moving[id]) return;
     setMoving((now) => ({ ...now, [id]: { row, to } }));
-    onMove(row, to)
+    void onMove(row, to)
       .catch(() => undefined)
       .then(() => {
         saved.current.add(id);
