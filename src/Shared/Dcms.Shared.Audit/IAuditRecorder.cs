@@ -70,6 +70,13 @@ public interface IAuditRecorder
     IReadOnlyList<AuditEvent> Drain();
 
     /// <summary>
+    /// Undoes a <see cref="Drain"/> whose transaction did not commit: the sequence numbers are used
+    /// again, and <paramref name="keep"/> goes back in the buffer. The other records are dropped with
+    /// the save they described.
+    /// </summary>
+    void Return(IReadOnlyList<AuditEvent> drained, AuditEntry? keep);
+
+    /// <summary>
     /// Completes every buffered entry with the ambient envelope and hands them to the sink.
     /// Called by the middleware at the end of a request, or by a consumer after handling a
     /// message. Safe to call more than once; the buffer is drained.

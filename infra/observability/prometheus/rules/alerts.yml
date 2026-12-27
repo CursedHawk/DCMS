@@ -45,12 +45,12 @@ groups:
           description: "This is an incident, not a threshold. A failing chain is indistinguishable from a tampered one. Do not rotate Audit__ChainKey."
 
       - alert: AuditProducerGap
-        expr: increase(dcms_audit_producer_gap_total[1h]) > 0
+        expr: dcms_audit_producer_gap > 0
         for: 5m
         labels: { severity: warning, area: audit }
         annotations:
           summary: "A service issued audit sequence numbers whose records never arrived"
-          description: "A hash chain over records that were dropped still verifies perfectly. This counter is the only thing that sees the omission."
+          description: "A hash chain over records that were dropped still verifies perfectly. This is the only thing that sees the omission. It clears six hours after the gap."
 
       - alert: AuditOutboxBacklog
         expr: dcms_audit_outbox_depth > 5000

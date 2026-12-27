@@ -315,6 +315,42 @@ public sealed class AuditSealingTests : IAsyncLifetime
         gaps.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A number a failed save gave back is used by a later record, so it is out of time order: on
+    /// either edge of the window it must be neither a gap of its own nor the start of a longer range.
+    /// </summary>
+    [DockerFact]
+    public async Task A_number_used_again_later_is_not_a_gap()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await _appender.AppendAsync([
+            Event("a", seq: 1, at: now.AddHours(-8)),
+            Event("c", seq: 3, at: now.AddHours(-7)),
+            Event("b", seq: 2, at: now.AddHours(-2)),   // given back by a save that failed at -8 h
+            Event("d", seq: 4, at: now.AddHours(-1)),
+            Event("f", seq: 6, at: now.AddMinutes(-30)),
+            Event("e", seq: 5, at: now.AddMinutes(-1)), // and one used again inside the settle period
+        ]);
+
+        (await Detector().FindAsync(now.AddHours(-6), now.AddMinutes(-5))).Should().BeEmpty();
+    }
+
+    [DockerFact]
+    public async Task A_gap_older_than_the_window_is_not_reported_again()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await _appender.AppendAsync([
+            Event("a", seq: 1, at: now.AddHours(-9)),
+            Event("c", seq: 3, at: now.AddHours(-8)),   // 2 was lost, and said so eight hours ago
+            Event("d", seq: 4, at: now.AddHours(-1)),
+            Event("f", seq: 6, at: now.AddMinutes(-30)),
+        ]);
+
+        var gap = (await Detector().FindAsync(now.AddHours(-6), now.AddMinutes(-5))).Should().ContainSingle().Subject;
+        gap.Missing.Should().Be(1);
+        gap.FirstSeq.Should().Be(4);
+    }
+
     [DockerFact]
     public async Task The_outbox_keeps_a_week_of_delivered_rows_and_everything_undelivered()
     {
@@ -432,6 +468,7 @@ public sealed class AuditSealingTests : IAsyncLifetime
         public void Discard(AuditEntry entry) { }
         public ValueTask RecordNowAsync(AuditEntry entry, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public IReadOnlyList<AuditEvent> Drain() => [];
+        public void Return(IReadOnlyList<AuditEvent> drained, AuditEntry? keep) { }
         public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     }
 }

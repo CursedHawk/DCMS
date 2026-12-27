@@ -84,6 +84,19 @@ public sealed class AuditRecorder(
         return events;
     }
 
+    public void Return(IReadOnlyList<AuditEvent> drained, AuditEntry? keep)
+    {
+        // Highest first, so that numbers nobody has passed yet are undone rather than queued.
+        for (var i = drained.Count - 1; i >= 0; i--)
+        {
+            identity.Return(drained[i].ProducerSeq);
+        }
+        if (keep is not null)
+        {
+            _pending.Insert(0, keep);
+        }
+    }
+
     public async ValueTask FlushAsync(CancellationToken cancellationToken = default)
     {
         var events = Drain();

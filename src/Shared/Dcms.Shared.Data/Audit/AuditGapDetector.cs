@@ -33,9 +33,9 @@ public sealed record AuditProducerGap(
 /// costs one index.</para>
 ///
 /// <para>It cannot distinguish "lost" from "still in flight": a process that has recorded but
-/// not yet flushed looks briefly like a gap at its own tail. Callers should therefore ignore a
-/// shortfall of one or two on an instance that is still running, and treat a gap on a
-/// <i>retired</i> instance as real.</para>
+/// not yet flushed looks briefly like a gap at its own tail, which is what <c>until</c> is for. A
+/// number given back by a save that failed is used by the next record; a process that stops before
+/// recording again leaves that one as a hole.</para>
 /// </summary>
 // rls: none of its own; it walks every producer, and its one caller, the maintenance worker,
 // runs it inside RlsScope.Platform.
@@ -69,7 +69,6 @@ public sealed class AuditGapDetector(AuditDbContext db, ILogger<AuditGapDetector
                 g.Key.ServiceName,
                 First = g.Min(e => e.ProducerSeq),
                 Last = g.Max(e => e.ProducerSeq),
-                Delivered = (long)g.Count(),
             })
             .ToListAsync(ct);
 
@@ -77,9 +76,18 @@ public sealed class AuditGapDetector(AuditDbContext db, ILogger<AuditGapDetector
 
         foreach (var p in producers)
         {
+            // Time only picks the range. A number used again (AuditServiceIdentity.Return) arrives
+            // later than its neighbours, so the range starts after the last number of the time before
+            // the window, and everything in it counts whenever it arrived.
+            var issued = db.Events.AsNoTracking().Where(e => e.ServiceInstance == p.ServiceInstance);
+            var before = await issued.Where(e => e.OccurredAt < since).MaxAsync(e => (long?)e.ProducerSeq, ct);
+            var first = before + 1 ?? p.First;
+            var delivered = await issued
+                .Where(e => e.ProducerSeq >= first && e.ProducerSeq <= p.Last)
+                .Select(e => e.ProducerSeq).Distinct().LongCountAsync(ct);
+
             // The counter is dense by construction, so the expected count is simply the range.
-            var expected = p.Last - p.First + 1;
-            var missing = expected - p.Delivered;
+            var missing = p.Last - first + 1 - delivered;
 
             if (missing <= 0)
             {
@@ -87,13 +95,13 @@ public sealed class AuditGapDetector(AuditDbContext db, ILogger<AuditGapDetector
             }
 
             gaps.Add(new AuditProducerGap(
-                p.ServiceInstance, p.ServiceName, p.First, p.Last, p.Delivered, missing));
+                p.ServiceInstance, p.ServiceName, first, p.Last, delivered, missing));
 
             logger.LogCritical(
                 "Audit gap: {Service} instance {Instance} issued sequence {First}-{Last} but only {Delivered} "
                 + "record(s) arrived — {Missing} were never written. A chain over the survivors still verifies; "
                 + "that is exactly why this check exists.",
-                p.ServiceName, p.ServiceInstance, p.First, p.Last, p.Delivered, missing);
+                p.ServiceName, p.ServiceInstance, first, p.Last, delivered, missing);
         }
 
         return gaps;

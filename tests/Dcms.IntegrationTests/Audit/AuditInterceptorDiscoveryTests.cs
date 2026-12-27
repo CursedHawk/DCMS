@@ -129,4 +129,45 @@ public sealed class AuditInterceptorDiscoveryTests(AdminApiHostFixture fixture)
             "nothing committed, so nothing should be recorded — and rows left Added here would be "
             + "written by whatever saved next, describing work that never happened");
     }
+
+    /// <summary>
+    /// The save that fails is often not the one the request is about: queueing a job that is already
+    /// queued collides and is handled, the request succeeds, and until 2026-12-27 its record was gone.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_save_that_does_not_commit_gives_the_request_its_record_back(bool canceled)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var recorder = scope.ServiceProvider.GetRequiredService<IAuditRecorder>();
+        var context = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var declared = recorder.Record("test.request").With("asked", "yes");
+        scope.ServiceProvider.GetRequiredService<AuditScope>().Declared = declared;
+        recorder.Record("test.detail");
+        context.Tenants.Add(new Tenant { Id = Guid.NewGuid().ToString(), Identifier = "doomed" });
+
+        await Assert.ThrowsAnyAsync<Exception>(() => context.SaveChangesAsync(new CancellationToken(canceled)));
+
+        recorder.Pending.Should().ContainSingle().Which.Should().BeSameAs(declared);
+        declared.Changes.Should().BeNullOrEmpty("the tenant was never created");
+        declared.Metadata.Should().BeEquivalentTo(new Dictionary<string, object?> { ["asked"] = "yes" });
+        context.ChangeTracker.Entries<AuditOutboxMessage>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_save_that_fails_leaves_no_hole_in_the_sequence()
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var recorder = scope.ServiceProvider.GetRequiredService<IAuditRecorder>();
+        var context = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        long Next() { recorder.Record("test.probe"); return recorder.Drain().Single().ProducerSeq; }
+        var before = Next();
+
+        context.Tenants.Add(new Tenant { Id = Guid.NewGuid().ToString(), Identifier = "doomed" });
+        recorder.Record("test.detail");
+        await Assert.ThrowsAnyAsync<Exception>(() => context.SaveChangesAsync(TestContext.Current.CancellationToken));
+
+        Next().Should().Be(before + 1);
+    }
 }

@@ -314,6 +314,7 @@ public sealed class AiProviderResolverRlsTests : IAsyncLifetime
         public void Discard(AuditEntry entry) { }
         public ValueTask RecordNowAsync(AuditEntry entry, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public IReadOnlyList<AuditEvent> Drain() => [];
+        public void Return(IReadOnlyList<AuditEvent> drained, AuditEntry? keep) { }
         public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     }
 }

@@ -41,7 +41,10 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
     /// fails. Per-context, because one scope may save through several; weak, so a context that
     /// goes back to its pool mid-save leaves nothing behind.
     /// </summary>
-    private readonly ConditionalWeakTable<DbContext, List<AuditOutboxMessage>> _enlisted = new();
+    private readonly ConditionalWeakTable<DbContext, Enlistment> _enlisted = new();
+
+    /// <summary>What one save took from the recorder, and how to give it back.</summary>
+    private sealed record Enlistment(List<AuditOutboxMessage> Rows, Action GiveBack);
 
     public override InterceptionResult<int> SavingChanges(
         DbContextEventData eventData,
@@ -85,6 +88,17 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
         return Task.CompletedTask;
     }
 
+    // A canceled save is reported here and not as a failure, and commits just as little.
+    public override void SaveChangesCanceled(DbContextEventData eventData) => Withdraw(eventData.Context);
+
+    public override Task SaveChangesCanceledAsync(
+        DbContextEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        Withdraw(eventData.Context);
+        return Task.CompletedTask;
+    }
+
     private void Enlist(DbContext? context)
     {
         if (context is null)
@@ -106,6 +120,9 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
             return; // built by hand, outside any request: there is nobody's buffer to drain
         }
 
+        var declared = recorder.Declared is { } entry && recorder.Pending.Contains(entry) ? entry : null;
+        var undo = declared?.Checkpoint();
+
         // Before the drain, because the diff belongs on the entry it describes and the drain
         // is what freezes an entry into an immutable record.
         services.GetRequiredService<AuditChangeCapture>().Capture(context);
@@ -116,7 +133,8 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
         }
 
         var rows = new List<AuditOutboxMessage>();
-        foreach (var @event in recorder.Drain())
+        var drained = recorder.Drain();
+        foreach (var @event in drained)
         {
             var row = new AuditOutboxMessage
             {
@@ -128,7 +146,11 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
             rows.Add(row);
         }
 
-        _enlisted.AddOrUpdate(context, rows);
+        _enlisted.AddOrUpdate(context, new Enlistment(rows, () =>
+        {
+            undo?.Invoke();
+            recorder.Return(drained, declared);
+        }));
     }
 
     private void Forget(DbContext? context)
@@ -147,19 +169,25 @@ public sealed class AuditOutboxInterceptor(AuditEventSerializer serializer) : Sa
     /// tracker in <c>Added</c> state and be inserted by whatever saved next. A retry of the
     /// same work would then collide on <c>EventId</c>, and a caller that recovered and did
     /// something else entirely would have written the record for the thing that failed.</para>
+    ///
+    /// <para>Except the request's own record, which goes back in the buffer without this save's
+    /// diff: the save that failed is often not what the request is about (queueing a job that is
+    /// already queued collides, and is handled), and the middleware settles that record by how the
+    /// request ends -- written, written as a failure, or discarded.</para>
     /// </summary>
     private void Withdraw(DbContext? context)
     {
-        if (context is null || !_enlisted.TryGetValue(context, out var rows))
+        if (context is null || !_enlisted.TryGetValue(context, out var enlisted))
         {
             return;
         }
         _enlisted.Remove(context);
 
-        foreach (var row in rows)
+        foreach (var row in enlisted.Rows)
         {
             context.Entry(row).State = EntityState.Detached;
         }
+        enlisted.GiveBack();
     }
 }
 

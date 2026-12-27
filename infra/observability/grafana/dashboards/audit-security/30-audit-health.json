@@ -249,7 +249,7 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Producer gaps (1h)",
+      "title": "Records lost (6h)",
       "datasource": {
         "type": "prometheus",
         "uid": "dcms-prometheus"
@@ -266,13 +266,13 @@
             "type": "prometheus",
             "uid": "dcms-prometheus"
           },
-          "expr": "(sum(increase(dcms_audit_producer_gap_total[1h]))) or vector(0)",
+          "expr": "max(dcms_audit_producer_gap)",
           "refId": "A",
           "format": "time_series",
           "legendFormat": "gaps"
         }
       ],
-      "description": "A hash chain over records that were silently dropped verifies perfectly. This counter is the only thing that sees the omission.",
+      "description": "A hash chain over records that were silently dropped verifies perfectly. This number is the only thing that sees the omission.",
       "options": {
         "reduceOptions": {
           "calcs": [

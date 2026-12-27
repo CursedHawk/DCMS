@@ -1,6 +1,9 @@
 using Dcms.IntegrationTests.Tenancy;
+using Dcms.Shared.Audit;
 using Dcms.Shared.Contracts.Events;
+using Dcms.Shared.Data.Audit;
 using Dcms.Shared.Data.Jobs;
+using Dcms.Shared.Data.Rls;
 using Dcms.Shared.Jobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +29,31 @@ public class JobLedgerTests(AdminApiFixture fixture)
         var claims = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => ClaimAsync(job.Id, tenant, ct)));
 
         claims.Count(c => c is not null).Should().Be(1, "the claim is one conditional update; only one can match");
+    }
+
+    /// <summary>75 records were missing on dev by 2026-12-27, a third of them of requests that succeeded.</summary>
+    [DockerFact]
+    public async Task A_request_that_queues_what_is_already_queued_keeps_its_audit_record()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var spec = new JobSpec("test.dedupe-audit", Guid.NewGuid(), null, "t", DedupeKey: "k");
+        var recorded = new List<Guid>();
+        for (var i = 0; i < 2; i++)
+        {
+            using var scope = fixture.Factory.Services.CreateScope();
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditRecorder>();
+            var entry = scope.ServiceProvider.GetRequiredService<AuditScope>().Declared = audit.Record("test.request");
+            recorded.Add(entry.EventId);
+
+            (await scope.ServiceProvider.GetRequiredService<IJobQueue>().EnqueueAsync(spec, ct)).Existing.Should().Be(i == 1);
+            await audit.FlushAsync(ct);
+        }
+
+        using var read = fixture.Factory.Services.CreateScope();
+        using var _ = RlsScope.Platform();
+        (await read.ServiceProvider.GetRequiredService<AuditDbContext>().Outbox
+            .Where(o => recorded.Contains(o.EventId)).Select(o => o.EventId).ToListAsync(ct))
+            .Should().BeEquivalentTo(recorded);
     }
 
     [DockerFact]

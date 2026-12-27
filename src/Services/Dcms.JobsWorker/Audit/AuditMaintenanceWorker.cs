@@ -135,13 +135,9 @@ public sealed class AuditMaintenanceWorker(
         var now = DateTimeOffset.UtcNow;
 
         // The window overlaps the previous pass several times over, deliberately: a gap that
-        // appears once must not be able to fall between two hourly runs, and re-counting a
-        // gap that is still there is the correct behaviour for something this serious.
+        // appears once must not be able to fall between two hourly runs.
         var gaps = await detector.FindAsync(now - LookBack, now - SettlePeriod, ct);
 
-        foreach (var gap in gaps)
-        {
-            metrics.RecordProducerGap(gap.Missing);
-        }
+        metrics.RecordProducerGap(gaps.Sum(g => g.Missing));
     }
 }

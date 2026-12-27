@@ -43,6 +43,20 @@ public sealed class AuditEntry
     public Guid? CausationId { get; set; }
 
     public int RedactionVersion { get; set; }
+
+    /// <summary>Remembers what a save is about to add to this entry; the result takes it off again.</summary>
+    public Action Checkpoint()
+    {
+        var (id, label, version) = (ResourceId, ResourceLabel, RedactionVersion);
+        var changes = Changes?.ToList();
+        var metadata = Metadata is null ? null : new Dictionary<string, object?>(Metadata);
+        return () =>
+        {
+            (ResourceId, ResourceLabel, RedactionVersion) = (id, label, version);
+            Changes = changes;
+            Metadata = metadata;
+        };
+    }
 }
 
 /// <summary>

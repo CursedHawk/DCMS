@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Dcms.Shared.Audit;
 
 /// <summary>
@@ -15,11 +17,25 @@ namespace Dcms.Shared.Audit;
 public sealed class AuditServiceIdentity(string serviceName)
 {
     private long _sequence;
+    private readonly ConcurrentQueue<long> _returned = new();
 
     public string ServiceName { get; } = serviceName;
 
     /// <summary>Process identity for this run. Short, since it is stored on every row.</summary>
     public string Instance { get; } = Guid.NewGuid().ToString("N")[..16];
 
-    public long NextSequence() => Interlocked.Increment(ref _sequence);
+    public long NextSequence() => _returned.TryDequeue(out var returned) ? returned : Interlocked.Increment(ref _sequence);
+
+    /// <summary>
+    /// Gives back a number whose record was never written because its transaction did not commit, so
+    /// that a hole in the sequence only ever means a lost record. The latest number is simply undone;
+    /// one that others have already passed waits for the next record.
+    /// </summary>
+    public void Return(long sequence)
+    {
+        if (Interlocked.CompareExchange(ref _sequence, sequence - 1, sequence) != sequence)
+        {
+            _returned.Enqueue(sequence);
+        }
+    }
 }

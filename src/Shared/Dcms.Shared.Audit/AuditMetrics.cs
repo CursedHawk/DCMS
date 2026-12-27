@@ -23,10 +23,10 @@ public sealed class AuditMetrics : IDisposable
     private readonly Counter<long> _recorded;
     private readonly Counter<long> _sinkFailures;
     private readonly Counter<long> _chainBroken;
-    private readonly Counter<long> _producerGaps;
     private readonly Histogram<double> _writerLagSeconds;
 
     private long _outboxDepth;
+    private long _producerGap;
 
     public AuditMetrics(IMeterFactory factory)
     {
@@ -47,10 +47,13 @@ public sealed class AuditMetrics : IDisposable
             unit: "{segment}",
             description: "Segments that failed verification. Any non-zero value is an incident.");
 
-        _producerGaps = _meter.CreateCounter<long>(
+        // A level, like the depth below: every pass looks back over several others, and a counter
+        // added the same gap up six times.
+        _meter.CreateObservableGauge(
             "dcms.audit.producer_gap",
+            () => Interlocked.Read(ref _producerGap),
             unit: "{gap}",
-            description: "Missing ProducerSeq values: records a process began and never delivered.");
+            description: "Records issued a sequence number in the last six hours and never delivered.");
 
         _writerLagSeconds = _meter.CreateHistogram<double>(
             "dcms.audit.writer_lag",
@@ -77,7 +80,7 @@ public sealed class AuditMetrics : IDisposable
     /// sequence is what makes an omission — a dropped buffer, a killed process — visible, and
     /// this is where that visibility becomes an alert.
     /// </summary>
-    public void RecordProducerGap(long missing) => _producerGaps.Add(missing);
+    public void RecordProducerGap(long missing) => Interlocked.Exchange(ref _producerGap, missing);
 
     public void RecordOutboxDepth(int depth) => Interlocked.Exchange(ref _outboxDepth, depth);
 

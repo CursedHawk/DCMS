@@ -590,7 +590,9 @@ and to the hub as `access_token`.
   that arrived. The hourly check looks back 6 hours and stops 5 minutes short of
   now, because a process that has taken a sequence number but not yet flushed
   looks momentarily like a gap at its own tail; the windows overlap so nothing is
-  skipped. A gap reads:
+  skipped, and the metric is what the latest one found, not a sum over them. A save
+  that fails gives its numbers back, so a gap is a lost record (one exception: the
+  process stopped before it recorded again). A gap reads:
   `Audit gap: {service} instance {id} issued sequence A-B but only N record(s) arrived`.
 
 - **Metrics, meter `Dcms.Audit`,** exported through the existing OpenTelemetry
