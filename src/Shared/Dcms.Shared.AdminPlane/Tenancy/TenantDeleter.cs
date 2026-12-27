@@ -248,7 +248,19 @@ public sealed class TenantDeleter(
 
         using var _ = scope.SuppressBulkCapture();
         var manifest = new Dictionary<string, object?>(StringComparer.Ordinal);
+        // Where its solutions take from, read before the sweep takes them.
+        Dictionary<Guid, List<Guid>> solutionSources;
+        using (environment.Scope())
+        {
+            solutionSources = await tenancy.SolutionEnvironments.IgnoreTenantFilter().AsNoTracking()
+                .Where(s => s.EnvironmentId == environmentId).ToDictionaryAsync(s => s.SolutionId, s => s.PromotesFrom, ct);
+        }
         var siteCount = await SweepEnvironmentAsync(tenantId, environmentId, manifest, ct);
+
+        // A stage taken out of the pipeline closes the gap: what took from it takes from its
+        // sources (development -> staging -> production loses staging, keeps the line).
+        List<Guid> Without(List<Guid> from, List<Guid> sources, Guid self) =>
+            [.. from.Where(s => s != environmentId).Union(environment.Purpose == EnvironmentPurpose.Stage ? sources.Where(s => s != self) : [])];
 
         // What other environments hold of it: links to it, and deployments from it.
         foreach (var other in await TenancyPermissionResolver.EnvironmentIdsAsync(tenancy, tenantId, ct))
@@ -258,16 +270,19 @@ public sealed class TenantDeleter(
             manifest["tenancy.EnvironmentLinksToIt"] = (manifest.GetValueOrDefault("tenancy.EnvironmentLinksToIt") as int? ?? 0)
                 + await tenancy.EnvironmentLinks.IgnoreTenantFilter()
                     .Where(l => l.TenantId == tenantId && l.TargetEnvironmentId == environmentId).ExecuteDeleteAsync(ct);
+            // Each solution's own pipeline too; saved here, as only this scope may write them.
+            foreach (var install in await tenancy.SolutionEnvironments.IgnoreTenantFilter()
+                .Where(s => s.EnvironmentId == other && s.PromotesFrom.Contains(environmentId)).ToListAsync(ct))
+            {
+                install.PromotesFrom = Without(install.PromotesFrom, solutionSources.GetValueOrDefault(install.SolutionId, environment.PromotesFrom), other);
+            }
+            await tenancy.SaveChangesAsync(ct);
         }
         var siblings = await tenancy.Environments.IgnoreTenantFilter()
             .Where(e => e.TenantId == tenantId && e.PromotesFrom.Contains(environmentId)).ToListAsync(ct);
         foreach (var sibling in siblings)
         {
-            sibling.PromotesFrom.Remove(environmentId);
-            // A stage taken out of the pipeline closes the gap: what took from it takes from its
-            // sources (development -> staging -> production loses staging, keeps the line).
-            if (environment.Purpose != EnvironmentPurpose.Stage) continue;
-            sibling.PromotesFrom = [.. sibling.PromotesFrom, .. environment.PromotesFrom.Where(s => s != sibling.Id && !sibling.PromotesFrom.Contains(s))];
+            sibling.PromotesFrom = Without(sibling.PromotesFrom, environment.PromotesFrom, sibling.Id);
         }
         tenancy.Environments.Remove(environment);
         await tenancy.SaveChangesAsync(ct);

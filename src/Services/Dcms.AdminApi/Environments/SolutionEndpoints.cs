@@ -382,6 +382,8 @@ public static partial class SolutionEndpoints
             {
                 var all = await environments.ListAsync(current.TenantId, ct);
                 var ids = all.Select(e => e.Id).ToHashSet();
+                // One deleted since, still named here and so sent back: dropped, not refused.
+                sources = [.. sources.Distinct().Where(s => ids.Contains(s) || !install.PromotesFrom.Contains(s))];
                 if (sources.Any(s => s == current.Id || !ids.Contains(s)))
                 {
                     return Results.BadRequest(new { error = "An environment can only be deployed into from another environment of this workspace." });
@@ -390,7 +392,7 @@ public static partial class SolutionEndpoints
                 {
                     return Results.BadRequest(new { error = EnvironmentLanes.CrossLaneRefusal });
                 }
-                install.PromotesFrom = sources.Distinct().ToList();
+                install.PromotesFrom = sources;
             }
             if (body.BranchSources is { } branches) install.BranchSources = branches.Trim() is { Length: > 0 } b ? b : null;
             if (body.AutoDeployFrom is { } auto) install.AutoDeployFrom = auto.Trim() is { Length: > 0 } a ? a : null;

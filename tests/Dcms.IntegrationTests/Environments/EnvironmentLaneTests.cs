@@ -212,6 +212,35 @@ public class EnvironmentLaneTests(AdminApiFixture fixture)
     }
 
     [DockerFact]
+    public async Task Deleting_a_stage_closes_the_gap_in_each_solutions_pipeline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ws = await WorkspaceAsync(ct);
+        var development = await ws.StageAsync("development", ct);
+        var staging = await ws.StageAsync("staging", ct, position: 1);
+        var crm = await SolutionInAsync(ws.TenantId, staging, ws.TenantId, ct);
+        string Preview(params Guid[] ids) => $"/api/admin/environments/lanes/{ws.TenantId}/stages/preview?{string.Join('&', ids.Select(i => $"stages={i}"))}";
+        await ws.OkAsync(HttpMethod.Put, $"/api/admin/environments/lanes/{ws.TenantId}/stages", new { ids = new[] { development, staging, ws.TenantId } }, ct);
+        (await SolutionRouteAsync(ws.TenantId, crm, ws.TenantId, ct)).Should().Equal(staging);
+
+        await ws.OkAsync(HttpMethod.Delete, $"/api/admin/environments/{staging}", null, ct);
+        (await SolutionRouteAsync(ws.TenantId, crm, ws.TenantId, ct)).Should().Equal(development);
+        (await ws.OkAsync(HttpMethod.Get, Preview(development, ws.TenantId), null, ct)).GetProperty("solutions").EnumerateArray().Should().BeEmpty();
+
+        // One deleted before that was so is still named: saving the pipeline drops it, and still refuses a stranger.
+        using (var services = fixture.Factory.Services.CreateScope())
+        using (RlsScope.Environment(ws.TenantId, ws.TenantId))
+        {
+            await services.ServiceProvider.GetRequiredService<TenancyDbContext>().SolutionEnvironments.IgnoreTenantFilter()
+                .Where(e => e.SolutionId == crm).ExecuteUpdateAsync(u => u.SetProperty(e => e.PromotesFrom, new List<Guid> { staging, development }), ct);
+        }
+        var pipeline = $"/api/admin/solutions/{crm}/pipeline";
+        (await ws.SendAsync(HttpMethod.Patch, pipeline, new { promotesFrom = new[] { development, Guid.NewGuid() } }, ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await ws.OkAsync(HttpMethod.Patch, pipeline, new { promotesFrom = new[] { staging, development } }, ct);
+        (await SolutionRouteAsync(ws.TenantId, crm, ws.TenantId, ct)).Should().Equal(development);
+    }
+
+    [DockerFact]
     public async Task A_service_environment_becomes_a_lane_of_its_own_and_its_features_follow()
     {
         var ct = TestContext.Current.CancellationToken;

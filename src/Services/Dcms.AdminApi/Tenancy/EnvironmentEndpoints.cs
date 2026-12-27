@@ -1051,7 +1051,7 @@ public static class EnvironmentEndpoints
                 // In none of them yet: the stage before, as an install starts out.
                 var previous = before.LastOrDefault(e => installs.Any(s => s.SolutionId == install.SolutionId && s.EnvironmentId == e.Id)) ?? before.LastOrDefault();
                 var (from, auto) = EnvironmentLanes.Follow(install, stages, previous);
-                if (from.SequenceEqual(install.PromotesFrom) && auto == install.AutoDeployFrom) continue;
+                if (from.ToHashSet().SetEquals(install.PromotesFrom) && auto == install.AutoDeployFrom) continue;
                 changed.Add(install.SolutionId);
                 if (save) (install.PromotesFrom, install.AutoDeployFrom) = (from, auto);
             }
