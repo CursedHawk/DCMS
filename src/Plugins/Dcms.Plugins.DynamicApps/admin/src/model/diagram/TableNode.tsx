@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { AlertTriangle, KeyRound } from 'lucide-react';
+import { AlertTriangle, Globe, KeyRound, Zap } from 'lucide-react';
 import { Badge, cn } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
 import { Handle, Position, useConnection, type Node, type NodeProps } from '@xyflow/react';
@@ -16,6 +16,9 @@ export type TableNodeType = Node<{
   /** Something that can be dropped on it is over it. */
   over: boolean;
   editable: boolean;
+  /** What the site may do with it, and the functions that work with it; null with nothing to say. */
+  access: string | null;
+  functions: string | null;
   onExpand: (id: string) => void;
   onField: (table: TableDef, field: FieldDef) => void;
 }, 'table'>;
@@ -81,6 +84,11 @@ export const TableNode = memo(function TableNode({ data, selected, positionAbsol
               {expanded ? t('diagram.fewer') : t('diagram.more', { count: fields.length - SHOWN_FIELDS })}
             </button>
           ) : null}
+          {([[Globe, data.access], [Zap, data.functions]] as const).map(([Icon, note], i) => note === null ? null : (
+            <p key={i} title={note} style={{ height: ROW_HEIGHT }} className="flex items-center gap-1.5 border-t bg-muted/50 px-3 text-2xs text-muted-foreground">
+              <Icon className="size-3 shrink-0" aria-hidden /> <span className="truncate">{note}</span>
+            </p>
+          ))}
         </div>
       </div>
       {([Position.Left, Position.Right] as const).map((side) => (

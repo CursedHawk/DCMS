@@ -13,11 +13,14 @@ export interface Box {
   height: number;
 }
 
-/** Fixed, not measured: the lines and the arrangement need it before anything is drawn. */
-export function heightOf(table: TableDef, expanded: boolean): number {
+/**
+ * Fixed, not measured: the lines and the arrangement need it before anything is drawn. `notes`: the
+ * lines under the fields, about access and functions.
+ */
+export function heightOf(table: TableDef, expanded: boolean, notes = 0): number {
   const long = table.fields.length > SHOWN_FIELDS;
   const rows = long && !expanded ? SHOWN_FIELDS : table.fields.length;
-  return HEAD_HEIGHT + Math.max(rows, 1) * ROW_HEIGHT + (long ? ROW_HEIGHT : 0) + 8;
+  return HEAD_HEIGHT + Math.max(rows, 1) * ROW_HEIGHT + (long ? ROW_HEIGHT : 0) + 8 + notes * ROW_HEIGHT;
 }
 
 /** Every table placed anew: related ones side by side, unrelated ones out of the way. */

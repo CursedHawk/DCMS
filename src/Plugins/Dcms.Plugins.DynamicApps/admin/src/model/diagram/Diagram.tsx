@@ -1,6 +1,6 @@
 import '@xyflow/react/style.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { LayoutGrid, Maximize, Maximize2, Minimize2 } from 'lucide-react';
+import { Globe, LayoutGrid, Maximize, Maximize2, Minimize2, Zap } from 'lucide-react';
 import { Button, cn, DragArea, toast, useDropTarget, useTheme } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
 import {
@@ -17,6 +17,8 @@ import {
   type OnConnectEnd,
 } from '@xyflow/react';
 import type { AppConfig, FieldDef, Positions, TableDef } from '../../api';
+import { functionsOf, useAppFunctions, type TableFunction } from '../../appFunctions';
+import { isPublic, rulePaths } from '../access';
 import { UndoButtons } from '../ModelTab';
 import type { ModelEditor } from '../useModelEditor';
 import { issuesOf, lines, stateOf, tableAt } from './graph';
@@ -50,6 +52,8 @@ const handles = [Position.Left, Position.Right].map((side) => (
 type Selection = { kind: 'table' | 'relationship'; id: string } | null;
 
 interface Props {
+  slug: string;
+  appName: string;
   config: AppConfig;
   editor: ModelEditor;
   selected: string | null;
@@ -67,7 +71,7 @@ export default function Diagram(props: Props) {
   return props.editor.positions === undefined ? null : <ReactFlowProvider><Canvas {...props} positions={props.editor.positions} /></ReactFlowProvider>;
 }
 
-function Canvas({ config, editor, selected, onSelect, leading, positions }: Props & { positions: Positions }) {
+function Canvas({ slug, appName, config, editor, selected, onSelect, leading, positions }: Props & { positions: Positions }) {
   const { t } = usePluginT();
   const { resolved: theme } = useTheme();
   const flow = useReactFlow<TableNodeType, RelationshipEdgeType>();
@@ -78,10 +82,42 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
   const [over, setOver] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(selected ? { kind: 'table', id: selected } : null);
 
-  const height = useCallback((table: TableDef) => heightOf(table, expanded.has(table.id)), [expanded]);
+  // ---------------------------------------------------------------- access and functions
+
+  const [layers, setLayers] = useState({ access: true, functions: true });
+  const { apps } = useAppFunctions(slug);
+  // Somebody who may not see functions is not told there are none.
+  const readable = apps.some((a) => !a.unreadable);
+  const functions = useMemo(
+    () => new Map<string, TableFunction[]>(readable ? config.tables.map((table) => [table.id, functionsOf(table, slug, config, apps)]) : []),
+    [config, slug, apps, readable]);
+  const notes = useMemo(() => new Map(config.tables.map((table) => {
+    const { read, create, updateOwn, deleteOwn, rules } = table.public;
+    const can = [
+      read !== 'none' ? `${t('access.readLabel')}: ${t(`access.read.${read}`)}` : null,
+      create ? t('access.create') : null, updateOwn ? t('access.updateOwn') : null, deleteOwn ? t('access.deleteOwn') : null,
+      rules?.length ? t('access.rules.badge') : null,
+    ].filter(Boolean).join(', ');
+    const mine = functions.get(table.id) ?? [];
+    const named = (reacts: boolean) => mine.filter((f) => f.reacts === reacts).map((f) => f.name).join(', ');
+    const [runs, users] = [named(true), named(false)];
+    return [table.id, {
+      access: layers.access && isPublic(table) ? can : null,
+      functions: layers.functions && mine.length > 0
+        ? [runs && t('diagram.layers.reactsShort', { names: runs }), users && t('diagram.layers.usesShort', { names: users })].filter(Boolean).join(' · ')
+        : null,
+    }];
+  })), [config, functions, layers, t]);
+
+  const height = useCallback((table: TableDef) => {
+    const { access = null, functions: runs = null } = notes.get(table.id) ?? {};
+    return heightOf(table, expanded.has(table.id), Number(access !== null) + Number(runs !== null));
+  }, [expanded, notes]);
+  /** With room for both notes, so that showing them does not push a table into the next. */
+  const roomy = useCallback((table: TableDef) => heightOf(table, expanded.has(table.id), 2), [expanded]);
   // What stands somewhere stays there while the model changes, saved or not.
   const shown = useRef<Positions>({});
-  const placed = useMemo(() => place(config, { ...shown.current, ...positions }, height), [config, positions, height]);
+  const placed = useMemo(() => place(config, { ...shown.current, ...positions }, roomy), [config, positions, roomy]);
   useEffect(() => { shown.current = placed; }, [placed]);
 
   // ---------------------------------------------------------------- tables
@@ -97,6 +133,7 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
     expanded: expanded.has(table.id),
     over: false,
     editable,
+    ...notes.get(table.id)!,
     onExpand: (id) => setExpanded((now) => {
       const next = new Set(now);
       if (!next.delete(id)) next.add(id);
@@ -104,7 +141,7 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
     }),
     onField: (...args) => onField.current(...args),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fieldsOf is as new as the config and a pending move
-  }])), [config, live, editor.issues, editor.pending, expanded, editable]);
+  }])), [config, live, editor.issues, editor.pending, expanded, editable, notes]);
   const wanted = useMemo<TableNodeType[]>(() => config.tables.map((table) => ({
     id: table.id,
     type: 'table',
@@ -154,6 +191,8 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
 
   const edges = useMemo<RelationshipEdgeType[]>(() => {
     const at = lines(config.relationships, boxes);
+    const chosen = layers.access ? config.tables.find((x) => x.id === selection?.id) : undefined;
+    const rules = chosen ? rulePaths(config, chosen) : null;
     const name = (id: string) => config.tables.find((x) => x.id === id)?.displayName ?? id;
     return config.relationships.filter((r) => at.has(r.id)).map((r) => {
       const line = at.get(r.id)!;
@@ -163,10 +202,10 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
         sourceHandle: line.source.side, targetHandle: line.target.side,
         selected: selection?.id === r.id,
         ariaLabel: t('diagram.relationshipLabel', { name: label, source: name(r.sourceTableId), target: name(r.targetTableId) }),
-        data: { line, label, onPick: () => pick.current({ kind: 'relationship', id: r.id }), near: selection?.id === r.sourceTableId || selection?.id === r.targetTableId },
+        data: { line, label, rule: rules?.has(r.id) ?? false, onPick: () => pick.current({ kind: 'relationship', id: r.id }), near: selection?.id === r.sourceTableId || selection?.id === r.targetTableId },
       };
     });
-  }, [config, boxes, selection, t]);
+  }, [config, boxes, selection, layers.access, t]);
 
   // Drawn from a connector to anywhere on a table, its own included.
   const onConnectEnd: OnConnectEnd = (_, { from, to, fromNode }) => {
@@ -331,10 +370,18 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
       <div role="toolbar" aria-label={t('diagram.tools')} className="flex flex-wrap items-center gap-2 border-b p-2">
         {leading}
         {editable ? <UndoButtons editor={editor} /> : null}
+        <div role="group" aria-label={t('diagram.layers.show')} className="flex gap-1">
+          {([['access', Globe], ...(readable ? [['functions', Zap] as const] : [])] as const).map(([layer, Icon]) => (
+            <Button key={layer} variant={layers[layer] ? 'secondary' : 'ghost'} size="sm" aria-pressed={layers[layer]}
+              onClick={() => setLayers((now) => ({ ...now, [layer]: !now[layer] }))}>
+              <Icon className="size-4" aria-hidden /> {t(`diagram.layers.${layer}`)}
+            </Button>
+          ))}
+        </div>
         <div className="ml-auto flex flex-wrap gap-1">
           {editable ? (
             <Button variant="ghost" size="sm" onClick={() => {
-              settle(arrange(config, height));
+              settle(arrange(config, roomy));
               // Once they stand there.
               window.setTimeout(() => void flow.fitView({ ...fit, duration: 200 }), 50);
             }}>
@@ -365,7 +412,7 @@ function Canvas({ config, editor, selected, onSelect, leading, positions }: Prop
         )}>
           {editable ? <Palette choiceSets={config.choiceSets} onAdd={add} /> : null}
           {stage}
-          <Panel editor={editor} table={table} relationship={relationship} onSelectRelationship={(id) => void open(() => select({ kind: 'relationship', id }))} />
+          <Panel slug={slug} appName={appName} apps={readable ? apps : []} functions={functions} editor={editor} table={table} relationship={relationship} onSelectRelationship={(id) => void open(() => select({ kind: 'relationship', id }))} />
         </div>
       </DragArea>
     </div>

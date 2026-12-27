@@ -94,7 +94,6 @@ export function ConfigurationScreen({ instance }: PluginScreenProps) {
 
   if (state.isLoading || working.isLoading) return <CenteredSpinner />;
 
-  const config = working.data?.config ?? null;
 
   return (
     <div className="space-y-4">
@@ -160,13 +159,13 @@ export function ConfigurationScreen({ instance }: PluginScreenProps) {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="model">
-          <ModelTab editor={editor} onSelect={setSelection} />
+          <ModelTab slug={slug} appName={instance?.name ?? slug} editor={editor} onSelect={setSelection} />
         </TabsContent>
         <TabsContent value="functions">
           <FunctionsTab slug={slug} appName={instance?.name ?? slug} />
         </TabsContent>
         <TabsContent value="access">
-          <AccessTab slug={slug} config={config} editable={mayEdit} published={published !== null} />
+          <AccessTab slug={slug} editor={editor} published={published !== null} />
         </TabsContent>
         <TabsContent value="revisions">
           <RevisionsTab slug={slug} mayRollback={mayPublish && !draft} />

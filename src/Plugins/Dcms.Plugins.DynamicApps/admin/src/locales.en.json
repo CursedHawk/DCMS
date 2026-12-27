@@ -228,7 +228,8 @@
         "user_groups": "group (any)",
         "user_attribute": "profile attribute"
       }
-    }
+    },
+    "edit": "Site access: {{table}}"
   },
   "revisions": {
     "status": "Status",
@@ -358,6 +359,19 @@
       "moved": "Table moved to {{x}}, {{y}}.",
       "controls": "Zoom",
       "map": "Overview map"
+    },
+    "layers": {
+      "access": "Access",
+      "functions": "Functions",
+      "show": "Show",
+      "notPublic": "Closed to the site.",
+      "byRule": "The dashed lines are the way this table's row rules go.",
+      "editAccess": "Change",
+      "reacts": "Runs on changes",
+      "uses": "Uses the table",
+      "noFunctions": "No function works with this table yet.",
+      "reactsShort": "Runs {{names}}",
+      "usesShort": "Used by {{names}}"
     }
   }
 }

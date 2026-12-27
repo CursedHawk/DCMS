@@ -43,6 +43,20 @@ export function installCrm(api: MockApi): void {
     .on('GET', `${MODEL}/layout`, { positions: {} });
 }
 
+/** A Functions app beside it: one function a deal starts, one that reads companies. */
+export function installFunctions(api: MockApi, overview: unknown = {
+  live: 1, builds: [],
+  functions: [
+    { name: 'notify', description: 'Tells sales', triggers: [{ kind: 'row', table: 'crm.deals', event: 'created' }], http: [], uses: { tables: { 'crm.companies': ['read'] } } },
+  ],
+}): void {
+  api
+    .on('GET', '/api/admin/plugins/instances', [...data.PLUGIN_INSTANCES, CRM_INSTANCE, {
+      id: 'cccccccc-0000-0000-0000-0000000000f1', pluginId: 'functions', slug: 'fn', name: 'Automations', description: '', enabled: true, config: '{}', aiToolsEnabled: true,
+    }])
+    .on('POST', '/api/admin/contracts/functions.code@1/Overview', overview);
+}
+
 type Item = Record<string, unknown> & { id: string; apiName: string };
 type Table = Item & { fields: Item[]; indexes: Item[] };
 interface Config {
@@ -61,9 +75,12 @@ export const field = (id: string, apiName: string, displayName: string, type = '
   deprecated: false, readOnly: false, hiddenFromPublic: false, ...more,
 });
 
+/** What the server says of a table nobody has opened to the site. */
+const CLOSED = { read: 'none', create: false, updateOwn: false, deleteOwn: false };
+
 export const table = (id: string, apiName: string, displayName: string, fields: Item[]): Table => ({
   id, apiName, displayName, pluralName: `${displayName}s`, enabled: true, primaryFieldId: fields[0]?.id,
-  public: { read: 'none', create: false, updateOwn: false, deleteOwn: false }, fields, indexes: [],
+  public: CLOSED, fields, indexes: [],
 });
 
 /** What the server keeps of an app, and the rules a screen depends on: hashes, cascades, the change list. */
@@ -132,7 +149,7 @@ function applyOne(config: Config, { op, type, target, value = {} }: Operation): 
     const made = { ...value, id: (value.id as string) ?? crypto.randomUUID() } as Item;
     if (type === 'table') {
       const fields = ((made.fields as Item[]) ?? []).map((f) => ({ ...f, id: f.id ?? crypto.randomUUID() }));
-      Object.assign(made, { fields, indexes: made.indexes ?? [], primaryFieldId: fields.find((f) => f.apiName === made.primaryFieldId)?.id ?? made.primaryFieldId });
+      Object.assign(made, { public: CLOSED, ...made, fields, indexes: made.indexes ?? [], primaryFieldId: fields.find((f) => f.apiName === made.primaryFieldId)?.id ?? made.primaryFieldId });
     }
     list.push(made);
     return;
@@ -149,10 +166,20 @@ function applyOne(config: Config, { op, type, target, value = {} }: Operation): 
     return;
   }
   const { fieldOrder, ...patch } = value as { fieldOrder?: string[] };
-  const next = { ...list[at]!, ...patch } as Item;
-  for (const [key, v] of Object.entries(next)) if (v === null) delete next[key];
+  const next = merge(list[at]!, patch) as Item;
   if (fieldOrder) next.fields = fieldOrder.map((id) => (next.fields as Item[]).find((f) => f.id === id)!);
   list[at] = next;
+}
+
+/** A JSON merge patch, as the server applies it: null removes, objects merge, the rest replaces. */
+function merge(was: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
+  const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+  const next = { ...was };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete next[key];
+    else next[key] = isObject(value) ? merge(isObject(next[key]) ? next[key] : {}, value) : value;
+  }
+  return next;
 }
 
 function diff(before: Config, after: Config) {

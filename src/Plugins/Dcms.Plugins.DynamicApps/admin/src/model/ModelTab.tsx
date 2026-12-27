@@ -18,7 +18,7 @@ function initialView(): 'diagram' | 'list' {
 }
 
 /** The data model as the draft (or, before one is opened, the live app) has it: as a diagram or a list. */
-export function ModelTab({ editor, onSelect }: { editor: ModelEditor; onSelect: (id: string | null) => void }) {
+export function ModelTab({ slug, appName, editor, onSelect }: { slug: string; appName: string; editor: ModelEditor; onSelect: (id: string | null) => void }) {
   const { t } = usePluginT();
   const [view, setView] = useState(initialView);
   const [selected, setSelected] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export function ModelTab({ editor, onSelect }: { editor: ModelEditor; onSelect: 
     <div className="pt-2">
       {view === 'diagram' ? (
         <Suspense fallback={<CenteredSpinner />}>
-          <Diagram config={config} editor={editor} selected={selected} onSelect={select} leading={views} />
+          <Diagram slug={slug} appName={appName} config={config} editor={editor} selected={selected} onSelect={select} leading={views} />
         </Suspense>
       ) : (
         <>

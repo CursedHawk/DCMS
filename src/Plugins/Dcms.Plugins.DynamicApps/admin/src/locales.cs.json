@@ -228,7 +228,8 @@
         "user_groups": "skupina (kterákoli)",
         "user_attribute": "atribut profilu"
       }
-    }
+    },
+    "edit": "Přístup webu: {{table}}"
   },
   "revisions": {
     "status": "Stav",
@@ -358,6 +359,19 @@
       "moved": "Tabulka přesunuta na {{x}}, {{y}}.",
       "controls": "Přiblížení",
       "map": "Přehledová mapa"
+    },
+    "layers": {
+      "access": "Přístup",
+      "functions": "Funkce",
+      "show": "Ukázat",
+      "notPublic": "Web k ní nemá přístup.",
+      "byRule": "Čárkované čáry ukazují, kudy vedou pravidla řádků této tabulky.",
+      "editAccess": "Změnit",
+      "reacts": "Spouští se při změnách",
+      "uses": "Pracuje s tabulkou",
+      "noFunctions": "S touto tabulkou zatím žádná funkce nepracuje.",
+      "reactsShort": "Spouští {{names}}",
+      "usesShort": "Používá ji {{names}}"
     }
   }
 }

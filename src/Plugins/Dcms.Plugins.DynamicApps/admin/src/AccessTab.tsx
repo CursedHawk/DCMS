@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { Badge, Button, CopyButton } from '@dcms/ui';
 import { usePluginHost, usePluginT } from '@dcms/plugin-ui';
-import { useApplyChanges, usePublicModel, type AppConfig, type PublicAccess, type RowRule, type TableDef } from './api';
-import { CheckField, SelectField, TextField } from './model/dialogs';
+import { usePublicModel, type AppConfig, type ChangeOperation, type PublicAccess, type RowRule, type TableDef } from './api';
+import { CheckField, FormDialog, SelectField, TextField } from './model/dialogs';
+import { navigations } from './model/access';
+import type { ModelEditor } from './model/useModelEditor';
 
 /**
  * What the public site may do with each table, and the API that results. Access is part of the
  * configuration (it goes live with a publish, like everything else); the API below is what is
  * live now.
  */
-export function AccessTab({ slug, config, editable, published }: { slug: string; config: AppConfig | null; editable: boolean; published: boolean }) {
+export function AccessTab({ slug, editor, published }: { slug: string; editor: ModelEditor; published: boolean }) {
   const { t } = usePluginT();
+  const { config } = editor;
   const host = usePluginHost();
   const live = usePublicModel(slug, published);
   const base = `${host.contentApiBase.replace(/\/$/, '')}/api/${slug}`;
@@ -22,7 +25,7 @@ export function AccessTab({ slug, config, editable, published }: { slug: string;
         <p className="text-sm text-muted-foreground">{t('access.hint')}</p>
         <div className="divide-y rounded-md border">
           {(config?.tables ?? []).map((table) => (
-            <TableAccess key={`${table.id}:${JSON.stringify(table.public)}`} slug={slug} table={table} config={config!} editable={editable} />
+            <TableAccess key={`${table.id}:${JSON.stringify(table.public)}`} table={table} config={config!} editor={editor} />
           ))}
         </div>
       </section>
@@ -62,49 +65,81 @@ export function AccessTab({ slug, config, editable, published }: { slug: string;
   );
 }
 
-function TableAccess({ slug, table, config, editable }: { slug: string; table: TableDef; config: AppConfig; editable: boolean }) {
+const accessOf = (table: TableDef): PublicAccess => ({ ...table.public, rules: table.public.rules ?? [] });
+const save = (table: TableDef, access: PublicAccess): ChangeOperation[] => [{ op: 'update', type: 'table', target: table.id, value: { public: access } }];
+
+function TableAccess({ table, config, editor }: { table: TableDef; config: AppConfig; editor: ModelEditor }) {
   const { t } = usePluginT();
-  const apply = useApplyChanges(slug);
-  const [access, setAccess] = useState<PublicAccess>({ ...table.public, rules: table.public.rules ?? [] });
-  const dirty = JSON.stringify(access) !== JSON.stringify({ ...table.public, rules: table.public.rules ?? [] });
-  const rules = access.rules ?? [];
-  const setRules = (next: RowRule[]) => setAccess((a) => ({ ...a, rules: next }));
-  const set = (key: keyof PublicAccess) => (value: boolean) => setAccess((a) => ({ ...a, [key]: value }));
+  const [access, setAccess] = useState<PublicAccess>(accessOf(table));
+  const dirty = JSON.stringify(access) !== JSON.stringify(accessOf(table));
   return (
     <div className="grid grid-cols-1 items-end gap-3 p-3 sm:grid-cols-[12rem_10rem_1fr_auto]">
       <div>
         <div className="font-medium">{table.displayName}</div>
         <div className="font-mono text-xs text-muted-foreground">{table.apiName}</div>
       </div>
+      <Rights table={table} access={access} onChange={setAccess} />
+      {editor.editable ? (
+        <Button size="sm" disabled={!dirty || editor.pending} onClick={() => void editor.save(save(table, access))}>{t('actions.save')}</Button>
+      ) : <span />}
+      <div className="sm:col-span-4"><Rules table={table} config={config} editable={editor.editable} access={access} onChange={setAccess} /></div>
+    </div>
+  );
+}
+
+/** The same for one table, as a form of its own: the diagram's. */
+export function AccessDialog({ table, config, pending, onCancel, onSave }: {
+  table: TableDef; config: AppConfig; pending: boolean; onCancel: () => void; onSave: (operations: ChangeOperation[]) => void;
+}) {
+  const { t } = usePluginT();
+  const [access, setAccess] = useState<PublicAccess>(accessOf(table));
+  return (
+    <FormDialog title={t('access.edit', { table: table.displayName })} pending={pending} canSave onCancel={onCancel} onSave={() => onSave(save(table, access))}>
+      <p className="text-xs text-muted-foreground">{t('access.hint')}</p>
+      <Rights table={table} access={access} onChange={setAccess} />
+      <Rules table={table} config={config} editable access={access} onChange={setAccess} />
+    </FormDialog>
+  );
+}
+
+function Rights({ table, access, onChange }: { table: TableDef; access: PublicAccess; onChange: (access: PublicAccess) => void }) {
+  const { t } = usePluginT();
+  const set = (key: keyof PublicAccess) => (value: boolean) => onChange({ ...access, [key]: value });
+  return (
+    <>
       <SelectField id={`read-${table.id}`} label={t('access.readLabel')} value={access.read}
-        onChange={(read) => setAccess((a) => ({ ...a, read }))}
+        onChange={(read) => onChange({ ...access, read })}
         options={(['none', 'all', 'own'] as const).map((value) => ({ value, label: t(`access.read.${value}`) }))} />
       <div className="flex flex-wrap gap-4 pb-2">
         <CheckField id={`create-${table.id}`} label={t('access.create')} checked={access.create} onChange={set('create')} />
         <CheckField id={`update-${table.id}`} label={t('access.updateOwn')} checked={access.updateOwn} onChange={set('updateOwn')} />
         <CheckField id={`delete-${table.id}`} label={t('access.deleteOwn')} checked={access.deleteOwn} onChange={set('deleteOwn')} />
       </div>
-      {editable ? (
-        <Button size="sm" disabled={!dirty || apply.isPending}
-          onClick={() => apply.mutate({ operations: [{ op: 'update', type: 'table', target: table.id, value: { public: access } }] })}>
-          {t('actions.save')}
+    </>
+  );
+}
+
+function Rules({ table, config, editable, access, onChange }: {
+  table: TableDef; config: AppConfig; editable: boolean; access: PublicAccess; onChange: (access: PublicAccess) => void;
+}) {
+  const { t } = usePluginT();
+  const rules = access.rules ?? [];
+  const setRules = (next: RowRule[]) => onChange({ ...access, rules: next });
+  return (
+    <div className="space-y-2">
+      <div className="text-sm font-medium">{t('access.rules.title')}</div>
+      <p className="text-xs text-muted-foreground">{t('access.rules.hint')}</p>
+      {rules.map((rule, i) => (
+        <RuleEditor key={i} id={`${table.id}-${i}`} table={table} config={config} rule={rule}
+          onChange={(r) => setRules(rules.map((x, j) => (j === i ? r : x)))}
+          onRemove={() => setRules(rules.filter((_, j) => j !== i))} />
+      ))}
+      {editable && rules.length < MAX_RULES ? (
+        <Button type="button" size="sm" variant="outline"
+          onClick={() => setRules([...rules, { path: [], field: '', matches: 'user.email', read: true, update: false, delete: false }])}>
+          {t('access.rules.add')}
         </Button>
-      ) : <span />}
-      <div className="space-y-2 sm:col-span-4">
-        <div className="text-sm font-medium">{t('access.rules.title')}</div>
-        <p className="text-xs text-muted-foreground">{t('access.rules.hint')}</p>
-        {rules.map((rule, i) => (
-          <RuleEditor key={i} id={`${table.id}-${i}`} table={table} config={config} rule={rule}
-            onChange={(r) => setRules(rules.map((x, j) => (j === i ? r : x)))}
-            onRemove={() => setRules(rules.filter((_, j) => j !== i))} />
-        ))}
-        {editable && rules.length < MAX_RULES ? (
-          <Button size="sm" variant="outline"
-            onClick={() => setRules([...rules, { path: [], field: '', matches: 'user.email', read: true, update: false, delete: false }])}>
-            {t('access.rules.add')}
-          </Button>
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -114,14 +149,6 @@ const MAX_PATH = 3;
 const RULE_FIELD_TYPES = ['text', 'email', 'choice', 'multiChoice'];
 const STOP = '-';
 const ATTRIBUTE = 'user.attribute.';
-
-/** The relationships a table's records can be followed through, by the name used from this side. */
-function navigations(config: AppConfig, tableId: string): { name: string; tableId: string }[] {
-  return config.relationships.flatMap((r) => [
-    ...(r.sourceTableId === tableId ? [{ name: r.apiName, tableId: r.targetTableId }] : []),
-    ...(r.targetTableId === tableId && r.inverseApiName ? [{ name: r.inverseApiName, tableId: r.sourceTableId }] : []),
-  ]);
-}
 
 /** One row rule: a path of relationships from the record, a field there, and what of the signed-in user it must hold. */
 function RuleEditor({ id, table, config, rule, onChange, onRemove }: {
@@ -175,7 +202,7 @@ function RuleEditor({ id, table, config, rule, onChange, onRemove }: {
         <CheckField id={`${id}-read`} label={t('access.rules.read')} checked={rule.read} onChange={(read) => onChange({ ...rule, read })} />
         <CheckField id={`${id}-update`} label={t('access.rules.update')} checked={rule.update} onChange={(update) => onChange({ ...rule, update })} />
         <CheckField id={`${id}-delete`} label={t('access.rules.delete')} checked={rule.delete} onChange={(del) => onChange({ ...rule, delete: del })} />
-        <Button size="sm" variant="ghost" onClick={onRemove}>{t('access.rules.remove')}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onRemove}>{t('access.rules.remove')}</Button>
       </div>
     </div>
   );

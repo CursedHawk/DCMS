@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures/test';
 import { pointerDrag, touchDrag } from '../fixtures/dnd';
-import { CRM_GRANTS, FakeModel, field, table } from '../fixtures/dynamicApps';
+import { CRM_GRANTS, FakeModel, field, installFunctions, table } from '../fixtures/dynamicApps';
 
 /**
  * A Dynamic App's data model as a diagram (docs/adr/0050), against a server that applies the
@@ -39,7 +39,8 @@ const connector = (table: Locator) => table.locator('.react-flow__handle-right')
 
 async function openDiagram(page: Page) {
   await page.goto('/apps/crm/configuration');
-  await expect(box(page, DEAL!)).toBeVisible();
+  // The first of a run also waits for the dev server to prepare the diagram's own code.
+  await expect(box(page, DEAL!)).toBeVisible({ timeout: 20_000 });
 }
 
 test('a table is dragged onto the diagram, named in the panel and stays where it was dropped', async ({ page, api }) => {
@@ -326,12 +327,76 @@ test.describe('by touch', () => {
 });
 
 test('has no serious accessibility violations, in light or dark', async ({ page, api }) => {
-  crm().install(api);
+  const model = crm();
+  // With everything a table can show.
+  model.config.tables[0]!.public = { read: 'own', create: true, updateOwn: false, deleteOwn: false, rules: [{ path: ['company'], field: 'name', matches: 'user.email', read: true, update: false, delete: false }] };
+  model.install(api);
+  installFunctions(api);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     await openDiagram(page);
+    await expect(box(page, DEAL!).getByText('Runs notify')).toBeVisible();
     await box(page, DEAL!).getByText('Deal', { exact: true }).click();
     const { violations } = await new AxeBuilder({ page }).include('.react-flow').include('aside[aria-label="Details"]').include('[role="toolbar"]').include('[aria-label="Add to the diagram"]').analyze();
     expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')} ${n.failureSummary}`))).toEqual([]);
   }
+});
+
+test('what the site may do is shown on the table, changed in the panel and undone like the rest', async ({ page, api }) => {
+  const model = crm().install(api);
+  await openDiagram(page);
+  await box(page, DEAL!).getByText('Deal', { exact: true }).click();
+  await expect(panel(page).getByText('Closed to the site.')).toBeVisible();
+
+  await panel(page).getByRole('button', { name: 'Change' }).click();
+  const form = panel(page).getByRole('form', { name: 'Site access: Deal' });
+  await form.getByLabel('Read', { exact: true }).click();
+  await page.getByRole('option', { name: 'own records' }).click();
+
+  // Something was chosen: it is not dropped in silence.
+  await box(page, COMPANY!).getByText('Company', { exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  await form.getByRole('button', { name: 'Add rule' }).click();
+  await form.getByLabel('then via').click();
+  await page.getByRole('option', { name: 'company → companies' }).click();
+  await form.getByLabel('Field of companies').click();
+  await page.getByRole('option', { name: 'name' }).click();
+  await form.getByRole('button', { name: 'Save' }).click();
+
+  await expect(box(page, DEAL!).getByText('Read: own records, row rules')).toBeVisible();
+  expect(model.config.tables[0]!.public).toMatchObject({ read: 'own', rules: [{ path: ['company'], field: 'name' }] });
+  await expect(panel(page).getByText(/dashed lines/)).toBeVisible();
+  await expect(page.locator('.react-flow__edge-path[style*="dasharray"]')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Access', exact: true }).click();
+  await expect(box(page, DEAL!).getByText(/row rules/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(panel(page).getByText('Closed to the site.')).toBeVisible();
+});
+
+test('functions are named on the tables that start them or that they use, and lead to their code', async ({ page, api }) => {
+  crm().install(api);
+  installFunctions(api);
+  await openDiagram(page);
+  await expect(box(page, DEAL!).getByText('Runs notify')).toBeVisible();
+  await expect(box(page, COMPANY!).getByText('Used by notify')).toBeVisible();
+
+  await box(page, PERSON!).getByText('Person', { exact: true }).click();
+  await expect(panel(page).getByText('No function works with this table yet.')).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Automate with AI' })).toBeVisible();
+  await box(page, DEAL!).getByText('Deal', { exact: true }).click();
+  await panel(page).getByRole('button', { name: /notify/ }).click();
+  await expect(page).toHaveURL(/\/apps\/fn\/code$/);
+});
+
+test('who may not see functions gets the diagram without them', async ({ page, api }) => {
+  crm().install(api);
+  installFunctions(api, ({ route }: { route: import('@playwright/test').Route }) =>
+    route.fulfill({ status: 403, contentType: 'application/json', body: '{}' }).then(() => undefined));
+  await openDiagram(page);
+  await box(page, DEAL!).getByText('Deal', { exact: true }).click();
+  await expect(panel(page).getByText('Closed to the site.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Functions', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('heading', { name: 'Functions' })).toHaveCount(0);
 });

@@ -52,6 +52,9 @@ to one table at a time (the browser remembers which, and phones start on the lis
 - **Undo and redo** (Ctrl+Z, Ctrl+Shift+Z) cover your own last 50 steps until the draft is published or
   discarded. A step is refused when somebody has changed the same item since.
 - Tables that are new or changed since the last publish say so, and problems are marked on them.
+- **Access** shows on each table what the public site may do, and **Functions** which functions it starts
+  or is used by (for members who may see them). Select a table to change its access or open the code. The
+  relationships its row rules go through are drawn dashed.
 - It is read-only without `model-write`, and where deployments manage the app.
 
 **Order.** Drag a field by its handle, or use the arrows, to put a table's fields in order: forms, the

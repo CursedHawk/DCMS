@@ -8,6 +8,8 @@ export type RelationshipEdgeType = Edge<{
   label: string;
   /** One of its tables is selected: among many lines, these are the ones looked for. */
   near: boolean;
+  /** A row rule of the selected table goes this way. */
+  rule: boolean;
   onPick: () => void;
 }, 'relationship'>;
 
@@ -30,11 +32,11 @@ export const RelationshipEdge = memo(function RelationshipEdge({ id, data, selec
     borderRadius: 8,
     offset: 28,
   });
-  const strong = selected || data.near;
+  const strong = selected || data.near || data.rule;
   const stroke = strong ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))';
   return (
     <>
-      <BaseEdge id={id} path={path} interactionWidth={20} style={{ stroke, strokeWidth: selected ? 2.5 : strong ? 1.75 : 1.25 }} />
+      <BaseEdge id={id} path={path} interactionWidth={20} style={{ stroke, strokeWidth: selected ? 2.5 : strong ? 1.75 : 1.25, strokeDasharray: data.rule ? '7 4' : undefined }} />
       <path d={`${mark(source)} ${mark(target)}`} fill="none" stroke={stroke} strokeWidth={1.5} />
       <EdgeLabelRenderer>
         <span

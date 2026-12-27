@@ -1,15 +1,22 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { Badge, Button, SortableList } from '@dcms/ui';
-import { usePluginT } from '@dcms/plugin-ui';
+import { usePluginHost, usePluginT } from '@dcms/plugin-ui';
 import type { RelationshipDef, TableDef } from '../../api';
+import { useAutomate, type FunctionsApp, type TableFunction } from '../../appFunctions';
+import { isPublic } from '../access';
 import { RelationshipSentence } from '../dialogs';
 import { ChoiceSets, Item, Muted, Section, TableParts } from '../ModelTab';
 import type { ModelEditor } from '../useModelEditor';
 import { issuesOf } from './graph';
 
 /** Beside the diagram: the form that is open, else what is selected and everything about it. */
-export function Panel({ editor, table, relationship, onSelectRelationship }: {
+export function Panel({ slug, appName, apps, functions, editor, table, relationship, onSelectRelationship }: {
+  slug: string;
+  appName: string;
+  /** The Functions apps this member can look into, and what they do with each table. */
+  apps: { app: FunctionsApp }[];
+  functions: ReadonlyMap<string, TableFunction[]>;
   editor: ModelEditor;
   table: TableDef | null;
   relationship: RelationshipDef | null;
@@ -21,7 +28,13 @@ export function Panel({ editor, table, relationship, onSelectRelationship }: {
       {editor.panel ?? (
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
           {relationship ? <Relationship editor={editor} relationship={relationship} />
-            : table ? <Table editor={editor} table={table} onSelectRelationship={onSelectRelationship} />
+            : table ? (
+              <>
+                <Table editor={editor} table={table} onSelectRelationship={onSelectRelationship} />
+                <Access editor={editor} table={table} />
+                {apps.length > 0 ? <Functions slug={slug} appName={appName} apps={apps} functions={functions.get(table.id) ?? []} /> : null}
+              </>
+            )
             : (
               <>
                 <p className="text-sm text-muted-foreground">{t(editor.editable ? 'diagram.hint' : 'diagram.readOnlyHint')}</p>
@@ -113,6 +126,58 @@ function Table({ editor, table, onSelectRelationship }: { editor: ModelEditor; t
 
       <TableParts table={table} editor={editor} />
     </>
+  );
+}
+
+/** What the site may do with the table; the Public access tab has the same for all of them. */
+function Access({ editor, table }: { editor: ModelEditor; table: TableDef }) {
+  const { t } = usePluginT();
+  const { read, create, updateOwn, deleteOwn, rules = [] } = table.public;
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">{t('access.title')}</h3>
+        {editor.editable ? (
+          <Button variant="outline" size="sm" onClick={() => editor.edit({ kind: 'access', table })}><Pencil className="size-4" aria-hidden /> {t('diagram.layers.editAccess')}</Button>
+        ) : null}
+      </div>
+      {isPublic(table) ? (
+        <div className="flex flex-wrap gap-1">
+          <Badge tone="secondary">{t('access.readLabel')}: {t(`access.read.${read}`)}</Badge>
+          {create ? <Badge tone="outline">{t('access.create')}</Badge> : null}
+          {updateOwn ? <Badge tone="outline">{t('access.updateOwn')}</Badge> : null}
+          {deleteOwn ? <Badge tone="outline">{t('access.deleteOwn')}</Badge> : null}
+          {rules.length > 0 ? <Badge tone="outline">{t('access.rules.badge')}</Badge> : null}
+        </div>
+      ) : <p className="text-sm text-muted-foreground">{t('diagram.layers.notPublic')}</p>}
+      {rules.some((rule) => rule.path.length > 0) ? <p className="text-xs text-muted-foreground">{t('diagram.layers.byRule')}</p> : null}
+    </section>
+  );
+}
+
+/** Functions are code, so they are shown here and written in their own app. */
+function Functions({ slug, appName, apps, functions }: { slug: string; appName: string; apps: { app: FunctionsApp }[]; functions: TableFunction[] }) {
+  const { t } = usePluginT();
+  const host = usePluginHost();
+  const automate = useAutomate(slug, appName);
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-semibold">{t('diagram.layers.functions')}</h3>
+      <div className="divide-y rounded-md border">
+        {functions.length === 0 ? <Muted>{t('diagram.layers.noFunctions')}</Muted> : functions.map((f) => (
+          <button key={`${f.app.slug}:${f.name}`} type="button" title={t('functions.open')} onClick={() => host.navigate(`/apps/${f.app.slug}/code`)}
+            className="block w-full px-3 py-2 text-left text-sm hover:bg-muted">
+            <span className="block truncate font-mono">{f.name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{t(f.reacts ? 'diagram.layers.reacts' : 'diagram.layers.uses')} · {f.app.name}</span>
+          </button>
+        ))}
+      </div>
+      {automate ? apps.map(({ app }) => (
+        <Button key={app.id} variant="outline" size="sm" onClick={() => void automate(app)}>
+          <Sparkles className="size-4" aria-hidden /> {t('functions.automate')}{apps.length > 1 ? ` (${app.name})` : ''}
+        </Button>
+      )) : null}
+    </section>
   );
 }
 

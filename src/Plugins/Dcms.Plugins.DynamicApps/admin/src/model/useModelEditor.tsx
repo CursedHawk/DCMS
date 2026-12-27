@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { arrayMove, toast, useConfirm } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
+import { AccessDialog } from '../AccessTab';
 import { ConfirmDialog } from '../ConfirmDialog';
 import {
   useApplyChanges,
@@ -31,7 +32,8 @@ export type Editing =
   | { kind: 'index'; table: TableDef; index?: IndexDef }
   | { kind: 'view'; table: TableDef; view?: ViewDef }
   | { kind: 'relationship'; relationship?: RelationshipDef; initial?: { source: string; target?: string } }
-  | { kind: 'choiceSet'; set?: ChoiceSetDef };
+  | { kind: 'choiceSet'; set?: ChoiceSetDef }
+  | { kind: 'access'; table: TableDef };
 
 type Deleting = { type: ChangeOperation['type']; id: string; name: string };
 
@@ -184,6 +186,9 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
     case 'choiceSet':
       form = <ChoiceSetDialog set={editing.set} {...common} />;
       break;
+    case 'access':
+      form = config && <AccessDialog table={editing.table} config={config} {...common} />;
+      break;
   }
 
   const existing = (() => {
@@ -204,7 +209,7 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
     'table' in editing ? editing.table?.id : null, 'initial' in editing ? editing.initial : null, 'placed' in editing ? editing.placed?.id : null])}` : '';
 
   return {
-    config, live, positions, editable, issues, made, editing, edit, leave, askDelete, moveTables, remember, fieldsOf, moveField,
+    config, live, positions, editable, issues, made, editing, edit, leave, save, askDelete, moveTables, remember, fieldsOf, moveField,
     pending: apply.isPending,
     /** The open form over the page, as the list shows it. */
     dialog: form && <div key={formKey}>{form}</div>,
@@ -212,7 +217,7 @@ export function useModelEditor(slug: string, config: AppConfig | null, state: Ap
     panel: form && (
       <FormPanel.Provider key={formKey} value={{
         onEdit: () => { typed.current = true; },
-        onDelete: existing && editing ? () => askDelete(editing.kind, existing.id, existing.apiName) : undefined,
+        onDelete: existing && editing && editing.kind !== 'access' ? () => askDelete(editing.kind, existing.id, existing.apiName) : undefined,
       }}>
         {form}
       </FormPanel.Provider>

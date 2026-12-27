@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig, RelationshipDef, TableDef } from '../../api';
+import { functionsOf, type CodeFunction, type FunctionsApp } from '../../appFunctions';
+import { isPublic, rulePaths } from '../access';
 import { issuesOf, lines, stateOf, tableAt } from './graph';
 import { arrange, heightOf, NODE_WIDTH, place, type Box } from './layout';
 
@@ -82,4 +84,36 @@ it('finds the table under a point, the upper one where two overlap', () => {
   expect(tableAt({ x: 60, y: 60 }, boxes)).toBe('high');
   expect(tableAt({ x: 10, y: 10 }, boxes)).toBe('low');
   expect(tableAt({ x: 300, y: 0 }, boxes)).toBeNull();
+});
+
+describe('what else a table shows', () => {
+  const people = { ...table('people'), public: { read: 'none', create: false, updateOwn: false, deleteOwn: false, rules: [
+    { path: ['account', 'territory'], field: 'f0', matches: 'user.groups', read: true, update: false, delete: false },
+    { path: ['account', 'gone', 'territory'], field: 'f0', matches: 'user.id', read: true, update: false, delete: false },
+  ] } } as TableDef;
+  const c = config([people, table('accounts'), table('territories')], [
+    relate('account', 'people', 'accounts'), relate('territory', 'accounts', 'territories'), relate('other', 'people', 'territories')]);
+
+  it('lights up the way its row rules go, as far as it can be followed', () => {
+    expect([...rulePaths(c, people)]).toEqual(['account', 'territory']);
+    expect(isPublic(people)).toBe(true);
+    expect(isPublic(table('x'))).toBe(false);
+  });
+
+  it('names the functions it starts before those that only use it', () => {
+    const app = { slug: 'fn', name: 'Automations' } as FunctionsApp;
+    const f = (name: string, triggers: Record<string, unknown>[], tables: string[] = []): CodeFunction =>
+      ({ name, triggers, http: [], uses: { tables: Object.fromEntries(tables.map((x) => [x, ['read']])) } });
+    const apps = [{ app, functions: [
+      f('audit', [{ kind: 'http' }], ['crm.people', 'crm.accounts']),
+      f('welcome', [{ kind: 'row', table: 'crm.people', event: 'created' }], ['crm.people']),
+      f('linked', [{ kind: 'relation', relationship: 'crm.account', event: 'created' }]),
+      // Another app's table of the same name.
+      f('elsewhere', [{ kind: 'row', table: 'hr.people', event: 'created' }]),
+    ] }];
+    const names = (t: TableDef) => functionsOf(t, 'crm', c, apps).map((x) => `${x.name}${x.reacts ? '!' : ''}`);
+    expect(names(people)).toEqual(['linked!', 'welcome!', 'audit']);
+    expect(names(c.tables[1]!)).toEqual(['linked!', 'audit']);
+    expect(names(c.tables[2]!)).toEqual([]);
+  });
 });
