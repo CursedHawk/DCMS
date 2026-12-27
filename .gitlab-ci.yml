@@ -285,7 +285,10 @@ sonarqube:
   script:
     - dotnet tool install --global dotnet-sonarscanner --version "$SONARSCANNER_VERSION"
     - export PATH="$PATH:$HOME/.dotnet/tools"
-    - LCOV=$(find apps packages src samples -path '*/node_modules' -prune -o -path '*/coverage/lcov.info' -print | paste -sd, -)
+    # Absolute, and so are the files each report names: a relative path is looked up from every C#
+    # project's own folder, so the plugins' admin screens inside theirs counted as untested.
+    - LCOV=$(find "$PWD"/apps "$PWD"/packages "$PWD"/src "$PWD"/samples -path '*/node_modules' -prune -o -path '*/coverage/lcov.info' -print | paste -sd, -)
+    - echo "$LCOV" | tr , '\n' | xargs -r sed -i "s#^SF:\([^/]\)#SF:$PWD/\1#"
     # qualitygate.wait: the end step fails (job orange) on a red gate. The coverage exclusions
     # after src/Tools are scripts no coverage tool can see: tests read them as text into jsdom,
     # or they run inside Deno or as wasm in the script-runner sandbox.
