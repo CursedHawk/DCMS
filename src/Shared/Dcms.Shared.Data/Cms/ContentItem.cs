@@ -27,6 +27,12 @@ public sealed class ContentItem : EnvironmentEntity
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? PublishedAt { get; set; }
 
+    /// <summary>
+    /// The item's place in a collection put in order by hand; null after the placed ones, newest
+    /// first. A collection is in manual order while any of its items has a place.
+    /// </summary>
+    public int? Position { get; set; }
+
     public List<ContentVersion> Versions { get; set; } = [];
 }
 

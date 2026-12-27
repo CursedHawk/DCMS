@@ -285,6 +285,19 @@
     "supportEnding": "Support for this version ends {{date}}: update to {{version}} before then."
   },
   "content": {
+    "order": {
+      "label": "Order of this collection",
+      "newest": "Order: newest first",
+      "manual": "Order: by hand",
+      "hint": "Drag rows into place. Sites and the API list this collection in this order straight away; new items come last.",
+      "paused": "This collection is in an order made by hand. Clear the search, filters and sorting to change it.",
+      "locked": "This collection is in an order made by hand. This environment gets it from deployments.",
+      "readOnly": "This collection is in an order made by hand. Changing it needs permission to publish.",
+      "forget": "Go back to newest first?",
+      "forgetHint": "The order made by hand is forgotten, and sites list this collection newest first straight away.",
+      "toTop": "Move to top",
+      "toBottom": "Move to end"
+    },
     "title": "Content",
     "subtitle": "Author and publish content across your plugins.",
     "newItem": "New item",
@@ -3229,6 +3242,7 @@
       "dynamic-apps": "Dynamic app",
       "dynamic-apps-data": "System table row",
       "content": "Published content",
+      "content-order": "Collection order",
       "links": "Environment link",
       "functions": "Functions"
     },

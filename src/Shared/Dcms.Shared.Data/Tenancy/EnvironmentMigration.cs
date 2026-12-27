@@ -87,11 +87,14 @@ public enum EnvironmentOwnership
 
 public static class EnvironmentPolicies
 {
+    /// <summary>The kinds whose policies decide <paramref name="kind"/>'s: a collection's order goes with its content.</summary>
+    public static string[] KindsFor(string kind) => kind == "content-order" ? [kind, "content"] : [kind];
+
     /// <summary>The item's own policy, else its kind's, else <see cref="EnvironmentOwnership.Mixed"/>.</summary>
     public static EnvironmentOwnership Ownership(IEnumerable<EnvironmentPolicy> policies, string kind, string key)
     {
-        var mine = policies.Where(p => p.Kind == kind).ToList();
-        return (mine.FirstOrDefault(p => p.ItemKey == key) ?? mine.FirstOrDefault(p => p.ItemKey == null))?.Mode
+        var mine = policies.Where(p => KindsFor(kind).Contains(p.Kind)).ToList();
+        return (mine.FirstOrDefault(p => p.Kind == kind && p.ItemKey == key) ?? mine.FirstOrDefault(p => p.ItemKey == null))?.Mode
                ?? EnvironmentOwnership.Mixed;
     }
 
@@ -102,10 +105,11 @@ public static class EnvironmentPolicies
     /// </summary>
     public static async Task<bool> IsManagedAsync(TenancyDbContext db, Guid tenantId, Guid environmentId, string kind, string key, CancellationToken ct)
     {
+        var kinds = KindsFor(kind);
         // rls: names the tenant and the environment; the caller is in its scope.
         var policies = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
             Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.EnvironmentPolicies)
-                .Where(p => p.TenantId == tenantId && p.EnvironmentId == environmentId && p.Kind == kind), ct);
+                .Where(p => p.TenantId == tenantId && p.EnvironmentId == environmentId && kinds.Contains(p.Kind)), ct);
         return Ownership(policies, kind, key) == EnvironmentOwnership.Managed;
     }
 }

@@ -41,7 +41,11 @@ public sealed class SearchIndexer(
             {
                 var consumer = await jetStream.CreateOrUpdateConsumerAsync(
                     Streams.Cms,
-                    new ConsumerConfig(DurableName) { AckPolicy = ConsumerConfigAckPolicy.Explicit },
+                    new ConsumerConfig(DurableName)
+                    {
+                        AckPolicy = ConsumerConfigAckPolicy.Explicit,
+                        FilterSubjects = [Subjects.ContentPublished, Subjects.ContentUnpublished],
+                    },
                     stoppingToken);
 
                 await foreach (var msg in consumer.ConsumeAsync<IndexEvent>(cancellationToken: stoppingToken))

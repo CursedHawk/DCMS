@@ -1,5 +1,6 @@
-import type { ViewFilter } from '@dcms/ui';
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { arrayMove, toastApiError, type ViewFilter } from '@dcms/ui';
+import { type InfiniteData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
 
 export interface ContentItem {
@@ -117,6 +118,8 @@ export interface ContentPage {
   nextCursor: string | null;
   /** How many items match the filters, not how many are left below the scroll. */
   total: number;
+  /** Whether the collection is in an order made by hand, which its site lists it in too. */
+  manual?: boolean;
 }
 
 export interface ContentListFilters {
@@ -180,6 +183,42 @@ export function useContentPage(
     },
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
+}
+
+/** The order of one collection, as its site lists it: by hand or newest first, and what is moved in it. */
+export function useCollectionOrder(instanceId: string, contentType: string) {
+  const qc = useQueryClient();
+  const { t } = useTranslation();
+  const key = ['content', instanceId, contentType];
+  const settled = {
+    onError: (e: unknown) => toastApiError(e, t),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  };
+  const setManual = useMutation({
+    mutationFn: (manual: boolean) => api.put('/admin/content/order', { instanceId, contentType, manual }),
+    ...settled,
+  });
+  const move = useMutation({
+    mutationFn: (to: { ids: string[]; beforeId?: string; afterId?: string }) =>
+      api.post('/admin/content/order/move', { instanceId, contentType, ...to }),
+    ...settled,
+  });
+  return {
+    setManual,
+    move,
+    /** One of `rows`, the loaded part of the unfiltered list, dropped on another's place. */
+    drag: (rows: readonly ContentRow[], from: number, to: number) => {
+      const next = arrayMove(rows, from, to);
+      // Shown at once: the row is already where it was dropped.
+      qc.setQueriesData<InfiniteData<ContentPage>>({ queryKey: [...key, 'page'] }, (data) => {
+        if (!data || data.pages.flatMap((p) => p.items).some((r, i) => r.id !== rows[i]?.id)) return data;
+        let at = 0;
+        return { ...data, pages: data.pages.map((p) => ({ ...p, items: next.slice(at, (at += p.items.length)) })) };
+      });
+      // By a neighbour that is loaded: after the last loaded row may come more of the list.
+      move.mutate({ ids: [next[to]!.id], ...(to > 0 ? { afterId: next[to - 1]!.id } : { beforeId: next[1]!.id }) });
+    },
+  };
 }
 
 /**

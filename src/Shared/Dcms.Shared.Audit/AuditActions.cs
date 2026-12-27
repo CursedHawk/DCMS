@@ -136,6 +136,10 @@ public static class AuditActions
     public const string ContentDeleted = "content.deleted";
     public const string ContentPublished = "content.published";
     public const string ContentUnpublished = "content.unpublished";
+    /// <summary>A collection switched between an order made by hand and newest first.</summary>
+    public const string ContentOrderChanged = "content.order.changed";
+    /// <summary>Items moved within a collection's order.</summary>
+    public const string ContentReordered = "content.reordered";
     public const string ContentScheduled = "content.scheduled";
     public const string ContentScheduleCancelled = "content.schedule.cancelled";
 

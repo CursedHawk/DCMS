@@ -99,6 +99,8 @@ export function useLongStrings(api: MockApi): void {
       })),
       nextCursor: null,
       total: data.CONTENT_ROWS.length,
+      // Put in order by hand: the rows carry their handles too.
+      manual: true,
     })
     .on('GET', '/api/admin/members', [
       {

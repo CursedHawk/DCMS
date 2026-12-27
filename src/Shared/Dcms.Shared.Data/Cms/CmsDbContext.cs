@@ -125,6 +125,10 @@ public class CmsDbContext(DbContextOptions<CmsDbContext> options)
             e.HasIndex(c => new { c.TenantId, c.PluginInstanceId, c.ContentType, c.UpdatedAt, c.Id })
                 .IsDescending(false, false, false, true, true)
                 .HasDatabaseName("ix_content_items_collection_recent");
+            // Empty for every collection still newest first, which is what asking is for.
+            e.HasIndex(c => new { c.PluginInstanceId, c.ContentType, c.Position })
+                .HasFilter("\"Position\" IS NOT NULL")
+                .HasDatabaseName("ix_content_items_collection_position");
             e.HasMany(c => c.Versions).WithOne().HasForeignKey(v => v.ItemId);
             e.HasQueryFilter(QueryFilters.Tenant, c => c.TenantId == CurrentTenantId)
                 .HasQueryFilter(QueryFilters.Environment, c => CurrentEnvironmentId == null || c.EnvironmentId == CurrentEnvironmentId);

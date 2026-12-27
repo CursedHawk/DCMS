@@ -1,3 +1,4 @@
+import { pointerDrag } from '../fixtures/dnd';
 import { test, expect, data } from '../fixtures/test';
 
 /** Opens the collection the fixtures provide, which is where every list assertion starts. */
@@ -306,4 +307,74 @@ test('the tab you are on is in the address, so a reload keeps it', async ({ page
   // The default tab keeps the plain address.
   await page.getByRole('tab', { name: 'Items' }).click();
   await expect(page).not.toHaveURL(/tab=/);
+});
+
+test('a collection is put in order by hand, and dragging rests while the list shows something else', async ({ page, api }) => {
+  // What the server holds: the ids in order, and whether by hand.
+  const base = data.CONTENT_ROWS[0]!;
+  let rows = ['Alpha', 'Bravo', 'Charlie', 'Delta'].map((title, i) => ({
+    ...base, id: `eeeeeeee-0000-0000-0000-00000000010${i}`, title, slug: title.toLowerCase(),
+  }));
+  const idOf = (title: string) => rows.find((r) => r.title === title)!.id;
+  let manual = false;
+  const paged = { size: 4 };
+  api
+    .on('GET', '/api/admin/content/page', ({ query }) => {
+      const from = Number(query.get('cursor') ?? 0);
+      const next = from + paged.size;
+      return { items: rows.slice(from, next), nextCursor: next < rows.length ? String(next) : null, total: rows.length, manual };
+    })
+    .on('PUT', '/api/admin/content/order', ({ body }) => {
+      manual = (body as { manual: boolean }).manual;
+      return {};
+    })
+    .on('POST', '/api/admin/content/order/move', ({ body }) => {
+      const { ids, beforeId, afterId } = body as { ids: string[]; beforeId?: string; afterId?: string };
+      const moved = ids.map((id) => rows.find((r) => r.id === id)!);
+      const rest = rows.filter((r) => !ids.includes(r.id));
+      const at = beforeId ? rest.findIndex((r) => r.id === beforeId) : afterId ? rest.findIndex((r) => r.id === afterId) + 1 : rest.length;
+      rows = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+      return {};
+    });
+  await page.goto('/content');
+
+  const table = page.getByRole('table');
+  const titles = () => table.locator('tbody tr').evaluateAll((all) => all.map((r) => r.querySelector('.font-medium')?.textContent));
+  const handle = (title: string) => table.getByRole('button', { name: `Reorder ${title}` });
+  const moves = () => api.requestsTo('POST', '/api/admin/content/order/move').map((r) => r.body);
+  await expect.poll(titles).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  await expect(handle('Alpha')).toHaveCount(0);
+
+  const order = page.getByRole('combobox', { name: 'Order of this collection' });
+  await order.click();
+  await page.getByRole('option', { name: 'Order: by hand' }).click();
+  await expect(page.getByText('Drag rows into place.')).toBeVisible();
+
+  await pointerDrag(handle('Alpha'), handle('Charlie'));
+  await expect.poll(titles).toEqual(['Bravo', 'Charlie', 'Alpha', 'Delta']);
+  await expect.poll(moves).toEqual([expect.objectContaining({ ids: [idOf('Alpha')], afterId: idOf('Charlie') })]);
+  await pointerDrag(handle('Alpha'), handle('Bravo'));
+  await expect.poll(titles).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  await expect.poll(() => moves().at(-1)).toMatchObject({ ids: [idOf('Alpha')], beforeId: idOf('Bravo') });
+
+  // Without dragging: a selection to the end, in the order it is listed.
+  await table.locator('tbody tr').nth(1).getByRole('checkbox').click();
+  await table.locator('tbody tr').nth(0).getByRole('checkbox').click();
+  await page.getByRole('button', { name: 'Move to end' }).click();
+  await expect.poll(titles).toEqual(['Charlie', 'Delta', 'Alpha', 'Bravo']);
+
+  // Sorted by title, a place says nothing about the collection's own order.
+  await page.getByRole('button', { name: 'Sort by Title' }).click();
+  await expect(page.getByText('Clear the search, filters and sorting to change it.')).toBeVisible();
+  await expect(handle('Alpha')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sort by Title' }).click();
+  await page.getByRole('button', { name: 'Sort by Title' }).click();
+  await expect(handle('Alpha')).toBeVisible();
+
+  // Going back forgets the order, so it asks.
+  await order.click();
+  await page.getByRole('option', { name: 'Order: newest first' }).click();
+  await page.getByRole('dialog', { name: 'Go back to newest first?' }).getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('Drag rows into place.')).toHaveCount(0);
+  expect(api.requestsTo('PUT', '/api/admin/content/order').map((r) => (r.body as { manual: boolean }).manual)).toEqual([true, false]);
 });

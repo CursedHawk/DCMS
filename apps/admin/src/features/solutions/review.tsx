@@ -98,7 +98,7 @@ export function Unpublished({ targets, inGit }: { targets: Environment[]; inGit:
   // migration, published content starts out of it -- content moves only when chosen.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const list = changes.data ?? [];
-  const included = (c: ConfigChange) => (c.kind !== 'content') !== flipped.has(c.id);
+  const included = (c: ConfigChange) => !c.kind.startsWith('content') !== flipped.has(c.id);
   const chosen = list.filter(included);
 
   return (

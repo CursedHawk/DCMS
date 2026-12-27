@@ -99,8 +99,9 @@ public sealed partial class EnvironmentMigrator(
         {
             patterns = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId.ToString()).Select(t => t.ContentInGit).FirstOrDefaultAsync(ct);
         }
-        return _gitScopes[tenantId] = (kind, key) => kind != "content"
-            || (key.Split('/', 3) is [var app, var type, _] && Config.BranchPatterns.Matches(patterns, $"{app}/{type}"));
+        // A collection's order goes where its items go.
+        return _gitScopes[tenantId] = (kind, key) => kind is not ("content" or "content-order")
+            || (key.Split('/', 3) is [var app, var type, ..] && Config.BranchPatterns.Matches(patterns, $"{app}/{type}"));
     }
 
     private async Task<ConfigTree> TreeAsync(Guid tenantId, CancellationToken ct) => new(_kinds, await GitScopeAsync(tenantId, ct));

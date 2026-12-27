@@ -8,7 +8,7 @@ using NATS.Client.JetStream.Models;
 namespace Dcms.ContentApi.Delivery;
 
 /// <summary>
-/// Invalidates the Redis content cache on content.published / content.unpublished:
+/// Invalidates the Redis content cache on every content event (published, unpublished, reordered):
 /// deletes the item key and bumps the per-instance generation counter (which
 /// invalidates all cached lists). Resilient to NATS being unavailable.
 /// </summary>
@@ -36,10 +36,13 @@ public sealed class ContentCacheInvalidator(
                     {
                         if (msg.Data is { } e)
                         {
-                            await cache.RemoveAsync(
-                                PublishedContentReader.ItemKey(e.TenantId, e.PluginInstanceId, e.ContentType, e.Slug), stoppingToken);
-                            await cache.RemoveAsync(
-                                PublishedContentReader.RenderedItemKey(e.TenantId, e.PluginInstanceId, e.ContentType, e.Slug), stoppingToken);
+                            if (e.Slug is { } slug)
+                            {
+                                await cache.RemoveAsync(
+                                    PublishedContentReader.ItemKey(e.TenantId, e.PluginInstanceId, e.ContentType, slug), stoppingToken);
+                                await cache.RemoveAsync(
+                                    PublishedContentReader.RenderedItemKey(e.TenantId, e.PluginInstanceId, e.ContentType, slug), stoppingToken);
+                            }
                             await cache.IncrementAsync(
                                 PublishedContentReader.GenKey(e.TenantId, e.PluginInstanceId), stoppingToken);
                         }
@@ -65,8 +68,8 @@ public sealed class ContentCacheInvalidator(
         }
     }
 
-    // Shared shape of ContentPublished/ContentUnpublished — only the fields the
-    // invalidator needs (tolerant to either event on the CMS stream).
+    // Shared shape of the CMS stream's events — only the fields the invalidator needs. A reorder
+    // names no item, so it only bumps the generation.
     private sealed record ContentInvalidation(
-        Guid TenantId, Guid PluginInstanceId, string ContentType, string Slug);
+        Guid TenantId, Guid PluginInstanceId, string ContentType, string? Slug);
 }

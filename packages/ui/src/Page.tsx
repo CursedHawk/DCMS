@@ -80,7 +80,7 @@ export function SectionHeader({
 }) {
   return (
     <div className={cn('mb-3 flex flex-wrap items-end justify-between gap-2', className)}>
-      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      <div className="min-w-0 grow basis-32 [overflow-wrap:anywhere]">
         <h2 className="text-base font-semibold">{title}</h2>
         {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>

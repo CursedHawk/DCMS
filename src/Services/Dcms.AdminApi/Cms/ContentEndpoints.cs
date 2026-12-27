@@ -9,6 +9,7 @@ using Dcms.PluginSdk.Runtime;
 using Dcms.PluginSdk.Runtime.Platform;
 using Dcms.Shared.Contracts.Events;
 using Dcms.Shared.Contracts.Messaging;
+using Dcms.Shared.Data;
 using Dcms.Shared.Data.Cms;
 using Dcms.Shared.Kernel.Abstractions;
 using Dcms.Shared.Security;
@@ -56,14 +57,17 @@ public static class ContentEndpoints
             {
                 query = query.Where(c => c.ContentType == contentType);
             }
-            if (ContentListEndpoints.ParseCursor(cursor) is { } after)
+            // A collection in manual order comes in it, so the builder's canvas shows what the site will.
+            // Its cursor is how many came before: places move, and are null for new items.
+            var manual = !string.IsNullOrWhiteSpace(contentType) && await CollectionOrder.IsManualAsync(db, instanceId, contentType, ct);
+            var skip = manual && cursor?.StartsWith("m|", StringComparison.Ordinal) == true && int.TryParse(cursor[2..], out var n) ? Math.Max(0, n) : 0;
+            if (!manual && ContentListEndpoints.ParseCursor(cursor) is { } after)
             {
                 query = query.Where(c => EF.Functions.LessThan(
                     ValueTuple.Create(c.UpdatedAt, c.Id), ValueTuple.Create(after.UpdatedAt, after.Id)));
             }
 
-            var rows = await query
-                .OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id)
+            var rows = await (manual ? query.InOrder().Skip(skip) : query.OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id))
                 .Take(take + 1)
                 .Select(c => new
                 {
@@ -109,12 +113,12 @@ public static class ContentEndpoints
                     scheduledPublishAt = pending.TryGetValue(r.id, out var at) ? at : (DateTimeOffset?)null,
                     draft = r.draftJson is null ? (JsonElement?)null : Draft(r.draftJson, r.contentType),
                 }),
-                nextCursor = hasMore
-                    ? ContentListEndpoints.FormatCursor(new ContentListQueries.Cursor(rows[^1].updatedAt, rows[^1].id))
-                    : null,
+                nextCursor = !hasMore ? null
+                    : manual ? $"m|{skip + take}"
+                    : ContentListEndpoints.FormatCursor(new ContentListQueries.Cursor(rows[^1].updatedAt, rows[^1].id)),
             });
         }).RequirePermission(PlatformPermissions.ContentRead)
-          .Cli("content.list", "Content items in this workspace, newest first, one page at a time; filter by type, status or search.", CliRisk.Read);
+          .Cli("content.list", "Content items in this workspace, newest first (or in their collection's manual order), one page at a time; filter by type, status or search.", CliRisk.Read);
 
         app.MapGet("/api/admin/content/{id:guid}", async (Guid id, CmsDbContext db, CancellationToken ct) =>
         {
@@ -253,6 +257,54 @@ public static class ContentEndpoints
         }).RequirePermission(PlatformPermissions.ContentWrite).WithAudit(AuditActions.ContentCreated, "content_item")
             .ManagedByDeployments("content")
             .Cli("content.create", "Creates a content item as a DRAFT: nothing is public until it is published.", CliRisk.Safe);
+
+        app.MapPut("/api/admin/content/order", async (
+            CollectionOrderRequest body, CmsDbContext db, ITenantContext tenant, IAuditRecorder audit, AuditScope scope, CancellationToken ct) =>
+        {
+            await using var exclusive = await db.Database.BeginExclusiveAsync(CollectionOrder.LockKey(body.InstanceId, body.ContentType), ct);
+            var manual = await CollectionOrder.IsManualAsync(db, body.InstanceId, body.ContentType, ct);
+            // Already so: numbering again would only make the site's cached lists stale.
+            if (manual == body.Manual) return Results.NoContent();
+            var ids = body.Manual ? await OrderedIdsAsync(db, body.InstanceId, body.ContentType, ct) : [];
+            if (body.Manual && ids.Count == 0)
+            {
+                return Results.BadRequest(new { error = "There is nothing in this collection to put in order yet." });
+            }
+            audit.Declared?.For("collection", body.InstanceId, body.ContentType).With("manual", body.Manual);
+            await CollectionOrder.WriteAsync(db, scope, tenant.TenantId!.Value, body.InstanceId, body.ContentType, ids, ct);
+            await exclusive.CommitAsync(ct);
+            return Results.NoContent();
+        }).RequirePermission(PlatformPermissions.ContentPublish).WithAudit(AuditActions.ContentOrderChanged, "collection")
+            .ManagedByDeployments("content-order")
+            .Cli("content.set-order", "Switches a collection between newest first and manual order, which the public API then lists it in. Switching to manual starts from the current order; switching back forgets it.", CliRisk.Dangerous);
+
+        // By neighbour, not by number: the console has only the pages it has loaded.
+        app.MapPost("/api/admin/content/order/move", async (
+            MoveInCollectionRequest body, CmsDbContext db, ITenantContext tenant, IAuditRecorder audit, AuditScope scope, CancellationToken ct) =>
+        {
+            await using var exclusive = await db.Database.BeginExclusiveAsync(CollectionOrder.LockKey(body.InstanceId, body.ContentType), ct);
+            if (!await CollectionOrder.IsManualAsync(db, body.InstanceId, body.ContentType, ct))
+            {
+                return Results.Conflict(new { error = "This collection is not in manual order." });
+            }
+            var ids = await OrderedIdsAsync(db, body.InstanceId, body.ContentType, ct);
+            var moved = (body.Ids ?? []).Distinct().ToList();
+            var rest = ids.Except(moved).ToList();
+            var at = body.BeforeId is { } before ? rest.IndexOf(before)
+                : body.AfterId is { } after ? rest.IndexOf(after) is >= 0 and var i ? i + 1 : -1
+                : rest.Count;
+            if (moved.Count == 0 || at < 0 || rest.Count + moved.Count != ids.Count)
+            {
+                return Results.BadRequest(new { error = "The items to move, and the one to put them next to, must be in this collection." });
+            }
+            rest.InsertRange(at, moved);
+            audit.Declared?.For("collection", body.InstanceId, body.ContentType).With("moved", moved.Count).With("to", at + 1);
+            await CollectionOrder.WriteAsync(db, scope, tenant.TenantId!.Value, body.InstanceId, body.ContentType, rest, ct);
+            await exclusive.CommitAsync(ct);
+            return Results.NoContent();
+        }).RequirePermission(PlatformPermissions.ContentPublish).WithAudit(AuditActions.ContentReordered, "collection")
+            .ManagedByDeployments("content-order")
+            .Cli("content.move", "Moves items of a collection in manual order to just before (beforeId) or after (afterId) another one, or to the end with neither. Live at once.", CliRisk.Dangerous);
 
         app.MapPut("/api/admin/content/{id:guid}", async (
             Guid id, UpdateContentRequest body, IPluginCatalog catalog, CmsDbContext db, CurrentUser me, CancellationToken ct) =>
@@ -482,6 +534,9 @@ public static class ContentEndpoints
         return app;
     }
 
+    private static Task<List<Guid>> OrderedIdsAsync(CmsDbContext db, Guid instanceId, string contentType, CancellationToken ct) =>
+        db.ContentItems.Where(c => c.PluginInstanceId == instanceId && c.ContentType == contentType).InOrder().Select(c => c.Id).ToListAsync(ct);
+
     private static ContentVersion NewVersion(ContentItem item, int no, JsonElement? data, Guid? user) => new()
     {
         Id = Guid.NewGuid(),
@@ -553,6 +608,8 @@ public static class ContentEndpoints
 
     private sealed record CreateContentRequest(Guid PluginInstanceId, string ContentType, string Slug, JsonElement? Data);
     private sealed record UpdateContentRequest(JsonElement? Data);
+    private sealed record CollectionOrderRequest(Guid InstanceId, string ContentType, bool Manual);
+    private sealed record MoveInCollectionRequest(Guid InstanceId, string ContentType, IReadOnlyList<Guid>? Ids, Guid? BeforeId, Guid? AfterId);
     private sealed record PublishRequest(JsonElement? Data);
     private sealed record ScheduleRequest(DateTimeOffset PublishAt, JsonElement? Data);
 }

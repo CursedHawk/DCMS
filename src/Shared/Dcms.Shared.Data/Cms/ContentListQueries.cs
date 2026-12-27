@@ -57,8 +57,9 @@ public static class ContentListQueries
     public sealed record Cursor(DateTimeOffset UpdatedAt, Guid Id);
 
     /// <summary>What a collection page is ordered by. Ties are broken by id, in the same direction.</summary>
-    /// <summary><see cref="Field"/>: by one of the collection's own fields (a saved view's sort, #278).</summary>
-    public enum Sort { Updated, Title, Slug, Field }
+    /// <summary><see cref="Field"/>: by one of the collection's own fields (a saved view's sort, #278).
+    /// <see cref="Manual"/>: as the delivery API lists it when the collection was put in order by hand.</summary>
+    public enum Sort { Updated, Title, Slug, Field, Manual }
 
     /// <summary>
     /// Where a sorted page ends: the order it belongs to, and the last row's sort key and id. A
@@ -67,8 +68,8 @@ public static class ContentListQueries
     /// one that does not match.
     /// </summary>
     /// <param name="Key">The last row's sort value: a round-trip timestamp, a title or a slug; for
-    /// <see cref="Sort.Field"/>, how many rows came before (a field's values may be null or of
-    /// any type, so that order pages by offset).</param>
+    /// <see cref="Sort.Field"/> and <see cref="Sort.Manual"/>, how many rows came before (their
+    /// values may be null, or of any type, so those orders page by offset).</param>
     public sealed record PageCursor(Sort Sort, bool Descending, string Key, Guid Id);
 
     public sealed record Page(IReadOnlyList<ContentRow> Items, PageCursor? NextCursor, int Total);
@@ -231,10 +232,13 @@ public static class ContentListQueries
         };
         var direction = descending ? "DESC" : "ASC";
         var nulls = sort == Sort.Field ? " NULLS LAST" : string.Empty;
-        var orderBy = $"""ORDER BY {sortKey} {direction}{nulls}, i."Id" {direction}""";
+        var orderBy = sort == Sort.Manual
+            ? """ORDER BY i."Position" NULLS LAST, i."PublishedAt" DESC NULLS LAST, i."Id" """
+            : $"""ORDER BY {sortKey} {direction}{nulls}, i."Id" {direction}""";
 
         var offset = 0;
-        var keyset = after is null || sort == Sort.Field
+        var byOffset = sort is Sort.Field or Sort.Manual;
+        var keyset = after is null || byOffset
             ? string.Empty
             : $"""AND ({sortKey}, i."Id") {(descending ? "<" : ">")} (@cursorKey, @cursorId)""";
         if (after is { } cursor)
@@ -243,7 +247,7 @@ public static class ContentListQueries
             {
                 throw new ArgumentException("The cursor belongs to a different order.", nameof(after));
             }
-            if (sort == Sort.Field)
+            if (byOffset)
             {
                 offset = int.TryParse(cursor.Key, out var o) ? Math.Max(0, o) : 0;
             }
@@ -307,7 +311,7 @@ public static class ContentListQueries
 
         return new Page(
             page,
-            hasMore ? new PageCursor(sort, descending, sort == Sort.Field ? (offset + take).ToString() : KeyOf(page[^1], sort), page[^1].Id) : null,
+            hasMore ? new PageCursor(sort, descending, byOffset ? (offset + take).ToString() : KeyOf(page[^1], sort), page[^1].Id) : null,
             total);
     }
 

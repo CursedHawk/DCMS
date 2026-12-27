@@ -75,7 +75,9 @@ public sealed class PublishedContentReader(CmsDbContext db, ICacheService cache)
         }
         var total = await query.CountAsync(ct);
         var rows = await query
-            .OrderByDescending(x => x.Item.PublishedAt)
+            // Places first, for a collection ordered by hand; without any, newest first as ever.
+            .OrderBy(x => x.Item.Position == null).ThenBy(x => x.Item.Position)
+            .ThenByDescending(x => x.Item.PublishedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

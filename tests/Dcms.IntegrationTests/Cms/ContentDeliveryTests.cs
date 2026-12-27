@@ -97,6 +97,100 @@ public class ContentDeliveryTests(ContentFlowFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_collection_is_newest_first_until_it_is_put_in_order_and_then_served_in_that_order()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var admin = fixture.Admin.CreateClient();
+        var content = fixture.Content.CreateClient();
+        var owner = Guid.NewGuid();
+        var slug = "order-" + Guid.NewGuid().ToString("N")[..8];
+        await CreateTenant(admin, slug, owner, ct);
+        var instanceId = await CreateInstance(admin, slug, owner, "blog", "news", ct);
+        var ids = new Dictionary<string, Guid>();
+        async Task Add(string post)
+        {
+            ids[post] = await CreateContent(admin, slug, owner, instanceId, "post", post, new { title = post, body = "x", tags = post is "b" or "d" ? new[] { "even" } : [] }, ct);
+            await Publish(admin, slug, owner, ids[post], ct);
+        }
+        async Task<string> Slugs(HttpClient client, HttpRequestMessage req) =>
+            string.Concat((await (await client.SendAsync(req, ct)).Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("items").EnumerateArray()
+                .Select(i => i.GetProperty("slug").GetString()));
+        Task<string> Site(string query = "") => Slugs(content, TenantReq(slug, $"/api/news/post{query}"));
+        Task<string> Console(string path) => Slugs(admin, AdminReq(HttpMethod.Get, $"/api/admin/content{path}instanceId={instanceId}&contentType=post", owner, slug));
+        async Task<HttpStatusCode> Send(HttpMethod method, string path, object body) =>
+            (await admin.SendAsync(AdminReq(method, $"/api/admin/content/order{path}", owner, slug, body: body), ct)).StatusCode;
+        Task<HttpStatusCode> Switch(bool manual) => Send(HttpMethod.Put, "", new { instanceId, contentType = "post", manual });
+        Task<HttpStatusCode> Move(string? before, params string[] moved) => Send(HttpMethod.Post, "/move",
+            new { instanceId, contentType = "post", ids = moved.Select(m => ids[m]), beforeId = before is null ? (Guid?)null : ids[before] });
+        Task Served(string order) => PollUntil(async () => await Site() == order, TimeSpan.FromSeconds(20));
+
+        (await Switch(true)).Should().Be(HttpStatusCode.BadRequest, "an empty collection has nothing to put in order");
+        foreach (var post in new[] { "a", "b", "c", "d" }) await Add(post);
+        await Served("dcba");
+        (await Move("a", "d")).Should().Be(HttpStatusCode.Conflict, "it is not in manual order");
+
+        // Switching on changes nothing a visitor sees; moving does, at once.
+        (await Switch(true)).Should().Be(HttpStatusCode.NoContent);
+        (await Console("/page?")).Should().Be("dcba");
+        (await Move("d", "a")).Should().Be(HttpStatusCode.NoContent);
+        await Served("adcb");
+        (await Move(null, "d", "a")).Should().Be(HttpStatusCode.NoContent);
+        await Served("cbda");
+
+        (await Move("a", "a")).Should().Be(HttpStatusCode.BadRequest);
+        (await Send(HttpMethod.Post, "/move", new { instanceId, contentType = "post", ids = new[] { Guid.NewGuid() } })).Should().Be(HttpStatusCode.BadRequest);
+
+        // Pages, tags, the console's list and the builder's all follow it.
+        (await Site("?pageSize=3&page=1") + await Site("?pageSize=3&page=2")).Should().Be("cbda");
+        (await Site("?tag=even")).Should().Be("bd");
+        (await Console("?")).Should().Be("cbda");
+        (await Console("/page?sort=slug&")).Should().Be("abcd");
+        foreach (var path in new[] { "/page?", "?" })
+        {
+            var walked = "";
+            string? cursor = null;
+            do
+            {
+                var page = await (await admin.SendAsync(AdminReq(HttpMethod.Get, $"/api/admin/content{path}instanceId={instanceId}&contentType=post&limit=3"
+                    + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}"), owner, slug), ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
+                walked += string.Concat(page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("slug").GetString()));
+                cursor = page.GetProperty("nextCursor").GetString();
+            }
+            while (cursor is not null && walked.Length < 10);
+            walked.Should().Be("cbda");
+        }
+
+        // New ones wait at the end, newest first, until they are given a place.
+        await Add("e");
+        await Add("f");
+        await Served("cbdafe");
+        (await Move("c", "e")).Should().Be(HttpStatusCode.NoContent);
+        await Served("ecbdaf");
+
+        async Task<HttpStatusCode> MoveAfter(Guid after) =>
+            await Send(HttpMethod.Post, "/move", new { instanceId, contentType = "post", ids = new[] { ids["e"] }, afterId = after });
+        (await MoveAfter(ids["d"])).Should().Be(HttpStatusCode.NoContent);
+        await Served("cbdeaf");
+        (await MoveAfter(ids["e"])).Should().Be(HttpStatusCode.BadRequest);
+        (await MoveAfter(Guid.NewGuid())).Should().Be(HttpStatusCode.BadRequest);
+
+        // Two people dragging at once: each move lands whole, and nothing is lost.
+        await Task.WhenAll(Move("e", "f"), Move(null, "c"), Move("e", "a"));
+        (await Console("/page?")).Order().Should().Equal("abcdef");
+
+        // Another workspace can reach neither the collection nor its order.
+        var otherSlug = "order-" + Guid.NewGuid().ToString("N")[..8];
+        var stranger = Guid.NewGuid();
+        await CreateTenant(admin, otherSlug, stranger, ct);
+        (await admin.SendAsync(AdminReq(HttpMethod.Put, "/api/admin/content/order", stranger, otherSlug, body: new { instanceId, contentType = "post", manual = false }), ct))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent, "there is no such collection there, so nothing to switch");
+        (await Move("b", "b", "a")).Should().Be(HttpStatusCode.BadRequest, "still in manual order");
+
+        (await Switch(false)).Should().Be(HttpStatusCode.NoContent);
+        await Served("fedcba");
+    }
+
+    [DockerFact]
     public async Task An_instance_cannot_take_a_slug_content_api_already_routes()
     {
         var ct = TestContext.Current.CancellationToken;

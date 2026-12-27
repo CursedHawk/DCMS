@@ -718,7 +718,7 @@ public sealed partial class SolutionPackages(
 
         // Content the workspace keeps out of git would be dropped on the way in: it is opted in first.
         var holds = await migrator.GitScopeAsync(target.TenantId, ct);
-        foreach (var type in (package.Read.Items.GetValueOrDefault("content") ?? []).Keys.Where(k => !holds("content", k))
+        foreach (var type in new[] { "content", "content-order" }.SelectMany(kind => package.Read.Items.GetValueOrDefault(kind)?.Keys.Where(k => !holds(kind, k)) ?? [])
                      .Select(k => string.Join('/', k.Split('/', 3).Take(2))).Distinct(StringComparer.Ordinal))
         {
             blockers.Add(new("environments.errors.contentNotInGit", type));

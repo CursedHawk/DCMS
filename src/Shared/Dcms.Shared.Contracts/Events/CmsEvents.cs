@@ -33,3 +33,14 @@ public sealed record ContentUnpublished(
 {
     public int Version => 1;
 }
+
+/// <summary>A collection was put in another order, or back to newest first. No item changed.</summary>
+public sealed record ContentReordered(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    Guid TenantId,
+    Guid PluginInstanceId,
+    string ContentType) : ITenantEvent
+{
+    public int Version => 1;
+}

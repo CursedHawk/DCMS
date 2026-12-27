@@ -1,4 +1,4 @@
-import { CalendarX, CheckCircle2, EyeOff, Trash2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, CalendarX, CheckCircle2, EyeOff, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button, PermissionTooltip, useCan, useConfirm } from '@dcms/ui';
@@ -25,11 +25,14 @@ export function BulkActions({
   ids,
   onDone,
   onClear,
+  onMove,
 }: {
   ids: readonly string[];
   /** Called after every action, so the list can drop a selection that no longer exists. */
   onDone: () => void;
   onClear: () => void;
+  /** In a collection put in order by hand: the selection to its top or its end. */
+  onMove?: (to: 'top' | 'bottom') => void;
 }) {
   const { t } = useTranslation();
   const confirm = useConfirm();
@@ -69,6 +72,16 @@ export function BulkActions({
       <span className="text-sm font-medium">{t('content.bulk.selected', { count: ids.length })}</span>
 
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        {onMove ? (
+          <>
+            <Button size="sm" variant="outline" onClick={() => onMove('top')}>
+              <ArrowUpToLine className="h-4 w-4" /> {t('content.order.toTop')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onMove('bottom')}>
+              <ArrowDownToLine className="h-4 w-4" /> {t('content.order.toBottom')}
+            </Button>
+          </>
+        ) : null}
         <PermissionTooltip perm={Perm.ContentPublish} reason={t('content.bulk.needsPublish')}>
           <Button size="sm" variant="outline" disabled={!canPublish || bulk.isPending} onClick={() => run('publish')}>
             <CheckCircle2 className="h-4 w-4" /> {t('content.bulk.publish')}

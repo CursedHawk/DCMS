@@ -25,6 +25,13 @@ collections the API serves.
   beside it.
 - **Files from the desktop stay native.** They arrive as the browser's own drag events, which
   dnd-kit does not handle.
+- **A collection's order is a switch per collection:** newest first (the default, and exactly what
+  it was) or by hand. By hand, `content_items."Position"` orders every list of it, the public API's
+  included, as soon as a row is dropped; items without a place come after, newest first. There is no
+  settings table: a collection is ordered by hand while any of its items has a place. Moves name a
+  neighbour, not a number, because the console holds only the pages it has loaded. Between
+  environments the order is a kind of its own, `content-order`, that goes where its content goes and is
+  locked when its content is.
 - **Left alone:** the GrapesJS canvases, whose sorter is part of the editor, and the IDE's file tree.
 
 ## Consequences

@@ -35,8 +35,9 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
         var services = http.RequestServices;
         var tenancy = services.GetRequiredService<TenancyDbContext>();
         var environmentId = tenant.EnvironmentId ?? tenantId;
+        var kinds = EnvironmentPolicies.KindsFor(managed.Kind);
         var policies = await tenancy.EnvironmentPolicies.AsNoTracking()
-            .Where(p => p.TenantId == tenantId && p.EnvironmentId == environmentId && p.Kind == managed.Kind)
+            .Where(p => p.TenantId == tenantId && p.EnvironmentId == environmentId && kinds.Contains(p.Kind))
             .ToListAsync(http.RequestAborted);
         if (policies.Count == 0)
         {
@@ -46,8 +47,8 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
         // The item as it is, and as the request would name it: renaming an item of one's own onto
         // the name of one the pipeline owns, or creating one under that name, is refused as well.
         var key = await KeyAsync(managed.Kind, http, tenantId, services);
-        var (renamed, ambiguous) = managed.Kind == "content" && key is null
-            ? await NewContentKeyAsync(http, tenantId, services)
+        var (renamed, ambiguous) = managed.Kind == "content-order" || (managed.Kind == "content" && key is null)
+            ? await ContentKeyAsync(managed.Kind, http, tenantId, services)
             : await BodyKeyAsync(managed.Kind, http);
         if (ambiguous)
         {
@@ -107,9 +108,10 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
 
     /// <summary>
     /// A new content item's key, <c>{app}/{type}/{slug}</c>, from the body that creates it:
-    /// <c>pluginInstanceId</c>, <c>contentType</c> and <c>slug</c>.
+    /// <c>pluginInstanceId</c>, <c>contentType</c> and <c>slug</c>; or the collection a new order is
+    /// for, <c>{app}/{type}</c>, from its <c>instanceId</c> and <c>contentType</c>.
     /// </summary>
-    private static async Task<(string? Key, bool Ambiguous)> NewContentKeyAsync(HttpContext http, Guid tenantId, IServiceProvider services)
+    private static async Task<(string? Key, bool Ambiguous)> ContentKeyAsync(string kind, HttpContext http, Guid tenantId, IServiceProvider services)
     {
         if (http.Request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true) return (null, false);
         http.Request.EnableBuffering();
@@ -118,19 +120,21 @@ public sealed class EnvironmentOwnershipMiddleware(RequestDelegate next)
             using var doc = await System.Text.Json.JsonDocument.ParseAsync(http.Request.Body, cancellationToken: http.RequestAborted);
             if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return (null, false);
             var values = new Dictionary<string, string?>(StringComparer.Ordinal);
-            foreach (var name in new[] { "pluginInstanceId", "contentType", "slug" })
+            var (instanceName, slugName) = kind == "content" ? ("pluginInstanceId", "slug") : ("instanceId", null);
+            foreach (var name in new[] { instanceName, "contentType", slugName }.OfType<string>())
             {
                 var matches = doc.RootElement.EnumerateObject().Where(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (matches.Count > 1) return (null, true);
                 values[name] = matches.FirstOrDefault().Value.ValueKind == System.Text.Json.JsonValueKind.String ? matches[0].Value.GetString() : null;
             }
-            if (!Guid.TryParse(values["pluginInstanceId"], out var instanceId) || values["contentType"] is not { } type || values["slug"] is not { } slug)
+            var slug = slugName is null ? null : values[slugName];
+            if (!Guid.TryParse(values[instanceName], out var instanceId) || values["contentType"] is not { } type || (slugName is not null && slug is null))
             {
                 return (null, false);
             }
             var app = await services.GetRequiredService<CmsDbContext>().PluginInstances.AsNoTracking()
                 .Where(p => p.TenantId == tenantId && p.Id == instanceId).Select(p => p.Slug).FirstOrDefaultAsync(http.RequestAborted);
-            return (app is null ? null : $"{app}/{type}/{slug}", false);
+            return (app is null ? null : slug is null ? $"{app}/{type}" : $"{app}/{type}/{slug}", false);
         }
         catch (System.Text.Json.JsonException)
         {

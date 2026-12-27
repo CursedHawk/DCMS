@@ -97,6 +97,8 @@ public static class Subjects
     // CMS
     public const string ContentPublished = "content.published";
     public const string ContentUnpublished = "content.unpublished";
+    /// <summary>A collection's order changed: lists of it are stale, its items are not.</summary>
+    public const string ContentReordered = "content.reordered";
 
     // MEDIA (work queue)
     public const string MediaProcessImage = "media.process.image";

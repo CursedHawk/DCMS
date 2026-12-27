@@ -473,6 +473,33 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
             .And.NotContain(about.ToString())
             .And.Contain(cover.ToString(), "the workspace's library is shared: the same file");
 
+        // A collection put in order by hand takes its order along; what only production has comes after.
+        var extra = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/content", ws.Owner, ws.Prod,
+            new { pluginInstanceId = prodNews, contentType = "post", slug = "local", data = new { title = "Local", body = "<p>x</p>" } }), ct), ct)).GetProperty("id").GetGuid();
+        await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{extra}/publish", ws.Owner, ws.Prod), ct), ct);
+        async Task DeployOrderAsync(string name)
+        {
+            var order = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", ws.Owner, ws.Dev,
+                new { name, changes = new[] { "content-order/news/post" } }), ct), ct)).GetProperty("migrationId").GetGuid();
+            await Engine(m => m.ApplyAsync(ws.ProdEnv, ws.DevEnv, order, new Dictionary<string, string>(), new EnvironmentApplier(ws.Owner, false), ct));
+        }
+        async Task<(bool Manual, string[] Slugs)> ProdOrderAsync()
+        {
+            var page = await JsonAsync(await client.SendAsync(Req(HttpMethod.Get, $"/api/admin/content/page?instanceId={prodNews}&contentType=post", ws.Owner, ws.Prod), ct), ct);
+            return (page.GetProperty("manual").GetBoolean(), page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("slug").GetString()!).ToArray());
+        }
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/content/order", ws.Owner, ws.Dev, new { instanceId = news, contentType = "post", manual = true }), ct)).EnsureSuccessStatusCode();
+        (await client.SendAsync(Req(HttpMethod.Post, "/api/admin/content/order/move", ws.Owner, ws.Dev,
+            new { instanceId = news, contentType = "post", ids = new[] { about } }), ct)).EnsureSuccessStatusCode();
+        (await ProdOrderAsync()).Manual.Should().BeFalse("development's order is development's until it is deployed");
+        await DeployOrderAsync("Order posts");
+        var ordered = await ProdOrderAsync();
+        ordered.Manual.Should().BeTrue();
+        ordered.Slugs.Should().Equal("hello", "about", "local");
+        (await client.SendAsync(Req(HttpMethod.Put, "/api/admin/content/order", ws.Owner, ws.Dev, new { instanceId = news, contentType = "post", manual = false }), ct)).EnsureSuccessStatusCode();
+        await DeployOrderAsync("Newest first again");
+        (await ProdOrderAsync()).Manual.Should().BeFalse();
+
         // Unpublished in development: unpublished in production with the next deployment, not deleted.
         await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{about}/unpublish", ws.Owner, ws.Dev), ct), ct);
         var second = (await JsonAsync(await client.SendAsync(Req(HttpMethod.Post, "/api/admin/environments/migrations", ws.Owner, ws.Dev,
@@ -883,6 +910,9 @@ public class EnvironmentMigrationTests(AdminApiFixture fixture) : IAsyncLifetime
         Task<HttpResponseMessage> Post(string slug) => client.SendAsync(Req(HttpMethod.Post, "/api/admin/content", ws.Owner, ws.Prod,
             new { pluginInstanceId = news, contentType = "post", slug, data = new { title = slug, body = "<p>x</p>" } }), ct);
         (await Post("hello")).StatusCode.Should().Be(HttpStatusCode.Conflict, "production's content comes from deployments");
+        var order = await client.SendAsync(Req(HttpMethod.Put, "/api/admin/content/order", ws.Owner, ws.Prod, new { instanceId = news, contentType = "post", manual = true }), ct);
+        order.StatusCode.Should().Be(HttpStatusCode.Conflict, "and so does its order");
+        (await order.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("environment_managed");
         var notice = (await JsonAsync(await Post("notice"), ct)).GetProperty("id").GetGuid();
         (await client.SendAsync(Req(HttpMethod.Post, $"/api/admin/content/{notice}/publish", ws.Owner, ws.Prod), ct))
             .IsSuccessStatusCode.Should().BeTrue("the notice is production's own");

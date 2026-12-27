@@ -20,9 +20,10 @@ public static class EnvironmentManagedRefusal
     {
         if (!tenant.HasEnvironments || tenant.TenantId is not { } tenantId) return null;
         var environmentId = tenant.EnvironmentId ?? tenantId;
+        var kinds = EnvironmentPolicies.KindsFor(kind);
         // rls: request tenant and environment, as in InvokeAsync.
         var policies = await services.GetRequiredService<TenancyDbContext>().EnvironmentPolicies.AsNoTracking()
-            .Where(p => p.TenantId == tenantId && p.EnvironmentId == environmentId && p.Kind == kind)
+            .Where(p => p.TenantId == tenantId && p.EnvironmentId == environmentId && kinds.Contains(p.Kind))
             .ToListAsync(ct);
         return EnvironmentMigrator.Ownership(policies, kind, key) == EnvironmentOwnership.Managed
             ? Refusal(await RefusalBodyAsync(services, tenantId, environmentId, kind, ct))

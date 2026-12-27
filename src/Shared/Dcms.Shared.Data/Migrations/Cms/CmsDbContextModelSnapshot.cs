@@ -191,6 +191,9 @@ namespace Dcms.Shared.Data.Migrations.Cms
                     b.Property<Guid>("PluginInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("Position")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -214,6 +217,10 @@ namespace Dcms.Shared.Data.Migrations.Cms
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PluginInstanceId", "ContentType", "Position")
+                        .HasDatabaseName("ix_content_items_collection_position")
+                        .HasFilter("\"Position\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "EnvironmentId", "PluginInstanceId", "ContentType", "Slug")
                         .IsUnique();

@@ -150,6 +150,10 @@ public sealed class OutboxDispatcher(
                 await events.PublishAsync(message.Subject,
                     JsonSerializer.Deserialize<ContentUnpublished>(message.PayloadJson)!, ct, messageId: $"outbox:{message.Id}");
                 break;
+            case Subjects.ContentReordered:
+                await events.PublishAsync(message.Subject,
+                    JsonSerializer.Deserialize<ContentReordered>(message.PayloadJson)!, ct, messageId: $"outbox:{message.Id}");
+                break;
             default:
                 logger.LogWarning("Unknown outbox subject {Subject}; skipping.", message.Subject);
                 break;

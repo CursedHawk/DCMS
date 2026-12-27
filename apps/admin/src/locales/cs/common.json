@@ -287,6 +287,19 @@
     "supportEnding": "Podpora této verze končí {{date}}: do té doby aktualizujte na {{version}}."
   },
   "content": {
+    "order": {
+      "label": "Pořadí této kolekce",
+      "newest": "Pořadí: od nejnovějších",
+      "manual": "Pořadí: ruční",
+      "hint": "Přetáhněte řádky na místo. Weby i API kolekci hned vypisují v tomto pořadí; nové položky přijdou na konec.",
+      "paused": "Tato kolekce má ruční pořadí. Chcete-li ho změnit, zrušte hledání, filtry a řazení.",
+      "locked": "Tato kolekce má ruční pořadí. Toto prostředí ho dostává z nasazení.",
+      "readOnly": "Tato kolekce má ruční pořadí. Ke změně je potřeba oprávnění publikovat.",
+      "forget": "Vrátit řazení od nejnovějších?",
+      "forgetHint": "Ruční pořadí se zapomene a weby začnou kolekci hned vypisovat od nejnovějších.",
+      "toTop": "Přesunout na začátek",
+      "toBottom": "Přesunout na konec"
+    },
     "title": "Obsah",
     "subtitle": "Tvořte a publikujte obsah napříč svými pluginy.",
     "newItem": "Nová položka",
@@ -3294,6 +3307,7 @@
       "dynamic-apps": "Dynamická aplikace",
       "dynamic-apps-data": "Řádek systémové tabulky",
       "content": "Publikovaný obsah",
+      "content-order": "Pořadí kolekce",
       "links": "Propojení prostředí",
       "functions": "Funkce"
     },

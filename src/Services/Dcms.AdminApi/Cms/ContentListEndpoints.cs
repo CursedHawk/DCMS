@@ -57,11 +57,14 @@ public static class ContentListEndpoints
 
             // Sorted on the server because the list is paged: ordering in the browser would order
             // only the rows already loaded, and "A to Z" would restart on every page.
+            // Null means the collection's own order: by hand if it was put in one, else newest first.
+            var manual = !string.IsNullOrWhiteSpace(contentType) && await CollectionOrder.IsManualAsync(db, instanceId, contentType, ct);
             ContentListQueries.Sort order;
             string? sortField = null;
             switch (sort)
             {
-                case null or "" or "updated": order = ContentListQueries.Sort.Updated; break;
+                case null or "": order = manual ? ContentListQueries.Sort.Manual : ContentListQueries.Sort.Updated; break;
+                case "updated": order = ContentListQueries.Sort.Updated; break;
                 case "title": order = ContentListQueries.Sort.Title; break;
                 case "slug": order = ContentListQueries.Sort.Slug; break;
                 // A saved view's sort by one of the collection's fields (#278).
@@ -91,7 +94,8 @@ public static class ContentListEndpoints
                 return Results.BadRequest(new { error = "dir is asc or desc." });
             }
             // Newest first, and A to Z: what each order means when nobody says otherwise.
-            var descending = dir is null or "" ? order == ContentListQueries.Sort.Updated : dir == "desc";
+            var descending = order != ContentListQueries.Sort.Manual
+                && (dir is null or "" ? order == ContentListQueries.Sort.Updated : dir == "desc");
 
             ContentListQueries.PageCursor? after = null;
             if (!string.IsNullOrWhiteSpace(cursor))
@@ -165,6 +169,7 @@ public static class ContentListEndpoints
                 }),
                 nextCursor = page.NextCursor is { } next ? FormatPageCursor(next) : null,
                 total = page.Total,
+                manual,
             });
         }).RequirePermission(PlatformPermissions.ContentRead)
           .Cli("content.page", "A sorted, filtered page of content items, as the console's content list shows them.", CliRisk.Read);

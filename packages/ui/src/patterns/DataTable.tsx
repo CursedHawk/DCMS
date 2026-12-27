@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { cn } from '../cn';
+import { type OnMove, SortableArea, useSortableItem } from '../dnd';
 import { Checkbox } from '../ui/checkbox';
 import { Skeleton } from '../ui/skeleton';
 
@@ -73,6 +74,7 @@ export function DataTable<T>({
   defaultSort,
   sort: controlledSort,
   onSortChange,
+  reorder,
   labels: partialLabels,
   caption,
   className,
@@ -98,6 +100,11 @@ export function DataTable<T>({
    */
   sort?: { columnId: string; direction: Direction } | null;
   onSortChange?: (sort: { columnId: string; direction: Direction } | null) => void;
+  /**
+   * Rows are put in order by dragging. Leave it out while the rows are a part of the list, or in
+   * another order: a place among those says nothing about the list's own.
+   */
+  reorder?: { onMove: OnMove; label: (row: T) => string };
   labels?: Partial<DataTableLabels>;
   /** Describes the table for screen readers. Visually hidden. */
   caption?: string;
@@ -170,6 +177,20 @@ export function DataTable<T>({
   const cardColumns = columns.filter((c) => !c.hideOnCard);
   const primary = cardColumns.find((c) => c.primary) ?? cardColumns[0];
 
+  // The table and the cards are both in the page, one of them hidden, so each is a list of its own.
+  const eachRow = (render: (row: T, drag: Drag | null) => React.ReactNode) =>
+    reorder ? (
+      <SortableArea onMove={reorder.onMove}>
+        {list.map((row, index) => (
+          <Draggable key={rowKey(row)} id={rowKey(row)} index={index} label={reorder.label(row)}>
+            {(drag) => render(row, drag)}
+          </Draggable>
+        ))}
+      </SortableArea>
+    ) : (
+      list.map((row) => <Fragment key={rowKey(row)}>{render(row, null)}</Fragment>)
+    );
+
   return (
     <div className={className}>
       {/* Table, from md up. */}
@@ -178,6 +199,7 @@ export function DataTable<T>({
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <thead className="bg-muted/50">
             <tr className="border-b">
+              {reorder ? <th className="w-8" /> : null}
               {selection ? (
                 <th scope="col" className="w-10 px-3">
                   <Checkbox
@@ -236,19 +258,25 @@ export function DataTable<T>({
             </tr>
           </thead>
           <tbody className="[&_tr:last-child]:border-0">
-            {list.map((row) => {
+            {eachRow((row, drag) => {
               const key = rowKey(row);
               return (
                 <tr
-                  key={key}
+                  ref={drag?.ref}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={cn(
                     'border-b transition-colors hover:bg-muted/40',
                     onRowClick && 'cursor-pointer',
                     selection?.selected.has(key) && 'bg-primary/[0.06]',
                     rowClassName?.(row),
+                    drag?.dragging && 'bg-background shadow-lg',
                   )}
                 >
+                  {drag ? (
+                    <td className="pl-2" onClick={(e) => e.stopPropagation()}>
+                      {drag.handle}
+                    </td>
+                  ) : null}
                   {selection ? (
                     <td className="px-3" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
@@ -278,11 +306,11 @@ export function DataTable<T>({
 
       {/* Cards, below md. */}
       <ul className="space-y-2 md:hidden">
-        {list.map((row) => {
+        {eachRow((row, drag) => {
           const key = rowKey(row);
           const rest = cardColumns.filter((c) => c !== primary);
           return (
-            <li key={key}>
+            <li ref={drag?.ref} className={cn(drag?.dragging && 'relative z-10 shadow-lg')}>
               <div
                 className={cn(
                   'rounded-lg border bg-card p-3',
@@ -291,6 +319,7 @@ export function DataTable<T>({
                 )}
               >
                 <div className="flex items-start gap-2">
+                  {drag?.handle}
                   {selection ? (
                     <Checkbox
                       className="mt-0.5"
@@ -348,6 +377,20 @@ export function DataTable<T>({
       </ul>
     </div>
   );
+}
+
+type Drag = ReturnType<typeof useSortableItem>;
+
+function Draggable({
+  children,
+  ...item
+}: {
+  id: string;
+  index: number;
+  label: string;
+  children: (drag: Drag) => React.ReactNode;
+}) {
+  return <>{children(useSortableItem(item))}</>;
 }
 
 function LoadingRows({ columns, label }: { columns: number; label: string }) {

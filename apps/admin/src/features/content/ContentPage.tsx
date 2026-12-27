@@ -28,6 +28,8 @@ import {
   TabsTrigger,
   cleanFilter,
   TableViewControls,
+  useCan,
+  useConfirm,
   useDebounced,
   useTableViews,
   type ViewDefinition,
@@ -41,7 +43,9 @@ import {
   usePluginInstances,
 } from '../plugins/api';
 import { api } from '../../lib/api';
+import { Perm } from '../../lib/permissions';
 import { useTabParam } from '../../lib/useTabParam';
+import { useManaged } from '../environments/api';
 import { BulkActions } from './BulkActions';
 import {
   BUILT_IN_COLUMNS,
@@ -63,6 +67,7 @@ import {
   type ContentRow,
   type ContentSort,
   type ContentSortColumn,
+  useCollectionOrder,
   useCollectionTags,
   useContentCounts,
   useContentPage,
@@ -385,6 +390,22 @@ export function CollectionView({
   const total = page.data?.pages[0]?.total ?? 0;
   const filtered = status !== 'all' || tag !== 'all' || search.trim().length > 0 || !!viewFilter;
 
+  // The collection's own order, which its site lists it in. Only the whole list, in that order, has
+  // places to drop a row on.
+  const confirm = useConfirm();
+  const canPublish = useCan(Perm.ContentPublish);
+  // An environment that leaves its content to deployments leaves them its order too.
+  const locked = useManaged('content').managed();
+  const canOrder = canPublish && !locked;
+  const order = useCollectionOrder(instance.id, contentType.name);
+  const manual = page.data?.pages[0]?.manual ?? false;
+  const arranging = manual && canOrder && !filtered && !sort;
+  const setManual = async (next: boolean) => {
+    if (next === manual) return;
+    if (!next && !(await confirm({ title: t('content.order.forget'), description: t('content.order.forgetHint'), destructive: true }))) return;
+    order.setManual.mutate(next);
+  };
+
   /*
    * Only what is still on screen counts as selected.
    *
@@ -457,9 +478,26 @@ export function CollectionView({
         title={humanize(contentType.name)}
         description={`${instance.name} · ${t('content.itemCount', { count: total })}`}
         actions={
-          <Button size="sm" onClick={() => setEditorItem(null)}>
-            <Plus className="h-4 w-4" /> {t('content.newItem')}
-          </Button>
+          <>
+            {canOrder ? (
+              <Select
+                value={manual ? 'manual' : 'newest'}
+                onValueChange={(v) => void setManual(v === 'manual')}
+                disabled={!page.data || (total === 0 && !manual) || order.setManual.isPending}
+              >
+                <SelectTrigger className="h-8 w-52" aria-label={t('content.order.label')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="newest">{t('content.order.newest')}</SelectItem>
+                  <SelectItem value="manual">{t('content.order.manual')}</SelectItem>
+                </SelectContent>
+              </Select>
+            ) : null}
+            <Button size="sm" onClick={() => setEditorItem(null)}>
+              <Plus className="h-4 w-4" /> {t('content.newItem')}
+            </Button>
+          </>
         }
       />
 
@@ -505,9 +543,25 @@ export function CollectionView({
         columnFields={collectionColumnFields(dataFields, t)}
       />
 
+      {manual ? (
+        <p className="text-sm text-muted-foreground">
+          {t(locked ? 'content.order.locked' : !canOrder ? 'content.order.readOnly' : arranging ? 'content.order.hint' : 'content.order.paused')}
+        </p>
+      ) : null}
+
       {visible.length > 0 ? (
         <BulkActions
           ids={visible}
+          onMove={
+            arranging
+              ? (to) => {
+                  // In the order they are listed, whatever order they were ticked in.
+                  const ids = rows.filter((r) => selected.has(r.id)).map((r) => r.id);
+                  const first = rows.find((r) => !selected.has(r.id));
+                  if (first) order.move.mutate({ ids, beforeId: to === 'top' ? first.id : undefined });
+                }
+              : undefined
+          }
           onDone={() => setSelected(new Set())}
           onClear={() => setSelected(new Set())}
         />
@@ -526,6 +580,7 @@ export function CollectionView({
           setParams({ sort: next ? sortColumnOf(next.columnId) : undefined, dir: next?.direction });
         }}
         selection={{ selected, onChange: setSelected }}
+        reorder={arranging ? { onMove: (from, to) => order.drag(rows, from, to), label: (row) => row.title } : undefined}
         labels={{
           loading: t('common.loading'),
           sortBy: (column) => t('common.sortBy', { column }),
