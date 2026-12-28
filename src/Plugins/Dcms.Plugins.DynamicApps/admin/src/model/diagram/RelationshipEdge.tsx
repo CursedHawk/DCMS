@@ -1,7 +1,6 @@
 import { memo } from 'react';
 import { cn } from '@dcms/ui';
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Position, type Edge, type EdgeProps } from '@xyflow/react';
-import { useFar } from './far';
 import type { End, Line } from './graph';
 
 export type RelationshipEdgeType = Edge<{
@@ -25,7 +24,6 @@ function mark({ x, y, side, many }: End): string {
 }
 
 export const RelationshipEdge = memo(function RelationshipEdge({ id, data, selected }: EdgeProps<RelationshipEdgeType>) {
-  const far = useFar();
   if (!data) return null;
   const { source, target } = data.line;
   const [path, x, y] = getSmoothStepPath({
@@ -40,7 +38,7 @@ export const RelationshipEdge = memo(function RelationshipEdge({ id, data, selec
     <>
       <BaseEdge id={id} path={path} interactionWidth={20} style={{ stroke, strokeWidth: selected ? 2.5 : strong ? 1.75 : 1.25, strokeDasharray: data.rule ? '7 4' : undefined }} />
       <path d={`${mark(source)} ${mark(target)}`} fill="none" stroke={stroke} strokeWidth={1.5} />
-      {far ? null : <EdgeLabelRenderer>
+      <EdgeLabelRenderer>
         <span
           // For the mouse: the line itself takes the keyboard and has the name.
           aria-hidden
@@ -53,7 +51,7 @@ export const RelationshipEdge = memo(function RelationshipEdge({ id, data, selec
         >
           {data.label}
         </span>
-      </EdgeLabelRenderer>}
+      </EdgeLabelRenderer>
     </>
   );
 });

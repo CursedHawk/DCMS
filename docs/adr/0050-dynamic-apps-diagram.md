@@ -39,9 +39,9 @@ access and functions, its arrangement is shared by the team, and edits save at o
 - **The automatic arrangement keeps the shape of a screen.** Where most tables refer to the same few (the HR
   app: 94 tables, 44 of 129 relationships to its employees), columns by relationship alone come out many
   times taller than wide. The tall ones are split side by side.
-- **Far out, a table is its name.** Below 40% its fields are grey lines, so the box holds only the name,
-  as large as fits and tinted if it has a problem or a change to publish, and lines lose their labels.
-  The view stays fitted when its space changes (full screen, a wider window) until somebody zooms or
+- **A table shows its fields at every zoom.** Only names when far out was tried in 1.3.2 and taken back:
+  it no longer looked like a database diagram.
+- **The view stays fitted** when its space changes (full screen, a wider window) until somebody zooms or
   moves it.
 - **A form saves only over what it was opened on.** Live updates move the draft on under an open form, so
   the draft's hash no longer catches a stale form. Each save compares what it would replace with what the

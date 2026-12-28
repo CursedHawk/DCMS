@@ -3,7 +3,7 @@ import type { AppConfig, RelationshipDef, TableDef } from '../../api';
 import { functionsOf, type CodeFunction, type FunctionsApp } from '../../appFunctions';
 import { isPublic, rulePaths } from '../access';
 import { issuesOf, lines, stateOf, tableAt } from './graph';
-import { arrange, heightOf, nameSize, NODE_WIDTH, place, type Box } from './layout';
+import { arrange, heightOf, NODE_WIDTH, place, type Box } from './layout';
 
 const table = (id: string, fields = 3): TableDef => ({
   id, apiName: id, displayName: id, enabled: true, indexes: [],
@@ -133,16 +133,5 @@ describe('arranging a model where everything refers to the same table', () => {
   it('puts no table over another', () => {
     const hits = at.flatMap((a, i) => at.slice(i + 1).filter((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
     expect(hits).toEqual([]);
-  });
-});
-
-describe('a table\'s name when far out', () => {
-  it('is larger the shorter it is, and wraps where there is height for it', () => {
-    expect(nameSize('Deal', 300)).toBeGreaterThan(nameSize('Qualification type', 300));
-    expect(nameSize('Core employee', 300)).toBeGreaterThan(nameSize('Core employee', 80));
-  });
-
-  it('stays legible for one long word', () => {
-    expect(nameSize('Averyveryverylongsinglewordname', 80)).toBe(20);
   });
 });
