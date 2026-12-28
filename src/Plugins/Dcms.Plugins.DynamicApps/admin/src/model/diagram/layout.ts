@@ -24,6 +24,27 @@ export function heightOf(table: TableDef, expanded: boolean, notes = 0): number 
   return HEAD_HEIGHT + Math.max(rows, 1) * ROW_HEIGHT + (long ? ROW_HEIGHT : 0) + 8 + notes * ROW_HEIGHT;
 }
 
+/** The largest text in which a table's name, on as many lines as it needs, still fits in its box. */
+export function nameSize(name: string, height: number): number {
+  const words = name.split(/\s+/);
+  const fits = (size: number) => {
+    const perLine = (NODE_WIDTH - 24) / (size * 0.7);
+    let lines = 1;
+    let used = 0;
+    for (const { length } of words) {
+      if (length > perLine) return false;
+      if (used > 0 && used + 1 + length > perLine) {
+        lines++;
+        used = 0;
+      }
+      used += (used > 0 ? 1 : 0) + length;
+    }
+    return lines * size * 1.1 <= height - 16;
+  };
+  for (let size = 64; size > 20; size -= 2) if (fits(size)) return size;
+  return 20;
+}
+
 /** Every table placed anew: related ones side by side, unrelated ones out of the way. */
 export function arrange(config: AppConfig, height: (table: TableDef) => number): Positions {
   const graph = new graphlib.Graph({ multigraph: true });

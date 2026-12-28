@@ -4,8 +4,9 @@ import { Badge, cn } from '@dcms/ui';
 import { usePluginT } from '@dcms/plugin-ui';
 import { Handle, Position, useConnection, type Node, type NodeProps } from '@xyflow/react';
 import type { ConfigIssue, FieldDef, TableDef } from '../../api';
+import { useFar } from './far';
 import type { TableState } from './graph';
-import { HEAD_HEIGHT, ROW_HEIGHT, SHOWN_FIELDS } from './layout';
+import { HEAD_HEIGHT, nameSize, ROW_HEIGHT, SHOWN_FIELDS } from './layout';
 
 export type TableNodeType = Node<{
   table: TableDef;
@@ -34,6 +35,7 @@ export const TableNode = memo(function TableNode({ data, selected, positionAbsol
   const long = fields.length > SHOWN_FIELDS;
   const shown = long && !expanded ? fields.slice(0, SHOWN_FIELDS) : fields;
   const errors = issues.some((i) => i.severity === 'error');
+  const far = useFar();
   return (
     <>
       <div
@@ -44,6 +46,15 @@ export const TableNode = memo(function TableNode({ data, selected, positionAbsol
           !table.enabled && 'border-dashed',
         )}
       >
+        {far ? (
+          // The marks are too small to see from here: a problem, or a change to publish, tints the table instead.
+          <div className={cn('flex h-full items-center justify-center p-2 text-center font-semibold leading-[1.1] [overflow-wrap:anywhere]',
+            errors ? 'bg-destructive/20' : state ? 'bg-primary/20' : 'bg-muted')}
+            title={[state && t(`diagram.state.${state}`), ...issues.map((i) => i.message)].filter(Boolean).join('\n') || undefined}
+            style={{ fontSize: nameSize(table.displayName, height) }}>
+            {table.displayName}
+          </div>
+        ) : <>
         <div className="flex shrink-0 items-center gap-2 border-b bg-muted px-3" style={{ height: HEAD_HEIGHT }}>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-sm font-semibold">{table.displayName}</div>
@@ -90,6 +101,7 @@ export const TableNode = memo(function TableNode({ data, selected, positionAbsol
             </p>
           ))}
         </div>
+        </>}
       </div>
       {([Position.Left, Position.Right] as const).map((side) => (
         <Handle key={side} id={side} type="source" position={side} isConnectable={editable} title={editable ? t('diagram.connect') : undefined}

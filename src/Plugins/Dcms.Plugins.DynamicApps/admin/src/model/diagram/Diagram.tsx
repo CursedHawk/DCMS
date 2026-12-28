@@ -13,8 +13,10 @@ import {
   ReactFlowProvider,
   useNodesState,
   useReactFlow,
+  useViewportStore,
   type AriaLabelConfig,
   type OnConnectEnd,
+  type Viewport,
 } from '@xyflow/react';
 import type { AppConfig, FieldDef, Positions, TableDef } from '../../api';
 import { functionsOf, useAppFunctions, type TableFunction } from '../../appFunctions';
@@ -81,6 +83,20 @@ function Canvas({ slug, appName, config, editor, selected, onSelect, leading, po
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [over, setOver] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(selected ? { kind: 'table', id: selected } : null);
+
+  // ---------------------------------------------------------------- the view
+
+  const fitted = useRef<Viewport | null>(null);
+  const fitAll = useCallback(async (duration = 0) => {
+    await flow.fitView({ ...fit, duration });
+    fitted.current = flow.getViewport();
+  }, [flow]);
+  const room = useViewportStore((s) => `${s.width}x${s.height}`);
+  // More or less room, as in full screen: still everything in view, unless somebody has gone to look at a part.
+  useEffect(() => {
+    const [was, now] = [fitted.current, flow.getViewport()];
+    if (was && was.x === now.x && was.y === now.y && was.zoom === now.zoom) void fitAll();
+  }, [room, flow, fitAll]);
 
   // ---------------------------------------------------------------- access and functions
 
@@ -352,7 +368,7 @@ function Canvas({ slug, appName, config, editor, selected, onSelect, leading, po
         onlyRenderVisibleElements={config.tables.length > 40}
         // Not its own `fitView`: that waits for a table to be drawn, and with only those in view drawn
         // a large model whose first corner is empty never got one.
-        onInit={() => void flow.fitView(fit)}
+        onInit={() => void fitAll()}
         minZoom={0.1}
         maxZoom={1.75}
         forceColorMode={theme}
@@ -360,7 +376,7 @@ function Canvas({ slug, appName, config, editor, selected, onSelect, leading, po
         ariaLabelConfig={labels}
       >
         <Background />
-        <Controls showInteractive={false} fitViewOptions={fit} aria-label={t('diagram.a11y.controls')} />
+        <Controls showInteractive={false} fitViewOptions={fit} onFitView={() => void fitAll()} aria-label={t('diagram.a11y.controls')} />
         {config.tables.length > 5 ? <MiniMap pannable zoomable className="hidden md:block" style={{ width: 130, height: 90 }} /> : null}
       </ReactFlow>
     </Stage>
@@ -384,12 +400,12 @@ function Canvas({ slug, appName, config, editor, selected, onSelect, leading, po
             <Button variant="ghost" size="sm" onClick={() => {
               settle(arrange(config, roomy));
               // Once they stand there.
-              window.setTimeout(() => void flow.fitView({ ...fit, duration: 200 }), 50);
+              window.setTimeout(() => void fitAll(200), 50);
             }}>
               <LayoutGrid className="size-4" aria-hidden /> {t('diagram.arrange')}
             </Button>
           ) : null}
-          <Button variant="ghost" size="sm" onClick={() => void flow.fitView({ ...fit, duration: 200 })}>
+          <Button variant="ghost" size="sm" onClick={() => void fitAll(200)}>
             <Maximize className="size-4" aria-hidden /> {t('diagram.fit')}
           </Button>
           <Button variant="ghost" size="sm" aria-pressed={full} onClick={() => setFull((now) => !now)}>

@@ -55,6 +55,7 @@ to one table at a time (the browser remembers which, and phones start on the lis
 - **Access** shows on each table what the public site may do, and **Functions** which functions it starts
   or is used by (for members who may see them). Select a table to change its access or open the code. The
   relationships its row rules go through are drawn dashed.
+- Zoomed far out, each table shows only its name. **Full screen** gives a large model the most room.
 - It is read-only without `model-write`, and where deployments manage the app.
 
 **Order.** Drag a field by its handle, or use the arrows, to put a table's fields in order: forms, the

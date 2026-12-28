@@ -10,7 +10,8 @@ import { CRM_GRANTS, FakeModel, field, installFunctions, table } from '../fixtur
  * a colleague's changes arriving.
  */
 
-test.use({ grants: CRM_GRANTS });
+// Wide enough that a small model opens with its fields drawn: narrower, tables show only their names.
+test.use({ grants: CRM_GRANTS, viewport: { width: 1600, height: 900 } });
 
 const [DEAL, COMPANY, PERSON] = ['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000003'];
 const STAGES = { id: 'aaaaaaaa-0000-0000-0000-000000000009', apiName: 'stage', displayName: 'Stage', options: [{ value: 'lead', label: 'Lead' }] };
@@ -212,6 +213,36 @@ test('a large model is in view when it opens, wherever its tables stand', async 
   await expect(page.locator('.react-flow__node')).toHaveCount(60, { timeout: 20_000 });
   await expect(node(page, 'Table 0')).toBeInViewport();
   await expect(node(page, 'Table 59')).toBeInViewport();
+});
+
+test('far out a table is its name, and full screen fits again until somebody zooms', async ({ page, api }) => {
+  const model = new FakeModel({
+    tables: Array.from({ length: 60 }, (_, i) => table(`00000000-0000-0000-0000-0000000001${String(i).padStart(2, '0')}`, `t${i}`, `Table ${i}`, [field(`g${i}`, 'name', 'Given name')])),
+  });
+  model.positions = Object.fromEntries(model.config.tables.map((t, i) => [t.id as string, { x: (i % 10) * 300, y: Math.floor(i / 10) * 200 }]));
+  model.install(api);
+  model.apply([{ op: 'update', type: 'table', target: model.config.tables[0]!.id, value: { description: 'Changed' } }]);
+  await page.goto('/apps/crm/configuration');
+  await expect(node(page, 'Table 59')).toBeInViewport({ timeout: 20_000 });
+  await expect(node(page, 'Table 0').getByTitle('Changed')).toBeVisible();
+  const zoom = () => page.locator('.react-flow__viewport').evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
+  const small = await zoom();
+  expect(small).toBeLessThan(0.4);
+  await expect(page.getByText('Given name')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(zoom).toBeGreaterThan(small * 1.3);
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
+  await expect.poll(zoom).toBeCloseTo(small, 3);
+
+  for (let i = 0; i < 7; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(page.getByText('Given name').first()).toBeVisible();
+  await expect.poll(async () => { const a = await zoom(); await page.waitForTimeout(150); return (await zoom()) === a; }).toBe(true);
+  const mine = await zoom();
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await canvas(page).boundingBox())!.width).toBeGreaterThan(700);
+  await page.waitForTimeout(300);
+  expect(await zoom()).toBe(mine);
 });
 
 test('a colleague\'s change appears, and is not undone with mine', async ({ page, api, hub }) => {
