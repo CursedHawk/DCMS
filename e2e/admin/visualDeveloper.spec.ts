@@ -67,6 +67,35 @@ test('a developer component draws live on the canvas, in a sandboxed island of i
   await expect(page.locator('.monaco-editor').getByText('export default function Countdown')).toBeVisible();
 });
 
+test('a developer component uses an npm package and its stylesheet, at the locked version', async ({ page, api }) => {
+  test.slow(); // The packages come from esm.sh, as above.
+  const files = { ...realSite(), ...SITE_FILES };
+  const manifest = JSON.parse(files['package.json']) as { dependencies: Record<string, string> };
+  // package.json allows a range; the lockfile says which version that is.
+  manifest.dependencies = { ...manifest.dependencies, clsx: '^2.0.0', 'normalize.css': '^8.0.0' };
+  const locked = { ...manifest.dependencies, clsx: '2.0.0', 'normalize.css': '8.0.1', scheduler: '0.27.0', cookie: '1.0.2', 'set-cookie-parser': '2.7.1' };
+  files['package.json'] = JSON.stringify(manifest);
+  files['package-lock.json'] = JSON.stringify({
+    lockfileVersion: 3,
+    packages: { '': {}, ...Object.fromEntries(Object.entries(locked).map(([name, version]) => [`node_modules/${name}`, { version }])) },
+  });
+  files['src/components/countdown.tsx'] = `import clsx from 'clsx';
+import 'normalize.css';
+export default function Countdown({ until }: { until?: string }) {
+  return <button className={clsx('big', until && 'set')}>until {until}</button>;
+}
+`;
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().startsWith('https://esm.sh/')) asked.push(r.url()); });
+  const frame = await open(page, api, files);
+
+  const button = frame.frameLocator('[data-dcms-node="cd"] iframe').locator('button');
+  await expect(button).toHaveClass('big set', { timeout: 90000 });
+  // normalize.css sets a button's line height; the browser's own is "normal".
+  expect(await button.evaluate((el) => getComputedStyle(el).lineHeight)).not.toBe('normal');
+  expect(asked.some((url) => url.includes('clsx@2.0.0'))).toBe(true);
+});
+
 test('a new developer component starts as a contract and a source file', async ({ page, api }) => {
   await open(page, api, SITE_FILES);
   await page.getByRole('tab', { name: 'My components' }).click();
