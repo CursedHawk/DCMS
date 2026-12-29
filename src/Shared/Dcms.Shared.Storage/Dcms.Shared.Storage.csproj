@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="Minio" />
+    <PackageReference Include="Semver" />
   </ItemGroup>
 
   <ItemGroup>

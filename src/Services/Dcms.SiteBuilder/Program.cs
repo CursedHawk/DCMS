@@ -6,6 +6,8 @@ using Dcms.Shared.Data.Sites;
 using Dcms.Shared.Hosting;
 using Dcms.Shared.Messaging;
 using Dcms.Shared.Storage;
+using Dcms.Shared.Storage.Packages;
+using Dcms.Shared.Contracts.Sites;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddDcmsServiceDefaults("site-builder", AuditProfile.Consumer);
@@ -30,6 +32,8 @@ builder.Services.AddDcmsSitesData(builder.Configuration);
 builder.Services.AddNullTenantContext();
 builder.Services.AddSingleton<StaticSiteAssembler>();
 builder.Services.AddSingleton<ReactAppBuilder>();
+// npm's advisories, read before an install (ADR 0051). Public addresses only.
+builder.Services.AddNpmPackages(() => PublicEgress.Handler(allowPrivate: false));
 // No timeout of its own: a step may run for up to 10 minutes, bounded by the runner and per call.
 builder.Services.AddHttpClient(SandboxRunnerClient.Name, http =>
 {
@@ -50,5 +54,24 @@ var app = builder.Build();
 app.UseDcmsProblemDetails();
 
 app.MapDcmsDefaultEndpoints();
+// admin-api's, for a package added in an editor (ADR 0051); the edge routes nothing here. One at a
+// time: it shares the host with the builds.
+var locking = new SemaphoreSlim(1, 1);
+app.MapPost("/packages/lock", async (PackageLockRequest request, ReactAppBuilder react, CancellationToken ct) =>
+{
+    await locking.WaitAsync(ct);
+    try
+    {
+        return Results.Ok(await react.LockAsync(request, new System.Text.StringBuilder(), ct));
+    }
+    catch (PackageException e)
+    {
+        return Results.UnprocessableEntity(new { error = e.Message });
+    }
+    finally
+    {
+        locking.Release();
+    }
+});
 app.MapGet("/", () => Results.Ok(new { service = "site-builder" }));
 await app.RunAsync();

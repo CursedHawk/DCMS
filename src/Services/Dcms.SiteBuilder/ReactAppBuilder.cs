@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Dcms.Shared.Contracts.Sandbox;
+using Dcms.Shared.Contracts.Sites;
 using Dcms.Shared.Data.Sites;
 using Dcms.Shared.Storage;
+using Dcms.Shared.Storage.Packages;
 
 namespace Dcms.SiteBuilder;
 
@@ -37,13 +39,14 @@ public sealed record BuiltArtifact(string RelativePath, string LocalPath, string
 /// so a missing sandbox fails the build instead of running untrusted code
 /// unsandboxed. Returns the built static artifacts under dist/.
 /// </summary>
-public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClientFactory httpClients)
+public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClientFactory httpClients, NpmAdvisories advisories)
 {
     // Install can be slow on a cold cache (fetching from the registry); the build
     // itself should be quick. Both are hard-capped so a hung step can't wedge the
     // builder (a stuck build is also reaped server-side).
     private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan BuildTimeout = TimeSpan.FromMinutes(8);
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(80);
 
     // Production sets it: refuse to run a build unsandboxed rather than expose the host.
     private static readonly bool SandboxRequired = string.Equals(
@@ -146,9 +149,11 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
                     "Set DCMS_SANDBOX_RUNNER_URL so builds run isolated.");
             }
             log.AppendLine("› Building unsandboxed (development mode) — install scripts are still disabled.");
+            await PrepareLockAsync(pm, workDir, log, ct);
             return await InstallAndBuildAsync(pm, workDir, null, log, ct);
         }
 
+        await PrepareLockAsync(pm, workDir, log, ct);
         var runner = new SandboxRunnerClient(httpClients.CreateClient(SandboxRunnerClient.Name));
         var workspace = await runner.CreateAsync(ct);
         try
@@ -178,10 +183,24 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
             await RunPhaseAsync(BuildPhase.Install, pm.Exe, pm.InstallArgs, workDir,
                 "install dependencies", InstallTimeout, sandbox, log, ct);
         }
+        catch (InvalidOperationException) when (pm.IsNpm)
+        {
+            // `npm ci` refuses a lockfile that package.json has moved on from. Bring it up to date
+            // and check it again: nothing is installed that was not checked.
+            log.AppendLine("› The strict install failed — updating package-lock.json from package.json and trying again.");
+            await RelockAsync(workDir, log, ct);
+            await CheckAdvisoriesAsync(workDir, log, ct);
+            if (sandbox is not null)
+            {
+                await sandbox.Runner.PutTreeAsync(sandbox.Id, workDir, ct);
+            }
+            await RunPhaseAsync(BuildPhase.Install, pm.Exe, pm.InstallArgs, workDir,
+                "install dependencies", InstallTimeout, sandbox, log, ct);
+        }
         catch (InvalidOperationException) when (pm.InstallFallbackArgs is { } fallback)
         {
-            // A strict install (frozen lockfile / npm ci) can fail when the lockfile is
-            // out of sync with package.json. Retry with a lenient install that updates it.
+            // A frozen lockfile can be out of sync with package.json. Retry with a lenient
+            // install that updates it.
             log.AppendLine("› Strict install failed — retrying with a lenient install.");
             await RunPhaseAsync(BuildPhase.Install, pm.Exe, fallback, workDir,
                 "install dependencies", InstallTimeout, sandbox, log, ct);
@@ -210,6 +229,124 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
                 p,
                 StaticSiteFiles.ContentTypeFor(p)))
             .ToList();
+    }
+
+    /// <summary>A lock for every npm site, and what npm's advisories say about whichever lock there is (ADR 0051).</summary>
+    private async Task PrepareLockAsync(PackageManager pm, string workDir, StringBuilder log, CancellationToken ct)
+    {
+        if (pm.IsNpm && !File.Exists(Path.Combine(workDir, NpmLock.Lockfile)))
+        {
+            log.AppendLine("› No lockfile: choosing versions now. Commit a package-lock.json (change any package in the editor) to keep them the same between publishes.");
+            await RelockAsync(workDir, log, ct);
+        }
+        await CheckAdvisoriesAsync(workDir, log, ct);
+    }
+
+    private async Task RelockAsync(string workDir, StringBuilder log, CancellationToken ct)
+    {
+        var lockPath = Path.Combine(workDir, NpmLock.Lockfile);
+        try
+        {
+            var locked = await LockAsync(new PackageLockRequest(
+                await File.ReadAllTextAsync(Path.Combine(workDir, NpmLock.Manifest), ct),
+                File.Exists(lockPath) ? await File.ReadAllTextAsync(lockPath, ct) : null, []), log, ct);
+            await File.WriteAllTextAsync(lockPath, locked.Lockfile, ct);
+        }
+        catch (PackageException e)
+        {
+            throw new InvalidOperationException($"Failed to choose package versions.\n{e.Message}", e);
+        }
+    }
+
+    private async Task CheckAdvisoriesAsync(string workDir, StringBuilder log, CancellationToken ct)
+    {
+        var locked = LockedVersions.Read(name => Path.Combine(workDir, name) is var path && File.Exists(path) ? File.ReadAllText(path) : null);
+        if (await advisories.CheckAsync(locked, ct) is not { } known)
+        {
+            log.AppendLine("› npm's security advisories could not be read; the packages were not checked.");
+            return;
+        }
+        var shown = known.Where(a => a.Malware || !a.Dev).ToList();
+        log.AppendLine($"› Checked {locked.Count} package(s) against npm's security advisories: {(shown.Count == 0 ? "none known" : $"{shown.Count} known")} in what visitors receive"
+                       + (known.Count > shown.Count ? $", {known.Count - shown.Count} in build tools only." : "."));
+        foreach (var a in shown.Take(50))
+        {
+            log.AppendLine($"  {(a.Malware ? "MALWARE" : a.Severity)}: {a.Name}@{a.Version} — {a.Title} ({a.Url})");
+        }
+        if (known.Any(a => a.Malware))
+        {
+            throw new InvalidOperationException(NpmAdvisories.Refusal(known.Where(a => a.Malware)));
+        }
+    }
+
+    /// <summary>
+    /// npm resolves the changes and writes the lockfile, in a sandbox workspace holding the two files
+    /// and nothing else. They sit in <c>dist/</c>, the one folder a workspace hands back.
+    /// </summary>
+    public async Task<PackageLockResult> LockAsync(PackageLockRequest request, StringBuilder log, CancellationToken ct)
+    {
+        var prepared = SiteLock.Prepare(request);
+        var root = Directory.CreateTempSubdirectory("dcms-lock-").FullName;
+        var dist = Path.Combine(root, "dist");
+        var manifestPath = Path.Combine(dist, NpmLock.Manifest);
+        var lockPath = Path.Combine(dist, NpmLock.Lockfile);
+        Sandbox? sandbox = null;
+        var said = log.Length;
+        try
+        {
+            Directory.CreateDirectory(dist);
+            await File.WriteAllTextAsync(manifestPath, prepared.Manifest, ct);
+            if (prepared.Lockfile.Length > 0) await File.WriteAllTextAsync(lockPath, prepared.Lockfile, ct);
+            if (SandboxRunnerClient.BaseAddress is not null)
+            {
+                var runner = new SandboxRunnerClient(httpClients.CreateClient(SandboxRunnerClient.Name));
+                sandbox = new Sandbox(runner, (await runner.CreateAsync(ct)).Id);
+                await runner.PutTreeAsync(sandbox.Id, root, ct);
+            }
+            else if (SandboxRequired)
+            {
+                throw new InvalidOperationException("The build sandbox is not configured but DCMS_BUILD_REQUIRE_SANDBOX is set.");
+            }
+
+            const string Install = "install --prefix dist --package-lock-only --ignore-scripts --no-audit --no-fund";
+            try
+            {
+                await RunPhaseAsync(BuildPhase.Install, "npm", Install, root, "choose package versions", LockTimeout, sandbox, log, ct);
+            }
+            catch (InvalidOperationException) when (log.ToString(said, log.Length - said).Contains("ERESOLVE", StringComparison.Ordinal))
+            {
+                // Two packages want different versions of a third (often a React older than the site's).
+                // --force still installs peers, where --legacy-peer-deps would leave them all out.
+                log.AppendLine("› Packages disagree about a shared dependency; accepting the closest fit.");
+                await RunPhaseAsync(BuildPhase.Install, "npm", Install + " --force", root, "choose package versions", LockTimeout, sandbox, log, ct);
+            }
+            if (sandbox is not null) await sandbox.Runner.GetDistAsync(sandbox.Id, dist, ct);
+            if (!File.Exists(lockPath)) throw new PackageException("npm wrote no lockfile.");
+            return SiteLock.Pin(new PackageLockResult(prepared.Manifest, await File.ReadAllTextAsync(lockPath, ct)), request.Changes);
+        }
+        catch (InvalidOperationException e) when (e.Message.Contains("npm e", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PackageException(SiteLock.Problem(log.ToString(said, log.Length - said)));
+        }
+        catch (InvalidOperationException e) when (e.Message.StartsWith("Timed out", StringComparison.Ordinal))
+        {
+            throw new PackageException("npm took too long to choose versions. Try fewer packages at once.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { /* a temp folder */ }
+            if (sandbox is not null)
+            {
+                try
+                {
+                    await sandbox.Runner.DeleteAsync(sandbox.Id);
+                }
+                catch (Exception e) when (e is HttpRequestException or InvalidOperationException or OperationCanceledException)
+                {
+                    logger.LogWarning(e, "Could not remove sandbox workspace {Workspace}; the runner's sweep will.", sandbox.Id);
+                }
+            }
+        }
     }
 
     // Fallback project for a legacy site that shipped no package.json. Such sites were
@@ -317,6 +454,8 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
     private sealed record PackageManager(
         string Name, string Exe, string InstallArgs, string? InstallFallbackArgs, Func<string, string> BuildArgs)
     {
+        public bool IsNpm => Exe == "npm";
+
         public static PackageManager Detect(string workDir)
         {
             bool Has(string f) => File.Exists(Path.Combine(workDir, f));
@@ -337,15 +476,14 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
                     "install --frozen-lockfile --ignore-scripts", "install --ignore-scripts",
                     _ => hasBuildScript ? "run build" : "exec vite build");
             }
-            // Default to npm. `npm ci` requires a lockfile in sync; fall back to install.
+            // Default to npm, always from a lockfile: one is made when the site has none.
             // --legacy-peer-deps: npm's strict peer resolution rejects trees that pnpm
             // (which the palette was designed for) installs fine — e.g. react-day-picker
             // declaring react ^16/17/18 against the palette's react 19. Tolerate it so
             // legacy no-lockfile sites on the synthesized palette still build.
-            var hasLock = Has("package-lock.json");
             return new PackageManager("npm", "npm",
-                hasLock ? "ci --no-audit --no-fund --ignore-scripts --legacy-peer-deps" : "install --no-audit --no-fund --ignore-scripts --legacy-peer-deps",
-                hasLock ? "install --no-audit --no-fund --ignore-scripts --legacy-peer-deps" : null,
+                "ci --no-audit --no-fund --ignore-scripts --legacy-peer-deps",
+                null,
                 _ => hasBuildScript ? "run build" : "exec -- vite build");
         }
 

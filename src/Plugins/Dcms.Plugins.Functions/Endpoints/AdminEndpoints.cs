@@ -254,7 +254,7 @@ internal static class AdminEndpoints
         {
             return Results.BadRequest(new { error = e.Message });
         }
-        catch (Packages.PackageException e)
+        catch (Dcms.Shared.Storage.Packages.PackageException e)
         {
             return Results.BadRequest(new { error = e.Message });
         }

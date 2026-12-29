@@ -57,6 +57,7 @@ using Dcms.Shared.Security;
 using Dcms.Shared.Security.Authorization;
 using Dcms.Shared.Security.Realms;
 using Dcms.Shared.Storage;
+using Dcms.Shared.Storage.Packages;
 using Dcms.Shared.Vault;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -91,6 +92,13 @@ builder.Services.AddHostedService<JobLiveUpdates>();
 // solely so the migrate job (this image, --migrate-only) creates the schema as the owner;
 // platform-api then reaches the rows through the least-privilege dcms_platform role.
 builder.Services.AddDcmsPlatformData(builder.Configuration);
+// npm packages for React sites (ADR 0051): the registry from here, npm's own resolving in site-builder.
+builder.Services.AddNpmPackages(() => PublicEgress.Handler(allowPrivate: false));
+builder.Services.AddHttpClient(SitePackageEndpoints.BuilderClient, client =>
+{
+    client.BaseAddress = new Uri((builder.Configuration["Services:SiteBuilder"] ?? "http://localhost:5005").TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(110);
+});
 // One resolution of the tenant's content-API document for every generator (see ApiClientGen).
 builder.Services.AddScoped<Dcms.AdminApi.ApiClientGen.TenantApiResolver>();
 builder.Services.AddScoped<CurrentUser>();
@@ -301,6 +309,7 @@ app.MapSiteEndpoints();
 app.MapRepoEndpoints();
 app.MapPublishBranchEndpoints();
 app.MapSiteSearchEndpoints();
+app.MapSitePackageEndpoints();
 Dcms.AdminApi.Sites.Audits.SiteAuditEndpoints.MapSiteAuditEndpoints(app);
 app.MapTableViewEndpoints();
 app.MapSiteDeletion();

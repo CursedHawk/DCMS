@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dcms.Plugins.Functions.Packages;
+using Dcms.Shared.Storage.Packages;
 using Dcms.PluginSdk.Abstractions.Contracts;
 
 namespace Dcms.Plugins.Functions.Build;

@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace Dcms.Plugins.Functions.Packages;
+namespace Dcms.Shared.Storage.Packages;
 
 /// <summary>One package a build installs: where under the repository, and the exact tarball.</summary>
 public sealed record LockedPackage(string Path, string Name, string Version, string Resolved, string Integrity);
@@ -88,6 +88,30 @@ public static partial class NpmLock
         }
         return (problems.Count > 0 ? [] : packages, problems);
     }
+
+    /// <summary>
+    /// What a site's own code can import, for its editor: the declared packages first, then what
+    /// those bring. Build tools are left out, except the <c>@types</c> among them. A package the lock
+    /// does not name from the registry with a strong hash is skipped: an editor lives without it.
+    /// </summary>
+    public static List<LockedPackage> Browser(IReadOnlyDictionary<string, string> files)
+    {
+        if (!files.TryGetValue(Lockfile, out var text) || Parse(text) is not JsonObject lockfile || lockfile["packages"] is not JsonObject entries) return [];
+        var root = entries[""] as JsonObject;
+        var declared = Dependencies(root?["dependencies"]).Keys.Concat(Dependencies(root?["devDependencies"]).Keys).ToHashSet(StringComparer.Ordinal);
+        return entries
+            .Where(e => InstallPath().IsMatch(e.Key) && e.Value is JsonObject)
+            .Select(e => (Path: e.Key, Name: e.Key[(e.Key.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..], Entry: (JsonObject)e.Value!))
+            .Where(e => e.Name.StartsWith("@types/", StringComparison.Ordinal)
+                        || !(e.Entry.ContainsKey("dev") || e.Entry.ContainsKey("devOptional") || e.Entry.ContainsKey("os") || e.Entry.ContainsKey("cpu")))
+            .Select(e => new LockedPackage(e.Path, e.Name, String(e.Entry, "version"), String(e.Entry, "resolved"), String(e.Entry, "integrity")))
+            .Where(p => p.Resolved.StartsWith(Registry, StringComparison.Ordinal) && p.Resolved.EndsWith(".tgz", StringComparison.Ordinal) && Integrity.IsStrong(p.Integrity))
+            .OrderByDescending(p => p.Path == $"node_modules/{p.Name}" && declared.Contains(p.Name))
+            .ToList();
+    }
+
+    private static string String(JsonObject entry, string property) =>
+        entry[property] is JsonValue v && v.TryGetValue<string>(out var text) ? text : "";
 
     private static JsonNode? Parse(string text)
     {

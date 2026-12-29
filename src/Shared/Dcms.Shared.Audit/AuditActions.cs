@@ -176,6 +176,8 @@ public static class AuditActions
     /// <summary>What search engines may see of a site (#648): hidden pages, extra URLs, indexing at all.</summary>
     public const string SiteSearchChanged = "site.search.changed";
     public const string SiteRenamed = "site.renamed";
+    /// <summary>npm packages resolved for somebody's draft (ADR 0051); the site changes when they commit it.</summary>
+    public const string SitePackagesChanged = "site.packages.changed";
     /// <summary>A PageSpeed Insights audit of a site asked for (#649); a draft one builds and briefly serves it.</summary>
     public const string SiteAuditRequested = "site.audit.requested";
     public const string SiteBuildCreated = "site.build.created";

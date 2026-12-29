@@ -1,4 +1,4 @@
-using Dcms.Plugins.Functions.Packages;
+using Dcms.Shared.Storage.Packages;
 
 namespace Dcms.IntegrationTests.Functions;
 
@@ -83,8 +83,8 @@ public sealed class NpmLockTests
     {
         var bytes = "tarball"u8.ToArray();
         var good = "sha512-" + Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(bytes));
-        Dcms.Plugins.Functions.Packages.Integrity.Matches(good, bytes).Should().BeTrue();
-        Dcms.Plugins.Functions.Packages.Integrity.Matches(good, "other"u8).Should().BeFalse();
-        Dcms.Plugins.Functions.Packages.Integrity.Key(good).Should().StartWith("sha512/");
+        Dcms.Shared.Storage.Packages.Integrity.Matches(good, bytes).Should().BeTrue();
+        Dcms.Shared.Storage.Packages.Integrity.Matches(good, "other"u8).Should().BeFalse();
+        Dcms.Shared.Storage.Packages.Integrity.Key(good).Should().StartWith("sha512/");
     }
 }

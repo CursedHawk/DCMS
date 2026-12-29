@@ -1246,7 +1246,7 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
             services.AddSingleton<FunctionSocketFactory>(_ => ct =>
                 _runner!.Server.CreateWebSocketClient().ConnectAsync(new Uri(_runner.Server.BaseAddress, "session"), ct));
             services.AddHttpClient(HostCalls.EgressClientName).ConfigurePrimaryHttpMessageHandler(() => _egress);
-            services.AddHttpClient(Dcms.Plugins.Functions.Packages.PackageStore.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _egress);
+            services.AddHttpClient(Dcms.Shared.Storage.Packages.PackageStore.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _egress);
         });
     });
 

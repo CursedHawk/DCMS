@@ -501,6 +501,8 @@ services:
       Services__AiGateway: "http://ai-gateway:8080"
       # Flow scripts (ADR 0025). Reached over `scripts`, which jobs-worker inherits from here.
       Services__ScriptRunner: "http://script-runner:8080"
+      # Resolves a React site's npm packages in the build sandbox (ADR 0051).
+      Services__SiteBuilder: "http://site-builder:8080"
       # The other end of the alert webhook. Unset → the endpoint refuses every request,
       # which is the right way for an unconfigured installation to fail.
       Alerting__WebhookSecret: "${ALERT_WEBHOOK_SECRET:-}"

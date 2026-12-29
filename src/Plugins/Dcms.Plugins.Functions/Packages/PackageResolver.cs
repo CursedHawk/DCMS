@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using Dcms.Shared.Storage.Packages;
 using NuGet.Versioning;
 using Semver;
 
@@ -21,7 +22,7 @@ namespace Dcms.Plugins.Functions.Packages;
 /// twice. Packages the framework provides are left out, as .NET 10's restore prunes them.</item>
 /// </list>
 /// </summary>
-public sealed class PackageResolver(IHttpClientFactory http, PackageStore store)
+public sealed class PackageResolver(IHttpClientFactory http, PackageStore store, NpmRegistry npm)
 {
     private const int MaxPackages = NpmLock.MaxPackages;
 
@@ -53,53 +54,14 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store)
                 description = p?["description"]?.GetValue<string>()?[..Math.Min(200, p["description"]!.GetValue<string>().Length)],
             }).ToList();
         }
-        var npm = await client.GetFromJsonAsync<JsonObject>($"{NpmLock.Registry}-/v1/search?text={Uri.EscapeDataString(query)}&size=10", ct);
-        return (npm?["objects"] as JsonArray ?? []).Select(o => o?["package"]).Select(p => (object)new
-        {
-            name = p?["name"]?.GetValue<string>(),
-            version = p?["version"]?.GetValue<string>(),
-            description = p?["description"]?.GetValue<string>()?[..Math.Min(200, p["description"]!.GetValue<string>().Length)],
-        }).ToList();
+        return [.. await npm.SearchAsync(query, ct)];
     }
 
     /// <summary>The editor's view of the locked npm packages: their type declarations and package.json files.</summary>
-    public const long MaxTypesBytes = 12L * 1024 * 1024;
-
     public async Task<Dictionary<string, string>> TypesAsync(IReadOnlyDictionary<string, string> files, CancellationToken ct)
     {
         var (locked, problems) = NpmLock.Read(files);
-        var types = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (problems.Count > 0) return types;
-        long total = 0;
-        foreach (var package in locked)
-        {
-            byte[] tgz;
-            try
-            {
-                tgz = await store.GetAsync(package.Resolved, package.Integrity, ct);
-            }
-            catch (PackageException)
-            {
-                continue;
-            }
-            await using var gzip = new System.IO.Compression.GZipStream(new MemoryStream(tgz, writable: false), System.IO.Compression.CompressionMode.Decompress);
-            await using var tar = new System.Formats.Tar.TarReader(gzip);
-            while (await tar.GetNextEntryAsync(copyData: false, ct) is { } entry)
-            {
-                if (entry.EntryType is not (System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile)) continue;
-                var name = entry.Name.Replace('\\', '/');
-                var slash = name.IndexOf('/');
-                if (slash < 0) continue;
-                var relative = name[(slash + 1)..];
-                if (relative.Contains("..", StringComparison.Ordinal)
-                    || !(relative == "package.json" || relative.EndsWith(".d.ts", StringComparison.Ordinal)
-                         || relative.EndsWith(".d.mts", StringComparison.Ordinal) || relative.EndsWith(".d.cts", StringComparison.Ordinal))) continue;
-                if ((total += entry.Length) > MaxTypesBytes) return types;
-                using var reader = new StreamReader(entry.DataStream ?? Stream.Null);
-                types[$"{package.Path}/{relative}"] = await reader.ReadToEndAsync(ct);
-            }
-        }
-        return types;
+        return problems.Count > 0 ? [] : (await store.TypesAsync(locked, ct)).Files;
     }
 
     /// <summary>
@@ -270,22 +232,10 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store)
             .FirstOrDefault()?.ToString();
     }
 
-    private async Task<JsonObject> NpmMetadataAsync(string name, CancellationToken ct)
+    private Task<JsonObject> NpmMetadataAsync(string name, CancellationToken ct)
     {
-        if (PackageArchivesNames.Npm().IsMatch(name) is false)
-        {
-            throw new PackageException($"'{name}' is not an npm package name.");
-        }
         Spend();
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{NpmLock.Registry}{name.Replace("/", "%2f", StringComparison.Ordinal)}");
-        // The abbreviated document: versions, dependencies and dist, without readmes.
-        request.Headers.Accept.ParseAdd("application/vnd.npm.install-v1+json");
-        using var response = await http.CreateClient(PackageStore.HttpClientName).SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new PackageException(response.StatusCode == System.Net.HttpStatusCode.NotFound ? $"There is no npm package {name}." : $"npm answered {(int)response.StatusCode} for {name}.");
-        }
-        return await response.Content.ReadFromJsonAsync<JsonObject>(ct) ?? throw new PackageException($"npm sent nothing for {name}.");
+        return npm.MetadataAsync(name, ct);
     }
 
     // ---------------- NuGet ----------------
@@ -482,9 +432,6 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store)
 
 internal static partial class PackageArchivesNames
 {
-    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*$")]
-    public static partial System.Text.RegularExpressions.Regex Npm();
-
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")]
     public static partial System.Text.RegularExpressions.Regex NuGet();
 }

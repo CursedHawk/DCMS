@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace Dcms.Plugins.Functions.Packages;
+namespace Dcms.Shared.Storage.Packages;
 
 /// <summary>Subresource-integrity strings, as npm's lockfile carries them (<c>sha512-&lt;base64&gt;</c>).</summary>
 public static class Integrity
