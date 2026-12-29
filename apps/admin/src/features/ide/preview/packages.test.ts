@@ -28,8 +28,12 @@ describe('package versions', () => {
 describe('bundling packages', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  let requests: (RequestInit | undefined)[] = [];
+
   async function bundle(source: string, cdn: Record<string, [type: string, body: string]>, extra: Record<string, string> = {}) {
-    vi.stubGlobal('fetch', async (url: string) => {
+    requests = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      requests.push(init);
       const hit = cdn[url.replace('https://esm.sh', '')];
       return new Response(hit?.[1] ?? '', { status: hit ? 200 : 404, headers: { 'content-type': hit?.[0] ?? 'text/plain' } });
     });
@@ -73,6 +77,13 @@ describe('bundling packages', () => {
 
     const missing = await bundle("import 'three';", {}, files);
     expect(missing.errors).toEqual([expect.stringContaining('three is not installed')]);
+  });
+
+  it("never hands a site what the console's own addresses answer", async () => {
+    const own = `${location.origin}/api/admin/secrets`;
+    const { errors } = await bundle(`import data from '${own}'; console.log(data);`, { [own]: ['application/json', '{"secret":1}'] });
+    expect(errors).toEqual([expect.stringContaining("console's own address")]);
+    expect(requests).toEqual([expect.objectContaining({ credentials: 'omit' })]);
   });
 
   it("brings the packages' stylesheets, whatever their import is called", async () => {

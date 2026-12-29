@@ -51,16 +51,17 @@ interface CdnFile {
 // seconds later asks for all of them again.
 const fetched = new Map<string, Promise<CdnFile>>();
 
+const isConsole = (url: string) => url !== '' && new URL(url).origin === globalThis.location?.origin;
+
 function cdn(url: string): Promise<CdnFile> {
   const known = fetched.get(url);
   if (known) return known;
-  const file = fetch(url).then(async (res) => ({
-    ok: res.ok,
-    status: res.status,
-    type: res.headers.get('content-type') ?? '',
-    url: res.url || url,
-    text: await res.text(),
-  }));
+  // The address can come from the site's own files, and what is fetched ends up in the preview,
+  // which runs their code: never as the person signed in here, and never from the console itself.
+  const file = fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' }).then(async (res) => {
+    if (isConsole(url) || isConsole(res.url)) throw new Error(`${url} is the console's own address, which a site cannot import.`);
+    return { ok: res.ok, status: res.status, type: res.headers.get('content-type') ?? '', url: res.url || url, text: await res.text() };
+  });
   fetched.set(url, file);
   // Only what arrived is kept: the next build asks again for the rest.
   file.then((f) => f.ok || fetched.delete(url), () => fetched.delete(url));

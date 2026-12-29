@@ -61,9 +61,10 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
     /// Package-manager configuration that can execute code or redirect the install, and must
     /// never be honoured from an untrusted site tree. (SEC-02)
     /// </summary>
-    private static bool IsForbiddenToolchainFile(string relative)
+    public static bool IsForbiddenToolchainFile(string relative)
     {
-        var normalized = relative.Replace('\\', '/');
+        // As it will be written: "./x" and "a//x" are "x" and "a/x".
+        var normalized = Path.GetRelativePath("/", Path.GetFullPath("/" + relative.Replace('\\', '/')));
         var name = normalized[(normalized.LastIndexOf('/') + 1)..];
         if (name is ".pnpmfile.cjs" or ".pnpmfile.js" or ".npmrc" or ".yarnrc" or ".yarnrc.yml")
         {

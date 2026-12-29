@@ -58,6 +58,16 @@ public sealed class SiteLockTests
         SiteLock.IsCurrent("nonsense").Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("npm-shrinkwrap.json", true)]
+    [InlineData("./npm-shrinkwrap.json", true)]
+    [InlineData(".//.yarn/releases/yarn.cjs", true)]
+    [InlineData("sub/.npmrc", true)]
+    [InlineData("package-lock.json", false)]
+    [InlineData("src/npm-shrinkwrap.json", false)]
+    public void Files_that_would_steer_the_package_manager_never_reach_a_build(string path, bool forbidden) =>
+        SiteBuilderApp::Dcms.SiteBuilder.ReactAppBuilder.IsForbiddenToolchainFile(path).Should().Be(forbidden);
+
     [Fact]
     public void A_failure_says_npms_reason_without_its_noise()
     {
