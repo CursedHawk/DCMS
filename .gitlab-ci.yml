@@ -229,6 +229,7 @@ vitest:
   before_script:
     - npm install -g pnpm@11
   script:
+    - node --test infra/npm-proxy/proxy.test.mjs
     - pnpm install --frozen-lockfile
     - >
       pnpm -r --no-bail test

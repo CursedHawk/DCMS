@@ -52,6 +52,7 @@ site-builder:site-builder
 functions-sandbox:functions-sandbox
 sandbox-runner:sandbox-runner
 site-build-sandbox:site-build-sandbox
+npm-proxy:site-build-sandbox
 site-host:site-host
 ai-gateway:ai-gateway
 platform-api:platform-api

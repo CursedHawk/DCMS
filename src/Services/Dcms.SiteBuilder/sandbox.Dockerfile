@@ -39,6 +39,9 @@ RUN printf '%s\n' '#!/bin/sh' \
     && chmod +x /usr/local/bin/dcms-entry \
     && install -d -o node -g node /work
 
+# The way out of the install step (ADR 0051), run from this image by compose's npm-proxy service.
+COPY infra/npm-proxy/proxy.mjs /opt/npm-proxy/proxy.mjs
+
 # Never run the untrusted build as root, even inside the sandbox.
 USER node
 WORKDIR /work

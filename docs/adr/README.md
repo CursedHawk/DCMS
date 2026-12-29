@@ -56,3 +56,4 @@ as their implementation phase lands.
 - [0048](0048-lane-repositories.md) — service lines own their repositories (`default` until environments are switched on), an explicit enable step, environment exports, and an import that checks compatibility before it writes
 - [0049](0049-drag-and-drop.md) — drag and drop: one shared module on dnd-kit in `@dcms/ui` (sortable lists with keyboard and announcements, drop areas for pointer and touch), never the only way to move something
 - [0050](0050-dynamic-apps-diagram.md) — a Dynamic App's data model as a diagram: React Flow in one folder, the arrangement shared and outside the configuration, undo as reversed change sets
+- [0051](0051-site-packages.md) — any npm package in React sites: installs reach only the npm registries, known malware is refused, versions wait three days

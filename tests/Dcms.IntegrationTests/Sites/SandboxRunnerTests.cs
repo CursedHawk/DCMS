@@ -18,6 +18,8 @@ public sealed class SandboxRunnerTests
         "DCMS_BUILD_SANDBOX_IMAGE" => "dcms/site-build-sandbox:latest",
         "DCMS_BUILD_RUNTIME" => runtime,
         "DCMS_BUILD_REGISTRY" => "https://registry.example/",
+        "DCMS_BUILD_NETWORK_INSTALL" => "dcms-npm-install",
+        "DCMS_BUILD_PROXY" => "http://10.202.0.10:8888",
         "DCMS_FN_SANDBOX_IMAGE" => "registry.example/functions-sandbox@sha256:abc",
         "DCMS_FN_RUNTIME" => runtime is null ? null : "runsc-fn",
         _ => null,
@@ -90,10 +92,14 @@ public sealed class SandboxRunnerTests
             argv.Should().NotContain(a => a.StartsWith("--privileged", StringComparison.Ordinal)
                 || a.StartsWith("--cap-add", StringComparison.Ordinal) || a == "--user");
         }
-        install.Should().ContainInConsecutiveOrder("--network", "bridge");
+        install.Should().ContainInConsecutiveOrder("--network", "dcms-npm-install");
         build.Should().ContainInConsecutiveOrder("--network", "none");
         install.Should().Contain("npm_config_registry=https://registry.example/");
         build.Should().NotContain(a => a.StartsWith("npm_config_registry", StringComparison.Ordinal));
+        // The install goes out through the npm-only proxy, and picks no version younger than 3 days (ADR 0051).
+        string[] installOnly = ["HTTPS_PROXY=http://10.202.0.10:8888", "npm_config_min_release_age=3", "npm_config_allow_remote=none"];
+        install.Should().Contain(installOnly);
+        build.Should().NotContain(installOnly);
         // The command comes after the image, under a time limit the container keeps by itself.
         install.SkipWhile(a => a != "dcms/site-build-sandbox:latest").Should()
             .Equal("dcms/site-build-sandbox:latest", "timeout", "-s", "KILL", "660", "pnpm", "install", "--ignore-scripts");

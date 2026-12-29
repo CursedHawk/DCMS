@@ -15,6 +15,9 @@ namespace Dcms.SandboxRunner;
 ///   <item><c>DCMS_BUILD_NETWORK_INSTALL</c> — docker network for the install step
 ///     (default: the daemon default bridge). Install runs <c>--ignore-scripts</c> so no
 ///     untrusted code executes even with network.</item>
+///   <item><c>DCMS_BUILD_PROXY</c> — the npm-only proxy installs go out through (ADR 0051). Where it
+///     is set the install network should be internal, so the proxy is the only way out. By address,
+///     not name: gVisor cannot use docker's embedded DNS.</item>
 ///   <item><c>DCMS_BUILD_NETWORK_BUILD</c> — docker network for the build step
 ///     (default <c>none</c>): the build executes site code, so it gets no network.</item>
 ///   <item><c>DCMS_BUILD_MEM</c> / <c>DCMS_BUILD_CPUS</c> / <c>DCMS_BUILD_PIDS</c> —
@@ -51,6 +54,7 @@ public sealed class SandboxOptions
     public string? Runtime { get; private init; }
     private string? Registry { get; init; }
     private string? InstallNetwork { get; init; }
+    private string? Proxy { get; init; }
     private string BuildNetwork { get; init; } = "none";
     private string Memory { get; init; } = "2g";
     private string Cpus { get; init; } = "2";
@@ -73,6 +77,7 @@ public sealed class SandboxOptions
             Runtime = Env("DCMS_BUILD_RUNTIME"),
             Registry = Env("DCMS_BUILD_REGISTRY"),
             InstallNetwork = Env("DCMS_BUILD_NETWORK_INSTALL"),
+            Proxy = Env("DCMS_BUILD_PROXY"),
             BuildNetwork = Env("DCMS_BUILD_NETWORK_BUILD") ?? "none",
             Memory = Env("DCMS_BUILD_MEM") ?? "2g",
             Cpus = Env("DCMS_BUILD_CPUS") ?? "2",
@@ -139,9 +144,28 @@ public sealed class SandboxOptions
         yield return new("ADBLOCK", "1");
         yield return new("DISABLE_OPENCOLLECTIVE", "1");
         // The registry is only consulted while installing; the build runs offline.
-        if (install && Registry is not null)
+        if (!install)
+        {
+            yield break;
+        }
+        if (Registry is not null)
         {
             yield return new("npm_config_registry", Registry);
+        }
+        // Days a version must have been out before npm picks it: most hijacked releases are found and
+        // pulled sooner. It decides what goes into a lock; one already locked installs as it is.
+        yield return new("npm_config_min_release_age", "3");
+        // The proxy refuses these anyway; npm says why.
+        yield return new("npm_config_allow_git", "none");
+        yield return new("npm_config_allow_remote", "none");
+        if (Proxy is not null)
+        {
+            foreach (var name in new[] { "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy" })
+            {
+                yield return new(name, Proxy);
+            }
+            // corepack fetches a pinned pnpm or yarn with Node's own fetch.
+            yield return new("NODE_USE_ENV_PROXY", "1");
         }
     }
 
