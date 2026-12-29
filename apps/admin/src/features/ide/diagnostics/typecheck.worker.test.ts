@@ -42,14 +42,17 @@ describe('typecheck worker', () => {
     await import('./typecheck.worker');
     const files: Record<string, string> = {
       // Comments and trailing commas are allowed here.
-      'tsconfig.json': '{\n  // aliases\n  "compilerOptions": { "strict": true, "jsx": "preserve", "paths": { "@/*": ["./src/*"] }, },\n  "include": ["src"],\n}',
+      'tsconfig.json': '{\n  // aliases\n  "compilerOptions": { "strict": true, "jsx": "preserve", "module": "esnext", "verbatimModuleSyntax": true, "erasableSyntaxOnly": true, "noUncheckedSideEffectImports": true, "noUnusedLocals": true, "paths": { "@/*": ["./src/*"] }, },\n  "include": ["src"],\n}',
       'src/data.json': '{ "items": [{ "name": "a" }] }',
       'src/util.js': 'export function twice(n) { return n * 2; }',
-      'src/site.ts': 'export const site = { name: "x" };',
+      'src/site.ts': 'export const site = { name: "x" };\nexport interface Named { name: string }',
       'src/good.ts': [
         "import data from './data.json';",
         "import { twice } from './util';",
-        "import { site } from '@/site';",
+        "import { site, Named } from '@/site';",
+        "import 'typed/css';",
+        'enum Size { Small }',
+        'const unused: Named = site;',
         "import { other } from '~/elsewhere';",
         "import lib, { make } from 'untyped';",
         "import icon from 'typed/dist/icon.js';",

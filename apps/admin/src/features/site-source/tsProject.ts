@@ -59,9 +59,13 @@ export function readProject(read: (path: string) => string | undefined, root: st
       composite: false,
       declaration: false,
       isolatedDeclarations: false,
-      // Tidiness, not mistakes: the editor greys these out.
+      // Style, not mistakes: the site builds all the same. The editor greys out what is unused.
       noUnusedLocals: false,
       noUnusedParameters: false,
+      verbatimModuleSyntax: false,
+      erasableSyntaxOnly: false,
+      // A package's stylesheet (`swiper/css`) is not among the declarations held here.
+      noUncheckedSideEffectImports: false,
     },
     folders: Array.isArray(include)
       ? include.filter((i): i is string => typeof i === 'string').map((i) => root + i.replace(/^\.\//, '').replace(/[^/]*[*?].*$/, ''))
