@@ -15,8 +15,8 @@ access and functions, its arrangement is shared by the team, and edits save at o
 - **React Flow (`@xyflow/react`) draws it, dagre arranges it**, both pinned to an exact version and
   imported only by `admin/src/model/diagram/` (an ESLint rule says so). dnd-kit moves things between
   lists; it has no canvas to zoom and no lines. What is dragged *onto* the diagram still uses
-  `DragArea`. The "React Flow" credit in the corner stays: its makers ask that only subscribers
-  remove it.
+  `DragArea`. The "React Flow" credit in the corner is hidden (2026-12-29): the MIT licence
+  allows it, though its makers ask those who hide it to subscribe.
 - **The list stays**, one click away and remembered in the browser. Phones open on it.
 - **Edits are the change sets the list always sent.** The diagram adds no way to change a model: it
   opens the same forms, in a side panel. A relationship that is drawn opens its form filled in, and

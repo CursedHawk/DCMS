@@ -34,7 +34,6 @@ import { TableNode, type TableNodeType } from './TableNode';
 const colours = {
   '--xy-background-color': 'hsl(var(--background))',
   '--xy-background-pattern-color': 'hsl(var(--border))',
-  '--xy-attribution-background-color': 'transparent',
   '--xy-controls-button-background-color': 'hsl(var(--card))',
   '--xy-controls-button-background-color-hover': 'hsl(var(--muted))',
   '--xy-controls-button-border-color': 'hsl(var(--border))',
@@ -374,6 +373,7 @@ function Canvas({ slug, appName, config, editor, selected, onSelect, leading, po
         forceColorMode={theme}
         style={colours}
         ariaLabelConfig={labels}
+        proOptions={{ hideAttribution: true }}
       >
         <Background />
         <Controls showInteractive={false} fitViewOptions={fit} onFitView={() => void fitAll()} aria-label={t('diagram.a11y.controls')} />
