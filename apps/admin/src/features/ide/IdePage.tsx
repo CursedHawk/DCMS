@@ -240,6 +240,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
   useEffect(() => {
     if (!repo?.functionsApi || !nugetLock) return;
     let disposed = false;
+    const release = holdTypeErrors();
     const id = setTimeout(() => {
       const { files } = useVfs.getState();
       void api
@@ -249,10 +250,12 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
         .then((assemblies) => (disposed ? undefined : csharpPackages(assemblies)))
         .catch(() => {
           // The build says what is wrong; the editor goes without the packages' types.
-        });
+        })
+        .finally(release);
     }, 500);
     return () => {
       disposed = true;
+      release();
       clearTimeout(id);
     };
   }, [repo?.functionsApi, nugetLock]);

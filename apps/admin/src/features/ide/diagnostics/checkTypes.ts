@@ -80,6 +80,9 @@ async function collect(checkable: readonly string[]): Promise<BuildProblem[] | n
       // line number past the cut.
       const text = model.getValue();
 
+      // The SDK or packages still on their way would make every use of one an error.
+      await typesReady();
+
       if (languageOf(path) === 'csharp') {
         // Roslyn's worker (ADR 0030), compiling the way the server's build does.
         const { csharpDiagnostics } = await import('../../site-source/csharp/client');
@@ -90,8 +93,6 @@ async function collect(checkable: readonly string[]): Promise<BuildProblem[] | n
         continue;
       }
 
-      // Packages' types still on their way would make every import of one an error.
-      await typesReady();
       const client = await typeWorker(monaco, model);
 
       const [syntactic, semantic] = await Promise.all([

@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor';
 import { encodeTokens, LEGEND } from '../semanticTokens';
+import { typesReady } from '../typeMarkers';
 
 /**
  * C# in the editor (ADR 0030). Monaco's own `csharp` language gives the highlighting; this wires
@@ -85,14 +86,19 @@ function sync(model: Monaco.editor.ITextModel): void {
 
 const parse = <T>(json: string): T => JSON.parse(json) as T;
 
-/** Errors and warnings of one C# model, for the Problems panel. */
+/** The repository's C# files and the SDK. A diff's or a merge's text is a second copy of one, and would clash with it. */
+let projectModels: () => Monaco.editor.ITextModel[] = () => [];
+let schedule = () => {};
+
 /** The repository's NuGet packages' assemblies, base64 (ADR 0031): replaces the set the language service compiles against. */
-export function csharpPackages(assemblies: string[]): Promise<void> {
-  return call<void>('Packages', JSON.stringify(assemblies));
+export async function csharpPackages(assemblies: string[]): Promise<void> {
+  await call<void>('Packages', JSON.stringify(assemblies));
+  schedule();
 }
 
+/** Errors and warnings of one C# model, compiled with every other file of the repository as it is now. */
 export async function csharpDiagnostics(model: Monaco.editor.ITextModel): Promise<CSharpDiagnostic[]> {
-  sync(model);
+  for (const file of projectModels()) sync(file);
   return parse<CSharpDiagnostic[]>(await call<string>('Diagnostics', pathOf(model)));
 }
 
@@ -138,50 +144,55 @@ export function registerCSharp(monaco: typeof Monaco): void {
     TypeParameter: monaco.languages.CompletionItemKind.TypeParameter,
   };
 
-  // Diagnostics as squiggles, a moment after typing stops: half-typed code is all errors.
+  projectModels = () => monaco.editor.getModels().filter((m) => m.getLanguageId() === 'csharp' && m.uri.scheme === 'file');
+
+  async function check(model: Monaco.editor.ITextModel): Promise<void> {
+    const version = model.getVersionId();
+    const found = await csharpDiagnostics(model);
+    // Changed meanwhile: the check that change scheduled answers.
+    if (model.isDisposed() || model.getVersionId() !== version) return;
+    monaco.editor.setModelMarkers(model, 'csharp', found.map((d) => {
+      const r = range(model, d.start, Math.max(d.end, d.start + 1));
+      return {
+        severity: d.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+        message: d.message,
+        code: d.code,
+        startLineNumber: r.startLineNumber,
+        startColumn: r.startColumn,
+        endLineNumber: r.endLineNumber,
+        endColumn: r.endColumn,
+      };
+    }));
+  }
+
+  // Squiggles for the files on screen, a moment after typing stops: half-typed code is all errors.
+  // Any file's change asks again for all of them, since a type one uses may be another's (or the SDK's).
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      void typesReady().then(() => {
+        for (const model of projectModels()) {
+          if (model.isAttachedToEditor() && model.uri.toString() !== SDK_URI) check(model).catch(() => undefined);
+        }
+      });
+    }, 600);
+  };
+
   monaco.editor.onDidCreateModel((model) => {
-    if (model.getLanguageId() !== 'csharp') return;
-    const key = model.uri.toString();
-    if (key === SDK_URI) {
-      sync(model);
-      const changed = model.onDidChangeContent(() => sync(model));
-      model.onWillDispose(() => changed.dispose());
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        void csharpDiagnostics(model)
-          .then((found) => {
-            if (model.isDisposed()) return;
-            monaco.editor.setModelMarkers(model, 'csharp', found.map((d) => {
-              const r = range(model, d.start, Math.max(d.end, d.start + 1));
-              return {
-                severity: d.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
-                message: d.message,
-                code: d.code,
-                startLineNumber: r.startLineNumber,
-                startColumn: r.startColumn,
-                endLineNumber: r.endLineNumber,
-                endColumn: r.endColumn,
-              };
-            }));
-          })
-          .catch(() => undefined);
-      }, 600);
-    };
-    const changed = model.onDidChangeContent(check);
+    if (model.getLanguageId() !== 'csharp' || model.uri.scheme !== 'file') return;
+    model.onDidChangeContent(schedule);
+    model.onDidChangeAttached(schedule);
     model.onWillDispose(() => {
-      changed.dispose();
-      clearTimeout(timer);
-      synced.delete(key);
+      synced.delete(model.uri.toString());
       void call('Remove', pathOf(model)).catch(() => undefined);
+      schedule();
     });
-    check();
+    schedule();
   });
 
-  monaco.languages.registerCompletionItemProvider('csharp', {
+  const files = { language: 'csharp', scheme: 'file' };
+  monaco.languages.registerCompletionItemProvider(files, {
     triggerCharacters: ['.', ' ', '<'],
     async provideCompletionItems(model, position) {
       sync(model);
@@ -211,7 +222,7 @@ export function registerCSharp(monaco: typeof Monaco): void {
     },
   });
 
-  monaco.languages.registerHoverProvider('csharp', {
+  monaco.languages.registerHoverProvider(files, {
     async provideHover(model, position) {
       sync(model);
       const hover = parse<{ text: string; start: number; end: number } | null>(
@@ -221,7 +232,7 @@ export function registerCSharp(monaco: typeof Monaco): void {
     },
   });
 
-  monaco.languages.registerSignatureHelpProvider('csharp', {
+  monaco.languages.registerSignatureHelpProvider(files, {
     signatureHelpTriggerCharacters: ['(', ','],
     signatureHelpRetriggerCharacters: [','],
     async provideSignatureHelp(model, position) {
@@ -247,21 +258,21 @@ export function registerCSharp(monaco: typeof Monaco): void {
     },
   });
 
-  monaco.languages.registerDefinitionProvider('csharp', {
+  monaco.languages.registerDefinitionProvider(files, {
     async provideDefinition(model, position) {
       sync(model);
       return locations(parse<Location[]>(await call<string>('Definition', pathOf(model), model.getOffsetAt(position))));
     },
   });
 
-  monaco.languages.registerReferenceProvider('csharp', {
+  monaco.languages.registerReferenceProvider(files, {
     async provideReferences(model, position) {
       sync(model);
       return locations(parse<Location[]>(await call<string>('References', pathOf(model), model.getOffsetAt(position))));
     },
   });
 
-  monaco.languages.registerDocumentRangeSemanticTokensProvider('csharp', {
+  monaco.languages.registerDocumentRangeSemanticTokensProvider(files, {
     getLegend: () => LEGEND,
     async provideDocumentRangeSemanticTokens(model, visible) {
       sync(model);
@@ -274,7 +285,7 @@ export function registerCSharp(monaco: typeof Monaco): void {
     },
   });
 
-  monaco.languages.registerDocumentFormattingEditProvider('csharp', {
+  monaco.languages.registerDocumentFormattingEditProvider(files, {
     async provideDocumentFormattingEdits(model) {
       sync(model);
       const text = await call<string>('Format', pathOf(model));

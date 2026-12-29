@@ -96,3 +96,57 @@ test('a C# function gets completion, diagnostics, semantic colours and go to def
   await page.keyboard.press('F12');
   await expect(editor).toContainText('public Table<CrmCompaniesRow> Companies', { timeout: 30_000 });
 });
+
+test('a C# type from another file or a late SDK is not underlined, and a diff does not define it twice', async ({ page, api }) => {
+  test.setTimeout(120_000);
+  const files = {
+    'functions/A.cs': [
+      '[Function("a")]',
+      'public sealed class A : Function<Order, object>',
+      '{',
+      '    public override async Task<object> Run(Order input, Context ctx) => await ctx.Db.Crm.Companies.Find();',
+      '}',
+      '',
+    ].join('\n'),
+    'lib/Order.cs': 'public sealed record Order(string Name);\n',
+  };
+  api
+    .on('GET', '/api/admin/repos/:id/ide', { branch: 'main', baseSha: 'abc1234', version: 1, files, hashes: Object.fromEntries(Object.keys(files).map((p) => [p, `h-${p}`])) })
+    .on('PATCH', '/api/admin/repos/:id/ide/files', { version: 2, hashes: {} })
+    .on('GET', '/api/admin/repos/:id/git/changes', [])
+    .on('GET', '/api/admin/repos/:id/git/branches', [{ name: 'main', isDefault: true }])
+    .on('GET', '/api/admin/repos/:id/git/history', [])
+    .on('GET', '/api/admin/plugins/:slug/_functions/sdk', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return { typings: 'export {};', csharp: SDK, etag: '"e"' };
+    })
+    .on('GET', '/api/admin/ai/conversations', []);
+
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await page.goto(`/repos/${REPO}/code?name=Automations&slug=automations&kind=functions`);
+  await page.getByText('A.cs', { exact: true }).first().click({ timeout: 60_000 });
+
+  const vfs = (run: string) =>
+    page.evaluate(async (body) => {
+      const { useVfs } = await import('/src/features/site-source/vfs.ts' as string);
+      new Function('vfs', body)(useVfs.getState());
+    }, run);
+  const underlined = page.locator('.monaco-editor .squiggly-error');
+  const write = (text: string) => vfs(`vfs.writeFile('lib/Order.cs', ${JSON.stringify(text)})`);
+
+  // Renamed elsewhere while A.cs stays open: said here (which also proves the checker is up), and unsaid.
+  await write('public sealed record Renamed(string Name);\n');
+  await expect(underlined).not.toHaveCount(0, { timeout: 60_000 });
+  await write(files['lib/Order.cs']);
+  await expect(underlined).toHaveCount(0, { timeout: 30_000 });
+
+  // A diff's two texts are no files of the project.
+  await vfs("vfs.openDiff({ path: 'lib/Order.cs', original: vfs.files['lib/Order.cs'], modified: vfs.files['lib/Order.cs'] })");
+  await expect(page.locator('.monaco-diff-editor')).toBeVisible();
+  await page.waitForTimeout(2500); // Nothing to wait for: the point is that nothing comes.
+  await expect(underlined).toHaveCount(0);
+  await vfs("vfs.open('functions/A.cs')");
+  await write('public sealed record Order(string Name, int Count);\n');
+  await page.waitForTimeout(2500);
+  await expect(underlined).toHaveCount(0);
+});
