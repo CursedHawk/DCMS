@@ -36,3 +36,7 @@ A developer component is placed and configured in the builder like any other (`t
 it. It runs on the published site and in the builder's sandboxed full preview. Keep the
 contract's `props` and the component's props in step — the builder edits what the contract
 declares, and nothing else reaches the component.
+
+It may import any npm package that runs in a browser, and the package's stylesheet. Add packages in
+the code view's Packages panel, with the DCMS agent's `change_packages`, or with `npm install` on your
+own machine, so that `package.json` and `package-lock.json` change together.

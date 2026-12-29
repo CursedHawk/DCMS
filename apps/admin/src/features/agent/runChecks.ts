@@ -105,10 +105,10 @@ export function createRunChecks(options: RunChecksOptions): RunChecks {
 
   async function types(paths: readonly string[]): Promise<BuildProblem[] | null> {
     try {
-      const [{ default: TypeCheckWorker }, { toTypeProblems }, palette] = await Promise.all([
+      const [{ default: TypeCheckWorker }, { toTypeProblems }, { siteTypeLibs }] = await Promise.all([
         import('../ide/diagnostics/typecheck.worker?worker'),
         import('../ide/diagnostics/typeCheck'),
-        import('../ide/types/paletteLibs'),
+        import('../ide/types/siteTypes'),
       ]);
       const files = { ...options.files() };
       checker ??= new TypeCheckWorker();
@@ -117,7 +117,7 @@ export function createRunChecks(options: RunChecksOptions): RunChecks {
           id: ++seq,
           files,
           paths: [...paths],
-          extraLibs: await palette.paletteLibs(),
+          extraLibs: await siteTypeLibs(options.lib ? undefined : options.siteId, files),
           lib: options.lib,
         }),
         TYPES_TIMEOUT_MS,

@@ -619,7 +619,7 @@ export function VisualBuilderPage({ siteId }: { siteId: string }) {
           )}
           {showCode && (
             <div style={showCanvas ? { width: codeWidth } : undefined} className={cn('min-w-0 border-l', showCanvas ? 'max-w-[75%] shrink-0' : 'flex-1')}>
-              <VisualCodeView activePage={target?.kind === 'page' ? target.id : null} />
+              <VisualCodeView siteId={siteId} activePage={target?.kind === 'page' ? target.id : null} />
             </div>
           )}
         </div>

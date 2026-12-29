@@ -205,7 +205,7 @@ export function AgentPanel({
         {/* The approval gate. Inside the scroll container and at the end of it, so it arrives
             where the run left off rather than as chrome pinned somewhere else on screen. */}
         {session.pending && (
-          <ApprovalCard calls={session.pending.tools} files={runFiles(siteId)} onDecide={session.approve} />
+          <ApprovalCard calls={session.pending.tools} files={runFiles(siteId)} siteId={siteId} onDecide={session.approve} />
         )}
         {session.question && (
           <QuestionCard key={session.question.id} questions={session.question.questions} onAnswer={session.answer} />

@@ -20,7 +20,7 @@ export interface TypeCheckRequest {
   files: Record<string, string>;
   /** Paths to report diagnostics for. */
   paths: string[];
-  /** Declarations the editor also loads: the palette's React types and ambient stubs. */
+  /** Declarations the editor also loads: React's types, the site's packages' and the ambient stubs. */
   extraLibs: { path: string; content: string }[];
   /** A Functions repository runs without a DOM (ADR 0029). */
   lib?: string[];
@@ -108,11 +108,12 @@ function update(request: TypeCheckRequest): void {
   project = next;
   extra = new Map(request.extraLibs.map((lib) => [toAbsolute(lib.path), lib.content]));
   roots = [...project.keys()].filter((path) => /\.(tsx?|jsx?|mts|cts)$/.test(path) || path.endsWith('.d.ts'));
-  roots.push(...[...extra.keys()].filter((path) => !path.includes('/node_modules/@types/')));
+  // The ambient stubs apply everywhere; a package's declarations are read when something imports it.
+  roots.push(...[...extra.keys()].filter((path) => path.startsWith('/node_modules/@dcms') || !path.includes('/node_modules/')));
   options = {
     target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Node10,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
     jsx: ts.JsxEmit.ReactJSX,
     jsxImportSource: 'react',
     allowJs: true,

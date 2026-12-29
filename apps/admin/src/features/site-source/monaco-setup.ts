@@ -54,12 +54,12 @@ export function setupMonaco(): typeof monaco {
   const ts = monaco.languages.typescript;
 
   // Mirror packages/site-template-react/tsconfig.json so in-browser diagnostics
-  // match what the offline site-builder compiles. moduleResolution NodeJs (2)
-  // resolves the @types we seed under file:///node_modules/@types.
+  // match what the offline site-builder compiles. Bundler (100, which Monaco's
+  // typings do not name) reads the `exports` of the packages seeded under file:///node_modules.
   const compilerOptions: monaco.languages.typescript.CompilerOptions = {
     target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeJs,
+    moduleResolution: 100 as monaco.languages.typescript.ModuleResolutionKind,
     jsx: ts.JsxEmit.ReactJSX,
     jsxImportSource: 'react',
     allowJs: true,

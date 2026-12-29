@@ -52,7 +52,7 @@ import { useIdeShortcuts } from './useIdeShortcuts';
 import { usePreview } from './preview/usePreview';
 import { StarterPicker } from './StarterPicker';
 import { useGeneratedApi } from './generated/useGeneratedApi';
-import { ensurePaletteTypes } from './types/palette';
+import { useSiteTypes } from './types/useSiteTypes';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
 
@@ -326,11 +326,9 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
     settled: session.ready && !session.switching && !conflict && !pickStarter,
   });
 
-  // Mode B typings are opted into here rather than by the shared Monaco setup, so
-  // the Mode A builder never pays for the React dependency palette.
-  useEffect(() => {
-    if (!repo) ensurePaletteTypes();
-  }, [repo]);
+  // A React site's typings are opted into here rather than by the shared Monaco setup, so the
+  // Mode A builder never pays for them.
+  useSiteTypes(repo ? undefined : siteId);
 
   // Persist the open documents (per site + branch) whenever the tab set or focus
   // changes, but only once this site's own session has been restored (see restoredFor).

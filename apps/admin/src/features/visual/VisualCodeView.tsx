@@ -1,13 +1,14 @@
 import { APP_JSON, THEME_JSON, appSchema, codeContractOf, codeContractSchema, codeSourceOf, pageIdFromPath, pageSchema, themeTokensSchema } from '@dcms/site-runtime';
-import { FileCode, FileJson, GitCompare, X } from 'lucide-react';
+import { FileCode, FileJson, GitCompare, Package, X } from 'lucide-react';
 import type * as Monaco from 'monaco-editor';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { cn } from '@dcms/ui';
 import { DiffEditor, MonacoEditor, monaco, setGeneratedPathPredicate, setupMonaco, useVfs } from '../site-source';
 import { isGeneratedPath } from '../ide/generated/generatedLayer';
-import { ensurePaletteTypes } from '../ide/types/palette';
+import { PackagesView } from '../ide/functions/PackagesView';
+import { useSiteTypes } from '../ide/types/useSiteTypes';
 
 /**
  * The documents behind the canvas, as text.
@@ -36,8 +37,11 @@ function registerSchemas(m: typeof Monaco): void {
   });
 }
 
-export function VisualCodeView({ activePage }: { activePage: string | null }) {
+export function VisualCodeView({ siteId, activePage }: { siteId: string; activePage: string | null }) {
   const { t } = useTranslation();
+  const [packages, setPackages] = useState(false);
+  // The site's packages, for developer components (the runtime's own types are files in the draft).
+  useSiteTypes(siteId);
   const keys = useVfs((s) => Object.keys(s.files).sort().join('\n'));
   const activePath = useVfs((s) => s.activePath);
   const activeDiff = useVfs((s) => s.activeDiff);
@@ -62,8 +66,6 @@ export function VisualCodeView({ activePage }: { activePage: string | null }) {
   useEffect(() => {
     setupMonaco();
     registerSchemas(monaco);
-    // React's types, for developer components (the runtime's own are files in the draft).
-    ensurePaletteTypes();
     // The runtime, the API client and openapi.json are DCMS's; Monaco shows them read-only.
     setGeneratedPathPredicate(isGeneratedPath);
   }, []);
@@ -116,9 +118,29 @@ export function VisualCodeView({ activePage }: { activePage: string | null }) {
             </button>
           </span>
         ))}
+        <span className="flex-1" />
+        <button
+          type="button"
+          aria-pressed={packages}
+          onClick={() => setPackages(!packages)}
+          className={cn(
+            'flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs',
+            packages ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50',
+          )}
+        >
+          <Package className="h-3.5 w-3.5" />
+          {t('ide.fn.packages.title')}
+        </button>
       </div>
-      <div className="min-h-0 flex-1">
-        {diff ? <DiffEditor path={diff.path} original={diff.original} modified={diff.modified} /> : <MonacoEditor />}
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1">
+          {diff ? <DiffEditor path={diff.path} original={diff.original} modified={diff.modified} /> : <MonacoEditor />}
+        </div>
+        {packages && (
+          <div className="w-72 shrink-0 border-l bg-card">
+            <PackagesView siteId={siteId} />
+          </div>
+        )}
       </div>
     </div>
   );

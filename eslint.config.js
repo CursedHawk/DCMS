@@ -186,7 +186,7 @@ export default tseslint.config(
      * these files get `js.configs.recommended` with no globals and every `console` and
      * `process` reads as undefined. The dcms command line is Node too.
      */
-    files: ['scripts/**/*.mjs', '**/scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', '**/scripts/**/*.mjs', 'infra/**/*.mjs'],
     languageOptions: { globals: { ...globals.node } },
   },
 );

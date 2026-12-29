@@ -69,6 +69,11 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
         {
             return true;
         }
+        // npm would install from it instead of the package-lock.json that was checked (ADR 0051).
+        if (normalized == "npm-shrinkwrap.json")
+        {
+            return true;
+        }
         // Anything under a `.yarn/` directory (yarn Berry plugins/releases run as yarn itself).
         return normalized == ".yarn" || normalized.StartsWith(".yarn/", StringComparison.Ordinal);
     }
@@ -234,7 +239,14 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
     /// <summary>A lock for every npm site, and what npm's advisories say about whichever lock there is (ADR 0051).</summary>
     private async Task PrepareLockAsync(PackageManager pm, string workDir, StringBuilder log, CancellationToken ct)
     {
-        if (pm.IsNpm && !File.Exists(Path.Combine(workDir, NpmLock.Lockfile)))
+        var lockPath = Path.Combine(workDir, NpmLock.Lockfile);
+        if (pm.IsNpm && File.Exists(lockPath) && !SiteLock.IsCurrent(await File.ReadAllTextAsync(lockPath, ct)))
+        {
+            log.AppendLine("› package-lock.json is not one npm 7 or later wrote: writing it anew.");
+            File.Delete(lockPath);
+            await RelockAsync(workDir, log, ct);
+        }
+        else if (pm.IsNpm && !File.Exists(lockPath))
         {
             log.AppendLine("› No lockfile: choosing versions now. Commit a package-lock.json (change any package in the editor) to keep them the same between publishes.");
             await RelockAsync(workDir, log, ct);

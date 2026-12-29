@@ -27,6 +27,14 @@ public static partial class LockedVersions
     [GeneratedRegex(@"^  version:? ""?([^""\s]+)""?\s*$")]
     private static partial Regex YarnVersion();
 
+    // The archive itself says what is installed, whatever name an alias gives it.
+    [GeneratedRegex(@"/((?:@[^/\s""]+?(?:/|%2f))?[^/@\s""]+)/-/[^/\s""]+\.tgz", RegexOptions.IgnoreCase)]
+    private static partial Regex Archive();
+
+    // Yarn 2 and later: `resolution: "real@npm:1.2.3"`.
+    [GeneratedRegex(@"^  resolution: ""?((?:@[^/@\s""]+/)?[^/@\s""]+)@")]
+    private static partial Regex YarnResolution();
+
     /// <summary>In the order the build picks its package manager. <paramref name="read"/> gives a file's text, or null.</summary>
     public static IReadOnlyList<LockedVersion> Read(Func<string, string?> read)
     {
@@ -38,15 +46,17 @@ public static partial class LockedVersions
     private static List<LockedVersion> FromYarn(string text)
     {
         var found = new List<LockedVersion>();
-        string? name = null;
-        foreach (var line in text.Split('\n'))
+        string? name = null, version = null;
+        foreach (var line in text.Split('\n').Append("end:"))
         {
-            if (YarnHeader().Match(line) is { Success: true } header) name = header.Groups[1].Value;
-            else if (name is not null && YarnVersion().Match(line) is { Success: true } version)
+            if (line.Length > 0 && !char.IsWhiteSpace(line[0]))
             {
-                found.Add(new LockedVersion(name, version.Groups[1].Value));
-                name = null;
+                if (name is not null && version is not null) found.Add(new LockedVersion(name, version));
+                (name, version) = (YarnHeader().Match(line) is { Success: true } header ? header.Groups[1].Value : null, null);
             }
+            else if (YarnVersion().Match(line) is { Success: true } v) version = v.Groups[1].Value;
+            else if (YarnResolution().Match(line) is { Success: true } real) name = real.Groups[1].Value;
+            else if (line.StartsWith("  resolved ", StringComparison.Ordinal) && Archive().Match(line) is { Success: true } archive) name = Unescaped(archive);
         }
         return found;
     }
@@ -64,12 +74,13 @@ public static partial class LockedVersions
         }
         return (entries ?? []).Where(e => e.Key.Contains("node_modules/", StringComparison.Ordinal))
             .Select(e => (
-                // An aliased package records its real name.
-                Name: Text(e.Value, "name") ?? e.Key[(e.Key.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..],
+                Name: (Archive().Match(Text(e.Value, "resolved") ?? "") is { Success: true } archive ? Unescaped(archive) : null) ?? Text(e.Value, "name") ?? e.Key[(e.Key.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..],
                 Version: Text(e.Value, "version"),
                 Dev: (e.Value as JsonObject)?.ContainsKey("dev") == true))
             .Where(p => p.Version is not null).Select(p => new LockedVersion(p.Name, p.Version!, p.Dev)).Distinct().ToList();
     }
+
+    private static string Unescaped(Match archive) => Uri.UnescapeDataString(archive.Groups[1].Value);
 
     private static string? Text(JsonNode? entry, string property) =>
         entry is JsonObject o && o[property] is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;

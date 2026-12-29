@@ -42,8 +42,10 @@ const num = (input: Record<string, unknown>, key: string): number | undefined =>
  * the build installs what it declares, so it adds code from the registry to the site and to the
  * build. It asks first, in every mode that asks for anything.
  */
+const DEPENDENCY_FILES: ReadonlySet<string> = new Set(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']);
+
 function dependencyRisk(path: string): ToolRisk {
-  return path.replace(/^\/+/, '') === 'package.json' ? 'dangerous' : 'safe';
+  return DEPENDENCY_FILES.has(path.replace(/^\/+/, '')) ? 'dangerous' : 'safe';
 }
 
 export const IDE_TOOLS: IdeTool[] = [

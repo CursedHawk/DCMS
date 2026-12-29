@@ -1,0 +1,104 @@
+import * as esbuild from 'esbuild-wasm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { lockPathOf, siteVersions, untyped } from './packages';
+import { collectCss, vfsPlugin, type PackageStyles } from './vfsPlugin';
+
+// esbuild insists that TextEncoder makes this realm's Uint8Array, which jsdom's does not.
+vi.hoisted(() => {
+  globalThis.Uint8Array = new TextEncoder().encode('').constructor as Uint8ArrayConstructor;
+});
+
+const json = (v: unknown) => JSON.stringify(v);
+
+describe('package versions', () => {
+  it('finds a dependency from the package that imports it, as Node does', () => {
+    const locked = { 'node_modules/a': '1.0.0', 'node_modules/b': '2.0.0', 'node_modules/a/node_modules/b': '1.0.0', 'node_modules/@s/c': '3.0.0' };
+    expect(lockPathOf(locked, 'b', '')).toBe('node_modules/b');
+    expect(lockPathOf(locked, 'b', 'node_modules/a')).toBe('node_modules/a/node_modules/b');
+    expect(lockPathOf(locked, '@s/c', 'node_modules/a/node_modules/b')).toBe('node_modules/@s/c');
+    expect(lockPathOf(locked, 'nope', 'node_modules/@s/c')).toBeNull();
+  });
+
+  it("prefers the site's own version to the palette's", () => {
+    const files = { 'package.json': json({ dependencies: { react: '19.1.0', recharts: '^3.0.0', odd: 'npm:x@1' } }) };
+    expect(siteVersions(files, { react: '19.2.7', zod: '4.0.0' })).toEqual({ react: '19.1.0', recharts: '^3.0.0', zod: '4.0.0' });
+  });
+});
+
+describe('bundling packages', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function bundle(source: string, cdn: Record<string, [type: string, body: string]>, extra: Record<string, string> = {}) {
+    vi.stubGlobal('fetch', async (url: string) => {
+      const hit = cdn[url.replace('https://esm.sh', '')];
+      return new Response(hit?.[1] ?? '', { status: hit ? 200 : 404, headers: { 'content-type': hit?.[0] ?? 'text/plain' } });
+    });
+    const files = { 'src/main.tsx': source, ...extra };
+    const styles: PackageStyles = new Map();
+    try {
+      const built = await esbuild.build({ entryPoints: ['/src/main.tsx'], bundle: true, write: false, format: 'esm', logLevel: 'silent', plugins: [vfsPlugin(files, {}, styles)] });
+      return { js: built.outputFiles[0].text, warnings: built.warnings.map((w) => w.text), errors: [], ...(await collectCss(files, {}, styles)) };
+    } catch (e) {
+      return { js: '', css: '', warnings: [], errors: (e as esbuild.BuildFailure).errors.map((x) => x.text) };
+    }
+  }
+
+  const lock = json({
+    packages: {
+      '': {},
+      'node_modules/one': { version: '1.0.0' },
+      'node_modules/shared': { version: '2.0.0' },
+      'node_modules/one/node_modules/shared': { version: '1.5.0' },
+    },
+  });
+  const js = 'application/javascript';
+
+  it('follows the lock into nested versions, and says what is not installed', async () => {
+    const files = { 'package-lock.json': lock };
+    const ok = await bundle(
+      "import 'one'; import shared from 'shared'; console.log(shared);",
+      {
+        '/*one@1.0.0': [js, 'export * from "/*one@1.0.0/es2022/one.mjs";'],
+        '/*one@1.0.0/es2022/one.mjs': [js, 'import s from "shared"; import { extra } from "optional-peer"; import "/node/fs.mjs"; console.log("nested " + s, extra);'],
+        '/*shared@1.5.0': [js, 'export default "one-five";'],
+        '/*shared@2.0.0': [js, 'export default "two-zero";'],
+        '/node/fs.mjs': [js, 'export default {};'],
+      },
+      files,
+    );
+    expect(ok.errors).toEqual([]);
+    expect(ok.js).toContain('one-five');
+    expect(ok.js).toContain('two-zero');
+    expect(ok.warnings).toEqual([expect.stringContaining('one uses Node\'s "fs"')]);
+
+    const missing = await bundle("import 'three';", {}, files);
+    expect(missing.errors).toEqual([expect.stringContaining('three is not installed')]);
+  });
+
+  it("brings the packages' stylesheets, whatever their import is called", async () => {
+    const { css, errors } = await bundle(
+      "import './site.css'; import 'one/css';",
+      {
+        '/*one@1.0.0/css': ['text/css', '@import "./base.css"; .one { background: url(img/a.png) }'],
+        '/*one@1.0.0/base.css': ['text/css', '.base { color: red }'],
+        '/*shared@2.0.0/dist/s.css': ['text/css', '.shared { color: blue }'],
+      },
+      { 'package-lock.json': lock, 'src/site.css': '@import "shared/dist/s.css"; @import url("https://fonts.example/x.css"); .site { color: green }' },
+    );
+    expect(errors).toEqual([]);
+    expect(css).toMatch(/\.shared[\s\S]*fonts\.example[\s\S]*\.site[\s\S]*\.base[\s\S]*\.one/);
+    expect(css).toContain('url("https://esm.sh/*one@1.0.0/img/a.png")');
+  });
+});
+
+describe('package types', () => {
+  it('leaves no stub over a package that has declarations', () => {
+    const files = {
+      'package.json': json({ dependencies: { react: '1', typed: '1', bare: '1', '@s/by-types': '1' }, devDependencies: { vite: '6', '@types/s__by-types': '1' } }),
+      'package-lock.json': '{}',
+    };
+    const types = { 'node_modules/typed/index.d.mts': '', 'node_modules/bare/package.json': '{}', 'node_modules/@types/s__by-types/index.d.ts': '' };
+    expect(untyped(files, types, ['zod'])).toEqual(['bare', 'vite']);
+    expect(untyped({ 'package.json': files['package.json'] }, {}, ['zod'])).toContain('zod');
+  });
+});

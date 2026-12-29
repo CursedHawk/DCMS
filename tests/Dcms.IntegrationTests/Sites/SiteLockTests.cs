@@ -51,6 +51,14 @@ public sealed class SiteLockTests
     }
 
     [Fact]
+    public void A_lock_that_cannot_be_checked_is_not_current()
+    {
+        SiteLock.IsCurrent(Lock).Should().BeTrue();
+        SiteLock.IsCurrent("""{ "lockfileVersion": 1, "dependencies": { "ms": { "version": "2.0.0" } } }""").Should().BeFalse();
+        SiteLock.IsCurrent("nonsense").Should().BeFalse();
+    }
+
+    [Fact]
     public void A_failure_says_npms_reason_without_its_noise()
     {
         SiteLock.Problem("""

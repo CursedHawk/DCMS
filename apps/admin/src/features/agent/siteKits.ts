@@ -20,6 +20,9 @@ export interface SiteKit {
   typeLib?: string[];
 }
 
+/** What writing TSX takes; a Mode D site has it too, for its developer components. */
+const CODE_TOOLS = ['check_types', 'check_build', 'last_build', 'dependencies'];
+
 /**
  * Tools that only mean something for a Mode B site.
  *
@@ -27,10 +30,7 @@ export interface SiteKit {
  * for it, then spend a turn recovering from an answer that was never coming.</p>
  */
 const REACT_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  'check_types',
-  'check_build',
-  'last_build',
-  'dependencies',
+  ...CODE_TOOLS,
   'preview_console',
   'preview_dom',
   'preview_text',
@@ -55,21 +55,22 @@ export async function kitFor(
   kind: SiteAgentKind,
   opts: { functionsApi?: string; siteId?: string } = {},
 ): Promise<SiteKit> {
-  const [{ ALL_TOOLS }, { PREVIEW_TOOLS, SKILL_TOOLS, TENANT_TOOLS, fromAssistantTool }, { knowledgeTools }] = await Promise.all([
+  const [{ ALL_TOOLS }, { PACKAGE_TOOLS }, { PREVIEW_TOOLS, SKILL_TOOLS, TENANT_TOOLS, fromAssistantTool }, { knowledgeTools }] = await Promise.all([
     import('../ide/agent/checkTools'),
+    import('../ide/agent/packageTools'),
     import('../ide/agent/tenantTools'),
     import('./knowledgeTools'),
   ]);
   // Every kind, at every scope: the workspace's knowledge is not tenant reach (ADR 0034).
   const knowledge = opts.siteId ? knowledgeTools(opts.siteId).map(fromAssistantTool) : [];
   const base = (ALL_TOOLS as ToolSpec<TenantToolContext>[]).filter(
-    (tool) => kind === 'react' || !REACT_ONLY_TOOLS.has(tool.name),
+    (tool) => kind === 'react' || (kind === 'visual' && CODE_TOOLS.includes(tool.name)) || !REACT_ONLY_TOOLS.has(tool.name),
   );
   const reach = [...SKILL_TOOLS, ...PREVIEW_TOOLS, ...TENANT_TOOLS, ...knowledge];
 
   switch (kind) {
     case 'react':
-      return { tools: [...base, ...reach] };
+      return { tools: [...base, ...(PACKAGE_TOOLS as ToolSpec<TenantToolContext>[]), ...reach] };
 
     case 'functions': {
       if (!opts.functionsApi) throw new Error('A functions agent needs its repository.');
@@ -115,7 +116,7 @@ export async function kitFor(
         .catch(() => []);
       const appTools = siteAgentAppTools(Array.isArray(catalog) ? contractTools(catalog) : []);
       return {
-        tools: [...base, ...VISUAL_TOOLS, ...appTools, ...reach],
+        tools: [...base, ...(PACKAGE_TOOLS as ToolSpec<TenantToolContext>[]), ...VISUAL_TOOLS, ...appTools, ...reach],
         validate: validateVisualSite,
       };
     }

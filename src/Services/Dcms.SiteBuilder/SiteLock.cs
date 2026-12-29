@@ -55,6 +55,9 @@ public static partial class SiteLock
         return new PackageLockResult(request.Changes.Count == 0 ? request.Manifest : Text(manifest), lockfile is null ? "" : Text(lockfile));
     }
 
+    /// <summary>Whether a lockfile lists its packages the way that is checked; version 1 and unreadable ones do not.</summary>
+    public static bool IsCurrent(string lockfile) => Parse(lockfile)?["packages"] is JsonObject;
+
     /// <summary>npm's answer with each added or updated package pinned to the version it chose, in both files.</summary>
     public static PackageLockResult Pin(PackageLockResult resolved, IReadOnlyList<PackageChange> changes)
     {

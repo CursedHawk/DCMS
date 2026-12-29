@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Formats.Tar;
 using System.IO.Compression;
 using Microsoft.Extensions.Logging;
@@ -95,31 +94,41 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
     /// </summary>
     public async Task<(Dictionary<string, string> Files, List<string> Missing)> TypesAsync(IReadOnlyList<LockedPackage> packages, CancellationToken ct)
     {
-        var read = new ConcurrentDictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
-        await Parallel.ForEachAsync(packages, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (package, token) =>
-        {
-            try
-            {
-                if (await DeclarationsAsync(await GetAsync(package.Resolved, package.Integrity, token), token) is { } files) read[package.Path] = files;
-            }
-            catch (Exception e) when (e is PackageException or HttpRequestException or InvalidDataException or EndOfStreamException)
-            {
-                logger.LogDebug(e, "No declarations from {Package}.", package.Name);
-            }
-        });
         var types = new Dictionary<string, string>(StringComparer.Ordinal);
         var missing = new List<string>();
         long total = 0;
-        foreach (var package in packages)
+        // A few at a time, in order: what a lock names is the caller's say, and all of it at once
+        // could be gigabytes unpacked.
+        foreach (var batch in packages.Chunk(6))
         {
-            var size = read.TryGetValue(package.Path, out var files) ? files.Sum(f => (long)f.Value.Length) : 0;
-            if (files is null || total + size > MaxTypesBytes)
+            if (total >= MaxTypesBytes)
             {
-                missing.Add(package.Name);
+                missing.AddRange(batch.Select(p => p.Name));
                 continue;
             }
-            total += size;
-            foreach (var (path, text) in files) types[$"{package.Path}/{path}"] = text;
+            var read = await Task.WhenAll(batch.Select(async package =>
+            {
+                try
+                {
+                    return await DeclarationsAsync(await GetAsync(package.Resolved, package.Integrity, ct), ct);
+                }
+                catch (Exception e) when (e is PackageException or HttpRequestException or InvalidDataException or EndOfStreamException)
+                {
+                    logger.LogDebug(e, "No declarations from {Package}.", package.Name);
+                    return null;
+                }
+            }));
+            foreach (var (package, files) in batch.Zip(read))
+            {
+                var size = files?.Sum(f => (long)f.Value.Length) ?? 0;
+                if (files is null || total + size > MaxTypesBytes)
+                {
+                    missing.Add(package.Name);
+                    continue;
+                }
+                total += size;
+                foreach (var (path, text) in files) types[$"{package.Path}/{path}"] = text;
+            }
         }
         return (types, missing);
     }

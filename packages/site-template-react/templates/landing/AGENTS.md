@@ -22,8 +22,7 @@ Read this before changing anything. It is short on purpose.
 - **The contact form** submits the tenant's first form in `forms` (`api.submitForm`) and shows
   the server's validation message on failure. Submissions appear in DCMS under Forms. With no form
   configured it shows `site.email`; add a Forms plugin instance in DCMS to switch it on.
-- **More pages**: this template has no router. For a multi-page site, add `react-router` 7.18.5
-  (already in the preview palette) and move sections into pages.
+- **More pages**: this template has no router. For a multi-page site, add `react-router` 7.18.5 and move sections into pages.
 
 ## Never edit these — DCMS rewrites them
 
@@ -59,7 +58,8 @@ Everything else in the project is yours.
 
 ## Preview and production differ in one way
 
-The live preview loads packages from a fixed palette (React 19.2, react-router 7.13, and others);
-the published build installs `package.json`. So you **can** add a dependency and it will build,
-but the preview may not show it until the site is published — say so when you add one. Keep
-versions pinned exactly, as they are now.
+Any npm package that runs in a browser may be used; one that needs Node.js (`fs`, `net`) does not
+work on a site. Add, update and remove packages so that `package.json` and `package-lock.json`
+change together: in the editor's Packages view, with the DCMS agent's `change_packages`, or with
+`npm install` on your own machine, committing both files. The preview and the published build use
+exactly the locked versions; keep versions pinned, as they are now.

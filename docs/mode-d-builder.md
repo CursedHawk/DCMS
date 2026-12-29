@@ -248,7 +248,7 @@ A developer writes a React component in TSX; authors place and configure it like
 - **Where else it runs.** Not in the in-admin preview, which shares the admin's origin: a site
   with any developer component previews in the Mode B sandbox instead — the whole
   draft bundled in the browser (esbuild-wasm, `import.meta.glob` expanded by
-  `ide/preview/importGlob.ts`, packages pinned from the palette then the site's package.json),
+  `ide/preview/importGlob.ts`, packages at the versions package-lock.json names, else package.json's, else the palette's),
   run in an opaque-origin `srcdoc` frame whose API calls the admin replays only inside the
   site's preview subtree.
 - **Checks.** `checkVisualSite` wants a contract that parses, a source beside it with a default
@@ -256,8 +256,11 @@ A developer writes a React component in TSX; authors place and configure it like
   mentions (it cannot be reading it). Types and the build check the rest.
 - **API explorer** — the rail's `{}` button opens the tenant API description (Scalar) the
   generated client in `src/api` is built from.
-- **Dependencies.** `package.json` is in the code view. An agent edit to it is `dangerous` in
-  every agent kind (`riskFor` on the file tools): the build installs what it declares.
+- **Dependencies.** A developer component may import any npm package that runs in a browser
+  ([ADR 0051](adr/0051-site-packages.md)). The code view's Packages button searches npm and adds,
+  updates and removes them, writing `package.json` and `package-lock.json` into the draft; agents do it
+  with `change_packages`. That tool, and any agent edit to either file, is `dangerous` in every
+  agent kind: the build installs what they declare.
 
 ## Publishing
 

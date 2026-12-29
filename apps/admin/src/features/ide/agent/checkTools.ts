@@ -9,6 +9,7 @@ import { isCheckable } from '../diagnostics/typeCheck';
 import type { BuildProblem } from '../preview/problems';
 import { IDE_TOOLS, type IdeToolContext } from './workspaceTools';
 import { AUDIT_TOOLS } from './auditTools';
+import { lockNote } from './packageTools';
 
 /**
  * Tools that answer questions the server or the compiler already knows.
@@ -143,17 +144,17 @@ export const CHECK_TOOLS: CheckTool[] = [
   {
     name: 'dependencies',
     description:
-      'What this site may import: the packages in package.json, and which of them the live preview can bundle. A package outside the preview palette still builds and deploys — it just will not appear in the preview until the site is published.',
+      'What this site may import: the packages in package.json with their versions, and which lockfile decides them. Anything else must be added first with change_packages.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
     describe: () => 'list dependencies',
     run: async (_input, ctx) => {
       const deps = Object.entries(ctx.index.dependencies);
       if (deps.length === 0) return { content: 'No package.json, or it declares no dependencies.' };
       return {
-        content: deps
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([name, version]) => `${name} ${version}`)
-          .join('\n'),
+        content: [
+          ...deps.sort(([a], [b]) => a.localeCompare(b)).map(([name, version]) => `${name} ${version}`),
+          lockNote(ctx.files()),
+        ].join('\n'),
       };
     },
   },

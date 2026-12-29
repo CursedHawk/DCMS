@@ -17,7 +17,7 @@ Read this before changing anything. It is short on purpose.
 
 - **Show content**: `const posts = useApi(() => api.content(c.instance, c.contentType).list(), [])`
   with `c` from `collections` — or the typed accessor listed in API.md.
-- **Several pages**: add `react-router` 7.18.5 (already in the preview palette); put routes in
+- **Several pages**: add `react-router` 7.18.5; put routes in
   `src/routes.tsx` and pages in `src/pages/`, so the project reads like the other DCMS templates.
 - **Split the page up**: components in `src/components/`, one per file.
 
@@ -55,7 +55,8 @@ Everything else in the project is yours.
 
 ## Preview and production differ in one way
 
-The live preview loads packages from a fixed palette (React 19.2, react-router 7.13, and others);
-the published build installs `package.json`. So you **can** add a dependency and it will build,
-but the preview may not show it until the site is published — say so when you add one. Keep
-versions pinned exactly, as they are now.
+Any npm package that runs in a browser may be used; one that needs Node.js (`fs`, `net`) does not
+work on a site. Add, update and remove packages so that `package.json` and `package-lock.json`
+change together: in the editor's Packages view, with the DCMS agent's `change_packages`, or with
+`npm install` on your own machine, committing both files. The preview and the published build use
+exactly the locked versions; keep versions pinned, as they are now.

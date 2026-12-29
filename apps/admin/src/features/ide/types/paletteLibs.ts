@@ -1,11 +1,9 @@
 /**
- * The declarations a Mode B site is type-checked against, without Monaco.
+ * What every React site is type-checked against whatever it installs, without Monaco.
  *
  * <p>`virtual:dcms-palette-types` is produced at build time by vite-plugin-palette-types: real
- * .d.ts for React, plus ambient stubs for the rest of the dependency palette so their bare
- * imports resolve to `any` rather than "cannot find module". The editor hands these to Monaco
- * (`palette.ts`); an agent run hands the same list to its own checker (`agent/runChecks.ts`), so
- * both answer the same question.</p>
+ * .d.ts for React, plus the names of the platform's own palette. `siteTypes.ts` adds the site's
+ * packages to it, for the editor and for an agent's checks alike.</p>
  */
 
 /** Global ambient declarations for the Vite-isms a Mode B site uses. */
@@ -28,24 +26,24 @@ export interface PaletteLib {
   content: string;
 }
 
-let cached: Promise<PaletteLib[]> | null = null;
+export interface Palette {
+  libs: PaletteLib[];
+  /** The palette's packages without declarations here. */
+  ambientModules: string[];
+}
 
-/** The palette's libraries and the ambient stub, loaded once. */
-export function paletteLibs(): Promise<PaletteLib[]> {
+let cached: Promise<Palette> | null = null;
+
+/** React's declarations and the palette's names, loaded once. */
+export function palette(): Promise<Palette> {
   cached ??= (async () => {
     try {
-      const mod = (await import('virtual:dcms-palette-types')) as {
-        libs: PaletteLib[];
-        ambientModules: string[];
-      };
-      const stubs = (mod.ambientModules ?? [])
-        .map((m) => `declare module '${m}';\ndeclare module '${m}/*';`)
-        .join('\n');
-      return [...mod.libs, { path: AMBIENT_PATH, content: stubs + AMBIENT_EXTRA }];
+      const { libs, ambientModules } = (await import('virtual:dcms-palette-types')) as Palette;
+      return { libs, ambientModules: ambientModules ?? [] };
     } catch (err) {
       // Looser types rather than none: the ambient stub still resolves the Vite-isms.
       console.warn('[ide] palette types unavailable; continuing with reduced type checking', err);
-      return [{ path: AMBIENT_PATH, content: AMBIENT_EXTRA }];
+      return { libs: [], ambientModules: [] };
     }
   })();
   return cached;

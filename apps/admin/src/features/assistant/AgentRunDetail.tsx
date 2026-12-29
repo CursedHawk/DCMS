@@ -15,7 +15,7 @@ export default function AgentRunDetail({ siteKey }: { siteKey: string }) {
       <Transcript entries={entries ?? []} />
       {pending ? (
         <div className="px-3 pb-3">
-          <ApprovalCard calls={pending.tools} files={runFiles(siteKey)} onDecide={(decision) => approveSite(siteKey, decision)} />
+          <ApprovalCard calls={pending.tools} files={runFiles(siteKey)} siteId={siteKey} onDecide={(decision) => approveSite(siteKey, decision)} />
         </div>
       ) : null}
       {question ? (

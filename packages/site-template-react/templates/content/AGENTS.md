@@ -77,7 +77,8 @@ page load — but moving between pages inside this app is not a page load.
 
 ## Preview and production differ in one way
 
-The live preview loads packages from a fixed palette (React 19.2, react-router 7.13, and others);
-the published build installs `package.json`. So you **can** add a dependency and it will build,
-but the preview may not show it until the site is published — say so when you add one. Keep
-versions pinned exactly, as they are now.
+Any npm package that runs in a browser may be used; one that needs Node.js (`fs`, `net`) does not
+work on a site. Add, update and remove packages so that `package.json` and `package-lock.json`
+change together: in the editor's Packages view, with the DCMS agent's `change_packages`, or with
+`npm install` on your own machine, committing both files. The preview and the published build use
+exactly the locked versions; keep versions pinned, as they are now.

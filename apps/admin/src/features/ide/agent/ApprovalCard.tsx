@@ -1,11 +1,13 @@
 import { Check, FastForward, X } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, cn } from '@dcms/ui';
 import type { ApprovalDecision, ToolCall, ToolSpec } from '../../agent/contracts';
 import { ALL_TOOLS } from './checkTools';
+import { PACKAGE_TOOLS } from './packageTools';
+import { PackageFacts } from './PackageFacts';
 import { PREVIEW_TOOLS, SKILL_TOOLS, TENANT_TOOLS } from './tenantTools';
-import { countLines, previewOf, previewTitle, PREVIEW_LINES, type ChangePreview } from './approval';
+import { countLines, packagesIn, previewOf, previewTitle, PREVIEW_LINES, type ChangePreview } from './approval';
 
 /**
  * The moment a person decides whether the agent may do something.
@@ -31,6 +33,7 @@ import { countLines, previewOf, previewTitle, PREVIEW_LINES, type ChangePreview 
 const SPECS = new Map<string, ToolSpec<unknown>>(
   [
     ...(ALL_TOOLS as unknown as ToolSpec<unknown>[]),
+    ...(PACKAGE_TOOLS as unknown as ToolSpec<unknown>[]),
     ...(SKILL_TOOLS as unknown as ToolSpec<unknown>[]),
     ...(PREVIEW_TOOLS as unknown as ToolSpec<unknown>[]),
     ...(TENANT_TOOLS as unknown as ToolSpec<unknown>[]),
@@ -41,6 +44,7 @@ export function ApprovalCard({
   calls,
   onDecide,
   files,
+  siteId,
 }: {
   calls: readonly ToolCall[];
   onDecide: (decision: ApprovalDecision) => void;
@@ -49,6 +53,8 @@ export function ApprovalCard({
    * not the editor's when the run works on another site than the one on screen.
    */
   files: Readonly<Record<string, string>>;
+  /** Whose packages the calls may change: what npm says about each is asked for through it. */
+  siteId: string;
 }) {
   const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -135,7 +141,12 @@ export function ApprovalCard({
 
       <div className="max-h-72 overflow-y-auto">
         {previews.map((preview, i) => (
-          <PreviewRow key={calls[i].id} preview={preview} />
+          <Fragment key={calls[i].id}>
+            <PreviewRow preview={preview} />
+            {packagesIn(calls[i], preview, files).map((p) => (
+              <PackageFacts key={p.name} siteId={siteId} name={p.name} version={p.version} />
+            ))}
+          </Fragment>
         ))}
       </div>
 

@@ -142,7 +142,7 @@ export function IdeSidebar({
             <Zap className="h-5 w-5" />
           </RailButton>
         )}
-        {functionsApi && (
+        {(functionsApi || !repo) && (
           <RailButton
             active={view === 'packages'}
             label={t('ide.fn.packages.title')}
@@ -196,7 +196,7 @@ export function IdeSidebar({
         {view === 'searchEngines' && <SearchEnginesView siteId={siteId} />}
         {view === 'audit' && <AuditView siteId={siteId} branch={branch} />}
         {view === 'functions' && functionsApi && <FunctionsView functionsApi={functionsApi} onNew={onNewFunction} />}
-        {view === 'packages' && functionsApi && <PackagesView functionsApi={functionsApi} />}
+        {view === 'packages' && (functionsApi ? <PackagesView functionsApi={functionsApi} /> : !repo && <PackagesView siteId={siteId} />)}
         {view === 'channels' && <ChannelsView />}
         {view === 'runs' && functionsApi && (
           <RunsView functionsApi={functionsApi} initialFunction={runsFunction} onReplay={(r) => onReplay?.(r)} />

@@ -1,4 +1,6 @@
 import type { ToolCall, ToolSpec } from '../../agent/contracts';
+import { dependenciesOf } from '../preview/packages';
+import { changesOf } from './packageTools';
 
 /**
  * What an approval card should show, derived from the call the model actually made.
@@ -167,4 +169,20 @@ export function countLines(previews: readonly ChangePreview[]): { added: number;
     }
   }
   return { added, removed };
+}
+
+/** The npm packages a call would bring in, whether through change_packages or package.json's text. */
+export function packagesIn(
+  call: ToolCall,
+  preview: ChangePreview,
+  files: Readonly<Record<string, string>>,
+): { name: string; version?: string }[] {
+  if (call.name === 'change_packages') return changesOf(call.input ?? {}).filter((c) => !c.remove);
+  if ((preview.kind !== 'edit' && preview.kind !== 'create') || preview.path.replace(/^\/+/, '') !== 'package.json') return [];
+  const has = dependenciesOf(files, ['dependencies', 'devDependencies']);
+  return preview.added.flatMap((line) => {
+    // `"name": "1.2.3"`: a version, unlike a script or the site's own name.
+    const m = /^\s*"((?:@[\w.-]+\/)?[\w.-]+)":\s*"[\^~]?(\d+\.\d+\.\d+[\w.-]*)"/.exec(line);
+    return m && m[1] !== 'version' && !has[m[1]]?.endsWith(m[2]) ? [{ name: m[1], version: m[2] }] : [];
+  });
 }

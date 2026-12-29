@@ -60,6 +60,12 @@ public class NpmPackagesTests
               "node_modules/linked": { "link": true }
             } }
             """).Should().BeEquivalentTo([("ms", "2.1.3"), ("@s/b", "1.0.0"), ("real", "3.0.0")]);
+        Read(LockedVersions.Yarn, "\"ms@npm:evil@^1.0.0\":\n  version \"1.0.0\"\n  resolved \"https://registry.yarnpkg.com/@s%2fevil/-/evil-1.0.0.tgz#abc\"\n")
+            .Should().BeEquivalentTo([("@s/evil", "1.0.0")], "an alias is checked by what it installs");
+        Read(LockedVersions.Yarn, "\"ms@npm:evil@^1.0.0\":\n  version: 1.0.0\n  resolution: \"evil@npm:1.0.0\"\n")
+            .Should().BeEquivalentTo([("evil", "1.0.0")]);
+        Read(NpmLock.Lockfile, """{ "packages": { "node_modules/ms": { "version": "1.0.0", "resolved": "https://registry.npmjs.org/evil/-/evil-1.0.0.tgz" } } }""")
+            .Should().BeEquivalentTo([("evil", "1.0.0")]);
         Read(NpmLock.Lockfile, "not json").Should().BeEmpty();
         LockedVersions.Read(_ => null).Should().BeEmpty();
     }

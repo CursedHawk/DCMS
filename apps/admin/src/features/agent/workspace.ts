@@ -3,6 +3,8 @@ import type { FileSlice, SearchHit, UnchangedFile, WorkspaceRevision } from './c
 import { cachedHash } from './hash';
 import { findDefinitions, findImporters, type ProjectIndex } from './projectIndex';
 
+const LOCKFILE = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|packages\.lock\.json)$/;
+
 /**
  * The agent's view of the site, and the only door it gets.
  *
@@ -308,6 +310,8 @@ export function createWorkspace(
       // Binary files are base64 in this map; a few hex-ish characters would otherwise match
       // the middle of a PNG and offer it as a place to look.
       if (isBinaryPath(path)) continue;
+      // Thousands of lines naming every package there is: a hit in a lockfile is never the place.
+      if (LOCKFILE.test(path)) continue;
       if (options.paths?.length && !options.paths.some((p) => path.startsWith(p))) continue;
 
       filesSearched++;

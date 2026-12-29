@@ -72,6 +72,12 @@ public static class SitePackageEndpoints
             .AuditExempt("Reads the declarations of packages the caller's own lock names; changes nothing.")
             .Cli("sites.package-types", "The locked npm packages' type declarations, for an editor.", CliRisk.Read, externalText: true);
 
+        packages.MapPost("/advisories", (Guid id, DraftFiles body, SitesDbContext db, NpmAdvisories advisories, CancellationToken ct) =>
+                RunAsync(id, db, async _ => Results.Ok(new { advisories = await advisories.CheckAsync(LockedVersions.Read(body.Files.GetValueOrDefault), ct) }), ct))
+            .RequirePermission(PlatformPermissions.SiteEdit)
+            .AuditExempt("Reads what is published about packages the caller's own lock names; changes nothing.")
+            .Cli("sites.package-advisories", "npm's security advisories for the packages a draft's lockfile installs; null when npm did not answer.", CliRisk.Read, externalText: true);
+
         packages.MapPost("/", (Guid id, ChangeRequest body, SitesDbContext db, NpmRegistry npm, NpmAdvisories advisories,
                     IHttpClientFactory http, CancellationToken ct) =>
                 RunAsync(id, db, async mode => Results.Ok(await ChangeAsync(mode, body, npm, advisories, http, ct)), ct))
