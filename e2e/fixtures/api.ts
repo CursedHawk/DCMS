@@ -378,6 +378,7 @@ export function adminApi(
     .on('GET', '/api/admin/me/agent-tokens', [])
     .on('GET', '/api/admin/me/account', { workspaces: [], canDelete: true })
     .on('GET', '/api/admin/ai/conversations', [])
+    .on('POST', '/api/admin/sites/:id/packages/types', { files: {}, missing: [] })
     .on('GET', '/api/admin/sites/:id', {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'Acme site',

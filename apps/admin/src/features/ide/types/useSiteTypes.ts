@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { setupMonaco } from '../../site-source/monaco-setup';
+import { holdTypeErrors } from '../../site-source/typeMarkers';
 import { useVfs } from '../../site-source/vfs';
 import { siteTypeLibs } from './siteTypes';
 
@@ -10,6 +11,7 @@ export function useSiteTypes(siteId: string | undefined): void {
   useEffect(() => {
     if (!siteId) return;
     let disposed = false;
+    const release = holdTypeErrors();
     const added: { dispose(): void }[] = [];
     const files = { ...(manifest ? { 'package.json': manifest } : {}), ...(lock ? { 'package-lock.json': lock } : {}) };
     // package.json is typed in like any file: wait for a pause.
@@ -21,10 +23,11 @@ export function useSiteTypes(siteId: string | undefined): void {
           added.push(ts.typescriptDefaults.addExtraLib(lib.content, lib.path));
           if (lib.path.startsWith('file:///node_modules/@types/react')) added.push(ts.javascriptDefaults.addExtraLib(lib.content, lib.path));
         }
-      });
+      }).finally(release);
     }, 300);
     return () => {
       disposed = true;
+      release();
       clearTimeout(timer);
       for (const lib of added) lib.dispose();
     };

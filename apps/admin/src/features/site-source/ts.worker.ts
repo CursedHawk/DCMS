@@ -1,16 +1,160 @@
 /// <reference lib="webworker" />
-import { initialize, TypeScriptWorker } from 'monaco-editor/esm/vs/language/typescript/ts.worker.js';
+import { initialize } from 'monaco-editor/esm/vs/editor/editor.worker.js';
+import ts from 'typescript';
+import { foldersIn, isRootFile, readProject, TS_LIBS, typeErrors, type Project } from './tsProject';
 
-// Monaco's TypeScript worker plus the one question it does not expose: TypeScript's semantic
-// classification (classes, functions, parameters, constants…), which semanticTokens.ts turns
-// into colours. Monaco's client proxies every method of the worker object, this one included.
-class DcmsTypeScriptWorker extends TypeScriptWorker {
-  async getEncodedSemanticClassifications(fileName: string, start: number, length: number): Promise<number[]> {
-    return this.getLanguageService().getEncodedSemanticClassifications(fileName, { start, length }, '2020').spans;
+const ROOT = 'file:///';
+const KINDS: Record<string, ts.ScriptKind> = {
+  ts: ts.ScriptKind.TS,
+  mts: ts.ScriptKind.TS,
+  cts: ts.ScriptKind.TS,
+  tsx: ts.ScriptKind.TSX,
+  jsx: ts.ScriptKind.JSX,
+  json: ts.ScriptKind.JSON,
+};
+
+/** `lib.dom.d.ts`, or `dom` as the page's own options name it. */
+const library = (file: string) => TS_LIBS.get(file) ?? TS_LIBS.get(`lib.${file}.d.ts`);
+/** One of those opened in the editor (go to definition), where it is a file at the root. */
+const isLibrary = (uri: string) => uri.startsWith(ROOT) && TS_LIBS.has(uri.slice(ROOT.length));
+
+/** What Monaco hands its workers. */
+interface Context {
+  getMirrorModels(): { uri: { toString(skipEncoding?: boolean): string }; version: number; getValue(): string }[];
+}
+type Libs = Record<string, { content: string; version: number }>;
+interface CreateData {
+  compilerOptions: ts.CompilerOptions;
+  extraLibs: Libs;
+}
+
+/** Plain data: a diagnostic holds its SourceFile, which a worker cannot post. */
+const plain = ({ category, code, start, length, messageText, reportsUnnecessary, reportsDeprecated }: ts.Diagnostic) => ({
+  category,
+  code,
+  start,
+  length,
+  messageText,
+  reportsUnnecessary,
+  reportsDeprecated,
+});
+
+/**
+ * The TypeScript worker behind Monaco's client, answering what the site's own compiler would.
+ * Monaco 0.52 brings TypeScript 5.4 and one fixed set of options; this one runs the version the
+ * site templates install, with the site's tsconfig. The methods Monaco calls are the language
+ * service's own, by name; those that differ are written out.
+ */
+class TypeScriptWorker {
+  private libs: Libs;
+  private project: { key: string; value: Project } | undefined;
+  readonly service: ts.LanguageService;
+
+  constructor(
+    private readonly ctx: Context,
+    private readonly data: CreateData,
+  ) {
+    this.libs = data.extraLibs;
+    const read = (file: string) => this.read(file);
+    this.service = ts.createLanguageService({
+      getCompilationSettings: () => this.settings().options,
+      getScriptFileNames: () =>
+        [...ctx.getMirrorModels().map((m) => m.uri.toString()), ...Object.keys(this.libs)].filter((f) => isRootFile(f) && !isLibrary(f)),
+      getScriptVersion: (file) => (library(file) !== undefined ? '1' : String(this.model(file)?.version ?? this.libs[file]?.version ?? '')),
+      getScriptSnapshot: (file) => {
+        const text = read(file);
+        return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
+      },
+      getScriptKind: (file) => KINDS[file.slice(file.lastIndexOf('.') + 1)] ?? ts.ScriptKind.JS,
+      getCurrentDirectory: () => '',
+      getDefaultLibFileName: (options) => ts.getDefaultLibFileName(options),
+      fileExists: (file) => read(file) !== undefined,
+      readFile: read,
+      getDirectories: (dir) => foldersIn(dir, Object.keys(this.libs)),
+    });
+  }
+
+  private model(file: string) {
+    return this.ctx.getMirrorModels().find((m) => m.uri.toString() === file || m.uri.toString(true) === file);
+  }
+
+  private read(file: string): string | undefined {
+    return library(file) ?? this.model(file)?.getValue() ?? this.libs[file]?.content;
+  }
+
+  /** Read again when a tsconfig changed: they can extend each other. */
+  private settings(): Project {
+    const key = this.ctx
+      .getMirrorModels()
+      .filter((m) => /\/tsconfig[^/]*\.json$/.test(m.uri.toString()))
+      .map((m) => `${m.uri.toString()}@${m.version}`)
+      .join();
+    if (this.project?.key !== key) this.project = { key, value: readProject((file) => this.read(file), ROOT, this.data.compilerOptions) };
+    return this.project.value;
+  }
+
+  async updateExtraLibs(libs: Libs) {
+    this.libs = libs;
+  }
+
+  async getLibFiles() {
+    return Object.fromEntries(TS_LIBS);
+  }
+
+  async getSyntacticDiagnostics(file: string) {
+    return isLibrary(file) ? [] : this.service.getSyntacticDiagnostics(file).map(plain);
+  }
+
+  async getSemanticDiagnostics(file: string) {
+    return isLibrary(file) ? [] : typeErrors(this.service, file, this.settings(), Object.keys(this.libs)).map(plain);
+  }
+
+  async getSuggestionDiagnostics(file: string) {
+    return isLibrary(file) ? [] : this.service.getSuggestionDiagnostics(file).map(plain);
+  }
+
+  async getCodeFixesAtPosition(file: string, start: number, end: number, codes: number[], format: ts.FormatCodeSettings) {
+    try {
+      return isLibrary(file) ? [] : this.service.getCodeFixesAtPosition(file, start, end, codes, format, {});
+    } catch {
+      return []; // TypeScript throws for a code it has no fix for.
+    }
+  }
+
+  async provideInlayHints() {
+    return []; // Off, as they were: nothing sets Monaco's inlay hint options.
+  }
+
+  /** What semanticTokens.ts turns into colours. */
+  async getEncodedSemanticClassifications(file: string, start: number, length: number) {
+    return this.service.getEncodedSemanticClassifications(file, { start, length }, ts.SemanticClassificationFormat.TwentyTwenty).spans;
   }
 }
 
-// What Monaco's own ts.worker.js does on its first message, with the subclass.
+const SAME = [
+  'getCompletionsAtPosition',
+  'getCompletionEntryDetails',
+  'getSignatureHelpItems',
+  'getQuickInfoAtPosition',
+  'getDocumentHighlights',
+  'getDefinitionAtPosition',
+  'getReferencesAtPosition',
+  'getNavigationTree',
+  'getFormattingEditsForDocument',
+  'getFormattingEditsForRange',
+  'getFormattingEditsAfterKeystroke',
+  'findRenameLocations',
+  'getRenameInfo',
+] as const satisfies readonly (keyof ts.LanguageService)[];
+for (const name of SAME) {
+  Object.defineProperty(TypeScriptWorker.prototype, name, {
+    value: async function (this: TypeScriptWorker, file: string, ...args: unknown[]) {
+      return isLibrary(file) ? undefined : (this.service[name] as (...all: unknown[]) => unknown)(file, ...args);
+    },
+  });
+}
+
+// What Monaco's own ts.worker.js does on its first message.
 self.onmessage = () => {
-  initialize((ctx, createData) => new DcmsTypeScriptWorker(ctx, createData));
+  initialize((ctx, data) => new TypeScriptWorker(ctx as Context, data as CreateData));
 };

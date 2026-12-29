@@ -19,6 +19,7 @@ public static class SitePackageEndpoints
 {
     public const string BuilderClient = "site-builder";
     private const int MaxDeclarationChars = 40_000;
+    private static readonly TimeSpan MaxTypesTime = TimeSpan.FromSeconds(60);
 
     // What the page itself is mounted with, and what Mode D's vendored runtime imports.
     private static readonly string[] React = ["react", "react-dom"];
@@ -61,16 +62,22 @@ public static class SitePackageEndpoints
             .RequirePermission(PlatformPermissions.SiteEdit)
             .Cli("sites.package-info", "One npm package: licence, peers, deprecation, security advisories and its type declarations (file= reads another of them).", CliRisk.Read, externalText: true);
 
-        packages.MapPost("/types", (Guid id, DraftFiles body, SitesDbContext db, PackageStore store, CancellationToken ct) =>
+        packages.MapPost("/types", (Guid id, DraftFiles body, SitesDbContext db, NpmRegistry npm, PackageStore store, CancellationToken ct) =>
                 RunAsync(id, db, async _ =>
                 {
-                    var wanted = NpmLock.Browser(body.Files).Where(p => !NotDeclared.Contains(p.Name)).Take(NpmLock.MaxPackages).ToList();
-                    var (files, missing) = await store.TypesAsync(wanted, ct);
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    deadline.CancelAfter(MaxTypesTime);
+                    // A new site has no lockfile until somebody changes its packages.
+                    var installed = body.Files.ContainsKey(NpmLock.Lockfile)
+                        ? NpmLock.Browser(body.Files)
+                        : await npm.BrowserAsync(body.Files, NotDeclared, deadline.Token);
+                    var wanted = installed.Where(p => !NotDeclared.Contains(p.Name)).Take(NpmLock.MaxPackages).ToList();
+                    var (files, missing) = await store.TypesAsync(wanted, deadline.Token);
                     return Results.Ok(new { files, missing });
                 }, ct))
             .RequirePermission(PlatformPermissions.SiteEdit)
-            .AuditExempt("Reads the declarations of packages the caller's own lock names; changes nothing.")
-            .Cli("sites.package-types", "The locked npm packages' type declarations, for an editor.", CliRisk.Read, externalText: true);
+            .AuditExempt("Reads the declarations of packages the caller's own draft names; changes nothing.")
+            .Cli("sites.package-types", "The npm packages' type declarations, for an editor: the locked versions, or without package-lock.json those npm would pick.", CliRisk.Read, externalText: true);
 
         packages.MapPost("/advisories", (Guid id, DraftFiles body, SitesDbContext db, NpmAdvisories advisories, CancellationToken ct) =>
                 RunAsync(id, db, async _ => Results.Ok(new { advisories = await advisories.CheckAsync(LockedVersions.Read(body.Files.GetValueOrDefault), ct) }), ct))

@@ -11,6 +11,46 @@ public class NpmPackagesTests
         LockedVersions.Read(name => name == file ? text : null).Select(p => (p.Name, p.Version));
 
     [Fact]
+    public async Task Without_a_lockfile_an_editor_gets_what_npm_would_pick()
+    {
+        static string Doc(string name, string latest, params (string Version, string Dependencies)[] versions) =>
+            $$"""{ "dist-tags": { "latest": "{{latest}}" }, "versions": { {{string.Join(",", versions.Select(v => $$"""
+                "{{v.Version}}": { "dependencies": {{v.Dependencies}}, "dist": { "tarball": "https://registry.npmjs.org/{{name}}/-/{{name}}-{{v.Version}}.tgz", "integrity": "sha512-{{Convert.ToBase64String(new byte[64])}}" } }
+                """))}} } }""";
+        var npm = new NpmRegistry(new Registry(new Dictionary<string, string>
+        {
+            ["/router"] = Doc("router", "8.0.0", ("7.1.0", """{ "cookie": "^1.0.0" }"""), ("8.0.0", "{}")),
+            ["/cookie"] = Doc("cookie", "2.0.0", ("1.0.0", "{}"), ("1.1.0", "{}"), ("2.0.0", "{}")),
+            ["/tagged"] = Doc("tagged", "3.0.0", ("3.0.0", """{ "cookie": "2.0.0" }""")),
+            ["/@types%2fgtag"] = Doc("gtag", "1.0.0", ("1.0.0", "{}")),
+        }));
+
+        var found = await npm.BrowserAsync(new Dictionary<string, string>
+        {
+            ["package.json"] = """
+                { "dependencies": { "react": "19.0.0", "router": "^7.0.0", "tagged": "latest", "mine": "git+https://example.com/x.git" },
+                  "devDependencies": { "vite": "6.0.0", "@types/gtag": "*" } }
+                """,
+        }, new HashSet<string> { "react" }, TestContext.Current.CancellationToken);
+
+        found.Select(p => (p.Path, p.Version)).Should().BeEquivalentTo([
+            ("node_modules/router", "7.1.0"), ("node_modules/tagged", "3.0.0"), ("node_modules/@types/gtag", "1.0.0"),
+            ("node_modules/cookie", "1.1.0"), ("node_modules/tagged/node_modules/cookie", "2.0.0"),
+        ], "build tools and what is not from the registry are left out");
+        found.Take(3).Should().OnlyContain(p => p.Name != "cookie", "what the site imports itself comes first");
+    }
+
+    private sealed class Registry(IReadOnlyDictionary<string, string> documents) : HttpMessageHandler, IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(documents.TryGetValue(request.RequestUri!.AbsolutePath, out var body)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
+
+    [Fact]
     public void Every_lockfile_gives_its_names_and_versions()
     {
         Read(LockedVersions.Pnpm, """

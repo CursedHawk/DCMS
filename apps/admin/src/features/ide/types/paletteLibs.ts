@@ -6,17 +6,9 @@
  * packages to it, for the editor and for an agent's checks alike.</p>
  */
 
-/** Global ambient declarations for the Vite-isms a Mode B site uses. */
+/** What the site's bundler makes of an import; the files themselves are not all in the editor. */
 export const AMBIENT_EXTRA = `
-interface ImportMetaEnv { readonly [key: string]: string | undefined }
-interface ImportMeta { readonly env: ImportMetaEnv }
-declare module '*.css';
-declare module '*.scss';
-declare module '*.svg' { const src: string; export default src; }
-declare module '*.png' { const src: string; export default src; }
-declare module '*.jpg' { const src: string; export default src; }
-declare module '*.webp' { const src: string; export default src; }
-declare module '*.json' { const value: unknown; export default value; }
+/// <reference path="../vite/client.d.ts" />
 `;
 
 export const AMBIENT_PATH = 'file:///node_modules/@dcms-ambient/index.d.ts';
@@ -41,7 +33,7 @@ export function palette(): Promise<Palette> {
       const { libs, ambientModules } = (await import('virtual:dcms-palette-types')) as Palette;
       return { libs, ambientModules: ambientModules ?? [] };
     } catch (err) {
-      // Looser types rather than none: the ambient stub still resolves the Vite-isms.
+      // Looser types rather than none.
       console.warn('[ide] palette types unavailable; continuing with reduced type checking', err);
       return { libs: [], ambientModules: [] };
     }

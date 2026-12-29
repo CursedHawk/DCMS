@@ -14,9 +14,7 @@ namespace Dcms.Plugins.Functions.Packages;
 /// writes package.json + package-lock.json, or Functions.csproj + packages.lock.json, from the
 /// registries' own metadata. A desktop `npm install` / `dotnet restore` accepts what it writes.
 /// <list type="bullet">
-/// <item>npm: each range takes its highest matching version (the latest tag first, as npm does);
-/// a package goes at the top of node_modules unless a different version is there already, then
-/// under the package that needs it. Peer and optional dependencies are not installed.</item>
+/// <item>npm: see <see cref="NpmTree"/>. Peer and optional dependencies are not installed.</item>
 /// <item>NuGet: the package asked for takes its latest stable version unless one is given;
 /// dependencies take the lowest version their range allows, the highest of those when asked for
 /// twice. Packages the framework provides are left out, as .NET 10's restore prunes them.</item>
@@ -122,7 +120,7 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store,
         {
             if (range is null)
             {
-                var latest = (await NpmMetadataAsync(name, ct))["dist-tags"]?["latest"]?.GetValue<string>()
+                var latest = (await npm.MetadataAsync(name, ct))["dist-tags"]?["latest"]?.GetValue<string>()
                              ?? throw new PackageException($"{name} has no published version.");
                 range = $"^{latest}";
             }
@@ -132,45 +130,7 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store,
         var sorted = new JsonObject(dependencies.OrderBy(d => d.Key, StringComparer.Ordinal).Select(d => KeyValuePair.Create(d.Key, d.Value?.DeepClone())));
         manifest["dependencies"] = sorted;
 
-        var packages = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
-        var queue = new Queue<(string Parent, string Name, string Range)>(sorted.Select(d => ("", d.Key, d.Value!.GetValue<string>())));
-        var metadata = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        while (queue.TryDequeue(out var want))
-        {
-            if (!metadata.TryGetValue(want.Name, out var meta))
-            {
-                meta = metadata[want.Name] = await NpmMetadataAsync(want.Name, ct);
-            }
-            // Already reachable from where it is needed, at a version that fits: nothing to add.
-            if (Visible(packages, want.Parent, want.Name) is { } seen && Satisfies(want.Range, seen["version"]!.GetValue<string>())) continue;
-
-            var version = Pick(meta, want.Range)
-                          ?? throw new PackageException($"No published version of {want.Name} matches {want.Range}.");
-            var top = $"node_modules/{want.Name}";
-            var path = !packages.ContainsKey(top) ? top : $"{(want.Parent.Length == 0 ? "" : want.Parent + "/")}node_modules/{want.Name}";
-            if (packages.ContainsKey(path)) continue;
-            var info = meta["versions"]![version]!.AsObject();
-            var entry = new JsonObject
-            {
-                ["version"] = version,
-                ["resolved"] = info["dist"]?["tarball"]?.GetValue<string>(),
-                ["integrity"] = info["dist"]?["integrity"]?.GetValue<string>(),
-            };
-            if (info["dependencies"] is JsonObject deps && deps.Count > 0)
-            {
-                if (deps.Count > MaxDependenciesEach) throw new PackageException($"{want.Name} {version} lists more than {MaxDependenciesEach} dependencies.");
-                entry["dependencies"] = deps.DeepClone();
-                foreach (var (dep, depRange) in deps)
-                {
-                    queue.Enqueue((path, dep, depRange?.GetValue<string>() ?? "*"));
-                }
-            }
-            packages[path] = entry;
-            if (packages.Count > MaxPackages)
-            {
-                throw new PackageException($"These packages need more than {MaxPackages} packages in all.");
-            }
-        }
+        var packages = await npm.TreeAsync(sorted.ToDictionary(d => d.Key, d => d.Value!.GetValue<string>()), ct);
 
         var lockPackages = new JsonObject
         {
@@ -192,50 +152,6 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store,
             [NpmLock.Manifest] = manifest.ToJsonString(Indented) + "\n",
             [NpmLock.Lockfile] = lockfile.ToJsonString(Indented) + "\n",
         };
-    }
-
-    /// <summary>What a package at <paramref name="from"/> would get for <paramref name="name"/>: the nearest node_modules up the tree.</summary>
-    private static JsonObject? Visible(SortedDictionary<string, JsonObject> packages, string from, string name)
-    {
-        for (var at = from; ; )
-        {
-            if (packages.TryGetValue($"{(at.Length == 0 ? "" : at + "/")}node_modules/{name}", out var found)) return found;
-            if (at.Length == 0) return null;
-            var cut = at.LastIndexOf("/node_modules/", StringComparison.Ordinal);
-            at = cut < 0 ? "" : at[..cut];
-        }
-    }
-
-    private static bool Satisfies(string range, string version) =>
-        SemVersion.TryParse(version, SemVersionStyles.Strict, out var v) && Range(range).Contains(v);
-
-    private static SemVersionRange Range(string range)
-    {
-        try
-        {
-            return SemVersionRange.ParseNpm(range);
-        }
-        catch (FormatException)
-        {
-            throw new PackageException($"'{range}' is not a version range npm understands (and git, file and URL dependencies cannot be installed).");
-        }
-    }
-
-    private static string? Pick(JsonObject meta, string range)
-    {
-        var allowed = Range(range);
-        if (meta["dist-tags"]?["latest"]?.GetValue<string>() is { } latest && Satisfies(range, latest)) return latest;
-        return (meta["versions"] as JsonObject ?? [])
-            .Select(v => SemVersion.TryParse(v.Key, SemVersionStyles.Strict, out var parsed) ? parsed : null)
-            .Where(v => v is not null && allowed.Contains(v))
-            .OrderByDescending(v => v!, SemVersion.PrecedenceComparer)
-            .FirstOrDefault()?.ToString();
-    }
-
-    private Task<JsonObject> NpmMetadataAsync(string name, CancellationToken ct)
-    {
-        Spend();
-        return npm.MetadataAsync(name, ct);
     }
 
     // ---------------- NuGet ----------------

@@ -5,7 +5,7 @@ import type { Plugin } from 'vite';
 // Emits a `virtual:dcms-palette-types` module for the IDE's in-browser
 // TypeScript service (see src/features/ide/types/palette.ts):
 //   - real .d.ts for React, harvested from the admin app's node_modules, so
-//     JSX/hook IntelliSense is accurate;
+//     JSX/hook IntelliSense is accurate, and Vite's client types;
 //   - the names of every runtime dependency in the Mode B fixed palette
 //     (packages/site-builder-toolchain), turned into ambient `declare module`
 //     stubs so their bare imports resolve instead of erroring.
@@ -61,6 +61,13 @@ function buildManifest(adminRoot: string): {
   for (const pkg of REAL_TYPE_PACKAGES) {
     const abs = join(adminRoot, 'node_modules', ...pkg.split('/'));
     if (existsSync(abs)) collectDts(pkg, abs, libs);
+  }
+
+  // `import.meta.env`, `.glob`, `.hot` and every asset import, as the site's build declares them.
+  const vite = join(adminRoot, 'node_modules', 'vite');
+  for (const file of ['client.d.ts', ...['importMeta', 'hot', 'importGlob', 'customEvent', 'hmrPayload'].map((n) => `types/${n}.d.ts`)]) {
+    const abs = join(vite, file);
+    if (existsSync(abs)) libs.push({ path: `file:///node_modules/vite/${file}`, content: readFileSync(abs, 'utf8') });
   }
 
   let ambientModules: string[] = [];

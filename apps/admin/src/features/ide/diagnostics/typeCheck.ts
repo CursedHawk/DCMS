@@ -12,7 +12,7 @@ import type { BuildProblem } from '../preview/problems';
  * <p><b>No new dependency and no bigger bundle.</b> The plan assumed this meant hosting `tsc` in
  * a worker, around 7 MB. It does not: Monaco is already here, its TypeScript worker is already
  * loaded for the editor's own IntelliSense, a model already exists for every non-binary file in
- * the VFS, and `setEagerModelSync(true)` already pushes all of them into that worker. The whole
+ * the VFS, and `typeMarkers.ts` pushes all of them into that worker. The whole
  * project is type-checked continuously. Nothing was reading the answers.</p>
  *
  * <p>It also works with the preview <b>closed</b>, which the esbuild gate cannot do. A run that

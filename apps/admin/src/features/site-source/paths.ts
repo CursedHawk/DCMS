@@ -24,9 +24,12 @@ export function isGeneratedFile(path: string): boolean {
 
 /** Monaco language id for a file path, from its extension. */
 export function languageOf(path: string): string {
+  if (/(^|\/)[tj]sconfig[^/]*\.json$/.test(path)) return 'jsonc';
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
   switch (ext) {
     case 'ts':
+    case 'mts':
+    case 'cts':
       return 'typescript';
     case 'tsx':
       return 'typescript'; // Monaco uses the same worker; scriptKind handled by .tsx uri

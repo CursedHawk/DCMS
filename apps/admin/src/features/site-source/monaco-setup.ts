@@ -10,6 +10,7 @@ import { registerCSharp } from './csharp/client';
 import { applyTheme, defineEditorThemes } from './editorThemes';
 import { registerTypeScriptSemanticTokens } from './semanticTokens';
 import tsWorker from './ts.worker?worker';
+import { startTypeMarkers } from './typeMarkers';
 
 // One-time Monaco configuration shared by every DCMS source editor — the Mode B
 // IDE and the Mode A builder's code view. All language intelligence
@@ -53,8 +54,8 @@ export function setupMonaco(): typeof monaco {
 
   const ts = monaco.languages.typescript;
 
-  // Mirror packages/site-template-react/tsconfig.json so in-browser diagnostics
-  // match what the offline site-builder compiles. Bundler (100, which Monaco's
+  // What a project without a tsconfig.json is checked with; a site's own is read over it
+  // (tsProject.ts). Bundler (100, which Monaco's
   // typings do not name) reads the `exports` of the packages seeded under file:///node_modules.
   const compilerOptions: monaco.languages.typescript.CompilerOptions = {
     target: ts.ScriptTarget.ESNext,
@@ -75,17 +76,18 @@ export function setupMonaco(): typeof monaco {
   ts.typescriptDefaults.setCompilerOptions(compilerOptions);
   ts.javascriptDefaults.setCompilerOptions(compilerOptions);
 
-  // Sync every open model into the worker so cross-file type-checking, rename
-  // and go-to-definition work across the whole project.
-  ts.typescriptDefaults.setEagerModelSync(true);
-  ts.javascriptDefaults.setEagerModelSync(true);
+  // typeMarkers.ts checks what is on screen: Monaco's own pass knows neither the site's other
+  // files nor when they change, so it underlines imports of them.
+  const none = { noSemanticValidation: true, noSyntaxValidation: true, noSuggestionDiagnostics: true };
+  ts.typescriptDefaults.setDiagnosticsOptions(none);
+  ts.javascriptDefaults.setDiagnosticsOptions(none);
+  startTypeMarkers(monaco);
 
-  ts.typescriptDefaults.setDiagnosticsOptions({
-    noSemanticValidation: false,
-    noSyntaxValidation: false,
-    // 2792: cannot find module (covered by ambient palette stubs, but be lenient).
-    diagnosticCodesToIgnore: [],
-  });
+  // Tailwind's rules (@theme, @apply) and CSS newer than Monaco's list are not mistakes.
+  const css = monaco.languages.css.cssDefaults;
+  const lint = { ...css.options.lint, unknownAtRules: 'ignore' } as monaco.languages.css.Options['lint']; // Not in Monaco's typings.
+  css.setOptions({ ...css.options, lint });
+  registerJsonWithComments(monaco);
 
   defineEditorThemes(monaco);
   keywordsByWord();
@@ -95,6 +97,29 @@ export function setupMonaco(): typeof monaco {
   registerCSharp(monaco);
 
   return monaco;
+}
+
+/** tsconfig.json may hold comments and trailing commas, which Monaco's JSON calls errors: colours only. */
+function registerJsonWithComments(m: typeof monaco): void {
+  m.languages.register({ id: 'jsonc' });
+  m.languages.setLanguageConfiguration('jsonc', {
+    comments: { lineComment: '//', blockComment: ['/*', '*/'] },
+    brackets: [['{', '}'], ['[', ']']],
+    autoClosingPairs: [{ open: '{', close: '}' }, { open: '[', close: ']' }, { open: '"', close: '"' }],
+  });
+  m.languages.setMonarchTokensProvider('jsonc', {
+    tokenizer: {
+      root: [
+        [/"(?:[^"\\]|\\.)*"(?=\s*:)/, 'string.key.json'],
+        [/"(?:[^"\\]|\\.)*"/, 'string.value.json'],
+        [/\/\/.*/, 'comment'],
+        [/\/\*/, 'comment', '@comment'],
+        [/-?\d+(?:\.\d+)?/, 'number'],
+        [/\b(?:true|false|null)\b/, 'keyword.json'],
+      ],
+      comment: [[/\*\//, 'comment', '@pop'], [/[^*]+|\*/, 'comment']],
+    },
+  });
 }
 
 /**

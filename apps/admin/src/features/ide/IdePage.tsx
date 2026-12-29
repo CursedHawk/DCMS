@@ -53,6 +53,7 @@ import { usePreview } from './preview/usePreview';
 import { StarterPicker } from './StarterPicker';
 import { useGeneratedApi } from './generated/useGeneratedApi';
 import { useSiteTypes } from './types/useSiteTypes';
+import { holdTypeErrors } from '../site-source/typeMarkers';
 import { ManagedNotice } from '../environments/ManagedNotice';
 import { useManaged } from '../environments/api';
 
@@ -172,6 +173,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
     let disposed = false;
     let lib: { dispose(): void } | undefined;
     let sdk: { dispose(): void } | undefined;
+    const release = holdTypeErrors();
     // A function runs with the language and the web's worker APIs only (no DOM, no Deno): the
     // editor checks against exactly that, as the server's build does (ADR 0029).
     const defaults = setupMonaco().languages.typescript.typescriptDefaults;
@@ -191,9 +193,10 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
         monaco.editor.getModel(uri)?.dispose();
         sdk = monaco.editor.createModel(csharp, 'csharp', uri);
       }
-    });
+    }).finally(release);
     return () => {
       disposed = true;
+      release();
       lib?.dispose();
       sdk?.dispose();
       if (repo.functionsApi) defaults.setCompilerOptions(before);
@@ -207,6 +210,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
     if (!repo?.functionsApi || !npmLock) return;
     let disposed = false;
     const libs: { dispose(): void }[] = [];
+    const release = holdTypeErrors();
     const id = setTimeout(() => {
       const { files } = useVfs.getState();
       void api
@@ -220,10 +224,12 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
         })
         .catch(() => {
           // The build reports what is wrong with the packages; the editor just goes without their types.
-        });
+        })
+        .finally(release);
     }, 500);
     return () => {
       disposed = true;
+      release();
       clearTimeout(id);
       for (const lib of libs) lib.dispose();
     };

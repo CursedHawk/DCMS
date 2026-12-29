@@ -56,7 +56,7 @@ public static partial class NpmLock
             if (path.Length == 0 || node is not JsonObject entry || entry["dev"]?.GetValue<bool>() == true) continue;
             // A platform-specific optional binary (esbuild's, sharp's): never usable in the sandbox.
             if (entry["optional"]?.GetValue<bool>() == true && (entry.ContainsKey("os") || entry.ContainsKey("cpu"))) continue;
-            var name = path[(path.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..];
+            var name = NameOf(path);
             if (!InstallPath().IsMatch(path))
             {
                 problems.Add($"{Lockfile}: '{path}' is not a package path npm writes.");
@@ -101,19 +101,27 @@ public static partial class NpmLock
         var declared = Dependencies(root?["dependencies"]).Keys.Concat(Dependencies(root?["devDependencies"]).Keys).ToHashSet(StringComparer.Ordinal);
         return entries
             .Where(e => InstallPath().IsMatch(e.Key) && e.Value is JsonObject)
-            .Select(e => (Path: e.Key, Name: e.Key[(e.Key.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..], Entry: (JsonObject)e.Value!))
+            .Select(e => (Path: e.Key, Name: NameOf(e.Key), Entry: (JsonObject)e.Value!))
             .Where(e => e.Name.StartsWith("@types/", StringComparison.Ordinal)
                         || !(e.Entry.ContainsKey("dev") || e.Entry.ContainsKey("devOptional") || e.Entry.ContainsKey("os") || e.Entry.ContainsKey("cpu")))
-            .Select(e => new LockedPackage(e.Path, e.Name, String(e.Entry, "version"), String(e.Entry, "resolved"), String(e.Entry, "integrity")))
-            .Where(p => p.Resolved.StartsWith(Registry, StringComparison.Ordinal) && p.Resolved.EndsWith(".tgz", StringComparison.Ordinal) && Integrity.IsStrong(p.Integrity))
+            .Select(e => Package(e.Path, e.Entry))
+            .Where(IsFromRegistry)
             .OrderByDescending(p => p.Path == $"node_modules/{p.Name}" && declared.Contains(p.Name))
             .ToList();
     }
 
+    internal static LockedPackage Package(string path, JsonObject entry) =>
+        new(path, NameOf(path), String(entry, "version"), String(entry, "resolved"), String(entry, "integrity"));
+
+    internal static bool IsFromRegistry(LockedPackage p) =>
+        p.Resolved.StartsWith(Registry, StringComparison.Ordinal) && p.Resolved.EndsWith(".tgz", StringComparison.Ordinal) && Integrity.IsStrong(p.Integrity);
+
+    private static string NameOf(string path) => path[(path.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..];
+
     private static string String(JsonObject entry, string property) =>
         entry[property] is JsonValue v && v.TryGetValue<string>(out var text) ? text : "";
 
-    private static JsonNode? Parse(string text)
+    internal static JsonNode? Parse(string text)
     {
         try
         {
@@ -125,7 +133,7 @@ public static partial class NpmLock
         }
     }
 
-    private static Dictionary<string, string> Dependencies(JsonNode? node) =>
+    internal static Dictionary<string, string> Dependencies(JsonNode? node) =>
         (node as JsonObject ?? [])
             .Where(p => p.Value is JsonValue v && v.TryGetValue<string>(out _))
             .ToDictionary(p => p.Key, p => p.Value!.GetValue<string>(), StringComparer.Ordinal);

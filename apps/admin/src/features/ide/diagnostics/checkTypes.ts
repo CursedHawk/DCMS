@@ -64,6 +64,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 async function collect(checkable: readonly string[]): Promise<BuildProblem[] | null> {
   try {
     const { monaco, setupMonaco } = await import('../../site-source/monaco-setup');
+    const { typesReady, typeWorker } = await import('../../site-source/typeMarkers');
     setupMonaco();
     const problems: BuildProblem[] = [];
 
@@ -89,11 +90,9 @@ async function collect(checkable: readonly string[]): Promise<BuildProblem[] | n
         continue;
       }
 
-      const getWorker =
-        languageOf(path) === 'javascript'
-          ? await monaco.languages.typescript.getJavaScriptWorker()
-          : await monaco.languages.typescript.getTypeScriptWorker();
-      const client = await getWorker(uri);
+      // Packages' types still on their way would make every import of one an error.
+      await typesReady();
+      const client = await typeWorker(monaco, model);
 
       const [syntactic, semantic] = await Promise.all([
         client.getSyntacticDiagnostics(uri.toString()),

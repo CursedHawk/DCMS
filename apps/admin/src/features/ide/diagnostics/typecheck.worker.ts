@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import ts from 'typescript';
+import { foldersIn, isRootFile, readProject, TS_LIBS, typeErrors, type Project } from '../../site-source/tsProject';
 import type { MessageChain, TsDiagnostic } from './typeCheck';
 
 /**
@@ -10,8 +11,8 @@ import type { MessageChain, TsDiagnostic } from './typeCheck';
  * page, or works on another site than the one on screen, got an empty program from it and a
  * silent "no type errors". This one is given the run's files and checks exactly those.</p>
  *
- * <p>Options mirror `site-source/monaco-setup.ts`, which mirrors the site template's tsconfig,
- * so this answers what the editor answers.</p>
+ * <p>The options without a tsconfig.json mirror `site-source/monaco-setup.ts`; the rest is
+ * `site-source/tsProject.ts` in both, so this answers what the editor answers.</p>
  */
 
 export interface TypeCheckRequest {
@@ -33,12 +34,6 @@ export interface TypeCheckResponse {
 }
 
 const LIB_DIR = '/lib/';
-const libSources = import.meta.glob('/node_modules/typescript/lib/lib.*.d.ts', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
-const LIBS = new Map(Object.entries(libSources).map(([path, text]) => [LIB_DIR + path.split('/').pop(), text]));
 
 /** `file:///node_modules/x/index.d.ts` and `node_modules/x` alike become `/node_modules/x`. */
 function toAbsolute(path: string): string {
@@ -49,10 +44,10 @@ let project = new Map<string, string>();
 let extra = new Map<string, string>();
 const versions = new Map<string, number>();
 let roots: string[] = [];
-let options: ts.CompilerOptions = {};
+let site: Project = { options: {}, folders: ['/'] };
 
 function read(path: string): string | undefined {
-  return project.get(path) ?? extra.get(path) ?? LIBS.get(path);
+  return project.get(path) ?? extra.get(path) ?? (path.startsWith(LIB_DIR) ? TS_LIBS.get(path.slice(LIB_DIR.length)) : undefined);
 }
 
 function directoryExists(dir: string): boolean {
@@ -71,12 +66,12 @@ const host: ts.LanguageServiceHost = {
     return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
   },
   getCurrentDirectory: () => '/',
-  getCompilationSettings: () => options,
+  getCompilationSettings: () => site.options,
   getDefaultLibFileName: (o) => LIB_DIR + ts.getDefaultLibFileName(o),
   fileExists: (path) => read(path) !== undefined,
   readFile: read,
   directoryExists,
-  getDirectories: () => [],
+  getDirectories: (dir) => foldersIn(dir, extra.keys()),
 };
 
 const service = ts.createLanguageService(host, ts.createDocumentRegistry());
@@ -108,9 +103,8 @@ function update(request: TypeCheckRequest): void {
   project = next;
   extra = new Map(request.extraLibs.map((lib) => [toAbsolute(lib.path), lib.content]));
   roots = [...project.keys()].filter((path) => /\.(tsx?|jsx?|mts|cts)$/.test(path) || path.endsWith('.d.ts'));
-  // The ambient stubs apply everywhere; a package's declarations are read when something imports it.
-  roots.push(...[...extra.keys()].filter((path) => path.startsWith('/node_modules/@dcms') || !path.includes('/node_modules/')));
-  options = {
+  roots.push(...[...extra.keys()].filter(isRootFile));
+  const base: ts.CompilerOptions = {
     target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -128,6 +122,7 @@ function update(request: TypeCheckRequest): void {
     typeRoots: ['/node_modules/@types'],
     ...(request.lib ? { lib: request.lib.map((l) => `lib.${l}.d.ts`) } : {}),
   };
+  site = readProject(read, '/', base);
 }
 
 self.onmessage = (event: MessageEvent<TypeCheckRequest>) => {
@@ -140,7 +135,7 @@ self.onmessage = (event: MessageEvent<TypeCheckRequest>) => {
       if (!project.has(file)) continue;
       diagnostics[path] = [
         ...service.getSyntacticDiagnostics(file),
-        ...service.getSemanticDiagnostics(file),
+        ...typeErrors(service, file, site, extra.keys()),
       ].map(plain);
     }
     (self as unknown as Worker).postMessage({ id: request.id, diagnostics } satisfies TypeCheckResponse);
