@@ -35,7 +35,8 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Security' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Signup' })).toBeInTheDocument();
     expect(screen.getByText(/by op@test/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // The values arrive an effect after the settings do.
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('refuses a number outside its range and saves only what changed', async () => {
