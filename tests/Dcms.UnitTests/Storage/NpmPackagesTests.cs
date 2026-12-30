@@ -91,6 +91,34 @@ public class NpmPackagesTests
         }
     }
 
+    [Fact]
+    public async Task A_large_archive_is_held_once_fetched_or_cached_and_one_over_the_limit_is_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string url = "https://registry.npmjs.org/big/-/big-1.0.0.tgz";
+        var archive = new byte[45 * 1024 * 1024];
+        archive[^1] = 1;
+        var integrity = "sha512-" + Convert.ToBase64String(SHA512.HashData(archive));
+        PackageStore Store(byte[] fetched, byte[]? cached)
+        {
+            var storage = Substitute.For<IObjectStorage>();
+            storage.OpenReadAsync(PackageStore.Bucket, Arg.Any<string>(), Arg.Any<ByteRange?>(), Arg.Any<CancellationToken>())
+                .Returns(_ => cached is null ? null : new ObjectRead(new MemoryStream(cached), cached.Length, null));
+            return new PackageStore(new Registry(new Dictionary<string, string>()) { Archive = fetched }, storage, NullLogger<PackageStore>.Instance);
+        }
+
+        foreach (var store in new[] { Store(archive, null), Store([], archive) })
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var read = await store.GetAsync(url, integrity, ct);
+            (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(archive.Length * 3L / 2);
+            read.AsSpan().SequenceEqual(archive).Should().BeTrue();
+        }
+        (await Store(archive, archive[..^1]).GetAsync(url, integrity, ct)).Length.Should().Be(archive.Length, "a damaged copy is fetched again");
+        (await FluentActions.Awaiting(() => Store(new byte[PackageStore.MaxPackageBytes + 1], null).GetAsync(url, integrity, ct))
+            .Should().ThrowAsync<PackageException>()).WithMessage("*at most 50 MB*");
+    }
+
     /// <param name="checksum">Null for the right one.</param>
     private static byte[] Header(char type, string size, string magic = "ustar\000", string? checksum = null)
     {

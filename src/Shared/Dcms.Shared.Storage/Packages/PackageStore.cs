@@ -15,7 +15,7 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
 {
     public const string HttpClientName = "functions-packages";
     public const string Bucket = "dcms-packages";
-    public const int MaxPackageBytes = 25 * 1024 * 1024;
+    public const int MaxPackageBytes = 50 * 1024 * 1024;
     private const long MaxUnpackedBytes = 400L * 1024 * 1024;
     private const int MaxEntries = 100_000;
     private const int MaxRecordBytes = 64 * 1024;
@@ -27,10 +27,10 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
         var key = Integrity.Key(integrity);
         try
         {
-            if (await storage.ExistsAsync(Bucket, key, ct))
+            await using var cached = await storage.OpenReadAsync(Bucket, key, ct: ct);
+            if (cached is not null)
             {
-                await using var cached = await storage.GetAsync(Bucket, key, ct);
-                var bytes = await ReadBoundedAsync(cached, ct);
+                var bytes = await ReadBoundedAsync(cached.Body, cached.Size, ct);
                 if (Integrity.Matches(integrity, bytes)) return bytes;
                 logger.LogWarning("Cached package {Key} does not match its integrity; fetching it again.", key);
             }
@@ -47,7 +47,7 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
             throw new PackageException($"{url} answered {(int)response.StatusCode}.");
         }
         await using var body = await response.Content.ReadAsStreamAsync(ct);
-        var fetched = await ReadBoundedAsync(body, ct);
+        var fetched = await ReadBoundedAsync(body, response.Content.Headers.ContentLength, ct);
         if (!Integrity.Matches(integrity, fetched))
         {
             throw new PackageException($"{url} is not what the lockfile's integrity says: refused.");
@@ -76,7 +76,7 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
             throw new PackageException($"{url} answered {(int)response.StatusCode}.");
         }
         await using var body = await response.Content.ReadAsStreamAsync(ct);
-        var bytes = await ReadBoundedAsync(body, ct);
+        var bytes = await ReadBoundedAsync(body, response.Content.Headers.ContentLength, ct);
         try
         {
             var key = Integrity.Key("sha512-" + Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(bytes)));
@@ -258,9 +258,10 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
         }
     }
 
-    private static async Task<byte[]> ReadBoundedAsync(Stream stream, CancellationToken ct)
+    /// <param name="size">What the sender says it is: held once at that size, not grown and copied, as several are read at a time.</param>
+    private static async Task<byte[]> ReadBoundedAsync(Stream stream, long? size, CancellationToken ct)
     {
-        using var buffer = new MemoryStream();
+        using var buffer = new MemoryStream((int)Math.Clamp(size ?? 0, 0, MaxPackageBytes));
         var chunk = new byte[81920];
         int read;
         while ((read = await stream.ReadAsync(chunk, ct)) > 0)
@@ -271,7 +272,7 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
             }
             buffer.Write(chunk, 0, read);
         }
-        return buffer.ToArray();
+        return buffer.Length == buffer.Capacity ? buffer.GetBuffer() : buffer.ToArray();
     }
 }
 
