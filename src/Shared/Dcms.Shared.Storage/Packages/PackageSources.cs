@@ -37,7 +37,7 @@ public sealed class PackageSources(NpmRegistry npm, PackageStore store)
             files.Add(path);
             if (path != file) continue;
             if (entry.Length > MaxTextBytes) throw new PackageException($"{file} is larger than {MaxTextBytes / (1024 * 1024)} MB, too long to show here.");
-            using var reader = new StreamReader(entry.DataStream ?? Stream.Null, Encoding.UTF8);
+            using var reader = new StreamReader(entry.DataStream ?? Stream.Null, Encoding.UTF8, leaveOpen: true);
             text = await reader.ReadToEndAsync(ct);
         }
         if (file is not null && (text is null || text.Contains('\0', StringComparison.Ordinal)))

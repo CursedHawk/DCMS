@@ -153,20 +153,20 @@ internal static class AdminEndpoints
         endpoints.MapGet("/_functions/packages/search", (string ecosystem, string q, Packages.PackageResolver packages, CancellationToken ct) =>
                 Run(async () => Results.Ok(await packages.SearchAsync(ecosystem, q, ct))))
             .RequirePluginPermission("read")
-            .Cli("search-packages", "Searches npm (ecosystem=npm) or NuGet (ecosystem=nuget).", OpRisk.Read);
+            .Cli("search-packages", "Searches npm (ecosystem=npm) or NuGet (ecosystem=nuget).", OpRisk.Read, externalText: true);
 
         // A package's own files, for reading one in the editor.
         endpoints.MapGet("/_functions/packages/source", (string name, string version, string? file, PackageSources sources, CancellationToken ct) =>
                 Run(async () => Results.Ok(await sources.ReadAsync(name, version, file, ct))))
             .RequirePluginPermission("read")
-            .Cli("package-source", "A published npm package's own files: their names, and with file= that file's text.", OpRisk.Read);
+            .Cli("package-source", "A published npm package's own files: their names, and with file= that file's text.", OpRisk.Read, externalText: true);
 
         // The locked npm packages' declarations, for the editor's type checker: package.json + its lock in, files out.
         endpoints.MapPost("/_functions/packages/types", (DraftFiles body, Packages.PackageResolver packages, CancellationToken ct) =>
                 Run(async () => Results.Ok(await packages.TypesAsync(body.Files, ct))))
             .RequirePluginPermission("read")
             .SkipAudit("Reads the declarations of packages the caller's own lock names; changes nothing.")
-            .Cli("package-types", "The locked npm packages' type declarations, for an editor.", OpRisk.Read);
+            .Cli("package-types", "The locked npm packages' type declarations, for an editor.", OpRisk.Read, externalText: true);
 
         // The locked NuGet packages' assemblies, for the editor's C# service: Functions.csproj + its lock in.
         endpoints.MapPost("/_functions/packages/assemblies", (DraftFiles body, Packages.PackageResolver packages, CancellationToken ct) =>

@@ -91,6 +91,104 @@ public class NpmPackagesTests
         }
     }
 
+    /// <param name="checksum">Null for the right one.</param>
+    private static byte[] Header(char type, string size, string magic = "ustar\000", string? checksum = null)
+    {
+        var header = new byte[512];
+        void Put(int at, string text) => Encoding.ASCII.GetBytes(text).CopyTo(header, at);
+        Put(0, "package/record.js");
+        Put(100, "0000644\00000000\00000000\0");
+        Put(124, size.PadLeft(11, '0') + "\000000000000\0        ");
+        header[156] = (byte)type;
+        Put(257, magic);
+        Put(148, checksum ?? Convert.ToString(header.Sum(b => b), 8).PadLeft(6, '0') + "\0 ");
+        return header;
+    }
+
+    private static string Octal(long size) => Convert.ToString(size, 8);
+
+    private static async Task<List<string>> UnpackAsync(CancellationToken ct, params IEnumerable<byte[]> blocks)
+    {
+        using var packed = new MemoryStream();
+        await using (var gzip = new GZipStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            foreach (var block in blocks) await gzip.WriteAsync(block, ct);
+            await gzip.WriteAsync(new byte[1024], ct);
+        }
+        var found = new List<string>();
+        await foreach (var (path, _) in PackageStore.EntriesAsync(packed.ToArray(), ct)) found.Add(path);
+        return found;
+    }
+
+    [Theory]
+    [InlineData('L')]
+    [InlineData('K')]
+    [InlineData('x')]
+    [InlineData('g')]
+    public async Task A_record_said_to_be_huge_is_refused_before_memory_is_set_aside_whatever_its_header_looks_like(char type)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // A record exactly as long as a header, which must not hide the one after it.
+        byte[][] another = [Header('L', Octal(512)), Encoding.ASCII.GetBytes("package/a".PadRight(512, '\0'))];
+        foreach (var magic in new[] { "ustar\000", "ustar  \0", "", "garbage!" })
+        foreach (var checksum in new[] { null, "000001\0 ", "        " })
+        foreach (var first in new[] { [], another })
+        {
+            var before = GC.GetTotalAllocatedBytes();
+            (await FluentActions.Awaiting(() => UnpackAsync(ct, [.. first, Header(type, Octal(1500L << 20), magic, checksum)]))
+                .Should().ThrowAsync<PackageException>($"{magic} {checksum}")).WithMessage("*too long*");
+            (GC.GetTotalAllocatedBytes() - before).Should().BeLessThan(1000L << 20, "nothing is held for what is refused");
+        }
+    }
+
+    [Fact]
+    public async Task What_an_archive_unpacks_to_is_bounded_and_a_file_may_hold_anything()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var chunk = new byte[1024 * 1024];
+        (await FluentActions.Awaiting(() => UnpackAsync(ct, Enumerable.Repeat(chunk, 420).Prepend(Header('0', Octal(420L << 20)))))
+            .Should().ThrowAsync<PackageException>()).WithMessage("*unpacks to at most*");
+        (await FluentActions.Awaiting(() => UnpackAsync(ct, Header('L', "\0" + Octal(512))))
+            .Should().ThrowAsync<PackageException>()).WithMessage("*too long*", "a number read two ways is not one");
+
+        // A tar inside the package: its header is that file's text.
+        (await UnpackAsync(ct, Header('0', Octal(512)), Header('L', Octal(1500L << 20)), Header('0', "0"))).Should().Equal("record.js", "record.js");
+    }
+
+    [Theory]
+    [InlineData(300, true)] // longer than a header holds: a long-name record
+    [InlineData(600, false)]
+    public async Task A_long_path_is_read_and_one_that_is_no_path_is_refused(int length, bool readable)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var name = "package/" + new string('d', length) + "/a.js";
+        foreach (var format in new[] { TarEntryFormat.Gnu, TarEntryFormat.Pax })
+        {
+            using var packed = new MemoryStream();
+            await using (var gzip = new GZipStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+            await using (var tar = new TarWriter(gzip, format))
+            {
+                TarEntry entry = format == TarEntryFormat.Gnu ? new GnuTarEntry(TarEntryType.RegularFile, name) : new PaxTarEntry(TarEntryType.RegularFile, name);
+                entry.DataStream = new MemoryStream("let a;"u8.ToArray());
+                await tar.WriteEntryAsync(entry, ct);
+            }
+            var found = new List<string>();
+            var read = async () =>
+            {
+                await foreach (var (path, _) in PackageStore.EntriesAsync(packed.ToArray(), ct)) found.Add(path);
+            };
+            if (readable)
+            {
+                await read();
+                found.Should().Equal(name["package/".Length..]);
+            }
+            else
+            {
+                await read.Should().ThrowAsync<PackageException>();
+            }
+        }
+    }
+
     private sealed class Registry(IReadOnlyDictionary<string, string> documents) : HttpMessageHandler, IHttpClientFactory
     {
         public byte[]? Archive { get; init; }
