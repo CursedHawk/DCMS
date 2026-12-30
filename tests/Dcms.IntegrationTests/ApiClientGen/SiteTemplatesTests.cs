@@ -43,7 +43,7 @@ public partial class SiteTemplatesTests
         Assert.Equal(Generated.Files["src/api/index.ts"], files["src/api/index.ts"]);
         // A hosted site reaches its API same-origin; a baked-in domain would break on a domain change.
         Assert.False(files.ContainsKey(".env"));
-        Assert.Contains("\"vite\": \"6.3.5\"", files["package.json"]);
+        Assert.Contains("\"vite\": \"6.4.6\"", files["package.json"]);
     }
 
     [Theory]

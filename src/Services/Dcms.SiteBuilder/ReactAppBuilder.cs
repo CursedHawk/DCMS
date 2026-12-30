@@ -441,7 +441,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
             "@vitejs/plugin-react": "4.7.0",
             "tailwindcss": "4.1.12",
             "typescript": "5.9.2",
-            "vite": "6.3.5"
+            "vite": "6.4.6"
           }
         }
         """;
