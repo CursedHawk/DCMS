@@ -177,7 +177,7 @@ export function packagesIn(
   preview: ChangePreview,
   files: Readonly<Record<string, string>>,
 ): { name: string; version?: string }[] {
-  if (call.name === 'change_packages') return changesOf(call.input ?? {}).filter((c) => !c.remove);
+  if (call.name === 'change_packages') return call.input?.ecosystem === 'nuget' ? [] : changesOf(call.input ?? {}).filter((c) => !c.remove);
   if ((preview.kind !== 'edit' && preview.kind !== 'create') || preview.path.replace(/^\/+/, '') !== 'package.json') return [];
   const has = dependenciesOf(files, ['dependencies', 'devDependencies']);
   return preview.added.flatMap((line) => {

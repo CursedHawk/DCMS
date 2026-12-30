@@ -62,6 +62,22 @@ beforeEach(() => {
 });
 
 describe('agent host', () => {
+  it('shows an answer once when its connection dropped half way', async () => {
+    vi.mocked(streamAssistantTurn).mockImplementationOnce(async (_body, handlers) => {
+      handlers.onThinking?.('Hm');
+      handlers.onText?.('Hal');
+      handlers.onRetry?.({ attempt: 1, of: 4, because: 'The connection was lost.' });
+      handlers.onText?.('Hello');
+      return { content: [{ type: 'text', text: 'Hello' }], stopReason: 'end_turn', usage: null, model: null };
+    });
+    configureSite('site-a', { kind: 'react' });
+    sendToSite('site-a', 'hi');
+    await until(() => sessionOf('site-a')?.outcome != null);
+
+    const shown = sessionOf('site-a')!.entries.filter((e) => ['assistant', 'thinking', 'retry'].includes(e.kind));
+    expect(shown).toMatchObject([{ kind: 'retry', attempt: 1, of: 4 }, { kind: 'assistant', text: 'Hello' }]);
+  });
+
   it('runs one agent per site: a second request waits for the first', async () => {
     const model = gatedModel();
     configureSite('site-a', { kind: 'react' });

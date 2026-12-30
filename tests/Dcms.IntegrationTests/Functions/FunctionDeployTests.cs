@@ -348,6 +348,18 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         JsonNode.Parse(removed.GetProperty("files").GetProperty("package-lock.json").GetString()!)!["packages"]!.AsObject()
             .Select(p => p.Key).Should().Equal("");
 
+        // What an agent weighs first, and what nobody can add: a dependency npm's advisories call malware.
+        _egress.Packages["/tiny-lib/latest"] = System.Text.Encoding.UTF8.GetBytes("""{ "name": "tiny-lib", "version": "1.2.0", "license": "MIT", "types": "index.d.ts" }""");
+        _egress.Packages["/-/v1/search"] = System.Text.Encoding.UTF8.GetBytes("""{ "objects": [] }""");
+        _egress.Packages["/-/npm/v1/security/advisories/bulk"] = System.Text.Encoding.UTF8.GetBytes(
+            """{ "tiny-dep": [ { "severity": "critical", "title": "Malware", "url": "https://a/1", "vulnerable_versions": "*", "cwe": ["CWE-506"] } ] }""");
+        var info = await Json(await client.SendAsync(Req(HttpMethod.Get, $"{api}/packages/info?name=tiny-lib&types=false", slug, owner), ct), ct);
+        info.GetProperty("license").GetString().Should().Be("MIT");
+        var malware = await client.SendAsync(Req(HttpMethod.Post, $"{api}/packages", slug, owner,
+            new { ecosystem = "npm", name = "tiny-lib", remove = false, files = new Dictionary<string, string>() }), ct);
+        malware.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await malware.Content.ReadAsStringAsync(ct)).Should().Contain("tiny-dep@2.1.0");
+
         // NuGet: Tiny.Money 1.0.0, no dependencies.
         var nupkg = Convert.FromBase64String(CSharpFunctionTests.Nupkg("Tiny.Money",
             "namespace Tiny.Money; public static class Calc { public static decimal Double(decimal x) => x * 2; }"));

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { packagesIn, previewOf } from './approval';
-import { PACKAGE_TOOLS } from './packageTools';
+import { functionsPackageTools, PACKAGE_TOOLS } from './packageTools';
 
-const post = vi.hoisted(() => vi.fn());
-vi.mock('../../../lib/api', () => ({ api: { post, get: vi.fn() } }));
+const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ api: { post, get } }));
 
 const change = PACKAGE_TOOLS.find((t) => t.name === 'change_packages')!;
 const MANIFEST = '{\n  "name": "site",\n  "version": "1.0.0",\n  "dependencies": {\n    "react": "19.2.7"\n  }\n}\n';
@@ -42,6 +42,51 @@ describe('change_packages', () => {
   });
 });
 
+describe("the Functions agent's packages", () => {
+  const FN = '/admin/plugins/fns/_functions';
+  const tool = (name: string) => functionsPackageTools(FN).find((t) => t.name === name)!;
+  beforeEach(() => (post.mockReset(), get.mockReset()));
+
+  it('resolves each change on the last one, and writes the draft once', async () => {
+    const one = MANIFEST.replace('"react"', '"zod": "^4.0.0",\n    "react"');
+    const two = one.replace('"react"', '"ms": "^2.1.3",\n    "react"');
+    post
+      .mockResolvedValueOnce({ files: { 'package.json': one, 'package-lock.json': '1' }, advisories: [] })
+      .mockResolvedValueOnce({ files: { 'package.json': two, 'package-lock.json': '2' }, advisories: null });
+    const { ctx, written } = context({ 'package.json': MANIFEST, 'functions/a.ts': '' });
+    const out = await tool('change_packages').run({ changes: [{ name: 'zod' }, { name: 'ms' }] }, ctx);
+
+    expect(tool('change_packages').risk).toBe('dangerous');
+    expect(post.mock.calls[0]).toEqual([`${FN}/packages`, { ecosystem: 'npm', name: 'zod', version: undefined, remove: false, files: { 'package.json': MANIFEST } }]);
+    expect(post.mock.calls[1][1].files).toEqual({ 'package.json': one, 'package-lock.json': '1' });
+    expect(written).toEqual(['package.json', 'package-lock.json']);
+    expect(out.content).toContain('zod ^4.0.0\nms ^2.1.3');
+    expect(out.content).toContain('not checked');
+  });
+
+  it('leaves the draft alone when one of them cannot be had', async () => {
+    post.mockResolvedValueOnce({ files: { 'package.json': '{}' }, advisories: [] }).mockRejectedValueOnce(new Error('malware'));
+    const { ctx, written } = context({});
+    await expect(tool('change_packages').run({ changes: [{ name: 'a' }, { name: 'b' }] }, ctx)).rejects.toThrow('malware');
+    expect(written).toEqual([]);
+  });
+
+  it('takes C# packages from NuGet, and asks its own app about npm ones', async () => {
+    post.mockResolvedValue({ files: { 'Functions.csproj': '<PackageReference Include="Humanizer" Version="3.0.1" />', 'packages.lock.json': '{}' } });
+    const { ctx, written } = context({ 'package.json': MANIFEST });
+    const out = await tool('change_packages').run({ ecosystem: 'nuget', changes: [{ name: 'Humanizer' }] }, ctx);
+    expect(post.mock.calls[0][1]).toMatchObject({ ecosystem: 'nuget', files: {} });
+    expect(written).toEqual(['Functions.csproj', 'packages.lock.json']);
+    expect(out.content).toBe('Humanizer 3.0.1');
+
+    get.mockResolvedValueOnce([{ name: 'Humanizer', version: '3.0.1', description: 'Words' }]);
+    expect((await tool('search_packages').run({ query: 'words', ecosystem: 'nuget' }, ctx)).content).toBe('Humanizer 3.0.1\n  Words');
+    get.mockResolvedValueOnce({ name: 'ms', version: '2.1.3', peers: {}, advisories: [] });
+    await tool('package_info').run({ name: 'ms' }, ctx);
+    expect(get.mock.calls.map(([url]) => url)).toEqual([`${FN}/packages/search?ecosystem=nuget&q=words`, `${FN}/packages/info?name=ms&types=false`]);
+  });
+});
+
 describe('what the approval card asks npm about', () => {
   const files = { 'package.json': MANIFEST };
   const names = (call: { name: string; input: Record<string, unknown> }) =>
@@ -49,6 +94,7 @@ describe('what the approval card asks npm about', () => {
 
   it('is every package a call brings in, by tool or by hand', () => {
     expect(names({ name: 'change_packages', input: { changes: [{ name: 'a' }, { name: 'b', remove: true }] } })).toEqual(['a']);
+    expect(names({ name: 'change_packages', input: { ecosystem: 'nuget', changes: [{ name: 'a' }] } })).toEqual([]);
     const text = '  "version": "1.0.1",\n  "dependencies": {\n    "react": "19.2.7",\n    "@s/x": "^2.0.0"';
     expect(names({ name: 'edit_file', input: { path: 'package.json', old_text: 'x', new_text: text } })).toEqual(['@s/x']);
     expect(names({ name: 'edit_file', input: { path: 'src/a.ts', old_text: 'x', new_text: text } })).toEqual([]);

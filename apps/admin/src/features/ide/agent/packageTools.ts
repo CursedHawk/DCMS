@@ -1,12 +1,12 @@
 import { api } from '../../../lib/api';
-import type { ToolSpec } from '../../agent/contracts';
-import { changeSitePackages, foreignLock, type FoundPackage, type PackageAdvisory, type PackageChange } from '../functions/packages';
+import type { ToolOutcome, ToolSpec } from '../../agent/contracts';
+import { changeFunctionsPackage, changeSitePackages, declaredPackages, foreignLock, PACKAGE_FILES, packagesApi, type Ecosystem, type FoundPackage, type PackageAdvisory, type PackageChange } from '../functions/packages';
 import { inReader, type InstalledPackage } from '../packages';
 import { dependenciesOf } from '../preview/packages';
 import type { CheckToolContext } from './checkTools';
 
 /**
- * npm packages for the site agents (ADR 0051). Finding and reading about one is free; changing the
+ * Packages for the site agents (ADR 0051) and the Functions agent (ADR 0031). Finding and reading about one is free; changing the
  * site's packages asks like any edit of package.json, because the build installs what it says.
  */
 
@@ -27,9 +27,9 @@ export interface PackageInfo {
 
 const MAX_DECLARATIONS = 40_000;
 
-export function packageInfo(siteId: string, name: string, version?: string): Promise<PackageInfo> {
+export function packageInfo(packages: string, name: string, version?: string): Promise<PackageInfo> {
   const query = new URLSearchParams({ name, types: 'false', ...(version ? { version } : {}) });
-  return api.get<PackageInfo>(`/admin/sites/${siteId}/packages/info?${query}`);
+  return api.get<PackageInfo>(`${packages}/info?${query}`);
 }
 
 /** Its declarations: the file asked for or the one they start at, and the names of the others. */
@@ -74,6 +74,77 @@ const list = (input: Record<string, unknown>) =>
     .map((c) => `${c.remove ? 'remove ' : ''}${c.name}${c.version ? `@${c.version}` : ''}`)
     .join(', ');
 
+/** Puts a change's files in the run's draft; the paths written, or the edit that was refused. */
+function write(ctx: CheckToolContext, files: Record<string, string>): string[] | ToolOutcome {
+  const paths: string[] = [];
+  for (const [path, text] of Object.entries(files)) {
+    // Read again here: somebody may have typed in package.json while npm was choosing.
+    const current = ctx.files()[path];
+    if (current === text) continue;
+    const wrote =
+      current === undefined ? ctx.tx.create(path, text) : ctx.tx.replaceRange(path, { startLine: 1, endLine: current.split('\n').length, text });
+    if (wrote.isError) return wrote;
+    paths.push(path);
+  }
+  return paths;
+}
+
+function changedLines(before: Record<string, string>, after: Record<string, string>): string {
+  return (
+    [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((n) => before[n] !== after[n])
+      .map((n) => (after[n] ? `${n} ${after[n]}${before[n] ? ` (was ${before[n]})` : ''}` : `${n} removed`))
+      .join('\n') || 'Nothing changed.'
+  );
+}
+
+const foundLines = (found: FoundPackage[]) =>
+  found
+    .map((p) =>
+      [
+        `${p.name} ${p.version}`,
+        // NuGet's search says neither.
+        ...(p.weekly === undefined ? [] : [` — ${p.weekly ?? '?'} downloads/week, published ${p.published?.slice(0, 10) ?? '?'}, ${p.license ?? 'no licence given'}`]),
+        `\n  ${p.description ?? ''}`,
+      ].join(''),
+    )
+    .join('\n') || 'Nothing found.';
+
+const infoTool = (functionsApi?: string): ToolSpec<CheckToolContext> => ({
+  name: 'package_info',
+  description:
+    'One npm package: version, licence, peer dependencies, deprecation, security advisories and its TypeScript declarations. Read the declarations before using a package whose API you are not certain of: they are the version you will get, your memory may not be. Pass `version` for the one already installed, and `file` for another of the listed declaration files.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      version: { type: 'string', description: 'Exact version; the latest when omitted.' },
+      file: { type: 'string', description: 'A declaration file from the list this tool returned.' },
+    },
+    required: ['name'],
+    additionalProperties: false,
+  },
+  describe: (input) => `read about ${String(input.name ?? '')}`,
+  untrustedSource: 'the npm registry, where anyone can publish',
+  maxResultChars: 16_000,
+  run: async (input, ctx) => {
+    const text = (key: string) => (typeof input[key] === 'string' && input[key] ? (input[key] as string) : undefined);
+    const p = await packageInfo(packagesApi(ctx.siteId, functionsApi), text('name') ?? '', text('version'));
+    const declarations = await declarationLines(p, text('file'));
+    if (text('file')) return { content: declarations.slice(0, 2).join('\n') };
+    return {
+      content: [
+        `${p.name}@${p.version} — ${p.description ?? ''}`,
+        ...(p.deprecated ? [`DEPRECATED: ${p.deprecated}`] : []),
+        `Licence ${p.license ?? 'not given'}; ${p.weekly ?? '?'} downloads/week; ${p.unpackedBytes ? `${Math.round(p.unpackedBytes / 1024)} kB unpacked` : 'size unknown'}`,
+        `Peers: ${Object.entries(p.peers).map(([n, v]) => `${n} ${v}`).join(', ') || 'none'}`,
+        ...advisoryLines(p.advisories),
+        ...declarations,
+      ].join('\n'),
+    };
+  },
+});
+
 export const PACKAGE_TOOLS: ToolSpec<CheckToolContext>[] = [
   {
     name: 'search_packages',
@@ -89,48 +160,10 @@ export const PACKAGE_TOOLS: ToolSpec<CheckToolContext>[] = [
     untrustedSource: 'the npm registry, where anyone can publish',
     run: async (input, ctx) => {
       const found = await api.get<FoundPackage[]>(`/admin/sites/${ctx.siteId}/packages/search?q=${encodeURIComponent(String(input.query ?? ''))}`);
-      if (found.length === 0) return { content: 'Nothing found.' };
-      return {
-        content: found
-          .map((p) => `${p.name} ${p.version} — ${p.weekly ?? '?'} downloads/week, published ${p.published?.slice(0, 10) ?? '?'}, ${p.license ?? 'no licence given'}\n  ${p.description ?? ''}`)
-          .join('\n'),
-      };
+      return { content: foundLines(found) };
     },
   },
-  {
-    name: 'package_info',
-    description:
-      'One npm package: version, licence, peer dependencies, deprecation, security advisories and its TypeScript declarations. Read the declarations before using a package whose API you are not certain of: they are the version you will get, your memory may not be. Pass `version` for the one the site has, and `file` for another of the listed declaration files.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        name: { type: 'string' },
-        version: { type: 'string', description: 'Exact version; the latest when omitted.' },
-        file: { type: 'string', description: 'A declaration file from the list this tool returned.' },
-      },
-      required: ['name'],
-      additionalProperties: false,
-    },
-    describe: (input) => `read about ${String(input.name ?? '')}`,
-    untrustedSource: 'the npm registry, where anyone can publish',
-    maxResultChars: 16_000,
-    run: async (input, ctx) => {
-      const text = (key: string) => (typeof input[key] === 'string' && input[key] ? (input[key] as string) : undefined);
-      const p = await packageInfo(ctx.siteId, text('name') ?? '', text('version'));
-      const declarations = await declarationLines(p, text('file'));
-      if (text('file')) return { content: declarations.slice(0, 2).join('\n') };
-      return {
-        content: [
-          `${p.name}@${p.version} — ${p.description ?? ''}`,
-          ...(p.deprecated ? [`DEPRECATED: ${p.deprecated}`] : []),
-          `Licence ${p.license ?? 'not given'}; ${p.weekly ?? '?'} downloads/week; ${p.unpackedBytes ? `${Math.round(p.unpackedBytes / 1024)} kB unpacked` : 'size unknown'}`,
-          `Peers: ${Object.entries(p.peers).map(([n, v]) => `${n} ${v}`).join(', ') || 'none'}`,
-          ...advisoryLines(p.advisories),
-          ...declarations,
-        ].join('\n'),
-      };
-    },
-  },
+  infoTool(),
   {
     name: 'change_packages',
     description:
@@ -158,30 +191,95 @@ export const PACKAGE_TOOLS: ToolSpec<CheckToolContext>[] = [
     },
     risk: 'dangerous',
     describe: (input) => `change packages: ${list(input)}`,
-    summarize: (input) => `Change the site's npm packages: ${list(input)}`,
+    summarize: (input) => `Change the ${input.ecosystem === 'nuget' ? 'NuGet' : 'npm'} packages: ${list(input)}`,
     run: async (input, ctx) => {
       const changes = changesOf(input);
       if (changes.length === 0) return { content: 'Name at least one package in `changes`.', isError: true };
       const before = dependenciesOf(ctx.files(), ['dependencies', 'devDependencies']);
       const { files, advisories } = await changeSitePackages(ctx.siteId, ctx.files(), changes);
-      const paths: string[] = [];
-      for (const [path, text] of Object.entries(files)) {
-        // Read again here: somebody may have typed in package.json while npm was choosing.
-        const current = ctx.files()[path];
-        if (current === text) continue;
-        const wrote =
-          current === undefined ? ctx.tx.create(path, text) : ctx.tx.replaceRange(path, { startLine: 1, endLine: current.split('\n').length, text });
-        if (wrote.isError) return wrote;
-        paths.push(path);
-      }
+      const paths = write(ctx, files);
+      if (!Array.isArray(paths)) return paths;
       const after = dependenciesOf(files, ['dependencies', 'devDependencies']);
-      const lines = [...new Set([...Object.keys(before), ...Object.keys(after)])]
-        .filter((n) => before[n] !== after[n])
-        .map((n) => (after[n] ? `${n} ${after[n]}${before[n] ? ` (was ${before[n]})` : ''}` : `${n} removed`));
-      return { content: [lines.join('\n') || 'Nothing changed.', ...advisoryLines(advisories)].join('\n'), paths };
+      return { content: [changedLines(before, after), ...advisoryLines(advisories)].join('\n'), paths };
     },
   },
 ];
+
+const ecosystemOf = (input: Record<string, unknown>): Ecosystem => (input.ecosystem === 'nuget' ? 'nuget' : 'npm');
+const ECOSYSTEM = { type: 'string', enum: ['npm', 'nuget'], description: 'npm for TypeScript functions (the default), nuget for C#.' };
+
+/** The same three for a Functions app, whose packages are npm's and NuGet's. `functionsApi` is its admin path. */
+export function functionsPackageTools(functionsApi: string): ToolSpec<CheckToolContext>[] {
+  const [search, , change] = PACKAGE_TOOLS;
+  return [
+    {
+      ...search,
+      description:
+        'Search npm or NuGet for a package a function could use: name, latest version and description, for npm also weekly downloads and publish date. Use it to check a package name instead of recalling it. A function has no Node.js, files or sockets: prefer packages that need none.',
+      input_schema: {
+        type: 'object',
+        properties: { query: { type: 'string', description: 'Words or a package name.' }, ecosystem: ECOSYSTEM },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      describe: (input) => `search ${ecosystemOf(input) === 'nuget' ? 'NuGet' : 'npm'} for ${String(input.query ?? '')}`,
+      untrustedSource: 'a public package registry, where anyone can publish',
+      run: async (input) => ({
+        content: foundLines(
+          await api.get<FoundPackage[]>(
+            `${functionsApi}/packages/search?ecosystem=${ecosystemOf(input)}&q=${encodeURIComponent(String(input.query ?? ''))}`,
+          ),
+        ),
+      }),
+    },
+    infoTool(functionsApi),
+    {
+      ...change,
+      description:
+        "Add, update or remove the functions' packages: writes package.json and package-lock.json (npm), or Functions.csproj and packages.lock.json (NuGet), together. ALWAYS use this instead of editing those files by hand: a lock that does not match fails the build. Peer dependencies are not added: name them too. Run functions_check afterwards; it says when a package cannot run here.",
+      input_schema: {
+        type: 'object',
+        properties: {
+          ecosystem: ECOSYSTEM,
+          changes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                version: { type: 'string', description: 'A version or range (npm), an exact version (NuGet). Omit for the latest.' },
+                remove: { type: 'boolean' },
+              },
+              required: ['name'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['changes'],
+        additionalProperties: false,
+      },
+      run: async (input, ctx) => {
+        const changes = changesOf(input);
+        if (changes.length === 0) return { content: 'Name at least one package in `changes`.', isError: true };
+        const ecosystem = ecosystemOf(input);
+        const versions = (files: Readonly<Record<string, string>>) =>
+          Object.fromEntries(declaredPackages(files).filter((p) => p.ecosystem === ecosystem).map((p) => [p.name, p.version]));
+        const before = versions(ctx.files());
+        // The server changes one at a time; the draft is written once all of them resolved.
+        let files = Object.fromEntries(PACKAGE_FILES[ecosystem].filter((f) => f in ctx.files()).map((f) => [f, ctx.files()[f]]));
+        let advisories: PackageAdvisory[] | null | undefined;
+        for (const c of changes) {
+          const answer = await changeFunctionsPackage(functionsApi, files, { ecosystem, name: c.name, version: c.version, remove: c.remove ?? false });
+          files = { ...files, ...answer.files };
+          advisories = answer.advisories;
+        }
+        const paths = write(ctx, files);
+        if (!Array.isArray(paths)) return paths;
+        return { content: [changedLines(before, versions(files)), ...(ecosystem === 'npm' ? advisoryLines(advisories) : [])].join('\n'), paths };
+      },
+    },
+  ];
+}
 
 /** For the `dependencies` tool: who decides the versions, and what that means for changing them. */
 export function lockNote(files: Readonly<Record<string, string>>): string {

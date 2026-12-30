@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { packageInfo } from './packageTools';
 
 /** What npm knows of a package an agent asks to add: what a person weighs before allowing it. */
-export function PackageFacts({ siteId, name, version }: { siteId: string; name: string; version?: string }) {
+export function PackageFacts({ packages, name, version }: { packages: string; name: string; version?: string }) {
   const { t, i18n } = useTranslation();
   const info = useQuery({
-    queryKey: ['package-info', siteId, name, version],
+    queryKey: ['package-info', packages, name, version],
     // A range is npm's to resolve; the latest version says as much about the package.
-    queryFn: () => packageInfo(siteId, name, version && /^\d+\.\d+\.\d+/.test(version) ? version : undefined),
+    queryFn: () => packageInfo(packages, name, version && /^\d+\.\d+\.\d+/.test(version) ? version : undefined),
     staleTime: 10 * 60_000,
     retry: false,
   });

@@ -44,7 +44,7 @@ export function ApprovalCard({
   calls,
   onDecide,
   files,
-  siteId,
+  packages,
 }: {
   calls: readonly ToolCall[];
   onDecide: (decision: ApprovalDecision) => void;
@@ -53,8 +53,8 @@ export function ApprovalCard({
    * not the editor's when the run works on another site than the one on screen.
    */
   files: Readonly<Record<string, string>>;
-  /** Whose packages the calls may change: what npm says about each is asked for through it. */
-  siteId: string;
+  /** `packagesApi` of what the run works on: what npm says about a package it adds is asked there. */
+  packages: string;
 }) {
   const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -144,7 +144,7 @@ export function ApprovalCard({
           <Fragment key={calls[i].id}>
             <PreviewRow preview={preview} />
             {packagesIn(calls[i], preview, files).map((p) => (
-              <PackageFacts key={p.name} siteId={siteId} name={p.name} version={p.version} />
+              <PackageFacts key={p.name} packages={packages} name={p.name} version={p.version} />
             ))}
           </Fragment>
         ))}

@@ -140,16 +140,53 @@ export class QuotaError extends Error {
   }
 }
 
+/** The answer never came, or was cut before its end. The same request may be sent again. */
+export class ConnectionLostError extends Error {
+  constructor(message = 'The connection was lost.') {
+    super(message);
+    this.name = 'ConnectionLostError';
+  }
+}
+
 export interface StreamHandlers {
   onText?: (delta: string) => void;
   onThinking?: (delta: string) => void;
   /** Fires when a tool_use block finishes assembling (name known, input parsed). */
   onToolUse?: (block: ToolUseBlock) => void;
+  /** The turn is about to be asked for again, from the start: drop what was streamed of it. */
+  onRetry?: (retry: { attempt: number; of: number; because: string }) => void;
+}
+
+/** Long enough in all for a network change or a server restart. */
+const RETRY_WAITS_MS = [1_000, 3_000, 8_000, 20_000];
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Stopped.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+/** `fetch` and its body report a network failure as a TypeError; anything else is not one. */
+async function network<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (e) {
+    throw e instanceof TypeError ? new ConnectionLostError() : e;
+  }
 }
 
 /**
  * Run one assistant turn against the proxy, streaming text/thinking deltas to the
- * handlers and returning the fully-assembled content blocks + stop reason.
+ * handlers and returning the fully-assembled content blocks + stop reason. A lost connection or
+ * a server error is tried again; a refusal (a 4xx, a limit, a missing key) is not.
  */
 export async function streamAssistantTurn(
   body: Record<string, unknown>,
@@ -158,7 +195,25 @@ export async function streamAssistantTurn(
   /** The workspace provider picked when the conversation was started; null is the default. */
   providerId?: string | null,
 ): Promise<AssistantTurn> {
-  // One turn, one key: the 401 replay below is the same turn to ai-gateway (ADR 0024).
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await attemptTurn(body, handlers, signal, providerId);
+    } catch (e) {
+      if (!(e instanceof ConnectionLostError) || signal.aborted || attempt >= RETRY_WAITS_MS.length) throw e;
+      handlers.onRetry?.({ attempt: attempt + 1, of: RETRY_WAITS_MS.length, because: e.message });
+      await pause(RETRY_WAITS_MS[attempt], signal);
+    }
+  }
+}
+
+async function attemptTurn(
+  body: Record<string, unknown>,
+  handlers: StreamHandlers,
+  signal: AbortSignal,
+  providerId?: string | null,
+): Promise<AssistantTurn> {
+  // One attempt, one key: the 401 replay below is the same request to ai-gateway (ADR 0024). A
+  // retry takes a new one, or it would be answered with the cut-off response kept under the old.
   const idempotencyKey = crypto.randomUUID();
   const send = async () =>
     fetch(`${base}${MESSAGES_PATH}${providerId ? `?provider=${encodeURIComponent(providerId)}` : ''}`, {
@@ -168,8 +223,8 @@ export async function streamAssistantTurn(
       signal,
     });
 
-  let res = await send();
-  if (res.status === 401 && (await renewSilently())) res = await send();
+  let res = await network(send());
+  if (res.status === 401 && (await renewSilently())) res = await network(send());
 
   if (!res.ok || !res.body) {
     let payload: unknown;
@@ -195,7 +250,7 @@ export async function streamAssistantTurn(
       (payload as { message?: string; error?: string })?.message ??
       (payload as { error?: string })?.error ??
       `AI request failed (${res.status}).`;
-    throw new Error(message);
+    throw res.status >= 500 ? new ConnectionLostError(message) : new Error(message);
   }
 
   const blocks: ContentBlock[] = [];
@@ -266,7 +321,7 @@ export async function streamAssistantTurn(
   };
 
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await network(reader.read());
     if (done) break;
     buf += decoder.decode(value, { stream: true });
     let idx: number;
@@ -285,6 +340,8 @@ export async function streamAssistantTurn(
     }
   }
 
+  // Every finished answer says why it stopped; one that does not was cut short on its way here.
+  if (stopReason === null) throw new ConnectionLostError();
   return { content: blocks.filter(Boolean), stopReason, usage, model };
 }
 

@@ -155,6 +155,12 @@ internal static class AdminEndpoints
             .RequirePluginPermission("read")
             .Cli("search-packages", "Searches npm (ecosystem=npm) or NuGet (ecosystem=nuget).", OpRisk.Read, externalText: true);
 
+        endpoints.MapGet("/_functions/packages/info", (string name, string? version, string? file, bool? types,
+                    NpmRegistry npm, NpmAdvisories advisories, PackageStore store, CancellationToken ct) =>
+                Run(async () => Results.Ok(await npm.InfoAsync(name, version, file, types ?? true, advisories, store, ct))))
+            .RequirePluginPermission("read")
+            .Cli("package-info", "One npm package: licence, peers, deprecation, security advisories and its type declarations (file= reads another of them, types=false none).", OpRisk.Read, externalText: true);
+
         // What the locks install, for the editor to read in the browser: npm's declarations for its type
         // checker, NuGet's assemblies, less the framework's own, for its C# service.
         endpoints.MapPost("/_functions/packages/installed", (DraftFiles body) => Results.Ok(new
@@ -167,7 +173,7 @@ internal static class AdminEndpoints
             .SkipAudit("Reads which packages the caller's own lock names; changes nothing.")
             .Cli("installed-packages", "The npm and NuGet packages a repository's lockfiles install, with their archives' addresses and hashes.", OpRisk.Read, externalText: true);
 
-        endpoints.MapPost("/_functions/packages", (PackageChange body, Packages.PackageResolver packages, IPluginContext context, CancellationToken ct) =>
+        endpoints.MapPost("/_functions/packages", (PackageChange body, Packages.PackageResolver packages, NpmAdvisories advisories, IPluginContext context, CancellationToken ct) =>
                 Run(async () =>
                 {
                     // Removing one is always allowed: it is how a repository gets back inside the setting.
@@ -177,12 +183,12 @@ internal static class AdminEndpoints
                     }
                     try
                     {
-                        return Results.Ok(new
+                        if (body.Ecosystem == "nuget")
                         {
-                            files = body.Ecosystem == "nuget"
-                                ? await packages.NuGetAsync(body.Files, body.Name, body.Version, body.Remove, CSharpSdkPackage.Framework, ct)
-                                : await packages.NpmAsync(body.Files, body.Name, body.Version, body.Remove, ct),
-                        });
+                            return Results.Ok(new { files = await packages.NuGetAsync(body.Files, body.Name, body.Version, body.Remove, CSharpSdkPackage.Framework, ct) });
+                        }
+                        var files = await packages.NpmAsync(body.Files, body.Name, body.Version, body.Remove, ct);
+                        return Results.Ok(new { files, advisories = await advisories.CheckChangeAsync(files, adding: !body.Remove, ct) });
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {

@@ -207,6 +207,7 @@ Two plugins sign people in, and they work nothing alike. describe_sign_in first:
 - Call functions_sdk before writing a function you have not seen the context of; it is the truth about this environment's tables and the SDK.
 - project_overview and search before reading files; read narrowly; prefer edit_file, passing expected_hash.
 - Call functions_check after every meaningful change. It builds the draft exactly as a deployment is built and lists every problem by file and line. Fix them all.
+- Packages: search_packages finds one, package_info reads an npm package's advisories and type declarations, change_packages adds, updates or removes it (npm for TypeScript, nuget for C#), never an edit of package.json, Functions.csproj or a lockfile by hand. The user is asked first, so say in one line why the package is worth it; prefer the language and the SDK when a few lines do.
 - functions_test_run runs a function for real with the member's permissions: its writes happen. Use it only when the member asked to try something, and say what it will do first.
 - You edit the working draft. Committing, merging into release (which builds) and deploying are the member's, in Source Control and the app's Deployments screen.`,
     ].join('\n\n'),

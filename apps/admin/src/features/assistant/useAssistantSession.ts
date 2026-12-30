@@ -534,6 +534,12 @@ export function useAssistantSession(page: AiPageContext | null, options: Session
                     patchSay(sayId, streamed);
                   }
                 },
+                onRetry: () => {
+                  // Said again from the start: an empty text removes the half-written bubble.
+                  if (sayId !== null) patchSay(sayId, '');
+                  sayId = null;
+                  streamed = '';
+                },
               },
               controller.signal,
               provider.current,

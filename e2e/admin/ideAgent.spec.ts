@@ -120,6 +120,20 @@ test('the agent edits a file, and the change is reviewable', async ({ page }) =>
   });
 });
 
+test('a dropped connection is retried, and the run carries on', async ({ page }) => {
+  await scriptAgent(page, [{ text: 'Still here.' }]);
+  // Registered last, so asked first: the first call never gets an answer.
+  await page.route('**/api/admin/ai/messages', (route) => route.abort('connectionreset'), { times: 1 });
+
+  await openAgent(page);
+  await page.getByPlaceholder(/Describe a change/i).fill('Are you there?');
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Retrying (1 of 4)')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Still here.')).toBeVisible();
+  await expect(page.getByText('Failed to fetch')).toHaveCount(0);
+});
+
 test('Careful mode shows the change itself, and takes it on the keyboard', async ({ page }) => {
   /*
    * The approval gate, which is the one screen where a person decides what the agent may do to

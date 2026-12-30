@@ -77,6 +77,16 @@ reaches the iteration ceiling while still asking for tools ends **paused**, not
 completed: it validates what it wrote first, leaves a failing build in the
 transcript, and the panel says to continue.
 
+### When the connection drops
+
+`streamAssistantTurn` asks for a turn again when it could not reach the server, the server answered
+5xx, or the stream ended without a stop reason: four times, after 1, 3, 8 and 20 seconds, for site
+agents, the assistant and compaction alike. A refusal (any 4xx: no key, a limit, a bad request) is
+never repeated. Each attempt sends its own `Idempotency-Key`: under the old one the gateway would
+answer with the cut-off response it kept. What was streamed of the lost answer is taken off the
+screen, and an agent's transcript says it is retrying (`agent.retrying`). No tool runs twice: tools
+start only once a whole answer has arrived.
+
 ### Agent policy: turn limit and system prompts
 
 Both are platform decisions, set per tenant on the tenant's page in the platform

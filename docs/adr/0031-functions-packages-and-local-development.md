@@ -89,6 +89,8 @@ These were decided by the user on 2026-11-05.
 - **Endpoints:**
   - The Functions view's **Packages** section searches npm or NuGet (`/_functions/packages/search`, proxied).
   - Adding or removing a package (`POST /_functions/packages`, *edit*) returns the manifest and lock to write into the caller's draft. It is committed like any other edit, and audited as `package.changed`.
+  - An npm change that would install a package npm's advisories mark as malware is refused, as for sites (ADR 0051). Removing is always allowed. Builds do not check, and NuGet packages are not checked.
+  - The repository's AI agent has the same three tools as a site's (`search_packages`, `package_info`, `change_packages`), for npm and NuGet. Changing packages asks first in every mode that asks, and so does editing `Functions.csproj` or a lockfile by hand. `/_functions/packages/info` answers what the approval card shows about an npm package.
 - **`PackageResolver` writes what a desktop `npm install` / `dotnet restore` accepts:**
   - **npm:** the highest version in range, the `latest` tag first. A package goes at the top of `node_modules` unless a different version is already there, then under the package that needs it. Peer and optional dependencies are not installed.
   - **NuGet:** the latest stable version unless one is given. Dependencies take the lowest version their range allows, and the highest of those when two ask. The `.nupkg` is hashed into the lock. Packages the framework provides (the curated BCL) are pruned, as .NET 10's restore does.

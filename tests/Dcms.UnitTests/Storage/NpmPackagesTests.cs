@@ -287,6 +287,19 @@ public class NpmPackagesTests
     }
 
     [Fact]
+    public async Task Malware_is_refused_when_adding_and_never_stands_in_the_way_of_removing()
+    {
+        var npm = Advisories("""{ "bad": [ { "severity": "critical", "title": "Malware", "url": "https://a/1", "vulnerable_versions": "*", "cwe": ["CWE-506"] } ] }""");
+        var files = new Dictionary<string, string>
+        {
+            [NpmLock.Lockfile] = """{ "lockfileVersion": 3, "packages": { "": {}, "node_modules/bad": { "version": "1.0.0" } } }""",
+        };
+
+        await npm.Invoking(n => n.CheckChangeAsync(files, adding: true, CancellationToken.None)).Should().ThrowAsync<PackageException>().WithMessage("*bad@1.0.0*malware*");
+        (await npm.CheckChangeAsync(files, adding: false, CancellationToken.None)).Should().ContainSingle(a => a.Malware);
+    }
+
+    [Fact]
     public void An_editor_gets_what_the_site_imports_declared_packages_first()
     {
         const string From = "\"resolved\": \"https://registry.npmjs.org/x.tgz\", \"integrity\": \"sha512-AAAA\"";

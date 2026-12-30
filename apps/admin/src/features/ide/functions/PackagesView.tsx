@@ -5,21 +5,7 @@ import { ArrowUpCircle, FileCode, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, Button, Input } from '@dcms/ui';
 import { api } from '../../../lib/api';
 import { useVfs } from '../../site-source';
-import { changeSitePackages, declaredPackages, foreignLock, packageAdvisories, type DeclaredPackage, type Ecosystem, type FoundPackage } from './packages';
-
-/** The files a package change reads and writes: the manifest and its lock. */
-const FILES: Record<Ecosystem, string[]> = {
-  npm: ['package.json', 'package-lock.json'],
-  nuget: ['Functions.csproj', 'packages.lock.json'],
-};
-
-interface Change {
-  ecosystem: Ecosystem;
-  name: string;
-  /** A range (npm) or exact version (NuGet); absent takes the latest. */
-  version?: string;
-  remove: boolean;
-}
+import { changeFunctionsPackage, changeSitePackages, declaredPackages, foreignLock, packageAdvisories, type DeclaredPackage, type Ecosystem, type FoundPackage, type FunctionsPackageChange } from './packages';
 
 /**
  * The Packages view of a Functions app's IDE (ADR 0031) and of a React site's (ADR 0051): what
@@ -61,16 +47,11 @@ export function PackagesView({ functionsApi, siteId }: { functionsApi: string; s
     enabled: debounced.length >= 2 && !otherLock,
     staleTime: 60_000,
   });
-  const changeFunctionsPackage = (c: Change) => {
-    const current = useVfs.getState().files;
-    const sent = Object.fromEntries(FILES[c.ecosystem].filter((f) => f in current).map((f) => [f, current[f]]));
-    return api.post<{ files: Record<string, string> }>(`${functionsApi}/packages`, { ...c, files: sent });
-  };
   const change = useMutation({
-    mutationFn: (c: Change): Promise<{ files: Record<string, string> }> =>
+    mutationFn: (c: FunctionsPackageChange): Promise<{ files: Record<string, string> }> =>
       siteId
         ? changeSitePackages(siteId, useVfs.getState().files, [{ name: c.name, version: c.version, remove: c.remove }])
-        : changeFunctionsPackage(c),
+        : changeFunctionsPackage(functionsApi!, useVfs.getState().files, c),
     onSuccess: (r, c) => {
       useVfs.getState().importFiles(Object.entries(r.files).map(([path, content]) => ({ path, content })));
       if (!c.remove && declared.every((p) => p.name !== c.name)) setQuery('');

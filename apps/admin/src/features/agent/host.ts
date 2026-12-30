@@ -446,6 +446,12 @@ async function runHeld(key: string, queued: QueuedTask): Promise<void> {
       }
 
       case 'agent.retrying':
+        // An answer cut half way is given again from the start; what was shown of it goes.
+        patch(key, (s) => ({ entries: s.entries.filter((e) => e.id !== assistantId && e.id !== thinkingId) }));
+        assistantId = null;
+        assistantText = '';
+        thinkingId = null;
+        thinkingText = '';
         push(key, { id: uid(), kind: 'retry', attempt: event.attempt, of: event.of, because: event.because });
         break;
 

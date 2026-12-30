@@ -52,6 +52,13 @@ public sealed class NpmAdvisories(IHttpClientFactory http, ILogger<NpmAdvisories
         }
     }
 
+    /// <summary>What is known about a changed lock. Malware is refused when something is being added: removing is how one gets rid of it.</summary>
+    public async Task<IReadOnlyList<PackageAdvisory>?> CheckChangeAsync(IReadOnlyDictionary<string, string> files, bool adding, CancellationToken ct)
+    {
+        var known = await CheckAsync(LockedVersions.Read(files.GetValueOrDefault), ct);
+        return adding && known?.Where(a => a.Malware).ToList() is { Count: > 0 } malware ? throw new PackageException(Refusal(malware)) : known;
+    }
+
     public static string Refusal(IEnumerable<PackageAdvisory> malware) =>
         $"npm's security advisories list {string.Join(", ", malware.Select(a => $"{a.Name}@{a.Version} ({a.Url})").Distinct())} as malware. Remove it, or choose another version.";
 

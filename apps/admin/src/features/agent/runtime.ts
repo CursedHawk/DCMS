@@ -210,6 +210,7 @@ async function drive<TContext>(
         {
           onText: (delta) => out.push({ type: 'text.delta', delta }),
           onThinking: (delta) => out.push({ type: 'agent.thinking', delta }),
+          onRetry: (retry) => out.push({ type: 'agent.retrying', ...retry }),
         },
         opts.signal,
       );

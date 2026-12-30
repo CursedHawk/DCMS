@@ -38,11 +38,13 @@ const num = (input: Record<string, unknown>, key: string): number | undefined =>
   typeof input[key] === 'number' ? (input[key] as number) : undefined;
 
 /**
- * An edit is `safe` — the run's transaction can put it back. An edit to package.json is not:
+ * An edit is `safe` — the run's transaction can put it back. An edit to package.json (or Functions.csproj) is not:
  * the build installs what it declares, so it adds code from the registry to the site and to the
  * build. It asks first, in every mode that asks for anything.
  */
-const DEPENDENCY_FILES: ReadonlySet<string> = new Set(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']);
+const DEPENDENCY_FILES: ReadonlySet<string> = new Set([
+  'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'Functions.csproj', 'packages.lock.json',
+]);
 
 function dependencyRisk(path: string): ToolRisk {
   return DEPENDENCY_FILES.has(path.replace(/^\/+/, '')) ? 'dangerous' : 'safe';

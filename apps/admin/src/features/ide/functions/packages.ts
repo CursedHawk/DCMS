@@ -58,6 +58,34 @@ export function foreignLock(files: Readonly<Record<string, string>>): string | n
   return ['pnpm-lock.yaml', 'yarn.lock'].find((f) => f in files) ?? null;
 }
 
+/** The files a Functions app's package change reads and writes: the manifest and its lock. */
+export const PACKAGE_FILES: Record<Ecosystem, string[]> = {
+  npm: ['package.json', 'package-lock.json'],
+  nuget: ['Functions.csproj', 'packages.lock.json'],
+};
+
+export interface FunctionsPackageChange {
+  ecosystem: Ecosystem;
+  name: string;
+  /** A range (npm) or exact version (NuGet); absent takes the latest. */
+  version?: string;
+  remove: boolean;
+}
+
+/** One package of a Functions app changed; the answer is the manifest and lock to put in the draft. */
+export function changeFunctionsPackage(
+  functionsApi: string,
+  files: Readonly<Record<string, string>>,
+  change: FunctionsPackageChange,
+): Promise<{ files: Record<string, string>; advisories?: PackageAdvisory[] | null }> {
+  const sent = Object.fromEntries(PACKAGE_FILES[change.ecosystem].filter((f) => f in files).map((f) => [f, files[f]]));
+  return api.post(`${functionsApi}/packages`, { ...change, files: sent });
+}
+
+/** Where a site's packages, or a Functions app's, are asked about. */
+export const packagesApi = (siteId: string, functionsApi?: string): string =>
+  `${functionsApi ?? `/admin/sites/${siteId}`}/packages`;
+
 /** npm resolves the changes; the answer is the two files to put in the draft (ADR 0051). */
 export function changeSitePackages(
   siteId: string,

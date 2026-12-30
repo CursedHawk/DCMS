@@ -55,7 +55,7 @@ export async function kitFor(
   kind: SiteAgentKind,
   opts: { functionsApi?: string; siteId?: string } = {},
 ): Promise<SiteKit> {
-  const [{ ALL_TOOLS }, { PACKAGE_TOOLS }, { PREVIEW_TOOLS, SKILL_TOOLS, TENANT_TOOLS, fromAssistantTool }, { knowledgeTools }] = await Promise.all([
+  const [{ ALL_TOOLS }, { PACKAGE_TOOLS, functionsPackageTools }, { PREVIEW_TOOLS, SKILL_TOOLS, TENANT_TOOLS, fromAssistantTool }, { knowledgeTools }] = await Promise.all([
     import('../ide/agent/checkTools'),
     import('../ide/agent/packageTools'),
     import('../ide/agent/tenantTools'),
@@ -83,6 +83,7 @@ export async function kitFor(
             (tool) => tool.name === 'check_types' || !REACT_ONLY_TOOLS.has(tool.name),
           ),
           ...functionsTools(api),
+          ...(functionsPackageTools(api) as ToolSpec<TenantToolContext>[]),
           ...knowledge,
         ],
         validate: (files) => checkDraft(api, files),
