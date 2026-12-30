@@ -191,7 +191,7 @@ export const PACKAGE_TOOLS: ToolSpec<CheckToolContext>[] = [
     },
     risk: 'dangerous',
     describe: (input) => `change packages: ${list(input)}`,
-    summarize: (input) => `Change the ${input.ecosystem === 'nuget' ? 'NuGet' : 'npm'} packages: ${list(input)}`,
+    summarize: (input) => `Change the site's npm packages: ${list(input)}`,
     run: async (input, ctx) => {
       const changes = changesOf(input);
       if (changes.length === 0) return { content: 'Name at least one package in `changes`.', isError: true };
@@ -235,6 +235,7 @@ export function functionsPackageTools(functionsApi: string): ToolSpec<CheckToolC
     infoTool(functionsApi),
     {
       ...change,
+      summarize: (input) => `Change the ${ecosystemOf(input) === 'nuget' ? 'NuGet' : 'npm'} packages: ${list(input)}`,
       description:
         "Add, update or remove the functions' packages: writes package.json and package-lock.json (npm), or Functions.csproj and packages.lock.json (NuGet), together. ALWAYS use this instead of editing those files by hand: a lock that does not match fails the build. Peer dependencies are not added: name them too. Run functions_check afterwards; it says when a package cannot run here.",
       input_schema: {

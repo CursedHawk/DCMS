@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { packagesIn, previewOf } from './approval';
+import { IDE_TOOLS } from './workspaceTools';
 import { functionsPackageTools, PACKAGE_TOOLS } from './packageTools';
 
 const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
@@ -89,14 +90,36 @@ describe("the Functions agent's packages", () => {
 
 describe('what the approval card asks npm about', () => {
   const files = { 'package.json': MANIFEST };
-  const names = (call: { name: string; input: Record<string, unknown> }) =>
-    packagesIn({ id: '1', ...call }, previewOf({ id: '1', ...call }, files), files).map((p) => p.name);
+  const names = (call: { name: string; input: Record<string, unknown> }, functions = false) =>
+    packagesIn({ id: '1', ...call }, previewOf({ id: '1', ...call }, files), files, functions).map((p) => p.name);
 
   it('is every package a call brings in, by tool or by hand', () => {
     expect(names({ name: 'change_packages', input: { changes: [{ name: 'a' }, { name: 'b', remove: true }] } })).toEqual(['a']);
-    expect(names({ name: 'change_packages', input: { ecosystem: 'nuget', changes: [{ name: 'a' }] } })).toEqual([]);
+    // A site has no NuGet: saying so must not hide what npm knows of the package it adds.
+    const nuget = { name: 'change_packages', input: { ecosystem: 'nuget', changes: [{ name: 'a' }] } };
+    expect(names(nuget)).toEqual(['a']);
+    expect(change.summarize!(nuget.input)).toContain('npm packages: a');
+    expect(names(nuget, true)).toEqual([]);
     const text = '  "version": "1.0.1",\n  "dependencies": {\n    "react": "19.2.7",\n    "@s/x": "^2.0.0"';
     expect(names({ name: 'edit_file', input: { path: 'package.json', old_text: 'x', new_text: text } })).toEqual(['@s/x']);
+    expect(names({ name: 'edit_file', input: { path: './package.json', old_text: 'x', new_text: text } })).toEqual(['@s/x']);
     expect(names({ name: 'edit_file', input: { path: 'src/a.ts', old_text: 'x', new_text: text } })).toEqual([]);
+  });
+});
+
+describe('a hand edit of what the build installs', () => {
+  const risk = (name: string, input: Record<string, unknown>) => IDE_TOOLS.find((t) => t.name === name)!.riskFor!(input);
+
+  it.each(['package.json', '/package.json', './package.json', './/package.json', '.\\package.json', ' package.json', 'Functions.csproj', './packages.lock.json'])(
+    'asks first, however the path is written (%j)',
+    (path) => {
+      expect(risk('edit_file', { path })).toBe('dangerous');
+      expect(risk('create_file', { path })).toBe('dangerous');
+      expect(risk('rename_file', { from: 'a.json', to: path })).toBe('dangerous');
+    },
+  );
+
+  it('leaves other files alone', () => {
+    expect(risk('edit_file', { path: 'src/package.json' })).toBe('safe');
   });
 });

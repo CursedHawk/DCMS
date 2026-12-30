@@ -1,3 +1,4 @@
+import { normalizePath } from '../../site-source/paths';
 import type { ToolCall, ToolSpec } from '../../agent/contracts';
 import { dependenciesOf } from '../preview/packages';
 import { changesOf } from './packageTools';
@@ -69,7 +70,8 @@ export function previewOf(
   spec?: Pick<ToolSpec<unknown>, 'summarize'>,
 ): ChangePreview {
   const input = call.input ?? {};
-  const path = str(input, 'path');
+  // As the edit will resolve it, so the card shows the file that really changes.
+  const path = normalizePath(str(input, 'path')) ?? str(input, 'path');
   const current = files[path];
 
   switch (call.name) {
@@ -176,9 +178,11 @@ export function packagesIn(
   call: ToolCall,
   preview: ChangePreview,
   files: Readonly<Record<string, string>>,
+  /** Only a Functions app has NuGet packages; a site's tool installs from npm whatever the call says. */
+  functions = false,
 ): { name: string; version?: string }[] {
-  if (call.name === 'change_packages') return call.input?.ecosystem === 'nuget' ? [] : changesOf(call.input ?? {}).filter((c) => !c.remove);
-  if ((preview.kind !== 'edit' && preview.kind !== 'create') || preview.path.replace(/^\/+/, '') !== 'package.json') return [];
+  if (call.name === 'change_packages') return functions && call.input?.ecosystem === 'nuget' ? [] : changesOf(call.input ?? {}).filter((c) => !c.remove);
+  if ((preview.kind !== 'edit' && preview.kind !== 'create') || preview.path !== 'package.json') return [];
   const has = dependenciesOf(files, ['dependencies', 'devDependencies']);
   return preview.added.flatMap((line) => {
     // `"name": "1.2.3"`: a version, unlike a script or the site's own name.

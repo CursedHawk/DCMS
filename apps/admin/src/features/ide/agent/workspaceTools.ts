@@ -1,3 +1,4 @@
+import { normalizePath } from '../../site-source/paths';
 import type { ToolSpec } from '../../agent/contracts';
 import type { ToolRisk } from '../../agent/modes';
 import { summarize } from '../../agent/projectIndex';
@@ -46,8 +47,9 @@ const DEPENDENCY_FILES: ReadonlySet<string> = new Set([
   'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'Functions.csproj', 'packages.lock.json',
 ]);
 
+/** Judges the path the edit will land on: `./package.json` is package.json. */
 function dependencyRisk(path: string): ToolRisk {
-  return DEPENDENCY_FILES.has(path.replace(/^\/+/, '')) ? 'dangerous' : 'safe';
+  return DEPENDENCY_FILES.has(normalizePath(path) ?? '') ? 'dangerous' : 'safe';
 }
 
 export const IDE_TOOLS: IdeTool[] = [

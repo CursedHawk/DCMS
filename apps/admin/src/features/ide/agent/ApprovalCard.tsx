@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Button, cn } from '@dcms/ui';
 import type { ApprovalDecision, ToolCall, ToolSpec } from '../../agent/contracts';
 import { ALL_TOOLS } from './checkTools';
-import { PACKAGE_TOOLS } from './packageTools';
+import { packagesApi } from '../functions/packages';
+import { functionsPackageTools, PACKAGE_TOOLS } from './packageTools';
 import { PackageFacts } from './PackageFacts';
 import { PREVIEW_TOOLS, SKILL_TOOLS, TENANT_TOOLS } from './tenantTools';
 import { countLines, packagesIn, previewOf, previewTitle, PREVIEW_LINES, type ChangePreview } from './approval';
@@ -44,7 +45,8 @@ export function ApprovalCard({
   calls,
   onDecide,
   files,
-  packages,
+  siteId,
+  functionsApi,
 }: {
   calls: readonly ToolCall[];
   onDecide: (decision: ApprovalDecision) => void;
@@ -53,8 +55,9 @@ export function ApprovalCard({
    * not the editor's when the run works on another site than the one on screen.
    */
   files: Readonly<Record<string, string>>;
-  /** `packagesApi` of what the run works on: what npm says about a package it adds is asked there. */
-  packages: string;
+  /** What the run works on, a site or a Functions app: decides what its package tools do. */
+  siteId: string;
+  functionsApi?: string;
 }) {
   const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -65,8 +68,11 @@ export function ApprovalCard({
   // Against the workspace as it stands now, which is the only state in which a preview of a
   // change that has not happened yet means anything.
   const previews = useMemo(
-    () => calls.map((call) => previewOf(call, files, SPECS.get(call.name))),
-    [calls, files],
+    () => {
+      const own = functionsApi ? functionsPackageTools(functionsApi) : [];
+      return calls.map((call) => previewOf(call, files, own.find((s) => s.name === call.name) ?? SPECS.get(call.name)));
+    },
+    [calls, files, functionsApi],
   );
   const totals = useMemo(() => countLines(previews), [previews]);
 
@@ -143,8 +149,8 @@ export function ApprovalCard({
         {previews.map((preview, i) => (
           <Fragment key={calls[i].id}>
             <PreviewRow preview={preview} />
-            {packagesIn(calls[i], preview, files).map((p) => (
-              <PackageFacts key={p.name} packages={packages} name={p.name} version={p.version} />
+            {packagesIn(calls[i], preview, files, !!functionsApi).map((p) => (
+              <PackageFacts key={p.name} packages={packagesApi(siteId, functionsApi)} name={p.name} version={p.version} />
             ))}
           </Fragment>
         ))}
