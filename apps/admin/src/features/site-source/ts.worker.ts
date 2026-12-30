@@ -131,6 +131,12 @@ class TypeScriptWorker {
     return []; // Off, as they were: nothing sets Monaco's inlay hint options.
   }
 
+  /** Monaco asks for the file itself, under its own name for it. */
+  async getDocumentHighlights(file: string, position: number) {
+    const known = isLibrary(file) ? undefined : this.known(file);
+    return known === undefined ? undefined : this.service.getDocumentHighlights(known, position, [known]);
+  }
+
   /** What semanticTokens.ts turns into colours. */
   async getEncodedSemanticClassifications(file: string, start: number, length: number) {
     const name = this.known(file);
@@ -144,7 +150,6 @@ const SAME = [
   'getCompletionEntryDetails',
   'getSignatureHelpItems',
   'getQuickInfoAtPosition',
-  'getDocumentHighlights',
   'getDefinitionAtPosition',
   'getReferencesAtPosition',
   'getNavigationTree',

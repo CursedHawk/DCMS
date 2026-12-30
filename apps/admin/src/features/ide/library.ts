@@ -162,13 +162,16 @@ export async function openPackageFile(dir: string, file: string, name?: string):
   show(`${dir}/${file}`, at.lineNumber, at.column);
 }
 
+const KEYWORDS = new Set('import export default declare type interface namespace module function class const let var enum abstract from as'.split(' '));
+
 /** The code behind the declaration file `path`, at the name under the cursor. False when the package publishes none. */
 export async function openCode(path: string): Promise<boolean> {
   const { dir, file } = placeOf(path)!;
   const model = modelOf(path);
   const position = editorOf(path)?.getPosition();
-  const name = model && position ? model.getWordAtPosition(position)?.word : undefined;
-  return openCodeIn(dir, file, name);
+  const word = model && position ? model.getWordAtPosition(position)?.word : undefined;
+  // A package's name in an import leads to the top of its file, where the word is not a name.
+  return openCodeIn(dir, file, word && KEYWORDS.has(word) ? undefined : word);
 }
 
 /** Where the code `dir` describes is installed: beside a nested @types, or where everything else is. */

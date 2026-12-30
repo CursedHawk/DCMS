@@ -63,6 +63,8 @@ async function ctrlClick(page: Page, name: string, nth = 0) {
 test('ctrl+click reads a library: its types, its code, and back', async ({ page, api }) => {
   test.setTimeout(120_000);
   const saved: string[] = [];
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
   api
     .on('GET', '/api/admin/sites/:id', { id: SITE, name: 'Shop', renderMode: 'ReactApp', activeBuildId: null, builds: [], environmentKey: SITE })
     .on('GET', '/api/admin/sites/:id/ide', { branch: 'main', baseSha: 'abc1234', version: 1, files: FILES, hashes: Object.fromEntries(Object.keys(FILES).map((p) => [p, `h-${p}`])) })
@@ -115,6 +117,16 @@ test('ctrl+click reads a library: its types, its code, and back', async ({ page,
   await expect.poll(() => shown(page)).toMatchObject({ path: 'src/main.tsx', line: 5, readOnly: false });
   await expect(bar).toBeHidden();
 
+  // The package's name leads to its first file, and the code of that is one file, not a search for `export`.
+  await ctrlClick(page, '@acme');
+  await expect.poll(async () => (await shown(page))?.path).toBe('node_modules/@acme/charm/dist/index.d.ts');
+  const asked = () => api.requests.filter((r) => r.path.endsWith('/packages/source') && r.query.get('file')).length;
+  const before = asked();
+  await bar.getByRole('button', { name: 'Show code' }).click();
+  await expect.poll(async () => (await shown(page))?.path).toBe('node_modules/@acme/charm/dist/index.js');
+  expect(asked() - before).toBe(1);
+  await page.locator('button[title="src/main.tsx"]').click();
+
   // @types/react describes react, whose code is asked for by the version the site has.
   await ctrlClick(page, 'useState', 1);
   await expect.poll(async () => (await shown(page))?.path).toBe('node_modules/@types/react/index.d.ts');
@@ -136,4 +148,5 @@ test('ctrl+click reads a library: its types, its code, and back', async ({ page,
   await page.keyboard.type('// mine');
   await expect.poll(() => saved.join(), { timeout: 15_000 }).toContain('src/[id].tsx');
   expect(saved.join()).not.toMatch(/node_modules|%5B/);
+  expect(errors.filter((e) => e.includes('Debug Failure'))).toEqual([]);
 });
