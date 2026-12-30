@@ -95,4 +95,25 @@ describe('typecheck worker', () => {
     expect(response?.diagnostics?.['vite.config.ts']).toEqual([]);
     expect(response?.diagnostics?.['src/bad.ts']?.map((d) => d.code)).toEqual([2307, 2307, 2307, 2322, 2339, 7006]);
   }, 60_000);
+
+  it('sees a package added, and then updated, while the file importing it stays as it was', async () => {
+    const posted: TypeCheckResponse[] = [];
+    vi.spyOn(self, 'postMessage').mockImplementation((message: unknown) => {
+      posted.push(message as TypeCheckResponse);
+    });
+    await import('./typecheck.worker');
+    const codes = (id: number, types?: string) => {
+      const data: TypeCheckRequest = {
+        id,
+        files: { 'src/a.ts': "import { charm } from 'typed-charm';\nexport const mine: string = charm;\n" },
+        paths: ['src/a.ts'],
+        extraLibs: types ? [{ path: 'file:///node_modules/typed-charm/index.d.ts', content: types }] : [],
+      };
+      (self.onmessage as (event: MessageEvent<TypeCheckRequest>) => void)({ data } as MessageEvent<TypeCheckRequest>);
+      return posted.find((m) => m.id === id)?.diagnostics?.['src/a.ts'].map((d) => d.code);
+    };
+    expect(codes(11)).toEqual([2307]);
+    expect(codes(12, 'export declare const charm: string;')).toEqual([]);
+    expect(codes(13, 'export declare const charm: number;')).toEqual([2322]);
+  }, 60_000);
 });

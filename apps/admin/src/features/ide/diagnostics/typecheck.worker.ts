@@ -101,7 +101,10 @@ function update(request: TypeCheckRequest): void {
     if (!next.has(path)) versions.set(path, (versions.get(path) ?? 0) + 1);
   }
   project = next;
-  extra = new Map(request.extraLibs.map((lib) => [toAbsolute(lib.path), lib.content]));
+  const libs = new Map(request.extraLibs.map((lib) => [toAbsolute(lib.path), lib.content]));
+  // TypeScript keeps what it found of a package, also that there was none, for files that did not change themselves.
+  if (libs.size !== extra.size || [...libs].some(([path, text]) => extra.get(path) !== text)) service.cleanupSemanticCache();
+  extra = libs;
   roots = [...project.keys()].filter((path) => /\.(tsx?|jsx?|mts|cts)$/.test(path) || path.endsWith('.d.ts'));
   roots.push(...[...extra.keys()].filter(isRootFile));
   const base: ts.CompilerOptions = {

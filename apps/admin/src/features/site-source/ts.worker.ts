@@ -101,6 +101,8 @@ class TypeScriptWorker {
 
   async updateExtraLibs(libs: Libs) {
     this.libs = libs;
+    // TypeScript keeps "module not found" for a file that did not change itself.
+    this.service.cleanupSemanticCache();
   }
 
   async getLibFiles() {
