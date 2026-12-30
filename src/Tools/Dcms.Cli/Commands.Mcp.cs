@@ -60,7 +60,7 @@ internal sealed partial class Commands
             {
                 ["name"] = Str("The site's name."),
                 ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("react-builder", "react-app", "pages", "files"), ["description"] = "How it is built; default react-builder." },
-                ["template"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("blank", "content", "landing", "visual"), ["description"] = "What it starts from." },
+                ["template"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("blank", "content", "landing", "angular", "visual"), ["description"] = "What it starts from." },
             }, ["name"], CliRisk.Safe),
     ];
 

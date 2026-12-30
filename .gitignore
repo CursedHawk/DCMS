@@ -24,6 +24,8 @@ node_modules/
 # playwright` leaves one behind -- and committing it would give the repo two lockfiles
 # disagreeing about the same dependency tree.
 package-lock.json
+# The versions a new Angular site starts with.
+!packages/site-template-angular/template/package-lock.json
 dist/
 .vite/
 *.tsbuildinfo

@@ -81,7 +81,7 @@ export function createRunChecks(options: RunChecksOptions): RunChecks {
       const files = { ...options.files() };
       const entry = previewEntry(files);
       if (!entry) {
-        return (last = { ok: false, problems: [{ severity: 'error', text: 'No entry point (expected src/main.tsx).' }] });
+        return (last = { ok: false, problems: [{ severity: 'error', text: 'No entry point (expected src/main.tsx, or what angular.json calls "browser").' }] });
       }
       bundler ??= new BundlerWorker();
       const response = await timeout(

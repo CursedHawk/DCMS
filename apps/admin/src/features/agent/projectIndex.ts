@@ -40,7 +40,7 @@ export interface ProjectIndex {
 export interface FileFacts {
   imports: string[];
   definitions: SymbolDef[];
-  /** Definitions that look like React components: capitalised, and the file contains JSX. */
+  /** Definitions that look like components: capitalised in a file with JSX, or a class Angular decorates as one. */
   components: string[];
   routes: string[];
   cssClasses: string[];
@@ -183,6 +183,7 @@ function scanCode(path: string, content: string): FileFacts {
   }
 
   const hasJsx = JSX_RE.test(content);
+  const decorated = /^\s*@Component\(/m.test(content);
   const lines = content.split('\n');
   const seen = new Set<string>();
 
@@ -201,7 +202,7 @@ function scanCode(path: string, content: string): FileFacts {
       seen.add(name);
 
       const isComponent =
-        hasJsx && /^[A-Z]/.test(name) && (kind === 'function' || kind === 'const');
+        (hasJsx && /^[A-Z]/.test(name) && (kind === 'function' || kind === 'const')) || (decorated && kind === 'class');
       facts.definitions.push({
         name,
         path,

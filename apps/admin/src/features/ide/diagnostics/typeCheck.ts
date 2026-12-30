@@ -1,3 +1,4 @@
+import { codeOf, hasAngularService } from '../../site-source/framework';
 import { languageOf } from '../../site-source/paths';
 import type { BuildProblem } from '../preview/problems';
 
@@ -97,13 +98,13 @@ export function toTypeProblems(
     const severity = diagnostic.category === ERROR ? 'error' : 'warning';
     const message = flattenMessage(diagnostic.messageText);
     if (diagnostic.start == null) {
-      problems.push({ severity, text: `TS${diagnostic.code}: ${message}`, file: path });
+      problems.push({ severity, text: `${diagnostic.code < 0 ? '' : 'TS'}${codeOf(diagnostic.code)}: ${message}`, file: path });
       continue;
     }
     const { line, column } = positionAt(text, diagnostic.start);
     problems.push({
       severity,
-      text: `TS${diagnostic.code}: ${message}`,
+      text: `${diagnostic.code < 0 ? '' : 'TS'}${codeOf(diagnostic.code)}: ${message}`,
       file: path,
       line,
       column,
@@ -117,6 +118,17 @@ export function toTypeProblems(
 export function isCheckable(path: string): boolean {
   const language = languageOf(path);
   return language === 'typescript' || language === 'javascript' || language === 'csharp';
+}
+
+/**
+ * What to check after `paths` changed. In an Angular project a class is also used by its template,
+ * a file of its own that did not change: with any code changed, every template is asked about.
+ */
+export function filesToCheck(paths: readonly string[], files: Readonly<Record<string, string>>): string[] {
+  const code = paths.filter(isCheckable);
+  if (!hasAngularService(files)) return code;
+  const templates = (code.length > 0 ? Object.keys(files) : paths).filter((p) => p.endsWith('.html'));
+  return [...new Set([...code, ...templates])];
 }
 
 /**

@@ -27,7 +27,7 @@ public static class AiAgentPolicyEndpoints
     /// <summary>The browser catalogue's keys (<c>packages/core/src/aiPrompts.ts</c>); a test keeps them in step.</summary>
     public static readonly IReadOnlySet<string> BrowserPromptKeys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "site.react", "site.static", "site.visual", "site.functions", "site.rules",
+        "site.react", "site.angular", "site.static", "site.visual", "site.functions", "site.rules",
         "assistant", "assistant.writes", "assistant.attachments", "assistant.dataPlatform",
         "compaction", "knowledge",
     };

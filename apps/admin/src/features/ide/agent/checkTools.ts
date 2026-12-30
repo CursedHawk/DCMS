@@ -5,7 +5,7 @@ import { languageOf } from '../../site-source/paths';
 import { useVfs } from '../../site-source/vfs';
 import { previewAttached, previewMessages, queryPreview } from '../preview/previewBridge';
 import { checkTypes } from '../diagnostics/checkTypes';
-import { isCheckable } from '../diagnostics/typeCheck';
+import { filesToCheck } from '../diagnostics/typeCheck';
 import type { BuildProblem } from '../preview/problems';
 import { IDE_TOOLS, type IdeToolContext } from './workspaceTools';
 import { AUDIT_TOOLS } from './auditTools';
@@ -77,7 +77,7 @@ export const CHECK_TOOLS: CheckTool[] = [
     maxResultChars: 10_000,
     run: async (input, ctx) => {
       const asked = Array.isArray(input.paths) ? (input.paths as string[]).map(String) : null;
-      const paths = (asked ?? ctx.tx.changes().map((c) => c.path)).filter(isCheckable);
+      const paths = filesToCheck(asked ?? ctx.tx.changes().map((c) => c.path), ctx.files());
 
       if (paths.length === 0) {
         return {

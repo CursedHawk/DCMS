@@ -12,6 +12,7 @@ COPY src/ src/
 # admin-api embeds these.
 COPY packages/api-client/src/ packages/api-client/src/
 COPY packages/site-template-react/ packages/site-template-react/
+COPY packages/site-template-angular/ packages/site-template-angular/
 COPY packages/site-runtime/src/ packages/site-runtime/src/
 # jobs-worker packs each built-in plugin's admin bundle into its release (ADR 0047; the
 # plugin-admin-bundles job builds them).

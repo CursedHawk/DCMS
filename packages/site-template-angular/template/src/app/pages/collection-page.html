@@ -1,0 +1,42 @@
+@if (collection(); as collection) {
+  <header class="page-header">
+    <h1>{{ collection.label }}</h1>
+    @if (collection.description) {
+      <p class="lead">{{ collection.description }}</p>
+    }
+    @if (tag(); as tag) {
+      <p class="meta">Tagged “{{ tag }}” · <a [routerLink]="[]">show all</a></p>
+    }
+  </header>
+
+  @if (result.hasValue()) {
+    <div class="grid">
+      @for (item of result.value().items; track item.id) {
+        <app-item-card [collection]="collection" [item]="item" />
+      } @empty {
+        <p class="status">Nothing here yet.</p>
+      }
+    </div>
+    @if (pages() > 1) {
+      <nav class="pagination" aria-label="Pages">
+        @if (number() > 1) {
+          <a [routerLink]="[]" [queryParams]="{ page: number() - 1 }" queryParamsHandling="merge">Newer</a>
+        } @else {
+          <span></span>
+        }
+        <span class="meta">Page {{ number() }} of {{ pages() }}</span>
+        @if (number() < pages()) {
+          <a [routerLink]="[]" [queryParams]="{ page: number() + 1 }" queryParamsHandling="merge">Older</a>
+        } @else {
+          <span></span>
+        }
+      </nav>
+    }
+  } @else if (result.error()) {
+    <app-error-message [error]="result.error()" (retry)="result.reload()" />
+  } @else {
+    <app-loading />
+  }
+} @else {
+  <app-not-found-page />
+}

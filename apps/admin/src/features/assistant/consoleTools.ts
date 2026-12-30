@@ -103,7 +103,7 @@ export const CONSOLE_TOOLS: AssistantTool[] = [
   {
     name: 'create_site',
     description:
-      'Create a site. renderMode: ReactBuilder (the visual React builder), ReactApp (code in the IDE), StaticPrerender (the HTML/CSS builder) or StaticFiles (uploaded files); the console\'s default when omitted.',
+      'Create a site. renderMode: ReactBuilder (the visual React builder), ReactApp (code in the IDE: React or Angular, by the starter chosen there), StaticPrerender (the HTML/CSS builder) or StaticFiles (uploaded files); the console\'s default when omitted.',
     permission: Perm.SiteEdit,
     risk: 'safe',
     invalidates: ['sites'],

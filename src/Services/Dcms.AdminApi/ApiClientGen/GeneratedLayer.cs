@@ -8,6 +8,13 @@ namespace Dcms.AdminApi.ApiClientGen;
 /// <param name="Fingerprint">A hash of every file but the manifest — changes exactly when a file does.</param>
 public sealed record GeneratedFiles(IReadOnlyDictionary<string, string> Files, string Fingerprint);
 
+/// <summary>What a code site is written with. A site's own package.json says which: the browser reads it there and asks accordingly.</summary>
+public enum SiteFramework
+{
+    React,
+    Angular,
+}
+
 /// <summary>
 /// The part of a Mode B site DCMS writes and keeps current: the typed client under
 /// <c>src/api/</c>, the analytics + consent runtime under <c>src/dcms/</c>, and <c>openapi.json</c>.
@@ -41,7 +48,7 @@ public static class GeneratedLayer
     public static bool Owns(string path) =>
         path == OpenApiPath || OwnedPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal));
 
-    public static GeneratedFiles Build(TenantApiSnapshot api)
+    public static GeneratedFiles Build(TenantApiSnapshot api, SiteFramework framework = SiteFramework.React)
     {
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
@@ -51,7 +58,7 @@ public static class GeneratedLayer
         }
         files["src/api/runtime/index.ts"] = ClientPackageBuilder.RuntimeIndex;
         files["src/api/runtime/types.ts"] = ClientPackageBuilder.RuntimeTypes;
-        foreach (var (path, content) in SiteTemplates.DcmsRuntime())
+        foreach (var (path, content) in SiteTemplates.DcmsRuntime(framework))
         {
             files[path] = content;
         }

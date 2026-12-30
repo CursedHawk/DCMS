@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { registerAngularTemplates } from '../../site-source/angularTemplates';
+import { hasAngularService } from '../../site-source/framework';
 import { setupMonaco } from '../../site-source/monaco-setup';
 import { holdTypeErrors } from '../../site-source/typeMarkers';
 import { useVfs } from '../../site-source/vfs';
@@ -33,4 +35,7 @@ export function useSiteTypes(siteId: string | undefined): void {
       for (const lib of added) lib.dispose();
     };
   }, [siteId, manifest, lock]);
+
+  const angular = manifest !== undefined && hasAngularService({ 'package.json': manifest });
+  useEffect(() => (angular ? registerAngularTemplates(setupMonaco()) : undefined), [angular]);
 }

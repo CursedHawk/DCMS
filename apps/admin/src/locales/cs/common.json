@@ -592,7 +592,8 @@
     "editor": "Editor",
     "openEditor": "Otevřít editor",
     "modeStaticPrerender": "Vizuální editor",
-    "modeReactApp": "React aplikace",
+    "modeReactApp": "Projekt v kódu",
+    "newReactApp": "Projekt v kódu (React nebo Angular)",
     "modeStaticFiles": "Statické soubory (nahrání)",
     "modeReactBuilder": "Vizuální React aplikace",
     "dropHint": "Přetáhněte sem sestavený web, nebo",
@@ -1010,6 +1011,8 @@
       "landingDesc": "Jedna stránka: hlavní sdělení, důvody, nejnovější položky a kontaktní formulář napojený na plugin Formuláře.",
       "blankTitle": "Prázdný projekt",
       "blankDesc": "Prázdná stránka s připraveným API klientem, hookem pro načítání a design tokeny.",
+      "angularTitle": "Obsahové stránky v Angularu",
+      "angularDesc": "Stejné stránky jako obsahový web, jako projekt v Angularu se signály, routerem a přísně kontrolovanými šablonami.",
       "footnote": "Každá šablona obsahuje typovaného klienta pro vaše obsahové API a AGENTS.md, podle kterého pracuje asistent.",
       "failed": "Web se nepodařilo vygenerovat. Zkontrolujte připojení a vyberte znovu."
     },

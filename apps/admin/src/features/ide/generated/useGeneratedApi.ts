@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { frameworkOf } from '../../site-source/framework';
 import { ideApi } from '../../site-source/ide';
 import { useVfs } from '../../site-source/vfs';
 import { useSiteAgentRunning } from '../../agent/hostStore';
@@ -43,12 +44,13 @@ export function useGeneratedApi({ siteId, settled }: { siteId: string; settled: 
   const branch = useVfs((s) => s.branch);
   const manifestRaw = useVfs((s) => s.files[MANIFEST_PATH]);
   const eligible = useVfs((s) => usesGeneratedLayer(s.files));
+  const framework = useVfs((s) => frameworkOf(s.files));
   const agentRunning = useSiteAgentRunning(siteId);
   const siteFingerprint = useMemo(() => readManifest(manifestRaw)?.fingerprint ?? null, [manifestRaw]);
 
   const server = useQuery({
-    queryKey: API_FINGERPRINT_KEY,
-    queryFn: ideApi.apiFingerprint,
+    queryKey: [...API_FINGERPRINT_KEY, framework],
+    queryFn: () => ideApi.apiFingerprint(framework),
     enabled: settled && eligible,
     // Pushed, not polled: the hub invalidates this key when plugins change.
     staleTime: Infinity,
@@ -56,7 +58,7 @@ export function useGeneratedApi({ siteId, settled }: { siteId: string; settled: 
   });
 
   const refresh = useMutation({
-    mutationFn: (_trigger: 'manual' | 'auto') => ideApi.generatedFiles(siteId),
+    mutationFn: (_trigger: 'manual' | 'auto') => ideApi.generatedFiles(siteId, framework),
     onSuccess: ({ files }, trigger) => {
       const vfs = useVfs.getState();
       const { writes, deletes } = planGeneratedUpdate(vfs.files, files);

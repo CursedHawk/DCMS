@@ -107,7 +107,7 @@ public static class SiteEndpoints
             return Results.Created($"/api/admin/sites/{site.Id}", new { id = site.Id });
         }).RequirePermission(PlatformPermissions.SiteEdit).WithAudit(AuditActions.SiteCreated, "site")
             .ManagedByDeployments("sites")
-            .Cli("sites.create", "Creates a site. renderMode: StaticPrerender (pages builder), ReactBuilder (visual React builder), ReactApp (code), StaticFiles (uploaded files). Its files start empty: write a starter (sites.starter-files) into its draft.", CliRisk.Safe);
+            .Cli("sites.create", "Creates a site. renderMode: StaticPrerender (pages builder), ReactBuilder (visual React builder), ReactApp (a code project: React or Angular, by the starter written into it), StaticFiles (uploaded files). Its files start empty: write a starter (sites.starter-files) into its draft.", CliRisk.Safe);
 
         // Renames a site; its repository follows (Forgejo redirects the old address).
         app.MapPatch("/api/admin/sites/{id:guid}", async (

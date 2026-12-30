@@ -22,6 +22,11 @@ public static class SitePackageEndpoints
 
     // What the page itself is mounted with, and what Mode D's vendored runtime imports.
     private static readonly string[] React = ["react", "react-dom"];
+    private static readonly string[] Angular =
+    [
+        "@angular/core", "@angular/common", "@angular/compiler", "@angular/platform-browser", "@angular/router", "rxjs",
+        "@angular/build", "@angular/cli", "@angular/compiler-cli", "typescript",
+    ];
     private static readonly string[] Runtime = [.. React, "react-router", "zod", "dompurify"];
 
     // The editor has these already, or they describe Node, where a site's code never runs.
@@ -90,7 +95,7 @@ public static class SitePackageEndpoints
         if (mode is null) return Results.NotFound();
         if (mode is not (SiteRenderMode.ReactApp or SiteRenderMode.ReactBuilder))
         {
-            return Results.BadRequest(new { error = "Only React sites use npm packages." });
+            return Results.BadRequest(new { error = "Only code sites use npm packages." });
         }
         try
         {
@@ -119,7 +124,7 @@ public static class SitePackageEndpoints
         if (!body.Files.TryGetValue(NpmLock.Manifest, out var manifest)) throw new PackageException("The site has no package.json.");
         if (body.Changes is not { Count: > 0 and <= 20 }) throw new PackageException("Name between 1 and 20 packages to change.");
 
-        var kept = mode == SiteRenderMode.ReactBuilder ? Runtime : React;
+        var kept = mode == SiteRenderMode.ReactBuilder ? Runtime : Declares(manifest, "@angular/core") ? Angular : React;
         if (body.Changes.FirstOrDefault(c => c.Remove && kept.Contains(c.Name)) is { } needed)
         {
             throw new PackageException($"{needed.Name} cannot be removed: the site does not run without it.");

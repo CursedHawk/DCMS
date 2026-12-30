@@ -1,0 +1,34 @@
+@if (missing()) {
+  <app-not-found-page />
+} @else if (view(); as page) {
+  <article class="article">
+    <p class="meta"><a [routerLink]="page.path">{{ page.collection.label }}</a></p>
+    <h1>{{ page.title }}</h1>
+    @if (page.date; as date) {
+      <time class="meta" [attr.datetime]="date.iso">{{ date.text }}</time>
+    }
+    @if (page.summary) {
+      <p class="lead">{{ page.summary }}</p>
+    }
+    @if (page.image) {
+      <img class="article__image" [src]="page.image" alt="" />
+    }
+    @if (page.body) {
+      <app-rich-text [value]="page.body" [format]="page.collection.bodyFormat" />
+    }
+    @if (page.rest.length > 0) {
+      <dl class="details">
+        @for (field of page.rest; track field[0]) {
+          <div>
+            <dt>{{ field[0] }}</dt>
+            <dd>{{ field[1] }}</dd>
+          </div>
+        }
+      </dl>
+    }
+  </article>
+} @else if (item.error()) {
+  <app-error-message [error]="item.error()" (retry)="item.reload()" />
+} @else {
+  <app-loading />
+}

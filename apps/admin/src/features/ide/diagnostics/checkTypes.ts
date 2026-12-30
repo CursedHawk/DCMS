@@ -31,7 +31,7 @@ export async function checkTypes(
   paths: readonly string[],
   timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<BuildProblem[] | null> {
-  const checkable = paths.filter(isCheckable);
+  const checkable = paths.filter((p) => isCheckable(p) || p.endsWith('.html'));
   if (checkable.length === 0) return [];
   return withTimeout(collect(checkable), timeoutMs);
 }

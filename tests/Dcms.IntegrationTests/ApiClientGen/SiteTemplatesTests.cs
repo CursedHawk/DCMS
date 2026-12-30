@@ -17,10 +17,14 @@ public partial class SiteTemplatesTests
 {
     private static readonly GeneratedFiles Generated = GeneratedLayer.Build(SampleTenant.Snapshot());
 
+    private static readonly GeneratedFiles ForAngular = GeneratedLayer.Build(SampleTenant.Snapshot(), SiteFramework.Angular);
+
+    private static GeneratedFiles GeneratedFor(string template) => SiteTemplates.FrameworkOf(template) == SiteFramework.Angular ? ForAngular : Generated;
+
     public static TheoryData<string> Templates() => new(SiteTemplates.Ids);
 
     /// <summary>The Mode B starters: hand-written React projects, as opposed to the Mode D scaffold.</summary>
-    public static TheoryData<string> ModeBTemplates() => new(SiteTemplates.Ids.Where(id => id != SiteTemplates.VisualId));
+    public static TheoryData<string> ModeBTemplates() => new(SiteTemplates.Ids.Where(id => id is not (SiteTemplates.VisualId or SiteTemplates.AngularId)));
 
     [Theory]
     [MemberData(nameof(ModeBTemplates))]
@@ -50,7 +54,7 @@ public partial class SiteTemplatesTests
     [MemberData(nameof(Templates))]
     public void Every_relative_import_resolves_inside_the_site(string template)
     {
-        var files = SiteTemplates.Materialize(template, Generated);
+        var files = SiteTemplates.Materialize(template, GeneratedFor(template));
         var missing = new List<string>();
 
         foreach (var (path, content) in files.Where(f => f.Key.StartsWith("src/", StringComparison.Ordinal)))
@@ -86,6 +90,33 @@ public partial class SiteTemplatesTests
         Assert.Contains("`src/dcms/`", guide);
         Assert.Contains("useApi", guide);
         Assert.Contains("tokens.css", guide);
+    }
+
+    [Fact]
+    public void The_Angular_starter_is_a_complete_project_without_React_in_it()
+    {
+        var files = SiteTemplates.Materialize(SiteTemplates.AngularId, ForAngular);
+
+        foreach (var required in new[]
+                 {
+                     "angular.json", "package.json", "package-lock.json", "tsconfig.json", "tsconfig.app.json", ".gitignore", "AGENTS.md", "README.md",
+                     "public/robots.txt", "src/index.html", "src/main.ts", "src/app/app.ts", "src/app/app.html", "src/site.ts", "src/styles.css",
+                     "src/styles/tokens.css", "src/styles/base.css", "src/lib/api.ts", "src/lib/content.ts",
+                     "src/api/index.ts", "src/dcms/index.ts", "src/dcms/analytics.ts", "src/dcms/access-core.ts", "openapi.json",
+                 })
+        {
+            Assert.True(files.ContainsKey(required), $"angular is missing {required}");
+        }
+        Assert.DoesNotContain(files, f => f.Key.EndsWith(".tsx", StringComparison.Ordinal) || f.Value.Contains("from 'react'", StringComparison.Ordinal));
+        Assert.Equal(ForAngular.Files["src/dcms/access.ts"], files["src/dcms/access.ts"]);
+        Assert.NotEqual(Generated.Fingerprint, ForAngular.Fingerprint);
+
+        // What the release build relies on: straight into dist/, and nothing fetched while it runs.
+        Assert.Contains("\"outputPath\": { \"base\": \"dist\", \"browser\": \"\" }", files["angular.json"]);
+        Assert.Contains("\"fonts\": false", files["angular.json"]);
+
+        Assert.Contains("src/api/API.md", files["AGENTS.md"]);
+        Assert.Contains("`src/dcms/`", files["AGENTS.md"]);
     }
 
     [Fact]

@@ -1,0 +1,19 @@
+<section class="section" [attr.aria-labelledby]="headingId()">
+  <div class="section__header">
+    <h2 [id]="headingId()">{{ collection().label }}</h2>
+    <a [routerLink]="path()">View all</a>
+  </div>
+  @if (items.hasValue()) {
+    <div class="grid">
+      @for (item of items.value().items; track item.id) {
+        <app-item-card [collection]="collection()" [item]="item" />
+      } @empty {
+        <p class="status">Nothing published in {{ collection().label }} yet.</p>
+      }
+    </div>
+  } @else if (items.error()) {
+    <app-error-message [error]="items.error()" (retry)="items.reload()" />
+  } @else {
+    <app-loading />
+  }
+</section>

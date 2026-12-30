@@ -571,7 +571,8 @@
     "editor": "Editor",
     "openEditor": "Open editor",
     "modeStaticPrerender": "Visual editor",
-    "modeReactApp": "React app",
+    "modeReactApp": "Code project",
+    "newReactApp": "Code project (React or Angular)",
     "modeStaticFiles": "Static files (upload)",
     "modeReactBuilder": "Visual React app",
     "dropHint": "Drag & drop your built website here, or",
@@ -980,6 +981,8 @@
       "landingDesc": "One page: headline, reasons, latest items and a contact form wired to your Forms plugin.",
       "blankTitle": "Blank project",
       "blankDesc": "An empty page with the API client, loading hook and design tokens ready to use.",
+      "angularTitle": "Content pages in Angular",
+      "angularDesc": "The same pages as the content site, as an Angular project with signals, the router and strict templates.",
       "footnote": "Each includes a typed client for your content API and an AGENTS.md the assistant follows.",
       "failed": "The site could not be generated. Check your connection and choose again."
     },

@@ -41,6 +41,9 @@
     <EmbeddedResource Include="..\..\..\packages\site-template-react\templates\**\*">
       <LogicalName>Dcms.AdminApi.SiteTemplates/templates/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="..\..\..\packages\site-template-angular\template\**\*">
+      <LogicalName>Dcms.AdminApi.SiteTemplates/angular/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

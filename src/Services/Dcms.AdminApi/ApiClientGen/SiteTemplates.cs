@@ -4,7 +4,7 @@ namespace Dcms.AdminApi.ApiClientGen;
 
 /// <summary>
 /// The starter templates a new Mode B site can begin from, embedded from
-/// <c>packages/site-template-react</c>.
+/// <c>packages/site-template-react</c> and <c>packages/site-template-angular</c>.
 ///
 /// <para>A materialised site is three layers, later winning: <c>shared/</c> (index.html, Vite and
 /// TypeScript config, the API client instance), the template's own files (its pages, styles,
@@ -20,17 +20,33 @@ namespace Dcms.AdminApi.ApiClientGen;
 /// </summary>
 public static class SiteTemplates
 {
+    /// <summary>What the Angular starter has in common with React's content template: nothing in them is React's.</summary>
+    private static readonly string[] AngularShares =
+    [
+        "shared/src/lib/api.ts", "shared/src/styles/base.css", "shared/src/styles/tokens.css",
+        "templates/content/src/lib/content.ts", "templates/content/src/site.ts", "templates/content/src/styles.css",
+    ];
+
+    /// <summary>The framework-free part of <c>src/dcms/</c>.</summary>
+    private static readonly string[] SharedRuntime = ["src/dcms/analytics.ts", "src/dcms/access-core.ts"];
+
     private const string Prefix = "Dcms.AdminApi.SiteTemplates/";
 
     /// <summary>In the order the editor offers them. <c>visual</c> is the Mode D scaffold (ADR 0020).</summary>
-    public static readonly IReadOnlyList<string> Ids = ["blank", "content", "landing", VisualId];
+    public static readonly IReadOnlyList<string> Ids = ["blank", "content", "landing", AngularId, VisualId];
+
+    /// <summary>The Angular starter: the content site, as an Angular CLI project (ADR 0052).</summary>
+    public const string AngularId = "angular";
 
     /// <summary>The Mode D site: a Vite app that renders <c>dcms/**.json</c> with the component runtime.</summary>
     public const string VisualId = "visual";
 
     public static bool Exists(string? id) => id is not null && Ids.Contains(id, StringComparer.Ordinal);
 
-    /// <summary>A whole new site: shared files, then the template, then the tenant's generated layer.</summary>
+    /// <summary>Which generated layer a template is written against.</summary>
+    public static SiteFramework FrameworkOf(string id) => id == AngularId ? SiteFramework.Angular : SiteFramework.React;
+
+    /// <summary>A whole new site: shared files, then the template, then the tenant's generated layer (for the template's framework).</summary>
     public static IReadOnlyDictionary<string, string> Materialize(string id, GeneratedFiles generated)
     {
         if (!Exists(id))
@@ -39,11 +55,12 @@ public static class SiteTemplates
         }
 
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (path, content) in Read("shared/"))
+        var angular = id == AngularId;
+        foreach (var (path, content) in angular ? AngularShares.Select(ReadShared) : Read("shared/"))
         {
             files[path] = content;
         }
-        foreach (var (path, content) in Read($"templates/{id}/"))
+        foreach (var (path, content) in Read(angular ? "angular/" : $"templates/{id}/"))
         {
             files[path] = content;
         }
@@ -81,8 +98,17 @@ public static class SiteTemplates
     }
 
     /// <summary>The analytics and consent runtime every site ships under <c>src/dcms/</c>.</summary>
-    internal static IEnumerable<(string Path, string Content)> DcmsRuntime() =>
-        Read("shared/").Where(f => f.Path.StartsWith("src/dcms/", StringComparison.Ordinal));
+    internal static IEnumerable<(string Path, string Content)> DcmsRuntime(SiteFramework framework)
+    {
+        var react = Read("shared/").Where(f => f.Path.StartsWith("src/dcms/", StringComparison.Ordinal));
+        return framework == SiteFramework.React
+            ? react
+            : react.Where(f => SharedRuntime.Contains(f.Path)).Concat(Read("angular/").Where(f => f.Path.StartsWith("src/dcms/", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A file of the React package, at the path it has in a site.</summary>
+    private static (string Path, string Content) ReadShared(string name) =>
+        (name[name.IndexOf("src/", StringComparison.Ordinal)..], PackageIo.ReadEmbedded(Prefix + name));
 
     private static IEnumerable<(string Path, string Content)> Read(string folder)
     {

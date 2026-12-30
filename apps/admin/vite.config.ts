@@ -1,10 +1,13 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { angularInBrowser, sharedByWorkers } from './vite-plugin-angular';
 import { paletteTypesPlugin } from './vite-plugin-palette-types';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), paletteTypesPlugin()],
+  plugins: [react(), tailwindcss(), paletteTypesPlugin(), angularInBrowser()],
+  // Modules, so that a worker can load a part of itself only when a project needs it (Angular).
+  worker: { format: 'es', plugins: () => [angularInBrowser(), sharedByWorkers()] },
   /*
    * Built-in plugins' admin UIs (each plugin's admin/ folder) are compiled in from their own workspace
    * packages, each with its own node_modules links. They must share the console's single copy
@@ -14,7 +17,11 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'react-i18next', 'i18next', '@tanstack/react-query', '@tanstack/react-router', 'sonner'],
   },
   // esbuild-wasm ships a prebuilt .wasm that must not be pre-bundled/optimized.
-  optimizeDeps: { exclude: ['esbuild-wasm'] },
+  // Angular's compiler packages are served as they are, for vite-plugin-angular.ts to adapt.
+  optimizeDeps: {
+    exclude: ['esbuild-wasm', '@angular/compiler-cli', '@angular/language-service'],
+    include: ['typescript', 'path-browserify', '@angular/compiler', '@angular/compiler-cli > @jridgewell/sourcemap-codec'],
+  },
   build: {
     rollupOptions: {
       output: {

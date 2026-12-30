@@ -2,7 +2,8 @@
 // pre-bundling, see vite.config.ts) hands over untranslated, and `initialize` is then undefined.
 import * as esbuild from 'esbuild-wasm/esm/browser.js';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
-import { arrivals, collectCss, vfsPlugin, type PackageStyles } from './vfsPlugin';
+import { angularBuild, isAngular } from '../../site-source/framework';
+import { arrivals, collectCss, NG_ENTRY, resolveRelative, stylesheets, vfsPlugin, type PackageStyles } from './vfsPlugin';
 
 // In-browser bundler for the live preview. It transpiles + bundles the Mode B
 // project entirely client-side: local files come from the posted file map;
@@ -80,8 +81,18 @@ self.onmessage = async (e: MessageEvent<BuildRequest>) => {
     let count = 0;
     arrivals.onFile = () => self.postMessage({ fetched: ++count } satisfies BuildProgress);
     const styles: PackageStyles = new Map();
+    const ng = isAngular(files) ? angularBuild(files) : undefined;
+    const angular = ng && {
+      ...ng,
+      compiler: await (await import('./angular')).angularCompiler(
+        files,
+        (importer, spec) => resolveRelative(importer, spec, files),
+        // Each component has its own copy of what it imports.
+        (path) => stylesheets(files, versions).inline(path),
+      ),
+    };
     const result = await esbuild.build({
-      entryPoints: [entry],
+      entryPoints: [angular ? NG_ENTRY : entry],
       bundle: true,
       write: false,
       format: 'esm',
@@ -89,7 +100,7 @@ self.onmessage = async (e: MessageEvent<BuildRequest>) => {
       jsxImportSource: 'react',
       target: 'es2020',
       sourcemap: false,
-      plugins: [vfsPlugin(files, versions, styles)],
+      plugins: [vfsPlugin(files, versions, styles, angular)],
       define: {
         'process.env.NODE_ENV': '"development"',
         // Vite normally substitutes import.meta.env at build time; esbuild does
@@ -103,7 +114,7 @@ self.onmessage = async (e: MessageEvent<BuildRequest>) => {
     for (const out of result.outputFiles ?? []) {
       if (!out.path.endsWith('.css')) js += out.text;
     }
-    const { css, usesTailwind } = await collectCss(files, versions, styles);
+    const { css, usesTailwind } = await collectCss(files, versions, styles, ng?.styles);
     // A build can succeed and still have something to say. These were thrown away before, so
     // an unused import or a suspicious `==` was reported to nobody.
     respond({ id, ok: true, js, css, usesTailwind, warnings: asMessages(result.warnings) });

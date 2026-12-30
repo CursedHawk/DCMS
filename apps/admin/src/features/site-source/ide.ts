@@ -1,3 +1,4 @@
+import type { SiteFramework } from './framework';
 import { api } from '../../lib/api';
 import { workspacePath } from './workspace';
 import { clientId } from './clientId';
@@ -19,7 +20,7 @@ function branchQuery(branch?: string): string {
 }
 
 /** The starter templates a new Mode B site can begin from, in the order they are offered. */
-export const SITE_TEMPLATES = ['blank', 'content', 'landing'] as const;
+export const SITE_TEMPLATES = ['blank', 'content', 'landing', 'angular'] as const;
 export type SiteTemplate = (typeof SITE_TEMPLATES)[number];
 
 export const ideApi = {
@@ -65,13 +66,13 @@ export const ideApi = {
    * Only the DCMS-owned files — `src/api/`, `src/dcms/` and `openapi.json` — generated from the
    * tenant's current plugins. Never a file the author wrote.
    */
-  generatedFiles: (siteId: string) =>
+  generatedFiles: (siteId: string, framework: SiteFramework) =>
     api.get<{ fingerprint: string; files: Record<string, string> }>(
-      `${workspacePath(siteId)}/generated-files`,
+      `${workspacePath(siteId)}/generated-files?framework=${framework}`,
     ),
 
   /** The fingerprint of what `generatedFiles` would return now — compared with the site's manifest. */
-  apiFingerprint: () => api.get<{ fingerprint: string }>('/admin/api-fingerprint'),
+  apiFingerprint: (framework: SiteFramework) => api.get<{ fingerprint: string }>(`/admin/api-fingerprint?framework=${framework}`),
 
   /** The Mode D component runtime as a site carries it, under `src/dcms/runtime/` (ADR 0020). */
   siteRuntime: () =>

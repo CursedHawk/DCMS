@@ -66,13 +66,14 @@ public sealed class SitePackageTests(AdminApiFixture fixture)
         (await unchecked_.Content.ReadFromJsonAsync<JsonObject>(ct))!["advisories"].Should().BeNull("npm did not answer, which is not the same as none");
 
         await RefusedAsync(client, app, Manifest, """[{ "name": "react", "remove": true }]""", "cannot be removed", ct);
+        await RefusedAsync(client, app, """{ "dependencies": { "@angular/core": "21.2.28", "rxjs": "7.8.2" } }""", """[{ "name": "rxjs", "remove": true }]""", "cannot be removed", ct);
         await RefusedAsync(client, app, Manifest, """[{ "name": "nowhere" }]""", "There is no npm package", ct);
         await RefusedAsync(client, app, Manifest, """[{ "name": "typed", "version": "git+https://example.com/x.git" }]""", "not a version", ct);
 
         var visual = await CreateAsync(client, "ReactBuilder", ct);
         await RefusedAsync(client, visual, Manifest, """[{ "name": "zod", "remove": true }]""", "cannot be removed", ct);
         var page = await CreateAsync(client, "StaticPrerender", ct);
-        await RefusedAsync(client, page, Manifest, """[{ "name": "typed" }]""", "Only React sites", ct);
+        await RefusedAsync(client, page, Manifest, """[{ "name": "typed" }]""", "Only code sites", ct);
 
         using var pnpm = await client.PostAsJsonAsync($"/api/admin/sites/{app}/packages", new
         {

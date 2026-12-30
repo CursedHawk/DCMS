@@ -11,8 +11,9 @@ import { type Message, NoApiKeyError, streamAssistantTurn } from '../ide/agent/c
 import { type AgentRunMetrics, finishRun, recordToolCall, recordTurn, startRun } from '../ide/agent/runMetrics';
 import { buildSystemPrompt } from '../ide/agent/systemPrompt';
 import type { TenantToolContext } from '../ide/agent/tenantTools';
-import { combineVerdict, isCheckable, newProblems, problemKey } from '../ide/diagnostics/typeCheck';
+import { combineVerdict, filesToCheck, newProblems, problemKey } from '../ide/diagnostics/typeCheck';
 import { clientId } from '../site-source/clientId';
+import { isAngular } from '../site-source/framework';
 import { languageOf } from '../site-source/paths';
 import type { Classification } from './classify';
 import { ASK_USER, type AgentAnswers, describeAsk, formatAnswers, parseQuestions } from './ask';
@@ -519,9 +520,7 @@ async function runHeld(key: string, queued: QueuedTask): Promise<void> {
       current.kind !== 'react'
         ? Promise.resolve(null)
         : (() => {
-            const checkable = Object.keys(draft.files()).filter(
-              (p) => isCheckable(p) && languageOf(p) !== 'csharp',
-            );
+            const checkable = filesToCheck(Object.keys(draft.files()), draft.files()).filter((p) => languageOf(p) !== 'csharp');
             if (checkable.length > 400) return Promise.resolve(null);
             return runChecks.types(checkable).then((found) => (found ? new Set(found.map(problemKey)) : null));
           })();
@@ -563,7 +562,7 @@ async function runHeld(key: string, queued: QueuedTask): Promise<void> {
     for await (const event of runAgent<TenantToolContext>({
       task: prompt,
       messages: i.messages,
-      system: buildSystemPrompt({ kind: current.kind, siteName: current.siteName, overrides: policy.prompts }),
+      system: buildSystemPrompt({ kind: current.kind === 'react' && isAngular(draft.files()) ? 'angular' : current.kind, siteName: current.siteName, overrides: policy.prompts }),
       // Set per tenant from the platform console (default 100).
       maxIterations: policy.maxTurns,
       compaction: {
@@ -606,7 +605,7 @@ async function runHeld(key: string, queued: QueuedTask): Promise<void> {
       validate: async () => {
         await draft.flush();
         if (kit.validate) return kit.validate(draft.files());
-        const changed = (tx?.changes() ?? []).map((c) => c.path).filter((p) => isCheckable(p) && languageOf(p) !== 'csharp');
+        const changed = filesToCheck((tx?.changes() ?? []).map((c) => c.path), draft.files()).filter((p) => languageOf(p) !== 'csharp');
         const found = changed.length > 0 ? await runChecks.types(changed) : [];
         const before = await baseline;
         const types = found === null || before === null ? null : newProblems(found, before);

@@ -21,12 +21,5 @@ export {
 
 export { CookieConsent, type CookieConsentProps } from './CookieConsent';
 
-export {
-  siteAccess,
-  guardSiteRoute,
-  siteAccessLoader,
-  siteAccessRevalidate,
-  useSiteUser,
-  useSiteAccess,
-  signInIfRequired,
-} from './access';
+export { siteAccess, guardSiteRoute, signInIfRequired } from './access-core';
+export { siteAccessLoader, siteAccessRevalidate, useSiteUser, useSiteAccess } from './access';

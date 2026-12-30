@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { versions as paletteVersions } from 'virtual:dcms-palette-types';
 import { useVfs } from '../../site-source';
+import { angularBuild, isAngular } from '../../site-source/framework';
 import { previewEntry } from '../paths';
 import { siteVersions } from './packages';
 import { startActivity, type Tracked } from '../../site-source/activity';
@@ -39,7 +40,17 @@ const DEBOUNCE_MS = 3000;
 // esm.sh would rewrite it to an ES module that a classic <script> can't run.
 const TAILWIND_BROWSER_CDN = 'https://unpkg.com/@tailwindcss/browser@4';
 
-function shell(js: string, css: string, usesTailwind: boolean): string {
+/** What the page holds before the app starts: an Angular site's own index.html, which names its root element. */
+export function pageOf(files: Readonly<Record<string, string>>): { head: string; body: string } {
+  const html = isAngular(files) ? files[angularBuild(files).index] : undefined;
+  if (html === undefined) return { head: '', body: '<div id="root"></div>' };
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  // Web fonts and icons. Not <base>, which would point the page's addresses at the console.
+  const head = [...page.head.querySelectorAll('link[rel="stylesheet"][href^="https:"], style')].map((e) => e.outerHTML).join('\n');
+  return { head, body: page.body.innerHTML };
+}
+
+function shell(js: string, css: string, usesTailwind: boolean, page: { head: string; body: string }): string {
   const styles = usesTailwind
     ? `<style type="text/tailwindcss">${css}</style>
     <script src="${TAILWIND_BROWSER_CDN}"></script>`
@@ -50,14 +61,15 @@ function shell(js: string, css: string, usesTailwind: boolean): string {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>html,body{margin:0}</style>
+    ${page.head}
     ${styles}
   </head>
   <body>
-    <div id="root"></div>
     <!-- Console/error/network capture for the agent's preview tools. A classic script, and
          first, so it is installed before the app runs and catches a throw during module
          evaluation. -->
     <script>${BRIDGE_SCRIPT}</script>
+    ${page.body}
     <script type="module">${js}</script>
   </body>
 </html>`;
@@ -108,7 +120,7 @@ export function usePreview(enabled: boolean, siteId: string, refreshKey = 0): Pr
 
       if (data.ok) {
         setState({
-          srcdoc: shell(data.js ?? '', data.css ?? '', data.usesTailwind ?? false),
+          srcdoc: shell(data.js ?? '', data.css ?? '', data.usesTailwind ?? false, pageOf(files)),
           error: null,
           building: false,
           problems,
@@ -144,9 +156,9 @@ export function usePreview(enabled: boolean, siteId: string, refreshKey = 0): Pr
     if (!entry) {
       setState({
         srcdoc: null,
-        error: 'No preview entry (expected src/main.tsx).',
+        error: 'No preview entry (expected src/main.tsx, or what angular.json calls "browser").',
         building: false,
-        problems: [{ severity: 'error', text: 'No preview entry (expected src/main.tsx).' }],
+        problems: [{ severity: 'error', text: 'No preview entry (expected src/main.tsx, or what angular.json calls "browser").' }],
       });
       return;
     }

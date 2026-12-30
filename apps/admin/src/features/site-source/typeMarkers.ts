@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor';
 import { startActivity, type Tracked } from './activity';
+import { codeOf, hasAngularService } from './framework';
 
 /**
  * TypeScript's underlines, for the files on screen.
@@ -13,6 +14,13 @@ import { startActivity, type Tracked } from './activity';
 const OWNER = 'typescript-errors';
 const DELAY_MS = 400;
 const IMPORTABLE = new Set(['typescript', 'javascript', 'json', 'jsonc']);
+/** What an Angular component names besides (its template and styles). */
+const RESOURCES = new Set(['html', 'css', 'scss', 'less']);
+
+const angularNow = (monaco: typeof Monaco) => {
+  const manifest = monaco.editor.getModel(monaco.Uri.parse('file:///package.json'))?.getValue();
+  return manifest !== undefined && hasAngularService({ 'package.json': manifest });
+};
 
 let holds = 0;
 let loading: Tracked | undefined;
@@ -41,7 +49,10 @@ export const typesReady = (): Promise<void> => (holds === 0 ? Promise.resolve() 
 export async function typeWorker(monaco: typeof Monaco, model: Monaco.editor.ITextModel) {
   const ts = monaco.languages.typescript;
   const get = await (model.getLanguageId() === 'javascript' ? ts.getJavaScriptWorker() : ts.getTypeScriptWorker());
-  const project = monaco.editor.getModels().filter((m) => m.uri.scheme === 'file' && IMPORTABLE.has(m.getLanguageId()));
+  const angular = angularNow(monaco);
+  const project = monaco.editor
+    .getModels()
+    .filter((m) => m.uri.scheme === 'file' && (IMPORTABLE.has(m.getLanguageId()) || (angular && RESOURCES.has(m.getLanguageId()))));
   return get(model.uri, ...project.map((m) => m.uri));
 }
 
@@ -62,7 +73,7 @@ export function startTypeMarkers(monaco: typeof Monaco): void {
     model.isAttachedToEditor() &&
     model.uri.scheme !== 'inmemory' &&
     !model.uri.path.includes('/node_modules/') &&
-    ['typescript', 'javascript'].includes(model.getLanguageId());
+    (['typescript', 'javascript'].includes(model.getLanguageId()) || (model.getLanguageId() === 'html' && angularNow(monaco)));
 
   async function check(model: Monaco.editor.ITextModel): Promise<void> {
     const version = model.getVersionId();
@@ -72,7 +83,7 @@ export function startTypeMarkers(monaco: typeof Monaco): void {
     const found = (
       await Promise.all([
         worker.getSyntacticDiagnostics(uri),
-        semantic && model.getLanguageId() === 'typescript' ? worker.getSemanticDiagnostics(uri) : [],
+        semantic && model.getLanguageId() !== 'javascript' ? worker.getSemanticDiagnostics(uri) : [],
         semantic ? worker.getSuggestionDiagnostics(uri) : [],
       ])
     ).flat() as Diagnostic[];
@@ -91,7 +102,7 @@ export function startTypeMarkers(monaco: typeof Monaco): void {
           endLineNumber: end.lineNumber,
           endColumn: end.column,
           message: flatten(d.messageText),
-          code: String(d.code),
+          code: codeOf(d.code),
           tags: [...(d.reportsUnnecessary ? [MarkerTag.Unnecessary] : []), ...(d.reportsDeprecated ? [MarkerTag.Deprecated] : [])],
         };
       }),
@@ -113,7 +124,7 @@ export function startTypeMarkers(monaco: typeof Monaco): void {
 
   const watch = (model: Monaco.editor.ITextModel) => {
     model.onDidChangeAttached(schedule);
-    model.onDidChangeContent(() => IMPORTABLE.has(model.getLanguageId()) && schedule());
+    model.onDidChangeContent(() => (IMPORTABLE.has(model.getLanguageId()) || RESOURCES.has(model.getLanguageId())) && schedule());
     schedule();
   };
   monaco.editor.getModels().forEach(watch);

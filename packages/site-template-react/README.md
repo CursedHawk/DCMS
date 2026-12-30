@@ -18,6 +18,9 @@ A site is `shared/`, then the template (which wins on a clash), then the tenant'
 `src/api/` (typed client + `API.md`), `src/dcms/` and `openapi.json`. Each template carries an
 `AGENTS.md` describing its layout for authors and for the IDE agent.
 
+`packages/site-template-angular` takes its API client instance, content helpers, styles and the framework-free
+half of `src/dcms/` (`analytics.ts`, `access-core.ts`) from here.
+
 ## Why `shared/src/api/` is committed generated code
 
 `pnpm build` typechecks each template against it, so the templates are proven to compile against

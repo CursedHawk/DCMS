@@ -120,7 +120,7 @@ export function SitesPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="StaticPrerender">{t('sites.modeStaticPrerender')}</SelectItem>
-                      <SelectItem value="ReactApp">{t('sites.modeReactApp')}</SelectItem>
+                      <SelectItem value="ReactApp">{t('sites.newReactApp')}</SelectItem>
                       <SelectItem value="StaticFiles">{t('sites.modeStaticFiles')}</SelectItem>
                       <SelectItem value="ReactBuilder">{t('sites.modeReactBuilder')}</SelectItem>
                     </SelectContent>

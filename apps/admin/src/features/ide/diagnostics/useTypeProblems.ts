@@ -3,7 +3,7 @@ import { useVfs } from '../../site-source/vfs';
 import { onCSharpReady } from '../../site-source/csharp/client';
 import type { BuildProblem } from '../preview/problems';
 import { checkTypes } from './checkTypes';
-import { isCheckable } from './typeCheck';
+import { filesToCheck } from './typeCheck';
 
 /**
  * Type problems for the files the author is actually working on.
@@ -28,7 +28,8 @@ export function useTypeProblems(enabled = true): BuildProblem[] {
 
   // The tab list identity changes on every reorder; its content is what matters here.
   // A library's tab is no file of the project.
-  const paths = openTabs.filter((p) => isCheckable(p) && useVfs.getState().files[p] !== undefined).join('\n');
+  const { files } = useVfs.getState();
+  const paths = filesToCheck(openTabs.filter((p) => files[p] !== undefined), files).join('\n');
 
   useEffect(() => {
     if (!enabled || paths.length === 0) {

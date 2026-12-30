@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 import ts from 'typescript';
+import type { AngularProject, SourceFile } from '../../site-source/angularService';
+import { hasAngularService } from '../../site-source/framework';
 import { foldersIn, isRootFile, readProject, TS_LIBS, typeErrors, type Project } from '../../site-source/tsProject';
 import type { MessageChain, TsDiagnostic } from './typeCheck';
 
@@ -103,8 +105,10 @@ function update(request: TypeCheckRequest): void {
   project = next;
   const libs = new Map(request.extraLibs.map((lib) => [toAbsolute(lib.path), lib.content]));
   // TypeScript keeps what it found of a package, also that there was none, for files that did not change themselves.
-  if (libs.size !== extra.size || [...libs].some(([path, text]) => extra.get(path) !== text)) service.cleanupSemanticCache();
-  extra = libs;
+  if (libs.size !== extra.size || [...libs].some(([path, text]) => extra.get(path) !== text)) {
+    service.cleanupSemanticCache();
+    extra = libs;
+  }
   roots = [...project.keys()].filter((path) => /\.(tsx?|jsx?|mts|cts)$/.test(path) || path.endsWith('.d.ts'));
   roots.push(...[...extra.keys()].filter(isRootFile));
   const base: ts.CompilerOptions = {
@@ -128,24 +132,52 @@ function update(request: TypeCheckRequest): void {
   site = readProject(read, '/', base);
 }
 
-self.onmessage = (event: MessageEvent<TypeCheckRequest>) => {
-  const request = event.data;
+let angularProject: AngularProject | undefined;
+
+function answer(request: TypeCheckRequest, checker: () => ts.LanguageService): void {
   try {
-    update(request);
     const diagnostics: Record<string, TsDiagnostic[]> = {};
     for (const path of request.paths) {
       const file = toAbsolute(path);
       if (!project.has(file)) continue;
       diagnostics[path] = [
-        ...service.getSyntacticDiagnostics(file),
-        ...typeErrors(service, file, site, extra.keys()),
+        ...checker().getSyntacticDiagnostics(file),
+        ...typeErrors(checker(), file, site, extra.keys()),
       ].map(plain);
     }
     (self as unknown as Worker).postMessage({ id: request.id, diagnostics } satisfies TypeCheckResponse);
   } catch (error) {
-    (self as unknown as Worker).postMessage({
-      id: request.id,
-      error: (error as Error)?.message ?? 'The type checker failed.',
-    } satisfies TypeCheckResponse);
+    fail(request, error);
   }
+}
+
+function fail(request: TypeCheckRequest, error: unknown): void {
+  (self as unknown as Worker).postMessage({
+    id: request.id,
+    error: (error as Error)?.message ?? 'The type checker failed.',
+  } satisfies TypeCheckResponse);
+}
+
+self.onmessage = (event: MessageEvent<TypeCheckRequest>) => {
+  const request = event.data;
+  try {
+    update(request);
+  } catch (error) {
+    fail(request, error);
+    return;
+  }
+  if (!hasAngularService(request.files)) {
+    answer(request, () => service);
+    return;
+  }
+  // Angular's service checks the templates as well. Without it nothing is known about them: "not checked", never "clean".
+  import('../../site-source/angularService').then(
+    (angular) => {
+      angularProject ??= angular.createAngularProject();
+      const files = new Map([...project].map(([path, text]): [string, SourceFile] => [path, { version: versions.get(path) ?? 0, text: () => text }]));
+      let checker: ts.LanguageService | undefined;
+      answer(request, () => (checker ??= angularProject!.update(files, extra)));
+    },
+    (error) => fail(request, error),
+  );
 };

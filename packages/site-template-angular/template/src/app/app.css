@@ -1,0 +1,4 @@
+/* This component's own rules. What every page shares is in src/styles.css. */
+main:focus {
+  outline: none;
+}

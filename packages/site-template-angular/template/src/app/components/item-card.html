@@ -1,0 +1,15 @@
+<article class="card">
+  @if (image(); as src) {
+    <img class="card__image" [src]="src" alt="" loading="lazy" />
+  }
+  <div class="card__body">
+    <!-- The whole card is clickable through this link's ::after, but only one link is announced. -->
+    <h3 class="card__title"><a [routerLink]="path()">{{ title() }}</a></h3>
+    @if (summary(); as text) {
+      <p class="card__summary">{{ text }}</p>
+    }
+    @if (date(); as when) {
+      <time class="meta" [attr.datetime]="when.toISOString()">{{ formatDate(when) }}</time>
+    }
+  </div>
+</article>

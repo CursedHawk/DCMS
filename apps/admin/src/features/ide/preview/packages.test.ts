@@ -1,7 +1,8 @@
 import * as esbuild from 'esbuild-wasm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { lockPathOf, siteVersions, untyped } from './packages';
-import { collectCss, vfsPlugin, type PackageStyles } from './vfsPlugin';
+import { angularCompiler } from './angular';
+import { collectCss, NG_ENTRY, resolveRelative, vfsPlugin, type PackageStyles } from './vfsPlugin';
 
 // esbuild insists that TextEncoder makes this realm's Uint8Array, which jsdom's does not.
 vi.hoisted(() => {
@@ -56,6 +57,33 @@ describe('bundling packages', () => {
     },
   });
   const js = 'application/javascript';
+
+  it('starts Angular with its compiler, and places what is wrong in the file as it is written', async () => {
+    const served: Record<string, string> = {
+      '/*@angular/core@21.0.0': 'export const Component = () => (c) => c;',
+      '/*@angular/common@21.0.0': 'export const APP_BASE_HREF = 1; export class PlatformLocation {}',
+      '/*@angular/compiler@21.0.0': 'console.log("compiler");',
+      '/*@angular/platform-browser@21.0.0': 'export const bootstrapApplication = () => {}; export const platformBrowser = () => {}; export const other = 1;',
+    };
+    vi.stubGlobal('fetch', async (url: string) => {
+      const body = served[url.replace('https://esm.sh', '')];
+      return new Response(body ?? '', { status: body ? 200 : 404, headers: { 'content-type': js } });
+    });
+    const packages = Object.fromEntries(['core', 'common', 'compiler', 'platform-browser'].map((n) => [`node_modules/@angular/${n}`, { version: '21.0.0' }]));
+    const build = async (main: string) => {
+      const files = { 'src/main.ts': main, 'package-lock.json': json({ packages: { '': {}, ...packages } }) };
+      const compiler = await angularCompiler(files, (from, spec) => resolveRelative(from, spec, files), async () => '');
+      return esbuild.build({ entryPoints: [NG_ENTRY], bundle: true, write: false, format: 'esm', logLevel: 'silent', plugins: [vfsPlugin(files, {}, new Map(), { compiler, entry: 'src/main.ts', polyfills: [] })] });
+    };
+    const main = "import { Component } from '@angular/core';\nimport { bootstrapApplication } from '@angular/platform-browser';\n// A line that is not in the compiled file.\ninterface Gone {}\n@Component({ template: 'x' })\nclass App {}\nbootstrapApplication(App);\nconsole.log('main');\n";
+    const text = (await build(main)).outputFiles[0].text;
+    // The entry has no exports, so esbuild makes it a function: what counts is when that is called.
+    expect(text.indexOf('"compiler"')).toBeLessThan(text.lastIndexOf('require_main()'));
+    expect(text).toContain('extends PlatformLocation');
+
+    const failed = await build(`${main}import { x } from './nowhere';\nimport { y } from 'nothing';\nconsole.log(x, y);\n`).then(() => null, (e: esbuild.BuildFailure) => e.errors.map((m) => `${m.location?.line}: ${m.text}`));
+    expect(failed).toEqual([expect.stringContaining('9: Cannot resolve ./nowhere'), expect.stringContaining('10: nothing is not installed')]);
+  });
 
   it('follows the lock into nested versions, and says what is not installed', async () => {
     const files = { 'package-lock.json': lock };

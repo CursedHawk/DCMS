@@ -8,6 +8,7 @@ COPY src/ src/
 # nothing here compiles TypeScript.
 COPY packages/api-client/src/ packages/api-client/src/
 COPY packages/site-template-react/ packages/site-template-react/
+COPY packages/site-template-angular/ packages/site-template-angular/
 COPY packages/site-runtime/src/ packages/site-runtime/src/
 RUN dotnet publish src/Services/Dcms.AdminApi/Dcms.AdminApi.csproj -c Release -o /app
 

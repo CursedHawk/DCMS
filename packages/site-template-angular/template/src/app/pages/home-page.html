@@ -1,0 +1,10 @@
+<section class="hero">
+  <h1>{{ site.name }}</h1>
+  <p class="lead">{{ site.tagline }}</p>
+</section>
+
+@for (collection of collections; track collection.instance + '/' + collection.contentType) {
+  <app-latest [collection]="collection" />
+} @empty {
+  <p class="status">Nothing is published yet. Add a content plugin in DCMS, and its collections appear here.</p>
+}

@@ -57,6 +57,12 @@ describe('buildIndex', () => {
     ]);
   });
 
+  it('takes a class Angular decorates for a component', () => {
+    const index = buildIndex({ 'src/app/card.ts': "@Component({ selector: 'app-card', template: '' })\nexport class Card {}\n", 'src/app/api.ts': 'export class Api {}\n' });
+    expect(index.files['src/app/card.ts'].components).toEqual(['Card']);
+    expect(index.files['src/app/api.ts'].components).toEqual([]);
+  });
+
   it('classifies a capitalised definition in a JSX file as a component', () => {
     expect(index.files['src/components/Hero.tsx'].components).toEqual(['Hero']);
   });

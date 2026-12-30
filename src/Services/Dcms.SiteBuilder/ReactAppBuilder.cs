@@ -90,7 +90,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
         var files = ParseFileMap(definitionSnapshotJson);
         if (files.Count == 0)
         {
-            throw new InvalidOperationException("This site has no files to build. Add your React app source in the editor, then publish.");
+            throw new InvalidOperationException("This site has no files to build. Add its source in the editor, then publish.");
         }
 
         foreach (var (relative, content) in files)
@@ -225,9 +225,10 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
                 ? string.Join(", ", Directory.EnumerateDirectories(workDir).Select(Path.GetFileName).Where(n => n != "node_modules"))
                 : "";
             throw new InvalidOperationException(
-                $"The build did not produce a dist/ directory. Vite outputs dist/ by default — check your build script and vite.config. Top-level folders produced: {(produced.Length == 0 ? "(none)" : produced)}.");
+                $"The build did not produce a dist/ directory. DCMS publishes that folder — check the build script and where vite.config or angular.json writes. Top-level folders produced: {(produced.Length == 0 ? "(none)" : produced)}.");
         }
 
+        dist = OutputFolder(dist);
         return Directory.EnumerateFiles(dist, "*", SearchOption.AllDirectories)
             .Where(p => !IsSymlink(p))
             .Select(p => new BuiltArtifact(
@@ -235,6 +236,21 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
                 p,
                 StaticSiteFiles.ContentTypeFor(p)))
             .ToList();
+    }
+
+    /// <summary>
+    /// The folder of <paramref name="dist"/> that is the site. The Angular CLI's own default is
+    /// <c>dist/&lt;project&gt;/browser</c>, beside what only a server would run.
+    /// </summary>
+    public static string OutputFolder(string dist)
+    {
+        if (File.Exists(Path.Combine(dist, "index.html"))) return dist;
+        var browser = Directory.EnumerateDirectories(dist).Prepend(dist)
+            .Select(d => Path.Combine(d, "browser"))
+            .Where(d => File.Exists(Path.Combine(d, "index.html")))
+            .Take(2).ToList();
+        // More than one is a workspace of several applications: which is the site is not for DCMS to guess.
+        return browser.Count == 1 ? browser[0] : dist;
     }
 
     /// <summary>A lock for every npm site, and what npm's advisories say about whichever lock there is (ADR 0051).</summary>

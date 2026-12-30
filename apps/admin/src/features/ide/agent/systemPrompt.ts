@@ -22,13 +22,14 @@ import { aiPrompt, type AiPromptKey, type AiPromptOverrides, fillPrompt } from '
  */
 
 /**
- * Which kind of site this run is editing: a React app (Mode B), static HTML/CSS (Mode A), or a
+ * Which kind of site this run is editing: a code project (Mode B; React, or Angular by its package.json), static HTML/CSS (Mode A), or a
  * visually built React app whose pages are component trees (Mode D, ADR 0020).
  */
 export type SiteAgentKind = 'react' | 'static' | 'visual' | 'functions';
 
 export interface SystemPromptContext {
-  kind?: SiteAgentKind;
+  /** `angular`: a code site (the `react` kind) whose package.json has Angular. */
+  kind?: SiteAgentKind | 'angular';
   siteName?: string;
   /** The tenant's overrides, set from the platform console. Absent means the shipped prompts. */
   overrides?: AiPromptOverrides | null;

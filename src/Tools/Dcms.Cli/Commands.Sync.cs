@@ -449,7 +449,7 @@ internal sealed partial class Commands
         var sites = new Command("sites", "Sites in a workspace.");
         var siteName = new Argument<string>("name");
         var mode = new Option<string>("--mode") { Description = "pages, react-builder, react-app or files.", DefaultValueFactory = _ => "react-builder" };
-        var template = new Option<string?>("--template") { Description = "Start from: blank, content, landing or visual." };
+        var template = new Option<string?>("--template") { Description = "Start from: blank, content, landing (React), angular, or visual (the React builder)." };
         var into = new Option<string?>("--dir", "-d") { Description = "Pull it into this folder." };
         Add(sites, new Command("create", "Create a site, start it from a template, pull it.") { siteName, mode, template, into, WorkspaceOption, EnvironmentOption },
             async (r, ct) =>

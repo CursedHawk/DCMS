@@ -38,24 +38,25 @@ public static class SiteScaffoldEndpoints
             {
                 return Results.BadRequest(new { error = "Select a tenant first." });
             }
-            var generated = GeneratedLayer.Build(api);
+            var generated = GeneratedLayer.Build(api, SiteTemplates.FrameworkOf(template!));
             return Results.Ok(new { fingerprint = generated.Fingerprint, files = SiteTemplates.Materialize(template!, generated) });
         }).RequirePermission(PlatformPermissions.SiteEdit)
-          .Cli("sites.starter-files", "A site template's files (template: blank, content, landing, visual), to write into a new site's draft.", CliRisk.Read);
+          .Cli("sites.starter-files", "A site template's files (template: blank, content, landing: React; angular: an Angular content site; visual: the React builder's), to write into a new site's draft.", CliRisk.Read);
 
         // Only the DCMS-owned files, for Refresh API and the editor's automatic refresh. Never a
         // file the author wrote: the layer is src/api/, src/dcms/ and openapi.json, nothing else.
         app.MapGet("/api/admin/sites/{siteId}/generated-files", async (
-            TenantApiResolver resolver, CancellationToken ct) =>
+            string? framework, TenantApiResolver resolver, CancellationToken ct) =>
         {
+            if (!TryFramework(framework, out var target)) return UnknownFramework();
             if (await resolver.ResolveAsync(ct) is not { } api)
             {
                 return Results.BadRequest(new { error = "Select a tenant first." });
             }
-            var generated = GeneratedLayer.Build(api);
+            var generated = GeneratedLayer.Build(api, target);
             return Results.Ok(new { fingerprint = generated.Fingerprint, files = generated.Files });
         }).RequirePermission(PlatformPermissions.SiteEdit)
-          .Cli("sites.generated-files", "The site's generated API client and runtime files (src/api, src/dcms, openapi.json).", CliRisk.Read);
+          .Cli("sites.generated-files", "The site's generated API client and runtime files (src/api, src/dcms, openapi.json). framework: react (default) or angular, as the site's package.json has it.", CliRisk.Read);
 
         // The Mode D component runtime as a site carries it (src/dcms/runtime/). Tenant-independent,
         // so it is the same for every site of every tenant on this deploy; the builder compares the
@@ -72,23 +73,32 @@ public static class SiteScaffoldEndpoints
         // "would regenerating write anything?" Compared with the site's manifest, it is the whole
         // decision, so the layer itself is only fetched when the answer is yes.
         app.MapGet("/api/admin/api-fingerprint", async (
-            ITenantContext tenant, TenantApiResolver resolver, ICacheService cache, CancellationToken ct) =>
+            string? framework, ITenantContext tenant, TenantApiResolver resolver, ICacheService cache, CancellationToken ct) =>
         {
+            if (!TryFramework(framework, out var target)) return UnknownFramework();
             if (await resolver.ResolveAsync(ct) is not { } api)
             {
                 return Results.BadRequest(new { error = "Select a tenant first." });
             }
-            var key = $"t:{tenant.TenantId}:api-fingerprint:{api.InputKey}:{BuildId}";
+            var key = $"t:{tenant.TenantId}:api-fingerprint:{api.InputKey}:{BuildId}:{target}";
             var fingerprint = await cache.GetAsync<string>(key, ct);
             if (fingerprint is null)
             {
-                fingerprint = GeneratedLayer.Build(api).Fingerprint;
+                fingerprint = GeneratedLayer.Build(api, target).Fingerprint;
                 await cache.SetAsync(key, fingerprint, FingerprintTtl, ct);
             }
             return Results.Ok(new { fingerprint });
         }).RequirePermission(PlatformPermissions.SiteEdit)
-          .Cli("sites.api-fingerprint", "The fingerprint of the workspace's API; generated files carry it.", CliRisk.Read);
+          .Cli("sites.api-fingerprint", "The fingerprint of the workspace's API; generated files carry it. framework: react (default) or angular.", CliRisk.Read);
 
         return app;
     }
+
+    private static bool TryFramework(string? name, out SiteFramework framework)
+    {
+        framework = string.Equals(name, "angular", StringComparison.OrdinalIgnoreCase) ? SiteFramework.Angular : SiteFramework.React;
+        return name is null || framework == SiteFramework.Angular || string.Equals(name, "react", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static IResult UnknownFramework() => Results.BadRequest(new { error = "framework must be react or angular." });
 }

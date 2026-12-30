@@ -1,6 +1,7 @@
 import type * as esbuild from 'esbuild-wasm';
 import { base64ToBytes, bytesToBase64, isBinaryPath, mimeOf } from '../../site-source/binary';
 import { expandImportGlobs } from './importGlob';
+import type { AngularCompiler } from './angular';
 import { basePackage, lockPathOf, lockedPackages, lockedUrl, unlockedUrl } from './packages';
 
 // React Router's browser/hash history needs a real document URL. A preview
@@ -8,6 +9,10 @@ import { basePackage, lockPathOf, lockedPackages, lockedUrl, unlockedUrl } from 
 // createBrowserRouter app matches no route and 404s. We swap these routers for
 // an in-memory one pinned to "/" via a shim module (see the rr-shim onLoad).
 const ROUTER_PKGS = new Set(['react-router', 'react-router-dom']);
+// Where an Angular app is started from: ng-shim gives it an address in memory for the same reason.
+const NG_START = new Set(['@angular/platform-browser', '@angular/platform-browser-dynamic']);
+/** The entry of an Angular preview; see ngEntry. */
+export const NG_ENTRY = 'dcms-angular-entry';
 
 // Marks the shim's own import of the router it stands in for.
 const REAL = 'dcms-real:';
@@ -76,14 +81,23 @@ export function vfsPlugin(
   files: Record<string, string>,
   versions: Record<string, string>,
   styles: PackageStyles,
+  angular?: { compiler: AngularCompiler; entry: string; polyfills: readonly string[] },
 ): esbuild.Plugin {
   const locked = lockedPackages(files);
   // Which installed package a CDN module belongs to: what its own imports are looked up from.
   const owners = new Map<string, string>();
   const nodeWarned = new Set<string>();
 
-  /** A package import, from the site ('' owner) or from another package. */
-  const bare = (spec: string, importer: string): esbuild.OnResolveResult => {
+  /** An import that leads nowhere. Angular's files reach esbuild compiled, where their lines are others. */
+  const unresolved = (text: string, importer: string, spec: string): esbuild.OnResolveResult => {
+    const lines = angular ? files[importer]?.split('\n') : undefined;
+    const line = lines?.findIndex((l) => l.includes(`'${spec}'`) || l.includes(`"${spec}"`)) ?? -1;
+    const location = lines && line >= 0 ? { file: importer, line: line + 1, column: lines[line].indexOf(spec), lineText: lines[line] } : undefined;
+    return { errors: [{ text, location }] };
+  };
+
+  /** A package import, from the site ('' owner, `file` of it) or from another package. */
+  const bare = (spec: string, importer: string, file = ''): esbuild.OnResolveResult => {
     if (!locked) return { path: unlockedUrl(spec, versions), namespace: 'http' };
     const name = basePackage(spec);
     const owner = owners.get(importer) ?? '';
@@ -95,7 +109,7 @@ export function vfsPlugin(
     }
     // An optional peer nobody installed: the package copes without it, as it does once published.
     if (owner) return { path: spec, namespace: 'absent' };
-    return { errors: [{ text: `${name} is not installed: add it in the Packages view, or to package.json and package-lock.json.` }] };
+    return unresolved(`${name} is not installed: add it in the Packages view, or to package.json and package-lock.json.`, file, spec);
   };
 
   return {
@@ -112,6 +126,9 @@ export function vfsPlugin(
 
       // Entry + relative imports from a local file stay in the vfs namespace.
       build.onResolve({ filter: /.*/ }, (args) => {
+        if (args.path === NG_ENTRY && args.kind === 'entry-point') return { path: NG_ENTRY, namespace: 'ng-entry' };
+        // The entry names project files from the project's root.
+        if (args.namespace === 'ng-entry' && files[args.path] != null) return { path: args.path, namespace: 'vfs' };
         if (args.kind === 'entry-point') {
           return { path: args.path.replace(/^\/+/, ''), namespace: 'vfs' };
         }
@@ -122,7 +139,7 @@ export function vfsPlugin(
         ) {
           const resolved = resolveRelative(args.importer, args.path, files);
           if (resolved) return { path: resolved, namespace: 'vfs' };
-          return { errors: [{ text: `Cannot resolve ${args.path} from ${args.importer}` }] };
+          return unresolved(`Cannot resolve ${args.path} from ${args.importer}`, args.importer, args.path);
         }
         // Relative or absolute-path import from a CDN module. esm.sh emits
         // absolute paths (e.g. "/react@19.2.7/es2022/react.mjs") between its own
@@ -151,11 +168,13 @@ export function vfsPlugin(
           return { path: args.path, namespace: 'http' };
         }
         // React Router -> memory-router shim so it resolves inside the iframe.
-        if (args.namespace === 'rr-shim' && args.path.startsWith(REAL)) return bare(args.path.slice(REAL.length), '');
+        if (args.path.startsWith(REAL) && (args.namespace === 'rr-shim' || args.namespace === 'ng-shim')) return bare(args.path.slice(REAL.length), '');
         if (ROUTER_PKGS.has(args.path)) {
           return { path: args.path, namespace: 'rr-shim' };
         }
-        return bare(args.path, args.namespace === 'http' ? args.importer : '');
+        // Not for the packages: '-dynamic' is built on the other, and one start needs one address.
+        if (angular && args.namespace === 'vfs' && NG_START.has(args.path)) return { path: args.path, namespace: 'ng-shim' };
+        return bare(args.path, args.namespace === 'http' ? args.importer : '', args.importer);
       });
 
       // CommonJS, so that any name imported from it is simply undefined.
@@ -197,6 +216,14 @@ export function vfsPlugin(
         return { contents, loader: 'js', resolveDir: '/' };
       });
 
+      if (angular) {
+        // The compiler first: packages are published half compiled, and finish while they load.
+        const parts = ['@angular/compiler', ...angular.polyfills, angular.entry];
+        const entry = parts.map((p) => `import ${JSON.stringify(p)};`).join('\n');
+        build.onLoad({ filter: /.*/, namespace: 'ng-entry' }, () => ({ contents: entry, loader: 'js' }));
+        build.onLoad({ filter: /.*/, namespace: 'ng-shim' }, (args) => ({ contents: angularStart(args.path), loader: 'js', resolveDir: '/' }));
+      }
+
       build.onLoad({ filter: /.*/, namespace: 'vfs' }, (args) => {
         const contents = files[args.path];
         if (contents == null) return { errors: [{ text: `File not found: ${args.path}` }] };
@@ -206,6 +233,10 @@ export function vfsPlugin(
           return { contents: base64ToBytes(contents), loader: loaderFor(args.path) };
         }
         const loader = loaderFor(args.path);
+        if (angular && (loader === 'ts' || loader === 'tsx')) {
+          const compiled = angular.compiler.compile(args.path);
+          return 'js' in compiled ? { contents: compiled.js, loader: 'js', resolveDir: '/' } : { errors: compiled.errors };
+        }
         // Vite's import.meta.glob, which a Mode D entry reads its documents and components with.
         const code = loader === 'ts' || loader === 'tsx' || loader === 'js' || loader === 'jsx' ? expandImportGlobs(contents, args.path, Object.keys(files)) : contents;
         return { contents: code, loader, resolveDir: '/' };
@@ -227,8 +258,77 @@ export function vfsPlugin(
   };
 }
 
+/**
+ * Angular's platform with an address kept in memory, joined to the preview's address bar the way
+ * the React Router shim is: a srcdoc page can change neither its URL nor its history.
+ */
+function angularStart(name: string): string {
+  const real = JSON.stringify(REAL + name);
+  const platform = name.endsWith('-dynamic') ? 'platformBrowserDynamic' : 'platformBrowser';
+  const start = `
+    import { ${platform} as __platform } from ${real};
+    export const ${platform} = (extra = []) => __platform([...extra, ...__providers]);
+    ${
+      name.endsWith('-dynamic')
+        ? ''
+        : `import { bootstrapApplication as __start } from ${real};
+    export const bootstrapApplication = (root, options, context) =>
+      __start(root, { ...options, providers: [...(options?.providers ?? []), ...__providers] }, context);`
+    }`;
+  return `
+    export * from ${real};
+    import { APP_BASE_HREF, PlatformLocation } from '@angular/common';
+    class PreviewLocation extends PlatformLocation {
+      entries = [{ url: new URL(window.__dcmsPreviewPath || '/', 'https://preview.invalid'), state: null }];
+      at = 0;
+      listeners = new Set();
+      get url() { return this.entries[this.at].url; }
+      get href() { return this.url.href; }
+      get protocol() { return this.url.protocol; }
+      get hostname() { return this.url.hostname; }
+      get port() { return this.url.port; }
+      get pathname() { return this.url.pathname; }
+      get search() { return this.url.search; }
+      get hash() { return this.url.hash; }
+      getBaseHrefFromDOM() { return '/'; }
+      getState() { return this.entries[this.at].state; }
+      onPopState(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+      onHashChange() { return () => {}; }
+      report() { try { window.__dcmsPreviewNav && window.__dcmsPreviewNav(this.pathname + this.search + this.hash); } catch (e) {} }
+      push(state, url) { this.entries.splice(this.at + 1, Infinity, { url: new URL(url, this.href), state }); }
+      pushState(state, title, url) {
+        this.push(state, url);
+        this.at++;
+        this.report();
+      }
+      replaceState(state, title, url) {
+        this.entries[this.at] = { url: new URL(url, this.href), state };
+        this.report();
+      }
+      historyGo(by = 0) {
+        const to = Math.min(this.entries.length - 1, Math.max(0, this.at + by));
+        if (to === this.at) return;
+        this.at = to;
+        this.report();
+        this.listeners.forEach((fn) => fn({ type: 'popstate', state: this.getState() }));
+      }
+      forward() { this.historyGo(1); }
+      back() { this.historyGo(-1); }
+    }
+    const __location = new PreviewLocation();
+    __location.report();
+    window.__dcmsPreviewGo = (to) => {
+      if (typeof to === 'number') return __location.historyGo(to);
+      __location.push(null, to);
+      __location.historyGo(1);
+    };
+    const __providers = [{ provide: PlatformLocation, useValue: __location }, { provide: APP_BASE_HREF, useValue: '/' }];
+    ${start}
+  `;
+}
+
 /** Resolve a relative import against the vfs, trying common extensions/index files. */
-function resolveRelative(
+export function resolveRelative(
   importer: string,
   spec: string,
   files: Record<string, string>,
@@ -313,19 +413,8 @@ async function fetchCss(url: string): Promise<{ url: string; css: string }> {
   return { url: got.url, css: got.text };
 }
 
-/**
- * Gather the page's stylesheet for the preview. esbuild does not touch CSS, so here we walk every
- * side-effect import from the JS graph in order: the project's own stylesheets, with their
- * `@import` chain inlined, and the packages' the bundling came across. A bare
- * `@import 'tailwindcss'` stays for the in-browser Tailwind engine (dropping its `source(none)`
- * and `@source` directives so it auto-scans the DOM); whether it is in play is reported.
- */
-export async function collectCss(
-  files: Record<string, string>,
-  versions: Record<string, string>,
-  styles: PackageStyles,
-): Promise<{ css: string; usesTailwind: boolean }> {
-  const jsRe = /\.(tsx?|jsx?|mjs|cjs)$/;
+/** Reads the project's stylesheets, each once, with their `@import`s inlined and their files as data URIs. */
+export function stylesheets(files: Record<string, string>, versions: Record<string, string>) {
   const locked = lockedPackages(files);
   const urlOf = (spec: string) => {
     if (/^https?:/.test(spec)) return spec;
@@ -333,7 +422,7 @@ export async function collectCss(
     return at ? lockedUrl(spec, locked[at]) : unlockedUrl(spec, versions);
   };
   const seen = new Set<string>();
-  let usesTailwind = false;
+  const found = { usesTailwind: false };
 
   const inline = async (path: string): Promise<string> => {
     if (seen.has(path)) return '';
@@ -346,7 +435,7 @@ export async function collectCss(
       css += raw.slice(last, m.index);
       last = m.index + m[0].length;
       if (/^tailwindcss(\/|$)/.test(spec)) {
-        usesTailwind = true;
+        found.usesTailwind = true;
         css += `@import "${spec}";`; // strip source(none)/media so the engine scans the DOM
       } else if (spec.startsWith('./') || spec.startsWith('../')) {
         const resolved = resolveRelative(path, spec, files);
@@ -359,11 +448,36 @@ export async function collectCss(
     }
     css = (css + raw.slice(last)).replace(AT_SOURCE_RE, '');
     css = rewriteCssUrls(css, path, files);
-    if (/@tailwind\b/.test(css)) usesTailwind = true;
+    if (/@tailwind\b/.test(css)) found.usesTailwind = true;
     return `${css}\n`;
   };
 
+  return { inline, urlOf, seen, found };
+}
+
+/**
+ * Gather the page's stylesheet for the preview. esbuild does not touch CSS, so here we walk every
+ * side-effect import from the JS graph in order: the project's own stylesheets, with their
+ * `@import` chain inlined, and the packages' the bundling came across. A bare
+ * `@import 'tailwindcss'` stays for the in-browser Tailwind engine (dropping its `source(none)`
+ * and `@source` directives so it auto-scans the DOM); whether it is in play is reported.
+ */
+export async function collectCss(
+  files: Record<string, string>,
+  versions: Record<string, string>,
+  styles: PackageStyles,
+  /** Stylesheets no module imports: those angular.json names. */
+  roots: readonly string[] = [],
+): Promise<{ css: string; usesTailwind: boolean }> {
+  const jsRe = /\.(tsx?|jsx?|mjs|cjs)$/;
+  const { inline, urlOf, seen, found } = stylesheets(files, versions);
+
   let out = '';
+  for (const root of roots) {
+    const path = root.replace(/^\.\//, '');
+    // As in angular.json: a file from the project's root, or a package's stylesheet.
+    out += files[path] != null ? await inline(path) : await packageCss(await fetchCss(urlOf(path.replace(/^node_modules\//, ''))), seen);
+  }
   const jsFiles = Object.keys(files)
     .filter((p) => jsRe.test(p))
     .sort((a, b) => cssScanRank(a) - cssScanRank(b));
@@ -379,5 +493,5 @@ export async function collectCss(
       if (sheet) out += await packageCss(sheet, seen);
     }
   }
-  return { css: out.trim(), usesTailwind };
+  return { css: out.trim(), usesTailwind: found.usesTailwind };
 }

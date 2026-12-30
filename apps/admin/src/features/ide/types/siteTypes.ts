@@ -1,4 +1,5 @@
 import { api } from '../../../lib/api';
+import { isAngular } from '../../site-source/framework';
 import { inReader, type InstalledPackage, type PackageTypes } from '../packages';
 import { dependenciesOf, untyped } from '../preview/packages';
 import { AMBIENT_EXTRA, AMBIENT_PATH, palette, type PaletteLib } from './paletteLibs';
@@ -42,7 +43,8 @@ export async function siteTypeLibs(siteId: string | undefined, files: Files): Pr
   const absent = missing.filter((name) => !Object.keys(types).some((path) => path.startsWith(`node_modules/${name}/`)));
   const stubs = [...new Set([...untyped(files, types, ambientModules), ...absent])].map((m) => `declare module '${m}';\ndeclare module '${m}/*';`);
   return [
-    ...libs,
+    // React's own and Vite's: another framework's site has neither.
+    ...(isAngular(files) ? [] : libs),
     { path: AMBIENT_PATH, content: AMBIENT_EXTRA + stubs.join('\n') },
     ...Object.entries(types).map(([path, content]) => ({ path: `file:///${path}`, content })),
   ];

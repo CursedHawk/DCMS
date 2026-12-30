@@ -64,10 +64,11 @@ test('a new site starts from the template the author picks', async ({ page, api 
 
   const picker = page.getByRole('dialog', { name: /Start your site/i });
   await expect(picker).toBeVisible({ timeout: 25000 });
-  // Three real templates, and none of the old choices that produced a site that could not build.
+  // Four real templates, and none of the old choices that produced a site that could not build.
   await expect(picker.getByRole('button', { name: /Content site/ })).toBeVisible();
   await expect(picker.getByRole('button', { name: /Landing page/ })).toBeVisible();
   await expect(picker.getByRole('button', { name: /Blank project/ })).toBeVisible();
+  await expect(picker.getByRole('button', { name: /in Angular/ })).toBeVisible();
   await expect(picker.getByText(/OpenAPI document only/)).toHaveCount(0);
 
   await picker.getByRole('button', { name: /Content site/ }).click();
