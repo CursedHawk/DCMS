@@ -45,6 +45,7 @@ describe('nav and route guards agree', () => {
     // Reached from /sites rather than the sidebar, and the heaviest page in the app to render
     // for somebody who may not open it.
     expect(ROUTE_GUARDS['/sites/$siteId']).toEqual(ROUTE_GUARDS['/sites']);
+    expect(ROUTE_GUARDS['/sites/$siteId/node']).toEqual(ROUTE_GUARDS['/sites']);
   });
 
   it('covers each solution page as the list is', () => {

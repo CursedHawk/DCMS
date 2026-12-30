@@ -40,6 +40,7 @@ const REACT_ONLY_TOOLS: ReadonlySet<string> = new Set([
 export function kindOfRenderMode(renderMode: string | undefined): SiteAgentKind | null {
   switch (renderMode) {
     case 'ReactApp':
+    case 'NodeApp':
       return 'react';
     case 'StaticPrerender':
       return 'static';

@@ -56,6 +56,24 @@ site, and what is stored cannot disagree with the repository.
   (21); a site on another gets TypeScript's own checks only.
 - Angular 21, not 22: 22 needs TypeScript 6, and the editor has 5.9.
 
+### Vivari, as a site mode of its own (`NodeApp`)
+
+- `NodeApp` is a code project like `ReactApp`: the same repository, build, packages, agent and editor. Only
+  the preview differs, so a site can become the other by changing its mode. It is offered only where the
+  platform console switches it on ("Site kinds offered").
+- **The runner has an origin of its own, one per site:** `run-{site id}.{managed zone}`. Vivari runs the
+  packages' code in workers of the page that hosts it; on the console's origin that code could call
+  admin-api as whoever is signed in. site-host serves the page (`SiteRunner.cs`) from files in the console's
+  image (`apps/site-runner`), and its policy lets only the console frame it and only npm be fetched from.
+- **The editor is a page of its own too:** `/sites/{id}/node`. Shared memory between workers needs a
+  cross-origin isolated document, so nginx sends COOP and COEP for that path alone, and going in or out is a
+  page load. Isolation cuts a popup off from its opener, so the preview's sign-in also reports on a
+  `BroadcastChannel`.
+- The site's API calls go through the runner to the same `previewBridge` and `previewProxyTarget` as before.
+- The runner changes its own copy of the project: esbuild and Rollup as WebAssembly in `package.json` and the
+  lockfile, `baseHref`, and a patch that runs esbuild in Angular's own process. A site without a
+  `package-lock.json` cannot be previewed this way.
+
 ## Consequences
 
 - TypeScript and Angular's service are each published as one file that every editor worker imports
@@ -68,5 +86,4 @@ site, and what is stored cannot disagree with the repository.
 ## Vivari, as measured before building on it (2026-12-30)
 
 The starter's `ng serve` ran in a cross-origin isolated frame in Chromium, Firefox and WebKit. First
-preview: about 47 s, 142 s and 171 s; an edit appeared after 3 to 9 s. It needs its own origin, because npm
-packages' code runs in workers of the page that hosts it.
+preview: about 47 s, 142 s and 171 s; an edit appeared after 3 to 9 s.

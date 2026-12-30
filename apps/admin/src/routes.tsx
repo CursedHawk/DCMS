@@ -331,6 +331,20 @@ const editorRoute = createRoute({
   },
 });
 
+/** The same editor, in a page nginx serves cross-origin isolated: SiteWorkspace sends NodeApp sites here. */
+const isolatedEditorRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/sites/$siteId/node',
+  component: function IsolatedEditor() {
+    const { siteId } = useParams({ strict: false });
+    return (
+      <RequirePermission perm={ROUTE_GUARDS['/sites/$siteId/node'].perm}>
+        <SiteWorkspace siteId={siteId as string} isolated />
+      </RequirePermission>
+    );
+  },
+});
+
 export const routeTree = rootRoute.addChildren([
   appLayoutRoute.addChildren([
     indexRoute,
@@ -348,6 +362,7 @@ export const routeTree = rootRoute.addChildren([
     mediaRoute,
     sitesRoute,
     editorRoute,
+    isolatedEditorRoute,
     repoEditorRoute,
     accountRoute,
     assistantRoute,

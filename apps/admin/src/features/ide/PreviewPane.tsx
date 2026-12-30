@@ -9,6 +9,7 @@ import { PreviewIdentityMenu, PreviewVisitorMenu, usePreviewAuth } from '../site
 import { attachPreview, previewGo, type PreviewFetchProxy } from './preview/previewBridge';
 import { previewEdgeTarget, previewProxyTarget } from './preview/proxyTarget';
 import type { PreviewControls } from './preview/usePreview';
+import type { RunnerControls } from './preview/useRunner';
 
 // Live client-side preview: the esbuild-wasm worker bundles the project and we
 // render the result in a sandboxed iframe. Build errors surface as an overlay.
@@ -35,9 +36,9 @@ function visitorOfToken(session: string | null | undefined): { email: string } |
   }
 }
 
-export function PreviewPane({ preview, siteId }: { preview: PreviewControls; siteId: string }) {
+export function PreviewPane({ preview, siteId }: { preview: PreviewControls & Partial<Pick<RunnerControls, 'frame'>>; siteId: string }) {
   const { t } = useTranslation();
-  const { srcdoc, error, building, refresh } = preview;
+  const { srcdoc, error, building, refresh, frame } = preview;
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   /*
@@ -187,6 +188,15 @@ export function PreviewPane({ preview, siteId }: { preview: PreviewControls; sit
     return attachPreview(frameRef.current?.contentWindow ?? null, proxyFetch, onEdgeNav, onNav, onStore);
   }, [doc, reloads, proxyFetch, onEdgeNav, onNav, onStore]);
 
+  // A runner's page passes the site's messages on, so the bridge listens to it as to the site itself.
+  const attachRunner = frame?.attach;
+  useEffect(() => {
+    if (!attachRunner) return;
+    const target = frameRef.current?.contentWindow ?? null;
+    attachRunner(target);
+    return attachPreview(target, proxyFetch, onEdgeNav, onNav, onStore);
+  }, [attachRunner, proxyFetch, onEdgeNav, onNav, onStore]);
+
   return (
     <div className="relative flex h-full flex-col bg-white">
       <PreviewAddressBar
@@ -195,7 +205,7 @@ export function PreviewPane({ preview, siteId }: { preview: PreviewControls; sit
         reloading={building}
         onReload={() => {
           refresh();
-          setReloads((n) => n + 1);
+          if (!frame) setReloads((n) => n + 1);
         }}
       >
         <PreviewIdentityMenu auth={auth} />
@@ -205,7 +215,25 @@ export function PreviewPane({ preview, siteId }: { preview: PreviewControls; sit
         />
       </PreviewAddressBar>
       <div className="relative min-h-0 flex-1">
-        {doc ? (
+        {frame ? (
+          <>
+            <iframe
+              ref={frameRef}
+              title={t('ide.preview')}
+              src={frame.url}
+              /* The runner is at an origin of its own (ADR 0052), which it keeps: it needs its storage
+                 and service worker. What the sandbox takes away is the console's window. */
+              sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+              allow="cross-origin-isolated"
+              className="h-full w-full border-0 bg-white"
+            />
+            {frame.phase !== 'ready' && !error && (
+              <div role="status" className="absolute inset-0 flex items-center justify-center bg-white p-6 text-center text-xs text-muted-foreground">
+                {t(`ide.runner.${frame.phase}`)}
+              </div>
+            )}
+          </>
+        ) : doc ? (
           <iframe
             key={reloads}
             ref={frameRef}

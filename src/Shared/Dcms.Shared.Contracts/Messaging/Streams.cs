@@ -155,6 +155,7 @@ public static class Subjects
             ? SitePublishRequestedStaticFiles
             : string.Equals(renderMode, "ReactApp", StringComparison.OrdinalIgnoreCase)
               || string.Equals(renderMode, "ReactBuilder", StringComparison.OrdinalIgnoreCase)
+              || string.Equals(renderMode, "NodeApp", StringComparison.OrdinalIgnoreCase)
                 ? SitePublishRequestedReactApp
                 : SitePublishRequestedStaticPrerender;
 

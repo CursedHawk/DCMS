@@ -148,6 +148,7 @@ export const ROUTE_GUARDS: Readonly<Record<string, RouteGuard>> = {
   '/media': { perm: Perm.MediaRead },
   '/sites': { perm: Perm.SiteEdit },
   '/sites/$siteId': { perm: Perm.SiteEdit },
+  '/sites/$siteId/node': { perm: Perm.SiteEdit },
   // Reading what a solution has and deploying it; committing and settings are checked on the page and by the server.
   '/solutions': { perm: Perm.EnvironmentsPromote },
   // ADR 0048: Environments, once the workspace has stages (a Settings section before).

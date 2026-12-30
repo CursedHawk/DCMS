@@ -80,7 +80,13 @@ export function usePreviewAuth(siteId: string | undefined) {
       if (event.origin === window.location.origin && (event.data as { type?: string } | null)?.type === DONE_MESSAGE) changed();
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    // An isolated page (a NodeApp site's editor) is no opener to its popup, which says it here as well.
+    const channel = new BroadcastChannel(DONE_MESSAGE);
+    if (window.crossOriginIsolated) channel.onmessage = changed;
+    return () => {
+      window.removeEventListener('message', onMessage);
+      channel.close();
+    };
   }, [changed]);
 
   // Stable, because the IDE preview re-attaches its bridge when they change.

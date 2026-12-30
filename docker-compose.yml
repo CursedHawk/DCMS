@@ -729,6 +729,10 @@ services:
       # platform-wide and the site as the domain's tenant; the invalidators act as the event's
       # tenant. Moved back by deleting these two lines.
       ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=dcms;Username=dcms_app;Password=dcms-app-dev;Maximum Pool Size=8"
+      # The preview runner's page (ADR 0052): static files in the console's image, and the one
+      # origin that may frame it.
+      Services__AdminSpa: "http://admin-spa"
+      Sites__ConsoleOrigin: "https://${ADMIN_HOST:-admin.highgeek.eu}"
       Rls__Enforce: "true"
 
   # The platform's public ingress: TLS termination, ACME, routing, and the single sign-in

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CenteredSpinner, DesktopRequired, LoadFailed } from '@dcms/ui';
 import { api } from '../../lib/api';
@@ -9,6 +9,7 @@ import { StaticSitePage } from './StaticSitePage';
 
 const MODE_LABEL: Record<string, string> = {
   ReactApp: 'sites.modeReactApp',
+  NodeApp: 'sites.modeNodeApp',
   ReactBuilder: 'sites.modeReactBuilder',
   StaticPrerender: 'sites.modeStaticPrerender',
 };
@@ -25,18 +26,37 @@ const VisualBuilderPage = lazy(() =>
 
 /**
  * Entry point for /sites/$siteId. Static-files sites get the upload/publish
- * surface; ReactApp sites get the code IDE (React project); ReactBuilder sites
+ * surface; ReactApp and NodeApp sites get the code IDE; ReactBuilder sites
  * get the Mode D visual React builder; StaticPrerender sites get the visual
  * builder over their HTML/CSS source.
  */
-export function SiteWorkspace({ siteId }: { siteId: string }) {
+export function SiteWorkspace({ siteId, isolated = false }: { siteId: string; isolated?: boolean }) {
   const { t } = useTranslation();
   const site = useQuery({
     queryKey: ['site', siteId],
-    queryFn: () => api.get<{ renderMode: string; name: string }>(`/admin/sites/${siteId}`),
+    queryFn: () => api.get<{ renderMode: string; name: string; runnerUrl?: string | null }>(`/admin/sites/${siteId}`),
   });
 
-  if (site.isLoading) return <CenteredSpinner label={t('common.loading')} />;
+  /*
+   * A NodeApp site's preview shares memory between workers, which a browser allows only in a page
+   * served cross-origin isolated: nginx sends those headers for /sites/{id}/node and nowhere else,
+   * since they cut the page off from popups and from anything another site serves. They belong to the
+   * document, so both ways in and out are page loads.
+   */
+  const node = site.data?.renderMode === 'NodeApp';
+  const elsewhere = site.data !== undefined && node !== isolated;
+  useEffect(() => {
+    if (elsewhere) window.location.replace(`/sites/${siteId}${node ? '/node' : ''}`);
+  }, [elsewhere, node, siteId]);
+  useEffect(() => {
+    if (!isolated) return;
+    return () => {
+      // Once the address has changed: not for React's second mount in development.
+      setTimeout(() => window.crossOriginIsolated && !/\/node\/?$/.test(window.location.pathname) && window.location.reload());
+    };
+  }, [isolated]);
+
+  if (site.isLoading || elsewhere) return <CenteredSpinner label={t('common.loading')} />;
   // Focus mode draws no app chrome, so a failure keeps the editor's header and its way back.
   if (site.isError) {
     return (
@@ -69,6 +89,8 @@ export function SiteWorkspace({ siteId }: { siteId: string }) {
       <Suspense fallback={<EditorLoading />}>
         {site.data?.renderMode === 'ReactApp' ? (
           <IdePage siteId={siteId} />
+        ) : node ? (
+          <IdePage siteId={siteId} runnerUrl={site.data?.runnerUrl ?? undefined} />
         ) : site.data?.renderMode === 'ReactBuilder' ? (
           <VisualBuilderPage siteId={siteId} />
         ) : (

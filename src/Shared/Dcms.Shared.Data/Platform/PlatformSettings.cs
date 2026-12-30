@@ -144,7 +144,7 @@ public static class PlatformSettings
             SettingKind.List, Array.Empty<string>(), Max: 200),
         new(DefaultRenderModes, "Workspace features", "Site kinds offered",
             "The kinds of site a workspace may create. Existing sites keep serving.",
-            SettingKind.List, Enum.GetNames<Sites.SiteRenderMode>(), Options: Enum.GetNames<Sites.SiteRenderMode>()),
+            SettingKind.List, Enum.GetNames<Sites.SiteRenderMode>().Where(m => m != nameof(Sites.SiteRenderMode.NodeApp)).ToArray(), Options: Enum.GetNames<Sites.SiteRenderMode>()),
         new(DefaultCustomDomains, "Workspace features", "Own domains",
             "Workspaces may add domains of their own; the addresses the platform provides are always allowed.",
             SettingKind.Bool, true),

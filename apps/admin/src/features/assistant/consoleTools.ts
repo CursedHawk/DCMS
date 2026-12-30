@@ -103,14 +103,14 @@ export const CONSOLE_TOOLS: AssistantTool[] = [
   {
     name: 'create_site',
     description:
-      'Create a site. renderMode: ReactBuilder (the visual React builder), ReactApp (code in the IDE: React or Angular, by the starter chosen there), StaticPrerender (the HTML/CSS builder) or StaticFiles (uploaded files); the console\'s default when omitted.',
+      'Create a site. renderMode: ReactBuilder (the visual React builder), ReactApp (code in the IDE: React or Angular, by the starter chosen there), NodeApp (the same, previewed by its own dev server; only in workspaces allowed it), StaticPrerender (the HTML/CSS builder) or StaticFiles (uploaded files); the console\'s default when omitted.',
     permission: Perm.SiteEdit,
     risk: 'safe',
     invalidates: ['sites'],
     input_schema: closed(
       {
         name: { type: 'string' },
-        renderMode: { type: 'string', enum: ['ReactBuilder', 'ReactApp', 'StaticPrerender', 'StaticFiles'] },
+        renderMode: { type: 'string', enum: ['ReactBuilder', 'ReactApp', 'NodeApp', 'StaticPrerender', 'StaticFiles'] },
       },
       ['name'],
     ),

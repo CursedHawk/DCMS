@@ -93,7 +93,7 @@ public static class SitePackageEndpoints
     {
         var mode = await db.Sites.AsNoTracking().Where(s => s.Id == id).Select(s => (SiteRenderMode?)s.RenderMode).FirstOrDefaultAsync(ct);
         if (mode is null) return Results.NotFound();
-        if (mode is not (SiteRenderMode.ReactApp or SiteRenderMode.ReactBuilder))
+        if (!mode.Value.IsViteApp())
         {
             return Results.BadRequest(new { error = "Only code sites use npm packages." });
         }

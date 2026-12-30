@@ -5,7 +5,7 @@ public enum SiteRenderMode
     /// <summary>Mode A: editor/AI component tree prerendered to static HTML.</summary>
     StaticPrerender,
 
-    /// <summary>Mode B: AI/editor-generated React app built to a static bundle.</summary>
+    /// <summary>Mode B: a code project (React, or Angular by its package.json) built to a static bundle.</summary>
     ReactApp,
 
     /// <summary>Mode C: user-uploaded, pre-built static files served as-is.</summary>
@@ -16,6 +16,13 @@ public enum SiteRenderMode
     /// whose pages are JSON documents, so it publishes through the Mode B build.
     /// </summary>
     ReactBuilder,
+
+    /// <summary>
+    /// The same code project as <see cref="ReactApp"/>, with another preview: the project's own dev
+    /// server, run by Node in the browser (ADR 0052). Built to be compared with it, so offered only
+    /// where the platform console allows it, and its repository is the same either way.
+    /// </summary>
+    NodeApp,
 }
 
 public static class SiteRenderModeExtensions
@@ -30,11 +37,12 @@ public static class SiteRenderModeExtensions
     public static bool IsGitBacked(this SiteRenderMode mode) => mode != SiteRenderMode.StaticFiles;
 
     /// <summary>
-    /// Render modes published by building the repo as a Vite application in the sandbox:
-    /// Mode B, and Mode D, whose repo is one (ADR 0020).
+    /// Render modes published by running the repo's own npm build in the sandbox: the code
+    /// projects, and Mode D, whose repo is one (ADR 0020).
+    /// Named for when they were all Vite's: a released plugin (ADR 0047) calls it by this name.
     /// </summary>
     public static bool IsViteApp(this SiteRenderMode mode) =>
-        mode is SiteRenderMode.ReactApp or SiteRenderMode.ReactBuilder;
+        mode is SiteRenderMode.ReactApp or SiteRenderMode.ReactBuilder or SiteRenderMode.NodeApp;
 }
 
 public enum SiteBuildStatus
@@ -157,6 +165,9 @@ public sealed class SiteBuild : EnvironmentEntity
 
     /// <summary>The first label of an audit build's address: <c>audit-{token}.{managed zone}</c>.</summary>
     public const string AuditHostPrefix = "audit-";
+
+    /// <summary>The first label of a <see cref="SiteRenderMode.NodeApp"/> site's preview runner: <c>run-{site id}.{managed zone}</c>.</summary>
+    public const string RunnerHostPrefix = "run-";
 
     /// <summary>The platform's managed zone (<c>Domains:ManagedZone</c>) when none is configured.</summary>
     public const string DefaultManagedZone = "dcms.highgeek.eu";

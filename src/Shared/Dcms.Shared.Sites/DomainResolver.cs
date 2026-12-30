@@ -214,12 +214,26 @@ public sealed class DomainResolver(IServiceProvider services, IMemoryCache cache
     /// </summary>
     public static string? AuditToken(string hostname, string zone)
     {
+        return HexLabel(hostname, zone, AuditHostPrefix);
+    }
+
+    /// <summary>
+    /// The site whose preview runner this address is, <c>run-{site id}.{zone}</c> (ADR 0052); null for
+    /// any other host. Nothing is looked up: the runner is the same static page for every site, and has
+    /// an address for each so that one site's code never shares a browser origin with another's.
+    /// </summary>
+    public static Guid? RunnerSite(string host, string zone) =>
+        HexLabel(Normalize(host), zone, SiteBuild.RunnerHostPrefix) is { } id ? Guid.ParseExact(id, "N") : null;
+
+    /// <summary>The 32 lowercase hex digits after <paramref name="prefix"/> in the zone's own first label.</summary>
+    private static string? HexLabel(string hostname, string zone, string prefix)
+    {
         var dot = hostname.IndexOf('.');
         if (dot < 0 || !string.Equals(hostname[(dot + 1)..], zone, StringComparison.Ordinal)) return null;
         var label = hostname[..dot];
-        if (!label.StartsWith(AuditHostPrefix, StringComparison.Ordinal)) return null;
-        var token = label[AuditHostPrefix.Length..];
-        return token.Length == 32 && token.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ? token : null;
+        if (!label.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var hex = label[prefix.Length..];
+        return hex.Length == 32 && hex.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ? hex : null;
     }
 
     /// <summary>

@@ -1,0 +1,20 @@
+{
+  "name": "@dcms/site-runner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The page that previews a NodeApp site by running its own dev server in the browser (ADR 0052). Served at run-{site id}.{managed zone} and framed by the console.",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "@vivari/core": "1.14.2",
+    "@vitest/coverage-v8": "4.1.12",
+    "npm": "10.9.2",
+    "typescript": "^5",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

@@ -55,6 +55,13 @@ public static class SiteEndpoints
         }).RequirePermission(PlatformPermissions.SiteEdit)
           .Cli("sites.list", "The workspace's sites, with render mode and deployment state.", CliRisk.Read);
 
+        app.MapGet("/api/admin/sites/kinds", async (ITenantContext tenant, ITenantFeatures features, CancellationToken ct) =>
+            tenant.TenantId is { } id
+                ? Results.Ok(new { renderModes = (await features.GetAsync(id, ct)).RenderModes })
+                : Results.BadRequest(new { error = "Select a tenant first (X-Dcms-Tenant header required)." }))
+          .RequirePermission(PlatformPermissions.SiteEdit)
+          .Cli("sites.kinds", "The kinds of site (renderMode) this workspace may create.", CliRisk.Read);
+
         app.MapPost("/api/admin/sites", async (
             CreateSiteRequest body, SitesDbContext db, ITenantContext tenant, ITenantLimits limits, ITenantFeatures features, CancellationToken ct) =>
         {
@@ -107,7 +114,7 @@ public static class SiteEndpoints
             return Results.Created($"/api/admin/sites/{site.Id}", new { id = site.Id });
         }).RequirePermission(PlatformPermissions.SiteEdit).WithAudit(AuditActions.SiteCreated, "site")
             .ManagedByDeployments("sites")
-            .Cli("sites.create", "Creates a site. renderMode: StaticPrerender (pages builder), ReactBuilder (visual React builder), ReactApp (a code project: React or Angular, by the starter written into it), StaticFiles (uploaded files). Its files start empty: write a starter (sites.starter-files) into its draft.", CliRisk.Safe);
+            .Cli("sites.create", "Creates a site. renderMode: StaticPrerender (pages builder), ReactBuilder (visual React builder), ReactApp (a code project: React or Angular, by the starter written into it), NodeApp (the same, previewed by its own dev server; only where the platform allows it), StaticFiles (uploaded files). Its files start empty: write a starter (sites.starter-files) into its draft.", CliRisk.Safe);
 
         // Renames a site; its repository follows (Forgejo redirects the old address).
         app.MapPatch("/api/admin/sites/{id:guid}", async (
@@ -130,7 +137,7 @@ public static class SiteEndpoints
             .ManagedByDeployments("sites")
             .Cli("sites.rename", "Renames a site; its git repository is renamed after it (the old HTTPS address redirects; SSH clones need the new one).", CliRisk.Safe);
 
-        app.MapGet("/api/admin/sites/{id:guid}", async (Guid id, SitesDbContext db, CancellationToken ct) =>
+        app.MapGet("/api/admin/sites/{id:guid}", async (Guid id, SitesDbContext db, IConfiguration config, CancellationToken ct) =>
         {
             var site = await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct);
             if (site is null)
@@ -144,6 +151,10 @@ public static class SiteEndpoints
                 renderMode = site.RenderMode.ToString(),
                 // What environment policies name the site by: the same in every environment (ADR 0026).
                 environmentKey = site.KeyAcrossEnvironments,
+                // Where the editor frames this site's preview from (ADR 0052).
+                runnerUrl = site.RenderMode == SiteRenderMode.NodeApp
+                    ? $"https://{SiteBuild.RunnerHostPrefix}{site.Id:N}.{SiteBuild.ManagedZone(config["Domains:ManagedZone"])}"
+                    : null,
                 activeBuildId = site.ActiveBuildId,
                 // Optimistic-concurrency baseline for the IDE: the version bumps on
                 // every save, and each file's hash lets a granular save detect that

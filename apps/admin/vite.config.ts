@@ -1,11 +1,23 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { angularInBrowser, sharedByWorkers } from './vite-plugin-angular';
 import { paletteTypesPlugin } from './vite-plugin-palette-types';
 
+/** In development, the headers nginx sends in production for the isolated editor page and its workers (nginx.conf). */
+const isolatedEditor: Plugin = {
+  name: 'dcms-isolated-editor',
+  configureServer({ middlewares }) {
+    middlewares.use((req, res, next) => {
+      res.setHeader('Cross-Origin-Embedder-Policy', /^\/sites\/[^/]+\/node\/?$/.test(req.url ?? '') || req.headers['sec-fetch-dest'] === 'worker' ? 'require-corp' : 'unsafe-none');
+      if (/^\/sites\/[^/]+\/node\/?$/.test(req.url ?? '')) res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+      next();
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), paletteTypesPlugin(), angularInBrowser()],
+  plugins: [react(), tailwindcss(), paletteTypesPlugin(), angularInBrowser(), isolatedEditor],
   // Modules, so that a worker can load a part of itself only when a project needs it (Angular).
   worker: { format: 'es', plugins: () => [angularInBrowser(), sharedByWorkers()] },
   /*

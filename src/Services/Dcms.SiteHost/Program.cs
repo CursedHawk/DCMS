@@ -50,6 +50,7 @@ forwardedHeaders.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeaders);
 
 app.UseDcmsSecurityHeaders();
+app.UseSiteRunner(builder.Configuration);
 app.MapDcmsDefaultEndpoints();
 
 // TLS authorization for the edge: 200 only for verified+linked domains, so certificates are

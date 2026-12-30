@@ -367,6 +367,7 @@ internal sealed partial class Commands
         ["pages"] = "StaticPrerender",
         ["react-builder"] = "ReactBuilder",
         ["react-app"] = "ReactApp",
+        ["node-app"] = "NodeApp",
         ["files"] = "StaticFiles",
     };
 

@@ -572,6 +572,7 @@
     "openEditor": "Open editor",
     "modeStaticPrerender": "Visual editor",
     "modeReactApp": "Code project",
+    "modeNodeApp": "Code project (dev server preview)",
     "newReactApp": "Code project (React or Angular)",
     "modeStaticFiles": "Static files (upload)",
     "modeReactBuilder": "Visual React app",
@@ -812,6 +813,14 @@
     "refresh": "Refresh preview",
     "resizeSidebar": "Drag to resize the sidebar (double-click to reset)",
     "resizePreview": "Drag to resize the preview (double-click to reset)",
+    "runner": {
+      "waiting": "Opening the preview…",
+      "booting": "Starting Node in your browser…",
+      "packages": "Installing the site's packages in your browser. The first time takes a minute or more; after that they are kept.",
+      "starting": "Starting the site's dev server…",
+      "ready": "Ready",
+      "failed": "The preview stopped."
+    },
     "previewPending": "Preview will appear here.",
     "buildError": "Build error",
     "showPreview": "Preview",

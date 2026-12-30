@@ -17,7 +17,7 @@ COPY src/Plugins/ src/Plugins/
 COPY samples/ samples/
 # The console compiles every built-in plugin's admin UI in; Node's default heap is not always enough.
 ENV NODE_OPTIONS=--max-old-space-size=4096
-RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/admin build
+RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/site-runner build && pnpm --filter @dcms/admin build
 
 # The dcms command line (ADR 0032), served by the console that it talks to: one self-contained
 # file per platform, their SHA256SUMS and the version, which `dcms version` compares with its own.
@@ -49,6 +49,7 @@ FROM nginx:alpine AS runtime
 RUN apk upgrade --no-cache
 COPY apps/admin/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/admin/dist /usr/share/nginx/html
+COPY --from=build /repo/apps/site-runner/dist /usr/share/nginx/html/runner
 COPY --from=csharp /out/wwwroot /usr/share/nginx/html/csharp
 COPY --from=cli /out/downloads /usr/share/nginx/html/downloads
 COPY apps/admin/downloads/ /usr/share/nginx/html/downloads/

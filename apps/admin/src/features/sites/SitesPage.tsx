@@ -66,6 +66,9 @@ export function SitesPage() {
     onError: () => toast.error(t('errors.generic')),
   });
 
+  // Only the experimental kind is asked about: the others are refused with a reason when a workspace may not have them.
+  const kinds = useQuery({ queryKey: ['sites', 'kinds'], queryFn: () => api.get<{ renderModes: string[] }>('/admin/sites/kinds'), enabled: open });
+
   const remove = useMutation({
     mutationFn: (id: string) => api.del<{ storageFailed: boolean }>(`/admin/sites/${id}`),
     // Storage and Forgejo are cleaned up best-effort after the rows are gone, so a
@@ -121,6 +124,7 @@ export function SitesPage() {
                     <SelectContent>
                       <SelectItem value="StaticPrerender">{t('sites.modeStaticPrerender')}</SelectItem>
                       <SelectItem value="ReactApp">{t('sites.newReactApp')}</SelectItem>
+                      {kinds.data?.renderModes.includes('NodeApp') && <SelectItem value="NodeApp">{t('sites.modeNodeApp')}</SelectItem>}
                       <SelectItem value="StaticFiles">{t('sites.modeStaticFiles')}</SelectItem>
                       <SelectItem value="ReactBuilder">{t('sites.modeReactBuilder')}</SelectItem>
                     </SelectContent>

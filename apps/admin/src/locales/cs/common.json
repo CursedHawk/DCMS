@@ -593,6 +593,7 @@
     "openEditor": "Otevřít editor",
     "modeStaticPrerender": "Vizuální editor",
     "modeReactApp": "Projekt v kódu",
+    "modeNodeApp": "Projekt v kódu (náhled z vývojového serveru)",
     "newReactApp": "Projekt v kódu (React nebo Angular)",
     "modeStaticFiles": "Statické soubory (nahrání)",
     "modeReactBuilder": "Vizuální React aplikace",
@@ -835,6 +836,14 @@
     "refresh": "Obnovit náhled",
     "resizeSidebar": "Tažením změníte šířku postranního panelu (dvojklik obnoví výchozí)",
     "resizePreview": "Tažením změníte šířku náhledu (dvojklik obnoví výchozí)",
+    "runner": {
+      "waiting": "Otevírám náhled…",
+      "booting": "Spouštím Node ve vašem prohlížeči…",
+      "packages": "Instaluji balíčky webu ve vašem prohlížeči. Poprvé to trvá minutu i déle, pak už zůstanou uložené.",
+      "starting": "Spouštím vývojový server webu…",
+      "ready": "Připraveno",
+      "failed": "Náhled se zastavil."
+    },
     "previewPending": "Zde se zobrazí náhled.",
     "buildError": "Chyba sestavení",
     "showPreview": "Náhled",

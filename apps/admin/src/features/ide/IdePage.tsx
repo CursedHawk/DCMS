@@ -52,6 +52,7 @@ import { PreviewPane } from './PreviewPane';
 import { ShortcutSheet } from './ShortcutSheet';
 import { useIdeShortcuts } from './useIdeShortcuts';
 import { usePreview } from './preview/usePreview';
+import { useRunner } from './preview/useRunner';
 import { StarterPicker } from './StarterPicker';
 import { useGeneratedApi } from './generated/useGeneratedApi';
 import { LibraryBar } from './LibraryBar';
@@ -90,7 +91,16 @@ export interface RepoTarget {
   runs?: string;
 }
 
-export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget }) {
+export function IdePage({
+  siteId,
+  repo,
+  runnerUrl,
+}: {
+  siteId: string;
+  repo?: RepoTarget;
+  /** Where a NodeApp site's preview runs (ADR 0052); other sites are bundled in a worker here. */
+  runnerUrl?: string;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const dirty = useVfs((s) => s.dirty);
@@ -114,7 +124,9 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Driven here rather than inside PreviewPane: the Problems view lists the messages from this
   // same build, and a second usePreview would be a second worker bundling the same project.
-  const preview = usePreview(showPreview && !repo, siteId);
+  const bundled = usePreview(showPreview && !repo && !runnerUrl, siteId);
+  const served = useRunner(showPreview ? runnerUrl : undefined);
+  const preview = runnerUrl ? served : bundled;
   // Type problems come from Monaco's worker, which is attached whether or not the preview is,
   // so the Problems panel has something true to say even with the preview closed.
   const typeProblems = useTypeProblems();
@@ -594,7 +606,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
 
       <EditorHeader
         name={repo ? repo.name : site.data?.name}
-        mode={repo ? repo.mode : t('sites.modeReactApp')}
+        mode={repo ? repo.mode : t(runnerUrl ? 'sites.modeNodeApp' : 'sites.modeReactApp')}
         back={repo?.back}
       >
         <div className="flex-1" />

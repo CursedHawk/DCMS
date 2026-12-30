@@ -425,7 +425,7 @@ public static partial class PreviewAuthentication
 
     /// <summary>Tells the console window that opened the popup, on this origin only, and closes.</summary>
     private static readonly string DonePage = MessagePage("Done",
-        $$"""<p>You can close this window.</p><script>if(window.opener){window.opener.postMessage({type:'{{DoneMessage}}'},location.origin);}window.close();</script>""");
+        $$"""<p>You can close this window.</p><script>if(window.opener){window.opener.postMessage({type:'{{DoneMessage}}'},location.origin);}new BroadcastChannel('{{DoneMessage}}').postMessage(null);window.close();</script>""");
 }
 
 /// <summary>A preview's site: its tenant, the host whose rules it follows, and whether that tenant has site sign-in.</summary>
