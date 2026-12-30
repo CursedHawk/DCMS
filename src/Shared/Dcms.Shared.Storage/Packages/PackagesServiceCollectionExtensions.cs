@@ -12,6 +12,7 @@ public static class PackagesServiceCollectionExtensions
     public static IServiceCollection AddNpmPackages(this IServiceCollection services, Func<HttpMessageHandler> handler)
     {
         services.TryAddScoped<PackageStore>();
+        services.TryAddScoped<PackageSources>();
         services.TryAddSingleton<NpmRegistry>();
         services.TryAddSingleton<NpmAdvisories>();
         services.AddHttpClient(PackageStore.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(60))

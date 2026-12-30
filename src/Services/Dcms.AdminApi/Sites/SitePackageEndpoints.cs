@@ -62,6 +62,11 @@ public static class SitePackageEndpoints
             .RequirePermission(PlatformPermissions.SiteEdit)
             .Cli("sites.package-info", "One npm package: licence, peers, deprecation, security advisories and its type declarations (file= reads another of them).", CliRisk.Read, externalText: true);
 
+        packages.MapGet("/source", (Guid id, string name, string version, string? file, SitesDbContext db, PackageSources sources, CancellationToken ct) =>
+                RunAsync(id, db, async _ => Results.Ok(await sources.ReadAsync(name, version, file, ct)), ct))
+            .RequirePermission(PlatformPermissions.SiteEdit)
+            .Cli("sites.package-source", "A published npm package's own files: their names, the one an import runs, and with file= that file's text.", CliRisk.Read, externalText: true);
+
         packages.MapPost("/types", (Guid id, DraftFiles body, SitesDbContext db, NpmRegistry npm, PackageStore store, CancellationToken ct) =>
                 RunAsync(id, db, async _ =>
                 {

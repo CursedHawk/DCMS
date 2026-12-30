@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { cn } from '@dcms/ui';
 import { DiffEditor, MonacoEditor, monaco, setGeneratedPathPredicate, setupMonaco, useVfs } from '../site-source';
 import { isGeneratedPath } from '../ide/generated/generatedLayer';
+import { LibraryBar } from '../ide/LibraryBar';
 import { PackagesView } from '../ide/functions/PackagesView';
 import { useSiteTypes } from '../ide/types/useSiteTypes';
 
@@ -133,8 +134,11 @@ export function VisualCodeView({ siteId, activePage }: { siteId: string; activeP
         </button>
       </div>
       <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
-          {diff ? <DiffEditor path={diff.path} original={diff.original} modified={diff.modified} /> : <MonacoEditor />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <LibraryBar packagesApi={`/admin/sites/${siteId}/packages`} />
+          <div className="min-h-0 flex-1">
+            {diff ? <DiffEditor path={diff.path} original={diff.original} modified={diff.modified} /> : <MonacoEditor />}
+          </div>
         </div>
         {packages && (
           <div className="w-72 shrink-0 border-l bg-card">

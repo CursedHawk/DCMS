@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { setupMonaco } from '../../site-source/monaco-setup';
 import { holdTypeErrors } from '../../site-source/typeMarkers';
 import { useVfs } from '../../site-source/vfs';
+import { refreshLibraries } from '../library';
 import { siteTypeLibs } from './siteTypes';
 
 /** Keeps the open editors' type checker on the site's packages while `siteId` is set. */
@@ -20,9 +21,9 @@ export function useSiteTypes(siteId: string | undefined): void {
         if (disposed) return;
         const ts = setupMonaco().languages.typescript;
         for (const lib of libs) {
-          added.push(ts.typescriptDefaults.addExtraLib(lib.content, lib.path));
-          if (lib.path.startsWith('file:///node_modules/@types/react')) added.push(ts.javascriptDefaults.addExtraLib(lib.content, lib.path));
+          added.push(ts.typescriptDefaults.addExtraLib(lib.content, lib.path), ts.javascriptDefaults.addExtraLib(lib.content, lib.path));
         }
+        refreshLibraries();
       }).finally(release);
     }, 300);
     return () => {

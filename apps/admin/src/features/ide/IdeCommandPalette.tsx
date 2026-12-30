@@ -86,7 +86,7 @@ export function IdeCommandPalette({
             <Command.Input
               value={query}
               onValueChange={setQuery}
-              placeholder={t('ide.palette.placeholder')}
+              placeholder={t(commands.length > 0 ? 'ide.palette.placeholder' : 'ide.palette.filesTitle')}
               className="w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
@@ -128,9 +128,11 @@ export function IdeCommandPalette({
             ))}
           </Command.List>
 
-          <div className="border-t px-4 py-2 text-2xs text-muted-foreground">
-            {t('ide.palette.hint')}
-          </div>
+          {commands.length > 0 ? (
+            <div className="border-t px-4 py-2 text-2xs text-muted-foreground">
+              {t('ide.palette.hint')}
+            </div>
+          ) : null}
         </Command>
       </DialogContent>
     </Dialog>

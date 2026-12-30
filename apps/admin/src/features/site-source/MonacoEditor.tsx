@@ -73,6 +73,8 @@ export function MonacoEditor() {
       // source on the next save, so an edit here would silently vanish; the
       // model is read-only, and this is the belt to that braces.
       if (isToolchainFile(path) || isGeneratedFile(path)) return;
+      // A library's (ide/library.ts) is no file of the project.
+      if (modelsRef.current.get(path) !== model) return;
       useVfs.getState().writeFile(path, model.getValue());
     });
 
@@ -80,18 +82,15 @@ export function MonacoEditor() {
     // open a definition that lives in a *different* model, so navigation silently
     // did nothing across files. Register a global opener: map the target file:/// URI
     // back to a vfs file, open its tab, swap it into this editor and reveal the target
-    // location. Return false for URIs we don't own (e.g. bundled lib .d.ts) so Monaco
-    // keeps its default handling.
+    // location. Return false for URIs we don't own: a library's are ide/library.ts's.
     const opener = monaco.editor.registerEditorOpener({
       openCodeEditor(source, resource, selectionOrPosition) {
         const path = pathOfUri(resource.toString());
         const model = modelsRef.current.get(path);
-        // The generated SDK (.dcms/, ADR 0030) is no file of the repository: shown read-only, with no tab.
-        const generated = !model && path.startsWith('.dcms/') ? monaco.editor.getModel(resource) : null;
-        if (!model && !generated) return false;
-        if (model) useVfs.getState().open(path);
-        source.setModel(model ?? generated);
-        source.updateOptions({ readOnly: !!generated || isToolchainFile(path) || isGeneratedFile(path) });
+        if (!model) return false;
+        useVfs.getState().open(path);
+        source.setModel(model);
+        source.updateOptions({ readOnly: isToolchainFile(path) || isGeneratedFile(path) });
         if (selectionOrPosition) {
           if ('startLineNumber' in selectionOrPosition) {
             source.setSelection(selectionOrPosition);
@@ -219,13 +218,15 @@ export function MonacoEditor() {
       editor.setModel(null);
       return;
     }
-    const model = modelsRef.current.get(activePath);
+    const own = modelsRef.current.get(activePath);
+    // Not the project's: a library's, opened by ide/library.ts.
+    const model = own ?? monaco.editor.getModel(monaco.Uri.parse(uriOf(activePath)));
     if (model) {
       // Only when it actually changes: re-attaching the model already showing
       // resets the view state and closes the find widget, and this effect also
       // runs whenever a file is created or deleted anywhere in the project.
       if (editor.getModel() !== model) editor.setModel(model);
-      editor.updateOptions({ readOnly: isToolchainFile(activePath) || isGeneratedFile(activePath) });
+      editor.updateOptions({ readOnly: !own || isToolchainFile(activePath) || isGeneratedFile(activePath) });
     }
   }, [activePath, fileKeys]);
 
@@ -239,7 +240,8 @@ export function MonacoEditor() {
     if (!editor || !reveal) return;
     // The model for a file that has just been opened is created by the reconcile effect, which
     // may not have run yet on the very first render of a freshly loaded project.
-    if (editor.getModel()?.uri.toString() !== uriOf(reveal.path)) return;
+    const shown = editor.getModel();
+    if (!shown || pathOfUri(shown.uri.toString()) !== reveal.path) return;
 
     const position = { lineNumber: reveal.line, column: reveal.column };
     editor.setPosition(position);

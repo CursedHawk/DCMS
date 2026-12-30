@@ -1017,6 +1017,14 @@
       "dismiss": "Close what is open"
     },
     "breadcrumbs": "File path",
+    "library": {
+      "readOnly": "{{name}} (read-only)",
+      "showCode": "Show code",
+      "showCodeHint": "These are the type declarations. Opens the code behind the name under the cursor.",
+      "browse": "Browse files",
+      "back": "Back",
+      "typesOnly": "{{name}} publishes types only: there is no code to show."
+    },
     "panel": {
       "tabs": {
         "problems": "Problems",

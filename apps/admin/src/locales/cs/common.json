@@ -1047,6 +1047,14 @@
       "dismiss": "Zavřít otevřené okno"
     },
     "breadcrumbs": "Cesta k souboru",
+    "library": {
+      "readOnly": "{{name}} (jen ke čtení)",
+      "showCode": "Zobrazit kód",
+      "showCodeHint": "Toto jsou deklarace typů. Otevře kód, který patří k názvu pod kurzorem.",
+      "browse": "Procházet soubory",
+      "back": "Zpět",
+      "typesOnly": "{{name}} obsahuje jen typy: žádný kód k zobrazení nemá."
+    },
     "panel": {
       "tabs": {
         "problems": "Problémy",

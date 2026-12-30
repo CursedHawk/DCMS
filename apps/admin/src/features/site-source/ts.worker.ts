@@ -78,6 +78,12 @@ class TypeScriptWorker {
     return this.ctx.getMirrorModels().find((m) => m.uri.toString() === file || m.uri.toString(true) === file);
   }
 
+  /** `file` as the program names it (a model's URI writes `@types` as `%40types`); undefined when nothing imports it. */
+  known(file: string): string | undefined {
+    const program = this.service.getProgram();
+    return [file, decodeURIComponent(file)].find((name) => program?.getSourceFile(name));
+  }
+
   private read(file: string): string | undefined {
     return library(file) ?? this.model(file)?.getValue() ?? this.libs[file]?.content;
   }
@@ -127,7 +133,9 @@ class TypeScriptWorker {
 
   /** What semanticTokens.ts turns into colours. */
   async getEncodedSemanticClassifications(file: string, start: number, length: number) {
-    return this.service.getEncodedSemanticClassifications(file, { start, length }, ts.SemanticClassificationFormat.TwentyTwenty).spans;
+    const name = this.known(file);
+    if (name === undefined) return [];
+    return this.service.getEncodedSemanticClassifications(name, { start, length }, ts.SemanticClassificationFormat.TwentyTwenty).spans;
   }
 }
 
@@ -149,7 +157,8 @@ const SAME = [
 for (const name of SAME) {
   Object.defineProperty(TypeScriptWorker.prototype, name, {
     value: async function (this: TypeScriptWorker, file: string, ...args: unknown[]) {
-      return isLibrary(file) ? undefined : (this.service[name] as (...all: unknown[]) => unknown)(file, ...args);
+      const known = isLibrary(file) ? undefined : this.known(file);
+      return known === undefined ? undefined : (this.service[name] as (...all: unknown[]) => unknown)(known, ...args);
     },
   });
 }

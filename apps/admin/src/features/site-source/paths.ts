@@ -63,9 +63,9 @@ export function uriOf(path: string): string {
   return `file:///${path.replace(/^\/+/, '')}`;
 }
 
-/** Path back from a file:/// URI. */
+/** Path back from a model's URI, which writes `[id]`, `@scope` and spaces as %5Bid%5D, %40scope and %20. */
 export function pathOfUri(uri: string): string {
-  return uri.replace(/^file:\/\/\//, '');
+  return decodeURIComponent(uri.replace(/^file:\/\/\//, ''));
 }
 
 /**

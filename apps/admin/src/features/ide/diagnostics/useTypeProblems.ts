@@ -27,7 +27,8 @@ export function useTypeProblems(enabled = true): BuildProblem[] {
   const openTabs = useVfs((s) => s.openTabs);
 
   // The tab list identity changes on every reorder; its content is what matters here.
-  const paths = openTabs.filter(isCheckable).join('\n');
+  // A library's tab is no file of the project.
+  const paths = openTabs.filter((p) => isCheckable(p) && useVfs.getState().files[p] !== undefined).join('\n');
 
   useEffect(() => {
     if (!enabled || paths.length === 0) {

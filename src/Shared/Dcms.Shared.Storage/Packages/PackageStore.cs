@@ -1,5 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 
 namespace Dcms.Shared.Storage.Packages;
@@ -15,6 +16,7 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
     public const string HttpClientName = "functions-packages";
     public const string Bucket = "dcms-packages";
     public const int MaxPackageBytes = 25 * 1024 * 1024;
+    private const long MaxUnpackedBytes = 400L * 1024 * 1024;
 
     /// <summary>The archive's bytes, which are what <paramref name="integrity"/> says, or an exception saying why not.</summary>
     public async Task<byte[]> GetAsync(string url, string integrity, CancellationToken ct)
@@ -138,23 +140,34 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         long total = 0;
+        await foreach (var (path, entry) in EntriesAsync(tgz, ct))
+        {
+            if (!(path == "package.json" || path.EndsWith(".d.ts", StringComparison.Ordinal)
+                  || path.EndsWith(".d.mts", StringComparison.Ordinal) || path.EndsWith(".d.cts", StringComparison.Ordinal))) continue;
+            if ((total += entry.Length) > MaxTypesBytes) return null;
+            using var reader = new StreamReader(entry.DataStream ?? Stream.Null);
+            files[path] = await reader.ReadToEndAsync(ct);
+        }
+        return files;
+    }
+
+    /// <summary>One archive's files, by path in the package. An entry is readable until the next is asked for.</summary>
+    internal static async IAsyncEnumerable<(string Path, TarEntry Entry)> EntriesAsync(byte[] tgz, [EnumeratorCancellation] CancellationToken ct)
+    {
+        long total = 0;
         await using var gzip = new GZipStream(new MemoryStream(tgz, writable: false), CompressionMode.Decompress);
         await using var tar = new TarReader(gzip);
         while (await tar.GetNextEntryAsync(copyData: false, ct) is { } entry)
         {
+            // Skipping an entry unpacks it all the same.
+            if ((total += entry.Length) > MaxUnpackedBytes) throw new PackageException($"A package unpacks to at most {MaxUnpackedBytes / (1024 * 1024)} MB.");
             if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
             var name = entry.Name.Replace('\\', '/');
             var slash = name.IndexOf('/');
             if (slash < 0) continue;
             var relative = name[(slash + 1)..];
-            if (relative.Contains("..", StringComparison.Ordinal)
-                || !(relative == "package.json" || relative.EndsWith(".d.ts", StringComparison.Ordinal)
-                     || relative.EndsWith(".d.mts", StringComparison.Ordinal) || relative.EndsWith(".d.cts", StringComparison.Ordinal))) continue;
-            if ((total += entry.Length) > MaxTypesBytes) return null;
-            using var reader = new StreamReader(entry.DataStream ?? Stream.Null);
-            files[relative] = await reader.ReadToEndAsync(ct);
+            if (!relative.Contains("..", StringComparison.Ordinal)) yield return (relative, entry);
         }
-        return files;
     }
 
     private static async Task<byte[]> ReadBoundedAsync(Stream stream, CancellationToken ct)

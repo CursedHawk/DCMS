@@ -6,6 +6,7 @@ using Dcms.PluginSdk.Abstractions.Contracts;
 using Dcms.PluginSdk.Abstractions.Platform;
 using System.Text.Json.Nodes;
 using Dcms.Shared.Security.Authorization;
+using Dcms.Shared.Storage.Packages;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 
@@ -153,6 +154,12 @@ internal static class AdminEndpoints
                 Run(async () => Results.Ok(await packages.SearchAsync(ecosystem, q, ct))))
             .RequirePluginPermission("read")
             .Cli("search-packages", "Searches npm (ecosystem=npm) or NuGet (ecosystem=nuget).", OpRisk.Read);
+
+        // A package's own files, for reading one in the editor.
+        endpoints.MapGet("/_functions/packages/source", (string name, string version, string? file, PackageSources sources, CancellationToken ct) =>
+                Run(async () => Results.Ok(await sources.ReadAsync(name, version, file, ct))))
+            .RequirePluginPermission("read")
+            .Cli("package-source", "A published npm package's own files: their names, and with file= that file's text.", OpRisk.Read);
 
         // The locked npm packages' declarations, for the editor's type checker: package.json + its lock in, files out.
         endpoints.MapPost("/_functions/packages/types", (DraftFiles body, Packages.PackageResolver packages, CancellationToken ct) =>

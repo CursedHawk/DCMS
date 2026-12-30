@@ -52,6 +52,8 @@ import { useIdeShortcuts } from './useIdeShortcuts';
 import { usePreview } from './preview/usePreview';
 import { StarterPicker } from './StarterPicker';
 import { useGeneratedApi } from './generated/useGeneratedApi';
+import { LibraryBar } from './LibraryBar';
+import { refreshLibraries } from './library';
 import { useSiteTypes } from './types/useSiteTypes';
 import { holdTypeErrors } from '../site-source/typeMarkers';
 import { ManagedNotice } from '../environments/ManagedNotice';
@@ -221,6 +223,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
           if (disposed) return;
           const defaults = setupMonaco().languages.typescript.typescriptDefaults;
           for (const [path, text] of Object.entries(types)) libs.push(defaults.addExtraLib(text, `file:///${path}`));
+          refreshLibraries();
         })
         .catch(() => {
           // The build reports what is wrong with the packages; the editor just goes without their types.
@@ -730,6 +733,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
         <div className="flex min-w-0 flex-1 flex-col" style={isDesktop ? undefined : { minWidth: previewWidth }}>
           <EditorTabs />
           <Breadcrumbs path={activeDiff ? (activeDiffTab?.path ?? null) : activePath} />
+          <LibraryBar packagesApi={repo ? repo.functionsApi && `${repo.functionsApi}/packages` : `/admin/sites/${siteId}/packages`} />
           <div className="relative min-h-0 flex-1">
             <MonacoEditor key={siteId} />
             {activeDiffTab && (
