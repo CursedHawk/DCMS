@@ -270,6 +270,17 @@
     opacity: 0;
   }
 }
+@keyframes dcms-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.dcms-indeterminate {
+  animation: dcms-indeterminate 1.4s ease-in-out infinite;
+}
 .dcms-pop[data-state='open'] {
   animation: dcms-enter calc(0.16s * var(--motion)) ease-out;
 }

@@ -3,6 +3,7 @@ import { Suspense, lazy } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CenteredSpinner, DesktopRequired, LoadFailed } from '@dcms/ui';
 import { api } from '../../lib/api';
+import { EditorLoading } from '../site-source/ActivityBar';
 import { EditorHeader } from './EditorHeader';
 import { StaticSitePage } from './StaticSitePage';
 
@@ -65,7 +66,7 @@ export function SiteWorkspace({ siteId }: { siteId: string }) {
     >
       {/* Inside the gate, so a phone does not download Monaco or GrapesJS to be told it
           cannot use them. */}
-      <Suspense fallback={<CenteredSpinner />}>
+      <Suspense fallback={<EditorLoading />}>
         {site.data?.renderMode === 'ReactApp' ? (
           <IdePage siteId={siteId} />
         ) : site.data?.renderMode === 'ReactBuilder' ? (

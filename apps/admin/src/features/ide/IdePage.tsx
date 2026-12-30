@@ -17,7 +17,7 @@ import { appendOutput } from './panel/output';
 import { useTranslation } from 'react-i18next';
 import { EditorHeader } from '../sites/EditorHeader';
 import { toast } from 'sonner';
-import { Button, CenteredSpinner, useIsDesktop } from '@dcms/ui';
+import { Button, useIsDesktop } from '@dcms/ui';
 import { ApiError, api } from '../../lib/api';
 import { useAuth } from '../../useAuth';
 import {
@@ -28,7 +28,9 @@ import {
   MonacoEditor,
   RELEASE_BRANCH,
   Resizer,
+  EditorLoading,
   StatusBar,
+  useActivity,
   gitApi,
   ideApi,
   isBinaryPath,
@@ -566,7 +568,10 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
     ),
   );
 
-  if ((!repo && site.isLoading) || !session.ready) return <CenteredSpinner label={t('common.loading')} />;
+  useActivity('branch', session.switching);
+  useActivity('generated', generated.refreshing);
+
+  if ((!repo && site.isLoading) || !session.ready) return <EditorLoading />;
 
   return (
     <div className="flex h-dvh flex-col">

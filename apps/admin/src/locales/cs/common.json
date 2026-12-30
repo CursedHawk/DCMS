@@ -809,6 +809,26 @@
     }
   },
   "ide": {
+    "activity": {
+      "title": "Probíhá",
+      "show": "Zobrazit vše, co probíhá",
+      "editor": "Načítám editor",
+      "branch": "Načítám větev",
+      "generated": "Obnovuji generované soubory",
+      "types": "Načítám typy",
+      "checking": "Kontroluji kód",
+      "csharp": "Spouštím podporu C#",
+      "packages": "Stahuji balíčky",
+      "package": "Stahuji balíček",
+      "assemblies": "Stahuji balíčky NuGet",
+      "changing": "Aktualizuji balíčky",
+      "preview": "Sestavuji náhled",
+      "components": "Sestavuji vaše komponenty",
+      "files_one": "{{count}} soubor",
+      "files_few": "{{count}} soubory",
+      "files_many": "{{count}} souboru",
+      "files_other": "{{count}} souborů"
+    },
     "preview": "Náhled",
     "building": "Sestavuji náhled…",
     "refresh": "Obnovit náhled",

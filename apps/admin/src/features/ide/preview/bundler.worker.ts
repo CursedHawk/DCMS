@@ -2,7 +2,7 @@
 // pre-bundling, see vite.config.ts) hands over untranslated, and `initialize` is then undefined.
 import * as esbuild from 'esbuild-wasm/esm/browser.js';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
-import { collectCss, vfsPlugin, type PackageStyles } from './vfsPlugin';
+import { arrivals, collectCss, vfsPlugin, type PackageStyles } from './vfsPlugin';
 
 // In-browser bundler for the live preview. It transpiles + bundles the Mode B
 // project entirely client-side: local files come from the posted file map;
@@ -42,6 +42,12 @@ interface BuildResponse {
   unavailable?: boolean;
 }
 
+/** Said while a build runs: how many package files it has fetched. It has no `id`, so nothing takes it for an answer. */
+interface BuildProgress {
+  id?: undefined;
+  fetched: number;
+}
+
 /** Structurally what esbuild's `Message` is, narrowed to what survives postMessage. */
 type EsbuildMessage = import('./problems').EsbuildMessage;
 
@@ -71,6 +77,8 @@ self.onmessage = async (e: MessageEvent<BuildRequest>) => {
     return;
   }
   try {
+    let count = 0;
+    arrivals.onFile = () => self.postMessage({ fetched: ++count } satisfies BuildProgress);
     const styles: PackageStyles = new Map();
     const result = await esbuild.build({
       entryPoints: [entry],
@@ -142,4 +150,4 @@ function asMessages(raw: readonly unknown[] | undefined): EsbuildMessage[] {
   });
 }
 
-export type { BuildRequest, BuildResponse };
+export type { BuildProgress, BuildRequest, BuildResponse };

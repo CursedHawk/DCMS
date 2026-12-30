@@ -1,4 +1,5 @@
 import { api } from '../../../lib/api';
+import { during } from '../../site-source/activity';
 
 export type Ecosystem = 'npm' | 'nuget';
 
@@ -79,7 +80,7 @@ export function changeFunctionsPackage(
   change: FunctionsPackageChange,
 ): Promise<{ files: Record<string, string>; advisories?: PackageAdvisory[] | null }> {
   const sent = Object.fromEntries(PACKAGE_FILES[change.ecosystem].filter((f) => f in files).map((f) => [f, files[f]]));
-  return api.post(`${functionsApi}/packages`, { ...change, files: sent });
+  return during('changing', api.post(`${functionsApi}/packages`, { ...change, files: sent }));
 }
 
 /** Where a site's packages, or a Functions app's, are asked about. */
@@ -95,7 +96,7 @@ export function changeSitePackages(
   const other = foreignLock(files);
   const sent: Record<string, string> = other ? { [other]: '' } : {};
   for (const f of ['package.json', 'package-lock.json']) if (f in files) sent[f] = files[f];
-  return api.post(`/admin/sites/${siteId}/packages`, { files: sent, changes });
+  return during('changing', api.post(`/admin/sites/${siteId}/packages`, { files: sent, changes }));
 }
 
 /** Null when npm's advisories could not be read, which is not the same as none. */

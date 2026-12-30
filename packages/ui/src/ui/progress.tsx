@@ -1,19 +1,19 @@
 import { cn } from '../cn';
 
 /**
- * Determinate progress bar. `value` is 0–1; anything outside is clamped, so a
- * caller can pass a raw `loaded / total` without guarding it.
+ * Progress bar. `value` is 0–1; anything outside is clamped, so a caller can pass a
+ * raw `loaded / total` without guarding it. Null is work of unknown size: a bar that moves.
  */
 export function Progress({
   value,
   className,
   label,
 }: {
-  value: number;
+  value: number | null;
   className?: string;
   label?: string;
 }) {
-  const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
+  const pct = value === null ? undefined : Math.round(Math.min(1, Math.max(0, value)) * 100);
   return (
     <div
       role="progressbar"
@@ -24,8 +24,8 @@ export function Progress({
       className={cn('h-1.5 w-full overflow-hidden rounded-full bg-muted', className)}
     >
       <div
-        className="h-full rounded-full bg-primary transition-[width] duration-150 ease-out"
-        style={{ width: `${pct}%` }}
+        className={cn('h-full rounded-full bg-primary', pct === undefined ? 'dcms-indeterminate w-2/5' : 'transition-[width] duration-150 ease-out')}
+        style={pct === undefined ? undefined : { width: `${pct}%` }}
       />
     </div>
   );

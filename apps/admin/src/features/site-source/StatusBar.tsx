@@ -2,13 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { GitBranch, Palette, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { ActivityBar } from './ActivityBar';
 import { RELEASE_BRANCH } from './constants';
 import { EDITOR_THEMES, editorThemeChoice, setEditorThemeChoice } from './editorThemes';
 import { gitApi } from './git';
 
 // A slim VS Code-style status bar: current branch (click to open Source Control)
 // and the pending-change count. The release branch is flagged so users know a
-// commit there publishes. On the right, the editors' colour theme.
+// commit there publishes. On the right, the editors' colour theme and, in the corner, what is loading.
 export function StatusBar({
   siteId,
   branch,
@@ -64,6 +65,7 @@ export function StatusBar({
           ))}
         </select>
       </label>
+      <ActivityBar />
     </div>
   );
 }

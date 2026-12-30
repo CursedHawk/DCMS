@@ -47,6 +47,18 @@ const MAX_ASSEMBLIES = 16 * MB;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
+/** Told how many of `total` packages are read, a part of one counting too, and which is being read. */
+export type Report = (done: number, total: number, item: string) => void;
+
+/** Adds the packages' parts up for `report`. */
+function tally(packages: InstalledPackage[], report?: Report) {
+  const parts = packages.map(() => 0);
+  return (at: number, part: number) => {
+    parts[at] = part;
+    report?.(parts.reduce((sum, one) => sum + one, 0), parts.length, packages[parts.findIndex((one) => one < 1)]?.name ?? '');
+  };
+}
+
 /** The registry did not answer: nothing is wrong with the package. */
 class Offline extends Error {}
 
@@ -57,12 +69,13 @@ const get = (url: string) =>
   });
 
 /** Passes bytes on until there are too many of them. */
-function atMost(max: number, what: string): TransformStream<Bytes, Bytes> {
+function atMost(max: number, what: string, onBytes?: (total: number) => void): TransformStream<Bytes, Bytes> {
   let total = 0;
   return new TransformStream({
     transform(chunk, controller) {
       total += chunk.byteLength;
       if (total > max) throw new Error(`${what} at most ${max / MB} MB.`);
+      onBytes?.(total);
       controller.enqueue(chunk);
     },
   });
@@ -83,11 +96,14 @@ async function isIntact(bytes: Bytes, integrity: string): Promise<boolean> {
   return false;
 }
 
-async function download({ name, version, resolved, integrity }: Omit<InstalledPackage, 'path'>): Promise<Bytes> {
+async function download({ name, version, resolved, integrity }: Omit<InstalledPackage, 'path'>, onPart?: (part: number) => void): Promise<Bytes> {
   if (![NPM, NUGET].some((registry) => resolved.startsWith(registry))) throw new Error(`${name} does not come from a public registry.`);
   const response = await get(resolved);
   if (!response.ok || !response.body) throw new Error(`${resolved} answered ${response.status}.`);
-  const bytes = await collect(response.body.pipeThrough(atMost(MAX_ARCHIVE, 'A package is')));
+  const size = Number(response.headers.get('content-length'));
+  // Unpacking it is the rest.
+  const arrived = (bytes: number) => size > 0 && onPart?.(0.9 * Math.min(1, bytes / size));
+  const bytes = await collect(response.body.pipeThrough(atMost(MAX_ARCHIVE, 'A package is', arrived)));
   if (!(await isIntact(bytes, integrity))) throw new Error(`${name}@${version} is not what its hash says: refused.`);
   return bytes;
 }
@@ -165,10 +181,11 @@ export async function* untar(archive: Bytes, want: (path: string, size: number) 
 }
 
 /** The declarations and package.json of each package, by install path, in the order given until they are too many. */
-export async function readTypes(packages: InstalledPackage[]): Promise<PackageTypes> {
+export async function readTypes(packages: InstalledPackage[], report?: Report): Promise<PackageTypes> {
   const result: PackageTypes = { files: {}, missing: [], offline: false };
   let total = 0;
-  const declarations = async (installed: InstalledPackage) => {
+  const progress = tally(packages, report);
+  const declarations = async (installed: InstalledPackage, index: number) => {
     const files: [string, string][] = [];
     let size = 0;
     const wanted = (path: string, bytes: number) => {
@@ -176,12 +193,12 @@ export async function readTypes(packages: InstalledPackage[]): Promise<PackageTy
       if ((size += bytes) > MAX_TYPES) throw new Error(`${installed.name} has too many declarations.`);
       return true;
     };
-    for await (const [path, bytes] of untar(await download(installed), wanted)) files.push([`${installed.path}/${path}`, text(bytes)]);
+    for await (const [path, bytes] of untar(await download(installed, (part) => progress(index, part)), wanted)) files.push([`${installed.path}/${path}`, text(bytes)]);
     return { files, size };
   };
   for (let at = 0; at < packages.length; at += 6) {
     const batch = packages.slice(at, at + 6);
-    const read = total < MAX_TYPES ? await Promise.allSettled(batch.map(declarations)) : [];
+    const read = total < MAX_TYPES ? await Promise.allSettled(batch.map((one, i) => declarations(one, at + i).finally(() => progress(at + i, 1)))) : [];
     batch.forEach(({ name }, i) => {
       const one = read[i];
       if (one?.status === 'rejected' && one.reason instanceof Offline) result.offline = true;
@@ -236,13 +253,13 @@ interface OpenPackage {
   texts: Map<string, Uint8Array | null>;
 }
 
-async function open(name: string, version: string): Promise<OpenPackage> {
+async function open(name: string, version: string, report?: Report): Promise<OpenPackage> {
   const response = await get(`${NPM}${encodeURIComponent(name)}/${encodeURIComponent(version)}`);
   if (response.status === 404) throw new Error(`There is no npm package ${name}@${version}.`);
   if (!response.ok) throw new Error(`npm answered ${response.status} for ${name}.`);
   const manifest = (await response.json()) as Manifest;
   const texts: OpenPackage['texts'] = new Map();
-  const archive = await download({ name, version, resolved: manifest.dist?.tarball ?? '', integrity: manifest.dist?.integrity ?? '' });
+  const archive = await download({ name, version, resolved: manifest.dist?.tarball ?? '', integrity: manifest.dist?.integrity ?? '' }, (part) => report?.(part, 1, name));
   const wanted = (path: string, size: number) => {
     if (!READABLE.test(path)) return false;
     texts.set(path, null);
@@ -257,10 +274,10 @@ async function open(name: string, version: string): Promise<OpenPackage> {
 let last: { key: string; opened: Promise<OpenPackage> } | undefined;
 
 /** A published npm package's own files: their names, and with `file` that one's text. */
-export async function readSource(name: string, version: string, file?: string): Promise<PackageSource> {
+export async function readSource(name: string, version: string, file?: string, report?: Report): Promise<PackageSource> {
   const key = `${name}@${version}`;
   if (last?.key !== key) {
-    const mine = (last = { key, opened: open(name, version) });
+    const mine = (last = { key, opened: open(name, version, report) });
     mine.opened.catch(() => {
       if (last === mine) last = undefined;
     });
@@ -309,13 +326,14 @@ export function unzip(zip: Bytes): Map<string, (max: number) => Promise<Bytes>> 
 }
 
 /** The NuGet packages' assemblies, base64, for the C# service; `framework` names those it has already. */
-export async function readAssemblies(packages: InstalledPackage[], framework: string[]): Promise<string[]> {
+export async function readAssemblies(packages: InstalledPackage[], framework: string[], report?: Report): Promise<string[]> {
   const known = new Set(framework.map((name) => name.toLowerCase()));
   const assemblies: string[] = [];
   let left = MAX_ASSEMBLIES;
-  for (const installed of packages) {
+  const progress = tally(packages, report);
+  for (const [index, installed] of packages.entries()) {
     try {
-      const files = unzip(await download(installed));
+      const files = unzip(await download(installed, (part) => progress(index, part)));
       const libraries = [...files.keys()].flatMap((path) => {
         const [, target, name] = /^lib\/([^/]+)\/([^/]+)\.dll$/i.exec(path) ?? [];
         return target ? [{ path, target: target.toLowerCase(), name: name.toLowerCase() }] : [];
@@ -329,6 +347,7 @@ export async function readAssemblies(packages: InstalledPackage[], framework: st
     } catch {
       // The build says what is wrong with a package; the editor goes without it.
     }
+    progress(index, 1);
   }
   return assemblies;
 }

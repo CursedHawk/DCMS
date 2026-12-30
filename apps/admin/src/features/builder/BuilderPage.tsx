@@ -5,13 +5,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EditorHeader } from '../sites/EditorHeader';
 import { toast } from 'sonner';
-import { Button, CenteredSpinner, cn } from '@dcms/ui';
+import { Button, cn } from '@dcms/ui';
 import { ApiError, api } from '../../lib/api';
 import { useAuth } from '../../useAuth';
 import {
   MergeDialog,
   RELEASE_BRANCH,
+  EditorLoading,
   Resizer,
+  StatusBar,
+  useActivity,
   gitApi,
   useDraftSession,
   useSiteLiveUpdates,
@@ -216,11 +219,13 @@ export function BuilderPage({ siteId }: { siteId: string }) {
     },
   });
 
+  useActivity('branch', session.switching);
+
   // The plugin catalogue is part of the wait: the canvas registers its component
   // types once, at creation, so opening before the specs arrive would give this
   // session a palette missing every plugin block.
   if (site.isLoading || plugins.isLoading || !session.ready) {
-    return <CenteredSpinner label={t('common.loading')} />;
+    return <EditorLoading />;
   }
 
   const showCanvas = view !== 'code';
@@ -486,6 +491,7 @@ export function BuilderPage({ siteId }: { siteId: string }) {
           <Inspector editor={editor} />
         </div>
       </div>
+      <StatusBar siteId={siteId} branch={branch} dirty={dirty} onOpenScm={() => setSidebarView('scm')} />
     </div>
   );
 }

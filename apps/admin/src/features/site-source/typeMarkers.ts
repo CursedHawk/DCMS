@@ -1,4 +1,5 @@
 import type * as Monaco from 'monaco-editor';
+import { startActivity, type Tracked } from './activity';
 
 /**
  * TypeScript's underlines, for the files on screen.
@@ -14,17 +15,19 @@ const DELAY_MS = 400;
 const IMPORTABLE = new Set(['typescript', 'javascript', 'json', 'jsonc']);
 
 let holds = 0;
+let loading: Tracked | undefined;
 let waiting: (() => void)[] = [];
 let schedule = () => {};
 
 /** Until the returned function is called, types are still on their way: only syntax is checked. */
 export function holdTypeErrors(): () => void {
-  holds++;
+  if (holds++ === 0) loading = startActivity('types');
   let held = true;
   return () => {
     if (!held) return;
     held = false;
     if (--holds > 0) return;
+    loading?.done();
     waiting.forEach((resolve) => resolve());
     waiting = [];
     schedule();
@@ -96,13 +99,15 @@ export function startTypeMarkers(monaco: typeof Monaco): void {
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let checking: Tracked | undefined;
   schedule = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      for (const model of monaco.editor.getModels()) {
-        // A worker replaced mid-question rejects; what replaced it schedules the next check.
-        if (checked(model)) check(model).catch(() => {});
-      }
+      checking?.done();
+      // Every pause in typing is followed by a check: only a long one is worth a word.
+      const mine = (checking = startActivity('checking', 1000));
+      // A worker replaced mid-question rejects; what replaced it schedules the next check.
+      void Promise.allSettled(monaco.editor.getModels().filter(checked).map(check)).then(mine.done);
     }, DELAY_MS);
   };
 

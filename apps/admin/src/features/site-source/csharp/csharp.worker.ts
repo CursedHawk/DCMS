@@ -24,7 +24,8 @@ function boot(base: string): Promise<Exports> {
   return (roslyn ??= (async () => {
     // Served beside the console, not bundled: it is .NET's own loader and assemblies.
     const { dotnet } = await import(/* @vite-ignore */ `${base}csharp/_framework/dotnet.js`);
-    const runtime = await dotnet.create();
+    const onDownloadResourceProgress = (done: number, total: number) => self.postMessage({ starting: { done, total } });
+    const runtime = await dotnet.withModuleConfig({ onDownloadResourceProgress }).create();
     const exports = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
     return exports.Worker as Exports;
   })());

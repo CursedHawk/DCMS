@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor';
 import { encodeTokens, LEGEND } from '../semanticTokens';
+import { startActivity } from '../activity';
 import { typesReady } from '../typeMarkers';
 
 /**
@@ -57,7 +58,14 @@ export function onCSharpReady(listener: () => void): () => void {
 
 function createWorker(): Worker {
   const created = new Worker(new URL('./csharp.worker.ts', import.meta.url), { type: 'module' });
-  created.onmessage = (event: MessageEvent<{ id: number; result?: unknown; error?: string }>) => {
+  const starting = startActivity('csharp');
+  created.onerror = starting.done;
+  created.onmessage = (event: MessageEvent<{ id: number; result?: unknown; error?: string; starting?: { done: number; total: number } }>) => {
+    if (event.data.starting) {
+      starting.update(event.data.starting);
+      return;
+    }
+    starting.done();
     if (!ready && event.data.error === undefined) {
       ready = true;
       for (const listener of readyListeners) listener();

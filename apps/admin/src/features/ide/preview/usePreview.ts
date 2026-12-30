@@ -3,7 +3,8 @@ import { versions as paletteVersions } from 'virtual:dcms-palette-types';
 import { useVfs } from '../../site-source';
 import { previewEntry } from '../paths';
 import { siteVersions } from './packages';
-import type { BuildRequest, BuildResponse } from './bundler.worker';
+import { startActivity, type Tracked } from '../../site-source/activity';
+import type { BuildProgress, BuildRequest, BuildResponse } from './bundler.worker';
 import { toProblems, type BuildProblem } from './problems';
 import { publishBuildResult } from './buildBroker';
 import { BRIDGE_SCRIPT, clearPreviewMessages } from './previewBridge';
@@ -77,6 +78,7 @@ export function usePreview(enabled: boolean, siteId: string, refreshKey = 0): Pr
   });
   const workerRef = useRef<Worker | null>(null);
   const reqId = useRef(0);
+  const activity = useRef<Tracked | undefined>(undefined);
   const didInitialBuild = useRef(false);
   // The VFS revision the in-flight build was started from, so a published result can say which
   // version of the project it describes.
@@ -87,20 +89,26 @@ export function usePreview(enabled: boolean, siteId: string, refreshKey = 0): Pr
     if (!enabled) return;
     if (!workerRef.current) workerRef.current = new BundlerWorker();
     const worker = workerRef.current;
-    const onMessage = (e: MessageEvent<BuildResponse>) => {
-      if (e.data.id !== reqId.current) return; // ignore stale builds
+    const onMessage = (e: MessageEvent<BuildResponse | BuildProgress>) => {
+      const data = e.data;
+      if (data.id === undefined) {
+        activity.current?.update({ done: data.fetched });
+        return;
+      }
+      if (data.id !== reqId.current) return; // ignore stale builds
+      activity.current?.done();
       // A path is a project file exactly when the VFS has it. That is also what keeps a
       // problem in a CDN dependency from offering to open a tab on a file that does not exist.
       const files = useVfs.getState().files;
-      const problems = toProblems(e.data.messages, e.data.warnings, (path) => files[path] != null);
+      const problems = toProblems(data.messages, data.warnings, (path) => files[path] != null);
 
       // Publish before setState so the agent's `check_build` sees the result on the same tick
       // the pane does, rather than a render later.
-      publishBuildResult(e.data.ok, problems, builtRev.current);
+      publishBuildResult(data.ok, problems, builtRev.current);
 
-      if (e.data.ok) {
+      if (data.ok) {
         setState({
-          srcdoc: shell(e.data.js ?? '', e.data.css ?? '', e.data.usesTailwind ?? false),
+          srcdoc: shell(data.js ?? '', data.css ?? '', data.usesTailwind ?? false),
           error: null,
           building: false,
           problems,
@@ -108,14 +116,17 @@ export function usePreview(enabled: boolean, siteId: string, refreshKey = 0): Pr
       } else {
         setState((s) => ({
           ...s,
-          error: e.data.error ?? 'Build failed',
+          error: data.error ?? 'Build failed',
           building: false,
           problems,
         }));
       }
     };
     worker.addEventListener('message', onMessage);
-    return () => worker.removeEventListener('message', onMessage);
+    return () => {
+      worker.removeEventListener('message', onMessage);
+      activity.current?.done();
+    };
   }, [enabled]);
 
   // Dispose the worker on unmount.
@@ -144,6 +155,8 @@ export function usePreview(enabled: boolean, siteId: string, refreshKey = 0): Pr
     // Errors from the previous version of the code are worse than no errors: the agent would
     // try to fix something it has already fixed.
     clearPreviewMessages();
+    activity.current?.done();
+    activity.current = startActivity('preview');
     setState((s) => ({ ...s, building: true }));
     const req: BuildRequest = {
       id,

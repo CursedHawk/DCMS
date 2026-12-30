@@ -788,6 +788,24 @@
     }
   },
   "ide": {
+    "activity": {
+      "title": "In progress",
+      "show": "Show everything in progress",
+      "editor": "Loading the editor",
+      "branch": "Loading the branch",
+      "generated": "Refreshing generated files",
+      "types": "Loading types",
+      "checking": "Checking the code",
+      "csharp": "Starting C# support",
+      "packages": "Downloading packages",
+      "package": "Downloading a package",
+      "assemblies": "Downloading NuGet packages",
+      "changing": "Updating packages",
+      "preview": "Building the preview",
+      "components": "Building your components",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files"
+    },
     "preview": "Preview",
     "building": "Building preview…",
     "refresh": "Refresh preview",

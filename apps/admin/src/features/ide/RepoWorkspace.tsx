@@ -1,7 +1,8 @@
 import { Suspense, lazy, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CenteredSpinner, DesktopRequired } from '@dcms/ui';
+import { DesktopRequired } from '@dcms/ui';
 import { EditorHeader } from '../sites/EditorHeader';
+import { EditorLoading } from '../site-source/ActivityBar';
 import type { RepoTarget } from './IdePage';
 
 const IdePage = lazy(() => import('./IdePage').then((m) => ({ default: m.IdePage })));
@@ -49,7 +50,7 @@ export function RepoWorkspace({ repoId, search }: { repoId: string; search: Repo
         continueAnyway: t('sites.desktopOnly.continueAnyway'),
       }}
     >
-      <Suspense fallback={<CenteredSpinner />}>
+      <Suspense fallback={<EditorLoading />}>
         <IdePage siteId={`repo:${repoId}`} repo={repo} />
       </Suspense>
     </DesktopRequired>

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import type { BuildRequest, BuildResponse } from '../../ide/preview/bundler.worker';
+import type { BuildProgress, BuildRequest, BuildResponse } from '../../ide/preview/bundler.worker';
 import BundlerWorker from '../../ide/preview/bundler.worker?worker';
 import { previewVersions } from '../../ide/preview/usePreview';
 import { useVfs } from '../../site-source/vfs';
 import { useVisual } from '../store';
+import { startActivity, type Tracked } from '../../site-source/activity';
 
 /**
  * Developer components on the canvas, without running them in the admin (ADR 0020 amendment).
@@ -117,13 +118,19 @@ export function useIslandBuild(enabled: boolean, siteId: string): void {
   const loaded = useVfs((s) => s.loaded);
   const worker = useRef<Worker | null>(null);
   const request = useRef(0);
+  const activity = useRef<Tracked | undefined>(undefined);
   const first = useRef(true);
 
   useEffect(() => {
     if (!enabled) return;
     const w = (worker.current ??= new BundlerWorker());
-    const onMessage = (e: MessageEvent<BuildResponse>) => {
+    const onMessage = (e: MessageEvent<BuildResponse | BuildProgress>) => {
+      if (e.data.id === undefined) {
+        activity.current?.update({ done: e.data.fetched });
+        return;
+      }
       if (e.data.id !== request.current) return;
+      activity.current?.done();
       const { island } = useVisual.getState();
       useVisual.getState().setIsland(
         e.data.ok
@@ -134,7 +141,10 @@ export function useIslandBuild(enabled: boolean, siteId: string): void {
       );
     };
     w.addEventListener('message', onMessage);
-    return () => w.removeEventListener('message', onMessage);
+    return () => {
+      w.removeEventListener('message', onMessage);
+      activity.current?.done();
+    };
   }, [enabled]);
 
   useEffect(
@@ -156,6 +166,8 @@ export function useIslandBuild(enabled: boolean, siteId: string): void {
         versions: previewVersions(files),
         previewBaseUrl: `/api/admin/sites/${siteId}/preview`,
       };
+      activity.current?.done();
+      activity.current = startActivity('components');
       useVisual.getState().setIsland({ ...useVisual.getState().island, building: true });
       worker.current?.postMessage(req);
     };

@@ -53,6 +53,9 @@ const fetched = new Map<string, Promise<CdnFile>>();
 
 const isConsole = (url: string) => url !== '' && new URL(url).origin === globalThis.location?.origin;
 
+/** Set by the worker: called for every package file that arrives. */
+export const arrivals = { onFile: () => {} };
+
 function cdn(url: string): Promise<CdnFile> {
   const known = fetched.get(url);
   if (known) return known;
@@ -64,7 +67,7 @@ function cdn(url: string): Promise<CdnFile> {
   });
   fetched.set(url, file);
   // Only what arrived is kept: the next build asks again for the rest.
-  file.then((f) => f.ok || fetched.delete(url), () => fetched.delete(url));
+  file.then((f) => (f.ok ? arrivals.onFile() : fetched.delete(url)), () => fetched.delete(url));
   return file;
 }
 

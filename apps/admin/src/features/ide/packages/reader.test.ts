@@ -90,6 +90,24 @@ describe('readTypes', () => {
     expect(fetched.mock.calls.map(([url]) => url)).not.toContain('https://10.0.0.1/inside.tgz');
   });
 
+  it('tells how far it is, parts of a package included', async () => {
+    const [one, two] = [publish('one', '1.0.0', { 'index.d.ts': 'x' }), publish('two', '1.0.0', { 'index.d.ts': 'y' })];
+    const sized = (url: string) => {
+      const archive = served.get(url) as Buffer;
+      return Promise.resolve(new Response(new Uint8Array(archive), { headers: { 'content-length': String(archive.length) } }));
+    };
+    fetched.mockImplementationOnce(sized).mockImplementationOnce(sized);
+    const report = vi.fn<(done: number, total: number, item: string) => void>();
+    await readTypes([one, two], report);
+    const done = report.mock.calls.map(([d]) => d);
+    expect(done[0]).toBeCloseTo(0.9);
+    expect(done).toEqual([...done].sort((a, b) => a - b));
+    expect(done.at(-1)).toBe(2);
+    // The one still on its way, not the one that just arrived.
+    expect(report.mock.calls.at(-1)?.slice(1)).toEqual([2, '']);
+    for (const [d, , item] of report.mock.calls.slice(0, -1)) expect(d < 2 && item).toBeTruthy();
+  });
+
   it('says when a registry did not answer', async () => {
     const { installed } = npmPackage('gone', '1.0.0', {});
     expect(await readTypes([installed])).toEqual({ files: {}, missing: ['gone'], offline: true });

@@ -56,7 +56,10 @@ import {
   AuditView,
   MergeDialog,
   RELEASE_BRANCH,
+  EditorLoading,
   Resizer,
+  StatusBar,
+  useActivity,
   SourceControlView,
   gitApi,
   ideApi,
@@ -366,7 +369,8 @@ export function VisualBuilderPage({ siteId }: { siteId: string }) {
     enabled: session.ready,
   });
 
-  if (site.isLoading || !session.ready || scaffold.isPending) return <CenteredSpinner label={t('common.loading')} />;
+  useActivity('branch', session.switching);
+  if (site.isLoading || !session.ready || scaffold.isPending) return <EditorLoading />;
 
   const showCanvas = view === 'design' || view === 'split';
   const showCode = view === 'split' || view === 'code';
@@ -635,6 +639,7 @@ export function VisualBuilderPage({ siteId }: { siteId: string }) {
           </>
         )}
       </div>
+      <StatusBar siteId={siteId} branch={branch} dirty={dirty} onOpenScm={() => setSidebar('scm')} />
     </div>
   );
 }
