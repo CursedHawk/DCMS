@@ -36,7 +36,7 @@ test('valid code is not underlined; a missing file is, until it is there', async
     .on('GET', '/api/admin/sites/:id/git/branches', [{ name: 'main', isDefault: true }])
     .on('GET', '/api/admin/sites/:id/git/history', [])
     .on('GET', '/api/admin/ai/conversations', [])
-    .on('POST', '/api/admin/sites/:id/packages/types', { files: {}, missing: [] });
+    .on('POST', '/api/admin/sites/:id/packages/installed', { packages: [] });
 
   await page.setViewportSize({ width: 1600, height: 950 });
   await page.goto(`/sites/${SITE}`);

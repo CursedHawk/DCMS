@@ -155,25 +155,17 @@ internal static class AdminEndpoints
             .RequirePluginPermission("read")
             .Cli("search-packages", "Searches npm (ecosystem=npm) or NuGet (ecosystem=nuget).", OpRisk.Read, externalText: true);
 
-        // A package's own files, for reading one in the editor.
-        endpoints.MapGet("/_functions/packages/source", (string name, string version, string? file, PackageSources sources, CancellationToken ct) =>
-                Run(async () => Results.Ok(await sources.ReadAsync(name, version, file, ct))))
+        // What the locks install, for the editor to read in the browser: npm's declarations for its type
+        // checker, NuGet's assemblies, less the framework's own, for its C# service.
+        endpoints.MapPost("/_functions/packages/installed", (DraftFiles body) => Results.Ok(new
+            {
+                npm = NpmLock.Read(body.Files).Packages,
+                nuget = Packages.NuGetLock.Read(body.Files).Packages,
+                framework = CSharpSdkPackage.Framework,
+            }))
             .RequirePluginPermission("read")
-            .Cli("package-source", "A published npm package's own files: their names, and with file= that file's text.", OpRisk.Read, externalText: true);
-
-        // The locked npm packages' declarations, for the editor's type checker: package.json + its lock in, files out.
-        endpoints.MapPost("/_functions/packages/types", (DraftFiles body, Packages.PackageResolver packages, CancellationToken ct) =>
-                Run(async () => Results.Ok(await packages.TypesAsync(body.Files, ct))))
-            .RequirePluginPermission("read")
-            .SkipAudit("Reads the declarations of packages the caller's own lock names; changes nothing.")
-            .Cli("package-types", "The locked npm packages' type declarations, for an editor.", OpRisk.Read, externalText: true);
-
-        // The locked NuGet packages' assemblies, for the editor's C# service: Functions.csproj + its lock in.
-        endpoints.MapPost("/_functions/packages/assemblies", (DraftFiles body, Packages.PackageResolver packages, CancellationToken ct) =>
-                Run(async () => Results.Ok(await packages.AssembliesAsync(body.Files, CSharpSdkPackage.Framework, ct))))
-            .RequirePluginPermission("read")
-            .SkipAudit("Reads the assemblies of packages the caller's own lock names; changes nothing.")
-            .Cli("package-assemblies", "The locked NuGet packages' assemblies, for an editor.", OpRisk.Read);
+            .SkipAudit("Reads which packages the caller's own lock names; changes nothing.")
+            .Cli("installed-packages", "The npm and NuGet packages a repository's lockfiles install, with their archives' addresses and hashes.", OpRisk.Read, externalText: true);
 
         endpoints.MapPost("/_functions/packages", (PackageChange body, Packages.PackageResolver packages, IPluginContext context, CancellationToken ct) =>
                 Run(async () =>

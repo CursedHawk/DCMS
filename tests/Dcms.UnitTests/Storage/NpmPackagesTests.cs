@@ -46,52 +46,6 @@ public class NpmPackagesTests
     }
 
     [Fact]
-    public async Task A_packages_own_files_are_listed_and_read_and_nothing_else_is()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        using var packed = new MemoryStream();
-        await using (var gzip = new GZipStream(packed, CompressionLevel.Fastest, leaveOpen: true))
-        await using (var tar = new TarWriter(gzip, TarEntryFormat.Ustar))
-        {
-            foreach (var (name, text) in new[]
-                     {
-                         ("dist/index.mjs", "export const a = 1;"), ("dist/index.d.ts", "export declare const a: number;"), ("LICENSE", "MIT"),
-                         ("dist/index.mjs.map", "{}"), ("logo.png", "x"), ("../../etc/passwd.txt", "x"), ("blob.js", "a\0b"), ("big.js", new string('a', PackageSources.MaxTextBytes + 1)),
-                     })
-            {
-                await tar.WriteEntryAsync(new UstarTarEntry(TarEntryType.RegularFile, $"package/{name}") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)) }, ct);
-            }
-        }
-        var archive = packed.ToArray();
-        string Doc(string tarball) => $$"""
-            { "version": "1.2.0", "main": "./gone.js", "exports": { ".": { "types": "./dist/index.d.ts", "import": { "types": "./dist/index.d.ts", "default": "./dist/index.mjs" } } },
-              "dist": { "tarball": "{{tarball}}", "integrity": "sha512-{{Convert.ToBase64String(SHA512.HashData(archive))}}" } }
-            """;
-        var registry = new Registry(new Dictionary<string, string>
-        {
-            ["/lib/1.2.0"] = Doc("https://registry.npmjs.org/lib/-/lib-1.2.0.tgz"),
-            ["/elsewhere/1.2.0"] = Doc("https://10.0.0.1/lib.tgz"),
-        }) { Archive = archive };
-        var sources = new PackageSources(new NpmRegistry(registry), new PackageStore(registry, Substitute.For<IObjectStorage>(), NullLogger<PackageStore>.Instance));
-
-        var listed = await sources.ReadAsync("lib", "1.2.0", null, ct);
-        listed.Files.Should().Equal("LICENSE", "big.js", "blob.js", "dist/index.d.ts", "dist/index.mjs");
-        listed.Entry.Should().Be("dist/index.mjs", "the declaration beside it is not what runs");
-        listed.Text.Should().BeNull();
-        (await sources.ReadAsync("lib", "1.2.0", "dist/index.mjs", ct)).Text.Should().Be("export const a = 1;");
-
-        foreach (var (name, version, file, why) in new[]
-                 {
-                     ("lib", "1.2.0", "nope.js", "no readable file"), ("lib", "1.2.0", "logo.png", "no readable file"), ("lib", "1.2.0", "blob.js", "no readable file"),
-                     ("lib", "1.2.0", "big.js", "too long"), ("lib", "9.9.9", null, "There is no npm package"), ("lib", "../x", null, "not a version"),
-                     ("../lib", "1.2.0", null, "not an npm package name"), ("elsewhere", "1.2.0", null, "no checkable archive"),
-                 })
-        {
-            (await FluentActions.Awaiting(() => sources.ReadAsync(name, version, file, ct)).Should().ThrowAsync<PackageException>()).WithMessage($"*{why}*");
-        }
-    }
-
-    [Fact]
     public async Task A_large_archive_is_held_once_fetched_or_cached_and_one_over_the_limit_is_refused()
     {
         var ct = TestContext.Current.CancellationToken;

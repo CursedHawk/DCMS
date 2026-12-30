@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { serveNpm } from '../fixtures/npm';
 import { test, expect } from '../fixtures/test';
 
 /** Ctrl+click opens the libraries a site uses, to read: declarations first, then the code behind them. */
@@ -14,21 +15,25 @@ export const App = () => <b onClick={() => plain(near)}>{charm(useState(1)[0])}<
 `,
   'src/[id].tsx': 'export const near = 1;\n',
 };
-const TYPES = {
-  'node_modules/@acme/charm/package.json': JSON.stringify({ name: '@acme/charm', version: '2.1.0', types: './dist/index.d.ts' }),
-  'node_modules/@acme/charm/dist/index.d.ts': "export { charm } from './charm';\n",
-  'node_modules/@acme/charm/dist/charm.d.ts': "import type { Amount } from './amount';\n\nexport declare function charm(amount: Amount): string;\n",
-  'node_modules/@acme/charm/dist/amount.d.ts': 'export type Amount = number;\n',
-  'node_modules/plain/package.json': JSON.stringify({ name: 'plain', version: '1.0.0', main: 'plain.js' }),
-};
-const SOURCES: Record<string, { entry: string; files: Record<string, string> }> = {
-  '@acme/charm@2.1.0': {
-    entry: 'dist/index.js',
-    files: { 'README.md': '# Charm', 'dist/index.js': "export { charm } from './charm.js';", 'dist/charm.js': "const unit = 'x';\nexport function charm(amount) {\n  return unit + amount;\n}\n" },
+const CHARM = "const unit = 'x';\nexport function charm(amount) {\n  return unit + amount;\n}\n";
+const PACKAGES = [
+  {
+    name: '@acme/charm',
+    version: '2.1.0',
+    files: {
+      'package.json': JSON.stringify({ name: '@acme/charm', version: '2.1.0', types: './dist/index.d.ts', module: './dist/index.js' }),
+      'dist/index.d.ts': "export { charm } from './charm';\n",
+      'dist/charm.d.ts': "import type { Amount } from './amount';\n\nexport declare function charm(amount: Amount): string;\n",
+      'dist/amount.d.ts': 'export type Amount = number;\n',
+      'README.md': '# Charm',
+      'dist/index.js': "export { charm } from './charm.js';\nimport './other.js';\n",
+      'dist/charm.js': CHARM,
+      'dist/other.js': '',
+    },
   },
-  'plain@1.0.0': { entry: 'plain.js', files: { 'plain.js': 'module.exports = function plain() {};\n' } },
-  'react@19.2.7': { entry: 'index.js', files: { 'index.js': "module.exports = require('./cjs/react.development.js');\n", 'cjs/react.development.js': 'exports.useState = function () {};\n' } },
-};
+  { name: 'plain', version: '1.0.0', files: { 'package.json': JSON.stringify({ name: 'plain', version: '1.0.0', main: 'plain.js' }), 'plain.js': 'module.exports = function plain() {};\n' } },
+  { name: 'react', version: '19.2.7', files: { 'index.js': "module.exports = require('./cjs/react.development.js');\n", 'cjs/react.development.js': 'exports.useState = function () {};\n' } },
+];
 
 const shown = (page: Page) =>
   page.evaluate(async () => {
@@ -65,6 +70,7 @@ test('ctrl+click reads a library: its types, its code, and back', async ({ page,
   const saved: string[] = [];
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  const packages = await serveNpm(page, PACKAGES);
   api
     .on('GET', '/api/admin/sites/:id', { id: SITE, name: 'Shop', renderMode: 'ReactApp', activeBuildId: null, builds: [], environmentKey: SITE })
     .on('GET', '/api/admin/sites/:id/ide', { branch: 'main', baseSha: 'abc1234', version: 1, files: FILES, hashes: Object.fromEntries(Object.keys(FILES).map((p) => [p, `h-${p}`])) })
@@ -76,12 +82,8 @@ test('ctrl+click reads a library: its types, its code, and back', async ({ page,
     .on('GET', '/api/admin/sites/:id/git/branches', [{ name: 'main', isDefault: true }])
     .on('GET', '/api/admin/sites/:id/git/history', [])
     .on('GET', '/api/admin/ai/conversations', [])
-    .on('POST', '/api/admin/sites/:id/packages/types', { files: TYPES, missing: [] })
-    .on('GET', '/api/admin/sites/:id/packages/source', ({ query }: { query: URLSearchParams }) => {
-      const { entry, files } = SOURCES[`${query.get('name')}@${query.get('version')}`];
-      const file = query.get('file');
-      return { name: query.get('name'), version: query.get('version'), entry, files: Object.keys(files), text: file ? files[file] : null };
-    });
+    // React's own declarations are the editor's.
+    .on('POST', '/api/admin/sites/:id/packages/installed', { packages: packages.filter((p) => p.name !== 'react') });
 
   await page.setViewportSize({ width: 1600, height: 950 });
   await page.goto(`/sites/${SITE}`);
@@ -108,7 +110,7 @@ test('ctrl+click reads a library: its types, its code, and back', async ({ page,
   await bar.getByRole('button', { name: 'Show code' }).click();
   await expect.poll(() => shown(page)).toMatchObject({ path: 'node_modules/@acme/charm/dist/charm.js', line: 2, readOnly: true });
   await page.keyboard.type('zzz');
-  expect((await shown(page))?.text).toBe(SOURCES['@acme/charm@2.1.0'].files['dist/charm.js']);
+  expect((await shown(page))?.text).toBe(CHARM);
 
   await bar.getByRole('button', { name: 'Browse files' }).click();
   await page.getByRole('option', { name: 'README.md' }).click();
@@ -120,11 +122,14 @@ test('ctrl+click reads a library: its types, its code, and back', async ({ page,
   // The package's name leads to its first file, and the code of that is one file, not a search for `export`.
   await ctrlClick(page, '@acme');
   await expect.poll(async () => (await shown(page))?.path).toBe('node_modules/@acme/charm/dist/index.d.ts');
-  const asked = () => api.requests.filter((r) => r.path.endsWith('/packages/source') && r.query.get('file')).length;
-  const before = asked();
   await bar.getByRole('button', { name: 'Show code' }).click();
   await expect.poll(async () => (await shown(page))?.path).toBe('node_modules/@acme/charm/dist/index.js');
-  expect(asked() - before).toBe(1);
+  expect(
+    await page.evaluate(async () => {
+      const { monaco } = await import('/src/features/site-source/monaco-setup.ts' as string);
+      return (monaco.editor.getModels() as { uri: { path: string } }[]).some((m) => m.uri.path.endsWith('other.js'));
+    }),
+  ).toBe(false);
   await page.locator('button[title="src/main.tsx"]').click();
 
   // @types/react describes react, whose code is asked for by the version the site has.

@@ -29,7 +29,7 @@ test('packages view manages packages; a tab is clickable edge to edge', async ({
     .on('GET', '/api/admin/plugins/:slug/_functions/sdk', { typings: 'export {};', csharp: '', etag: '"e"' })
     .on('POST', '/api/admin/plugins/:slug/_functions/check', { ok: true, problems: [], functions: [], permissions: [], specs: [] })
     .on('GET', '/api/admin/plugins/:slug/_functions/deployments', [])
-    .on('POST', '/api/admin/plugins/:slug/_functions/packages/types', {})
+    .on('POST', '/api/admin/plugins/:slug/_functions/packages/installed', { npm: [], nuget: [], framework: [] })
     .on('GET', '/api/admin/plugins/:slug/_functions/packages/search', [{ name: 'lodash', version: '4.17.21', description: 'Utilities' }])
     .on('POST', '/api/admin/plugins/:slug/_functions/packages', { files: { 'package.json': NEXT } })
     .on('GET', '/api/admin/ai/conversations', []);

@@ -90,68 +90,33 @@ public sealed class PackageStore(IHttpClientFactory http, IObjectStorage storage
         return bytes;
     }
 
-    public const long MaxTypesBytes = 12L * 1024 * 1024;
+    private const long MaxTypesBytes = 12L * 1024 * 1024;
 
     /// <summary>
-    /// The packages' type declarations and package.json files by install path, for an editor. In the
-    /// order given until <see cref="MaxTypesBytes"/>, so put what matters first; the packages that
-    /// could not be read or did not fit are <c>Missing</c>.
+    /// One package's type declarations by path in it; null when they could not be read or are over
+    /// <see cref="MaxTypesBytes"/>. For the command line: the console reads packages in the browser.
     /// </summary>
-    public async Task<(Dictionary<string, string> Files, List<string> Missing)> TypesAsync(IReadOnlyList<LockedPackage> packages, CancellationToken ct)
+    public async Task<Dictionary<string, string>?> DeclarationsAsync(LockedPackage package, CancellationToken ct)
     {
-        var types = new Dictionary<string, string>(StringComparer.Ordinal);
-        var missing = new List<string>();
-        long total = 0;
-        // A few at a time, in order: what a lock names is the caller's say, and all of it at once
-        // could be gigabytes unpacked.
-        foreach (var batch in packages.Chunk(6))
+        try
         {
-            if (total >= MaxTypesBytes)
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            long total = 0;
+            await foreach (var (path, entry) in EntriesAsync(await GetAsync(package.Resolved, package.Integrity, ct), ct))
             {
-                missing.AddRange(batch.Select(p => p.Name));
-                continue;
+                if (!(path.EndsWith(".d.ts", StringComparison.Ordinal) || path.EndsWith(".d.mts", StringComparison.Ordinal)
+                      || path.EndsWith(".d.cts", StringComparison.Ordinal))) continue;
+                if ((total += entry.Length) > MaxTypesBytes) return null;
+                using var reader = new StreamReader(entry.DataStream ?? Stream.Null, leaveOpen: true);
+                files[path] = await reader.ReadToEndAsync(ct);
             }
-            var read = await Task.WhenAll(batch.Select(async package =>
-            {
-                try
-                {
-                    return await DeclarationsAsync(await GetAsync(package.Resolved, package.Integrity, ct), ct);
-                }
-                catch (Exception e) when (e is PackageException or HttpRequestException or InvalidDataException or EndOfStreamException)
-                {
-                    logger.LogDebug(e, "No declarations from {Package}.", package.Name);
-                    return null;
-                }
-            }));
-            foreach (var (package, files) in batch.Zip(read))
-            {
-                var size = files?.Sum(f => (long)f.Value.Length) ?? 0;
-                if (files is null || total + size > MaxTypesBytes)
-                {
-                    missing.Add(package.Name);
-                    continue;
-                }
-                total += size;
-                foreach (var (path, text) in files) types[$"{package.Path}/{path}"] = text;
-            }
+            return files;
         }
-        return (types, missing);
-    }
-
-    /// <summary>One archive's declarations, by path in the package; null when they alone are over the limit.</summary>
-    private static async Task<Dictionary<string, string>?> DeclarationsAsync(byte[] tgz, CancellationToken ct)
-    {
-        var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        long total = 0;
-        await foreach (var (path, entry) in EntriesAsync(tgz, ct))
+        catch (Exception e) when (e is PackageException or HttpRequestException or InvalidDataException or EndOfStreamException)
         {
-            if (!(path == "package.json" || path.EndsWith(".d.ts", StringComparison.Ordinal)
-                  || path.EndsWith(".d.mts", StringComparison.Ordinal) || path.EndsWith(".d.cts", StringComparison.Ordinal))) continue;
-            if ((total += entry.Length) > MaxTypesBytes) return null;
-            using var reader = new StreamReader(entry.DataStream ?? Stream.Null, leaveOpen: true);
-            files[path] = await reader.ReadToEndAsync(ct);
+            logger.LogDebug(e, "No declarations from {Package}.", package.Name);
+            return null;
         }
-        return files;
     }
 
     /// <summary>One archive's files, by path in the package. An entry is readable until the next is asked for; leave its stream open.</summary>

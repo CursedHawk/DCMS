@@ -135,7 +135,7 @@ export function VisualCodeView({ siteId, activePage }: { siteId: string; activeP
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <LibraryBar packagesApi={`/admin/sites/${siteId}/packages`} />
+          <LibraryBar />
           <div className="min-h-0 flex-1">
             {diff ? <DiffEditor path={diff.path} original={diff.original} modified={diff.modified} /> : <MonacoEditor />}
           </div>

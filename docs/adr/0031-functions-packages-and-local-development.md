@@ -93,8 +93,9 @@ These were decided by the user on 2026-11-05.
   - **npm:** the highest version in range, the `latest` tag first. A package goes at the top of `node_modules` unless a different version is already there, then under the package that needs it. Peer and optional dependencies are not installed.
   - **NuGet:** the latest stable version unless one is given. Dependencies take the lowest version their range allows, and the highest of those when two ask. The `.nupkg` is hashed into the lock. Packages the framework provides (the curated BCL) are pruned, as .NET 10's restore does.
 - **The editor sees the packages:**
-  - `/_functions/packages/types` returns the locked npm packages' `.d.ts` files and `package.json` files, mounted under `file:///node_modules/` beside the SDK.
-  - `/_functions/packages/assemblies` returns the locked NuGet packages' assemblies (the build's `lib/` choice) to the C# language worker's `Packages` export.
+  - `/_functions/packages/installed` says which archives the locks install. The browser reads them itself, straight from the registries, in a worker (ADR 0051).
+  - npm's `.d.ts` files and `package.json` files are mounted under `file:///node_modules/` beside the SDK. NuGet's assemblies (the build's `lib/` choice) go to the C# language worker's `Packages` export.
+  - Builds, checks, tests and deployments still fetch the archives on the server: they run without a browser too, and what they build is what is deployed.
   - Both are fetched again when a lock changes.
 
 #### Policy (P6)

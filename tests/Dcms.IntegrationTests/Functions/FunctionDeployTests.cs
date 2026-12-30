@@ -339,9 +339,9 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         var tried = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/test", slug, owner,
             new { files = npmFiles, function = "doubles", input = new { n = 4 } }), ct), ct);
         tried.GetProperty("result").GetInt32().Should().Be(8, tried.ToString());
-        // The editor's view of them: declarations and package.json files only.
-        var types = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/packages/types", slug, owner, new { files = npmFiles }), ct), ct);
-        types.EnumerateObject().Select(p => p.Name).Should().Contain("node_modules/tiny-lib/index.d.ts").And.NotContain("node_modules/tiny-lib/index.js");
+        // What the editor reads in the browser: the locked archives.
+        var installed = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/packages/installed", slug, owner, new { files = npmFiles }), ct), ct);
+        installed.GetProperty("npm").EnumerateArray().Select(p => p.GetProperty("path").GetString()).Should().BeEquivalentTo("node_modules/tiny-lib", "node_modules/tiny-dep");
 
         var removed = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/packages", slug, owner,
             new { ecosystem = "npm", name = "tiny-lib", remove = true, files = npmFiles }), ct), ct);
@@ -369,8 +369,10 @@ public sealed class FunctionDeployTests(AdminApiFixture fixture, DenoBinary deno
         var csTried = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/test", slug, owner,
             new { files = csFiles, function = "cs-doubles", input = 5 }), ct), ct);
         csTried.GetProperty("result").GetDecimal().Should().Be(10m, csTried.ToString());
-        var assemblies = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/packages/assemblies", slug, owner, new { files = csFiles }), ct), ct);
-        assemblies.GetArrayLength().Should().Be(1, "Tiny.Money's one assembly, for the editor's C# service");
+        var csInstalled = await Json(await client.SendAsync(Req(HttpMethod.Post, $"{api}/packages/installed", slug, owner, new { files = csFiles }), ct), ct);
+        csInstalled.GetProperty("nuget").EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("integrity").GetString().Should().Be("sha512-" + Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(nupkg)));
+        csInstalled.GetProperty("framework").EnumerateArray().Select(n => n.GetString()).Should().Contain("System.Runtime");
     }
 
     /// <summary>

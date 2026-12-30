@@ -53,6 +53,7 @@ import { usePreview } from './preview/usePreview';
 import { StarterPicker } from './StarterPicker';
 import { useGeneratedApi } from './generated/useGeneratedApi';
 import { LibraryBar } from './LibraryBar';
+import { inReader, type InstalledPackage } from './packages';
 import { refreshLibraries } from './library';
 import { useSiteTypes } from './types/useSiteTypes';
 import { holdTypeErrors } from '../site-source/typeMarkers';
@@ -216,13 +217,14 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
     const id = setTimeout(() => {
       const { files } = useVfs.getState();
       void api
-        .post<Record<string, string>>(`${repo.functionsApi}/packages/types`, {
+        .post<{ npm: InstalledPackage[] }>(`${repo.functionsApi}/packages/installed`, {
           files: { 'package.json': files['package.json'] ?? '{}', 'package-lock.json': npmLock },
         })
+        .then(({ npm }) => inReader('readTypes', npm))
         .then((types) => {
           if (disposed) return;
           const defaults = setupMonaco().languages.typescript.typescriptDefaults;
-          for (const [path, text] of Object.entries(types)) libs.push(defaults.addExtraLib(text, `file:///${path}`));
+          for (const [path, text] of Object.entries(types.files)) libs.push(defaults.addExtraLib(text, `file:///${path}`));
           refreshLibraries();
         })
         .catch(() => {
@@ -247,9 +249,10 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
     const id = setTimeout(() => {
       const { files } = useVfs.getState();
       void api
-        .post<string[]>(`${repo.functionsApi}/packages/assemblies`, {
+        .post<{ nuget: InstalledPackage[]; framework: string[] }>(`${repo.functionsApi}/packages/installed`, {
           files: { 'Functions.csproj': files['Functions.csproj'] ?? '', 'packages.lock.json': nugetLock },
         })
+        .then(({ nuget, framework }) => inReader('readAssemblies', nuget, framework))
         .then((assemblies) => (disposed ? undefined : csharpPackages(assemblies)))
         .catch(() => {
           // The build says what is wrong; the editor goes without the packages' types.
@@ -733,7 +736,7 @@ export function IdePage({ siteId, repo }: { siteId: string; repo?: RepoTarget })
         <div className="flex min-w-0 flex-1 flex-col" style={isDesktop ? undefined : { minWidth: previewWidth }}>
           <EditorTabs />
           <Breadcrumbs path={activeDiff ? (activeDiffTab?.path ?? null) : activePath} />
-          <LibraryBar packagesApi={repo ? repo.functionsApi && `${repo.functionsApi}/packages` : `/admin/sites/${siteId}/packages`} />
+          <LibraryBar npm={!repo || !!repo.functionsApi} />
           <div className="relative min-h-0 flex-1">
             <MonacoEditor key={siteId} />
             {activeDiffTab && (

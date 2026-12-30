@@ -84,6 +84,23 @@ public sealed class SitePackageTests(AdminApiFixture fixture)
         var info = await client.GetFromJsonAsync<JsonObject>($"/api/admin/sites/{app}/packages/info?name=typed", ct);
         ((string?)info!["version"]).Should().Be("1.0.0");
         ((long?)info["weekly"]).Should().Be(1234);
+
+        // What the editor reads in the browser: only what comes from the registry with a strong hash.
+        var strong = "sha512-" + Convert.ToBase64String(new byte[64]);
+        using var installed = await client.PostAsJsonAsync($"/api/admin/sites/{app}/packages/installed", new
+        {
+            files = new Dictionary<string, string>
+            {
+                ["package.json"] = Manifest,
+                ["package-lock.json"] = $$"""
+                    { "lockfileVersion": 3, "packages": { "": {},
+                      "node_modules/typed": { "version": "1.0.0", "resolved": "https://registry.npmjs.org/typed/-/typed-1.0.0.tgz", "integrity": "{{strong}}" },
+                      "node_modules/inside": { "version": "1.0.0", "resolved": "https://10.0.0.1/inside.tgz", "integrity": "{{strong}}" },
+                      "node_modules/react": { "version": "19.0.0", "resolved": "https://registry.npmjs.org/react/-/react-19.0.0.tgz", "integrity": "{{strong}}" } } }
+                    """,
+            },
+        }, ct);
+        (await installed.Content.ReadFromJsonAsync<JsonObject>(ct))!["packages"]!.AsArray().Select(p => (string)p!["path"]!).Should().Equal("node_modules/typed");
     }
 
     private static Task<HttpResponseMessage> ChangeAsync(HttpClient client, Guid site, string manifest, string changes, CancellationToken ct) =>

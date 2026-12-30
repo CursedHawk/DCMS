@@ -1,3 +1,4 @@
+import { serveNpm } from '../fixtures/npm';
 import { test, expect } from '../fixtures/test';
 
 /** A React site's npm packages (ADR 0051): searched, added into the draft with their lock, and what npm warns about. */
@@ -13,6 +14,16 @@ const FILES = {
 test('packages are added to a site, typed, and their advisories shown', async ({ page, api }) => {
   test.setTimeout(120_000);
   const next = { 'package.json': manifest({ react: '19.2.7', 'typed-charm': '2.1.0' }), 'package-lock.json': lock({ 'node_modules/typed-charm': { version: '2.1.0' } }) };
+  const packages = await serveNpm(page, [
+    {
+      name: 'typed-charm',
+      version: '2.1.0',
+      files: {
+        'package.json': JSON.stringify({ name: 'typed-charm', version: '2.1.0', exports: { '.': { types: './dist/charm.d.mts' } } }),
+        'dist/charm.d.mts': 'export declare const charm: string;',
+      },
+    },
+  ]);
   api
     .on('GET', '/api/admin/sites/:id', { id: SITE, name: 'Shop', renderMode: 'ReactApp', activeBuildId: null, builds: [], environmentKey: SITE })
     .on('GET', '/api/admin/sites/:id/ide', { branch: 'main', baseSha: 'abc1234', version: 1, files: FILES, hashes: Object.fromEntries(Object.keys(FILES).map((p) => [p, `h-${p}`])) })
@@ -25,13 +36,7 @@ test('packages are added to a site, typed, and their advisories shown', async ({
       { name: 'typed-charm', version: '2.1.0', description: 'Charms', weekly: 1234567, published: '2026-11-01T00:00:00Z', license: 'MIT' },
     ])
     .on('POST', '/api/admin/sites/:id/packages', { files: next, advisories: [] })
-    .on('POST', '/api/admin/sites/:id/packages/types', {
-      files: {
-        'node_modules/typed-charm/package.json': JSON.stringify({ name: 'typed-charm', version: '2.1.0', exports: { '.': { types: './dist/charm.d.mts' } } }),
-        'node_modules/typed-charm/dist/charm.d.mts': 'export declare const charm: string;',
-      },
-      missing: [],
-    })
+    .on('POST', '/api/admin/sites/:id/packages/installed', { packages })
     .on('POST', '/api/admin/sites/:id/packages/advisories', {
       advisories: [
         { name: 'typed-charm', version: '2.1.0', severity: 'high', title: 'Charms can break', url: 'https://github.com/advisories/x', malware: false, dev: false },

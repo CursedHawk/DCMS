@@ -113,7 +113,7 @@ public static partial class NpmLock
     internal static LockedPackage Package(string path, JsonObject entry) =>
         new(path, NameOf(path), String(entry, "version"), String(entry, "resolved"), String(entry, "integrity"));
 
-    internal static bool IsFromRegistry(LockedPackage p) =>
+    public static bool IsFromRegistry(LockedPackage p) =>
         p.Resolved.StartsWith(Registry, StringComparison.Ordinal) && p.Resolved.EndsWith(".tgz", StringComparison.Ordinal) && Integrity.IsStrong(p.Integrity);
 
     private static string NameOf(string path) => path[(path.LastIndexOf("node_modules/", StringComparison.Ordinal) + "node_modules/".Length)..];

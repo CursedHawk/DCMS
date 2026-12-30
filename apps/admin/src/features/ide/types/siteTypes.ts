@@ -1,32 +1,29 @@
 import { api } from '../../../lib/api';
+import { inReader, type InstalledPackage, type PackageTypes } from '../packages';
 import { dependenciesOf, untyped } from '../preview/packages';
 import { AMBIENT_EXTRA, AMBIENT_PATH, palette, type PaletteLib } from './paletteLibs';
 
 type Files = Readonly<Record<string, string>>;
-
-interface PackageTypes {
-  files: Record<string, string>;
-  /** Packages whose declarations could not be read or did not fit. */
-  missing: string[];
-}
 
 const asked = new Map<string, Promise<PackageTypes>>();
 
 /** The packages' declarations, by path under node_modules: the locked versions, or without a lock those npm would pick. */
 function packageTypes(siteId: string | undefined, files: Files): Promise<PackageTypes> {
   const manifest = files['package.json'];
-  if (!manifest || !siteId) return Promise.resolve({ files: {}, missing: [] });
+  if (!manifest || !siteId) return Promise.resolve({ files: {}, missing: [], offline: false });
   const lock = files['package-lock.json'];
   const key = lock ?? JSON.stringify(dependenciesOf(files, ['dependencies', 'devDependencies']));
   const known = asked.get(key);
   if (known) return known;
-  const types = api.post<PackageTypes>(`/admin/sites/${siteId}/packages/types`, {
-    files: { 'package.json': manifest, ...(lock ? { 'package-lock.json': lock } : {}) },
-  });
+  const types = api
+    .post<{ packages: InstalledPackage[] }>(`/admin/sites/${siteId}/packages/installed`, {
+      files: { 'package.json': manifest, ...(lock ? { 'package-lock.json': lock } : {}) },
+    })
+    .then(({ packages }) => inReader('readTypes', packages));
   // A few megabytes each: the last few are the ones somebody switches between.
   if (asked.size >= 3) asked.delete(asked.keys().next().value!);
   asked.set(key, types);
-  types.catch(() => asked.delete(key));
+  types.then(({ offline }) => offline && asked.delete(key), () => asked.delete(key));
   return types;
 }
 
@@ -39,7 +36,7 @@ export async function siteTypeLibs(siteId: string | undefined, files: Files): Pr
   const [{ libs, ambientModules }, { files: types, missing }] = await Promise.all([
     palette(),
     // Without them the packages are `any`, as before they were asked for.
-    packageTypes(siteId, files).catch((): PackageTypes => ({ files: {}, missing: [] })),
+    packageTypes(siteId, files).catch((): PackageTypes => ({ files: {}, missing: [], offline: true })),
   ]);
   // `missing` also names a second copy of a package whose first is here.
   const absent = missing.filter((name) => !Object.keys(types).some((path) => path.startsWith(`node_modules/${name}/`)));

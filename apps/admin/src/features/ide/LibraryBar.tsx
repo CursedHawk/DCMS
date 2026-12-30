@@ -10,13 +10,13 @@ import { codeAt, goBack, isLibraryTab, listPackage, openCode, openLibraries, ope
  * Lets go to definition open libraries while it is mounted, and says so above one: which package
  * and version is being read, the code behind its declarations, and its other files.
  */
-export function LibraryBar({ packagesApi }: { packagesApi: string | undefined }) {
+export function LibraryBar({ npm = true }: { /** Whether the project's packages are npm's. */ npm?: boolean }) {
   const { t } = useTranslation();
   const activePath = useVfs((s) => (s.activeDiff ? null : s.activePath));
   const [busy, setBusy] = useState(false);
   const [browsing, setBrowsing] = useState<{ dir: string; files: string[] } | null>(null);
 
-  useEffect(() => openLibraries(packagesApi, (e) => toast.error((e as Error).message)), [packagesApi]);
+  useEffect(() => openLibraries((e) => toast.error((e as Error).message)), []);
 
   if (!isLibraryTab(activePath)) return null;
   const place = placeOf(activePath);
@@ -34,7 +34,7 @@ export function LibraryBar({ packagesApi }: { packagesApi: string | undefined })
       <span className="min-w-0 flex-1 truncate">
         {t('ide.library.readOnly', { name: place ? `${place.name}${version ? ` ${version}` : ''}` : activePath })}
       </span>
-      {packagesApi && place ? (
+      {npm && place ? (
         <>
           {/\.d\.[cm]?ts$/.test(place.file) && codeAt(place.dir) ? (
             <Button

@@ -1,6 +1,6 @@
 import type * as Monaco from 'monaco-editor';
-import { api } from '../../lib/api';
 import { languageOf, monaco, pathOfUri, uriOf, useVfs } from '../site-source';
+import { inReader, type PackageSource } from './packages';
 import { dependenciesOf, lockedPackages } from './preview/packages';
 import { AMBIENT_PATH } from './types/paletteLibs';
 
@@ -9,15 +9,6 @@ import { AMBIENT_PATH } from './types/paletteLibs';
  * type checker already holds, and from there its published code is fetched a file at a time. A
  * library's file is a Monaco model and a tab, never a file of the project, so nothing saves it.
  */
-
-interface PackageSource {
-  name: string;
-  version: string;
-  /** The file an import of the package runs. */
-  entry: string | null;
-  files: string[];
-  text: string | null;
-}
 
 export interface LibraryPlace {
   /** Where the package is installed: `node_modules/@types/react`. */
@@ -99,23 +90,19 @@ export function versionAt(dir: string): string | undefined {
   return lockedPackages(files)?.[dir] ?? /^[\^~]?(\d+\.\d+\.\d+[-\w.]*)$/.exec(dependenciesOf(files, ['dependencies', 'devDependencies'])[placeOf(`${dir}/x`)!.name] ?? '')?.[1];
 }
 
-let packagesApi: string | undefined;
 const lists = new Map<string, Promise<PackageSource>>();
 /** The files fetched rather than held by the type checker, and the version each is of. */
 const fetched = new Map<string, string>();
-
-const ask = (name: string, version: string, file?: string) =>
-  api.get<PackageSource>(`${packagesApi}/source?${new URLSearchParams({ name, version, ...(file ? { file } : {}) }).toString()}`);
 
 /** The files of the package installed at `dir`. */
 export function listPackage(dir: string): Promise<PackageSource> {
   const { name } = placeOf(`${dir}/x`)!;
   const version = versionAt(dir);
-  if (!packagesApi || !version) return Promise.reject(new Error(`${name} is not an installed npm package.`));
+  if (!version) return Promise.reject(new Error(`${name} is not an installed npm package.`));
   const key = `${name}@${version}`;
   const known = lists.get(key);
   if (known) return known;
-  const list = ask(name, version);
+  const list = inReader('readSource', name, version);
   lists.set(key, list);
   list.catch(() => lists.delete(key));
   return list;
@@ -147,7 +134,7 @@ const editorOf = (path: string) => monaco.editor.getEditors().find((e) => e.getM
 async function load(dir: string, file: string): Promise<Monaco.editor.ITextModel> {
   const path = `${dir}/${file}`;
   const held = declarations()[uriOf(path)]?.content;
-  const source = modelOf(path) || held !== undefined ? undefined : await ask(placeOf(path)!.name, versionAt(dir)!, file);
+  const source = modelOf(path) || held !== undefined ? undefined : await inReader('readSource', placeOf(path)!.name, versionAt(dir)!, file);
   const known = modelOf(path); // Also when asked for twice while the first was on its way.
   if (known) return known;
   if (source) fetched.set(path, source.version);
@@ -203,9 +190,8 @@ async function openCodeIn(dir: string, declaration: string, name?: string): Prom
   return true;
 }
 
-/** Until the returned function is called, go to definition also opens libraries. `source` is where their code is asked for. */
-export function openLibraries(source: string | undefined, onError: (error: unknown) => void): () => void {
-  packagesApi = source;
+/** Until the returned function is called, go to definition also opens libraries. */
+export function openLibraries(onError: (error: unknown) => void): () => void {
   const opener = monaco.editor.registerEditorOpener({
     openCodeEditor(_, resource, target) {
       const path = pathOfUri(resource.toString());

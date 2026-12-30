@@ -1,6 +1,7 @@
 import { api } from '../../../lib/api';
 import type { ToolSpec } from '../../agent/contracts';
 import { changeSitePackages, foreignLock, type FoundPackage, type PackageAdvisory, type PackageChange } from '../functions/packages';
+import { inReader, type InstalledPackage } from '../packages';
 import { dependenciesOf } from '../preview/packages';
 import type { CheckToolContext } from './checkTools';
 
@@ -20,12 +21,33 @@ export interface PackageInfo {
   unpackedBytes?: number | null;
   peers: Record<string, string>;
   advisories?: PackageAdvisory[] | null;
-  types?: { package: string; file?: string | null; text?: string | null; files: string[] } | null;
+  /** The archive its declarations are in, its own or its `@types`, and where they start. */
+  declaredBy?: { package: InstalledPackage; entry?: string | null } | null;
 }
 
-export function packageInfo(siteId: string, name: string, version?: string, file?: string): Promise<PackageInfo> {
-  const query = new URLSearchParams({ name, ...(version ? { version } : {}), ...(file ? { file } : {}) });
+const MAX_DECLARATIONS = 40_000;
+
+export function packageInfo(siteId: string, name: string, version?: string): Promise<PackageInfo> {
+  const query = new URLSearchParams({ name, types: 'false', ...(version ? { version } : {}) });
   return api.get<PackageInfo>(`/admin/sites/${siteId}/packages/info?${query}`);
+}
+
+/** Its declarations: the file asked for or the one they start at, and the names of the others. */
+async function declarationLines({ declaredBy }: PackageInfo, file?: string): Promise<string[]> {
+  if (!declaredBy) return ['It has no TypeScript declarations: imports of it are `any`.'];
+  const { path: dir, name } = declaredBy.package;
+  const { files, missing } = await inReader('readTypes', [declaredBy.package]);
+  if (missing.length > 0) return [`The declarations of ${name} could not be read.`];
+  const paths = Object.keys(files).map((p) => p.slice(dir.length + 1)).filter((p) => p !== 'package.json').sort();
+  const chosen = (file ?? declaredBy.entry ?? 'index.d.ts').replace(/^[./]+/, '');
+  const path = [chosen, `${chosen}.d.ts`, `${chosen}/index.d.ts`].find((p) => paths.includes(p));
+  if (!path && file) throw new Error(`${name} has no declaration file ${file}.`);
+  const text = path ? files[`${dir}/${path}`] : '';
+  return [
+    `Declarations: ${name}, ${path ?? 'no main file found'}`,
+    text.length > MAX_DECLARATIONS ? `${text.slice(0, MAX_DECLARATIONS)}\n// … cut here: it is longer.` : text,
+    `Declaration files: ${paths.slice(0, 60).join(', ')}`,
+  ];
 }
 
 function advisoryLines(advisories: PackageAdvisory[] | null | undefined): string[] {
@@ -94,11 +116,8 @@ export const PACKAGE_TOOLS: ToolSpec<CheckToolContext>[] = [
     maxResultChars: 16_000,
     run: async (input, ctx) => {
       const text = (key: string) => (typeof input[key] === 'string' && input[key] ? (input[key] as string) : undefined);
-      const p = await packageInfo(ctx.siteId, text('name') ?? '', text('version'), text('file'));
-      const types = p.types;
-      const declarations = types
-        ? [`Declarations: ${types.package}, ${types.file ?? 'no main file found'}`, types.text ?? '', `Declaration files: ${types.files.slice(0, 60).join(', ')}`]
-        : ['It has no TypeScript declarations: imports of it are `any`.'];
+      const p = await packageInfo(ctx.siteId, text('name') ?? '', text('version'));
+      const declarations = await declarationLines(p, text('file'));
       if (text('file')) return { content: declarations.slice(0, 2).join('\n') };
       return {
         content: [

@@ -19,7 +19,7 @@ public static class SitePackageEndpoints
 {
     public const string BuilderClient = "site-builder";
     private const int MaxDeclarationChars = 40_000;
-    private static readonly TimeSpan MaxTypesTime = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan MaxResolveTime = TimeSpan.FromSeconds(60);
 
     // What the page itself is mounted with, and what Mode D's vendored runtime imports.
     private static readonly string[] React = ["react", "react-dom"];
@@ -45,7 +45,10 @@ public static class SitePackageEndpoints
     /// <param name="Published">Known for the latest version only.</param>
     public sealed record PackageInfo(
         string Name, string Version, string? Description, string? License, string? Deprecated, long? Weekly, DateTimeOffset? Published,
-        long? UnpackedBytes, IReadOnlyDictionary<string, string> Peers, IReadOnlyList<PackageAdvisory>? Advisories, Declarations? Types);
+        long? UnpackedBytes, IReadOnlyDictionary<string, string> Peers, IReadOnlyList<PackageAdvisory>? Advisories, Declarations? Types, DeclaredBy? DeclaredBy);
+
+    /// <summary>The archive a package's declarations are in, its own or its <c>@types</c>, and where they start.</summary>
+    public sealed record DeclaredBy(LockedPackage Package, string? Entry);
 
     public static IEndpointRouteBuilder MapSitePackageEndpoints(this IEndpointRouteBuilder app)
     {
@@ -56,33 +59,26 @@ public static class SitePackageEndpoints
             .RequirePermission(PlatformPermissions.SiteEdit)
             .Cli("sites.search-packages", "Searches npm for packages a React site could use: version, weekly downloads, publish date.", CliRisk.Read, externalText: true);
 
-        packages.MapGet("/info", (Guid id, string name, string? version, string? file, SitesDbContext db,
+        packages.MapGet("/info", (Guid id, string name, string? version, string? file, bool? types, SitesDbContext db,
                     NpmRegistry npm, NpmAdvisories advisories, PackageStore store, CancellationToken ct) =>
-                RunAsync(id, db, async _ => Results.Ok(await InfoAsync(name, version, file, npm, advisories, store, ct)), ct))
+                RunAsync(id, db, async _ => Results.Ok(await InfoAsync(name, version, file, types ?? true, npm, advisories, store, ct)), ct))
             .RequirePermission(PlatformPermissions.SiteEdit)
-            .Cli("sites.package-info", "One npm package: licence, peers, deprecation, security advisories and its type declarations (file= reads another of them).", CliRisk.Read, externalText: true);
+            .Cli("sites.package-info", "One npm package: licence, peers, deprecation, security advisories and its type declarations (file= reads another of them, types=false none).", CliRisk.Read, externalText: true);
 
-        packages.MapGet("/source", (Guid id, string name, string version, string? file, SitesDbContext db, PackageSources sources, CancellationToken ct) =>
-                RunAsync(id, db, async _ => Results.Ok(await sources.ReadAsync(name, version, file, ct)), ct))
-            .RequirePermission(PlatformPermissions.SiteEdit)
-            .Cli("sites.package-source", "A published npm package's own files: their names, the one an import runs, and with file= that file's text.", CliRisk.Read, externalText: true);
-
-        packages.MapPost("/types", (Guid id, DraftFiles body, SitesDbContext db, NpmRegistry npm, PackageStore store, CancellationToken ct) =>
+        packages.MapPost("/installed", (Guid id, DraftFiles body, SitesDbContext db, NpmRegistry npm, CancellationToken ct) =>
                 RunAsync(id, db, async _ =>
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    deadline.CancelAfter(MaxTypesTime);
+                    deadline.CancelAfter(MaxResolveTime);
                     // A new site has no lockfile until somebody changes its packages.
                     var installed = body.Files.ContainsKey(NpmLock.Lockfile)
                         ? NpmLock.Browser(body.Files)
                         : await npm.BrowserAsync(body.Files, NotDeclared, deadline.Token);
-                    var wanted = installed.Where(p => !NotDeclared.Contains(p.Name)).Take(NpmLock.MaxPackages).ToList();
-                    var (files, missing) = await store.TypesAsync(wanted, deadline.Token);
-                    return Results.Ok(new { files, missing });
+                    return Results.Ok(new { packages = installed.Where(p => !NotDeclared.Contains(p.Name)).Take(NpmLock.MaxPackages) });
                 }, ct))
             .RequirePermission(PlatformPermissions.SiteEdit)
-            .AuditExempt("Reads the declarations of packages the caller's own draft names; changes nothing.")
-            .Cli("sites.package-types", "The npm packages' type declarations, for an editor: the locked versions, or without package-lock.json those npm would pick.", CliRisk.Read, externalText: true);
+            .AuditExempt("Reads which packages the caller's own draft names; changes nothing.")
+            .Cli("sites.installed-packages", "The npm packages a site's code can import, with their archives' addresses and hashes: the locked versions, or without package-lock.json those npm would pick.", CliRisk.Read, externalText: true);
 
         packages.MapPost("/advisories", (Guid id, DraftFiles body, SitesDbContext db, NpmAdvisories advisories, CancellationToken ct) =>
                 RunAsync(id, db, async _ => Results.Ok(new { advisories = await advisories.CheckAsync(LockedVersions.Read(body.Files.GetValueOrDefault), ct) }), ct))
@@ -188,7 +184,7 @@ public static class SitePackageEndpoints
     }
 
     private static async Task<PackageInfo> InfoAsync(
-        string name, string? version, string? file, NpmRegistry npm, NpmAdvisories advisories, PackageStore store, CancellationToken ct)
+        string name, string? version, string? file, bool read, NpmRegistry npm, NpmAdvisories advisories, PackageStore store, CancellationToken ct)
     {
         if (version is not null && !NpmRegistry.IsSpec(version)) throw new PackageException($"'{version}' is not a version or tag.");
         var manifest = await npm.ManifestAsync(name, version ?? "latest", ct)
@@ -196,6 +192,7 @@ public static class SitePackageEndpoints
         var exact = Text(manifest, "version") ?? "";
         var listed = (await npm.SearchAsync(name, ct)).FirstOrDefault(p => p.Name == name);
         var typed = EntryOf(manifest) is not null ? manifest : await npm.ManifestAsync(TypesPackage(name), "latest", ct);
+        var declaredBy = typed is null ? null : DeclaredIn(typed);
         return new PackageInfo(
             name, exact, Text(manifest, "description"), Text(manifest, "license"), Text(manifest, "deprecated"),
             listed?.Weekly, listed?.Version == exact ? listed.Published : null,
@@ -203,22 +200,22 @@ public static class SitePackageEndpoints
             (manifest["peerDependencies"] as JsonObject ?? []).Where(p => p.Value?.GetValueKind() == JsonValueKind.String)
                 .ToDictionary(p => p.Key, p => (string)p.Value!, StringComparer.Ordinal),
             await advisories.CheckAsync([new LockedVersion(name, exact)], ct),
-            typed is null ? null : await DeclarationsAsync(typed, file, store, ct));
+            declaredBy is null || !read ? null : await DeclarationsAsync(declaredBy, file, store, ct), declaredBy);
     }
 
-    private static async Task<Declarations?> DeclarationsAsync(JsonObject manifest, string? file, PackageStore store, CancellationToken ct)
+    private static DeclaredBy? DeclaredIn(JsonObject manifest)
     {
         var name = Text(manifest, "name") ?? "";
-        if (manifest["dist"] is not JsonObject dist || Text(dist, "tarball") is not { } tarball || Text(dist, "integrity") is not { } integrity
-            || !tarball.StartsWith(NpmLock.Registry, StringComparison.Ordinal) || !Integrity.IsStrong(integrity))
-        {
-            return null;
-        }
-        const string Root = "p";
-        var (all, _) = await store.TypesAsync([new LockedPackage(Root, name, Text(manifest, "version") ?? "", tarball, integrity)], ct);
-        var files = all.Where(f => !f.Key.EndsWith("/package.json", StringComparison.Ordinal))
-            .ToDictionary(f => f.Key[(Root.Length + 1)..], f => f.Value, StringComparer.Ordinal);
-        var chosen = (file ?? EntryOf(manifest) ?? "index.d.ts").TrimStart('.', '/');
+        var dist = manifest["dist"] as JsonObject ?? [];
+        var package = new LockedPackage($"node_modules/{name}", name, Text(manifest, "version") ?? "", Text(dist, "tarball") ?? "", Text(dist, "integrity") ?? "");
+        return NpmLock.IsFromRegistry(package) ? new DeclaredBy(package, EntryOf(manifest)) : null;
+    }
+
+    private static async Task<Declarations?> DeclarationsAsync(DeclaredBy declared, string? file, PackageStore store, CancellationToken ct)
+    {
+        var name = declared.Package.Name;
+        var files = await store.DeclarationsAsync(declared.Package, ct) ?? [];
+        var chosen = (file ?? declared.Entry ?? "index.d.ts").TrimStart('.', '/');
         var path = new[] { chosen, $"{chosen}.d.ts", $"{chosen}/index.d.ts" }.FirstOrDefault(files.ContainsKey);
         if (path is null && file is not null) throw new PackageException($"{name} has no declaration file {file}.");
         var text = path is null ? null : files[path];

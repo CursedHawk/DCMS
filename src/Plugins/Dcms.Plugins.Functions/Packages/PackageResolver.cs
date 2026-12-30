@@ -55,53 +55,6 @@ public sealed class PackageResolver(IHttpClientFactory http, PackageStore store,
         return [.. await npm.SearchAsync(query, ct)];
     }
 
-    /// <summary>The editor's view of the locked npm packages: their type declarations and package.json files.</summary>
-    public async Task<Dictionary<string, string>> TypesAsync(IReadOnlyDictionary<string, string> files, CancellationToken ct)
-    {
-        var (locked, problems) = NpmLock.Read(files);
-        return problems.Count > 0 ? [] : (await store.TypesAsync(locked, ct)).Files;
-    }
-
-    /// <summary>
-    /// The locked NuGet packages' assemblies, base64, for the editor's C# service: each package's
-    /// best lib/ folder, as script-runner picks it (PackageArchives.Libraries), the framework's own left out.
-    /// </summary>
-    public async Task<List<string>> AssembliesAsync(IReadOnlyDictionary<string, string> files, IReadOnlySet<string> framework, CancellationToken ct)
-    {
-        var (locked, problems) = NuGetLock.Read(files);
-        var assemblies = new List<string>();
-        if (problems.Count > 0) return assemblies;
-        long total = 0;
-        foreach (var package in locked)
-        {
-            byte[] nupkg;
-            try
-            {
-                nupkg = await store.GetAsync(package.Resolved, package.Integrity, ct);
-            }
-            catch (PackageException)
-            {
-                continue;
-            }
-            using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(nupkg, writable: false));
-            var libs = zip.Entries
-                .Where(e => e.FullName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) && e.FullName.Count(c => c == '/') == 2
-                            && e.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                .GroupBy(e => e.FullName.Split('/')[1].ToLowerInvariant())
-                .ToDictionary(g => g.Key, g => g.ToList());
-            if (Frameworks.FirstOrDefault(libs.ContainsKey) is not { } best) continue;
-            foreach (var entry in libs[best].Where(e => !framework.Contains(Path.GetFileNameWithoutExtension(e.Name))))
-            {
-                if ((total += entry.Length) > 16L * 1024 * 1024) return assemblies;
-                await using var stream = await entry.OpenAsync(ct);
-                using var copy = new MemoryStream();
-                await stream.CopyToAsync(copy, ct);
-                assemblies.Add(Convert.ToBase64String(copy.ToArray()));
-            }
-        }
-        return assemblies;
-    }
-
     // ---------------- npm ----------------
 
     public async Task<Dictionary<string, string>> NpmAsync(IReadOnlyDictionary<string, string> files, string name, string? range, bool remove, CancellationToken cancel)
