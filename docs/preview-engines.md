@@ -82,7 +82,11 @@ The starter is small. These two are not, and each is in test1 as both kinds of s
 | Harbor | 27 s | 17 s | 12 s | 28 s | 6 s | 10 s | 2.6 s |
 | Conduit | 11 s | 10 s | 7.5 s | 23 s | 4 s | 3.5 s | 1.2 s |
 
-Everything tried worked in Vivari. What did not in the worker's preview, and what became of it:
+In Firefox Vivari opened Harbor in 60 s the first time and 6 s later; the first edit after that showed after 17 to 19 s, others after
+4 to 7 s. That first edit was lost there every time at first: Angular's watcher starts late, and sends a page that is still loading
+nothing it can use. The runner now writes such a file again until it is noticed, and opens the page again.
+
+Everything else tried worked in Vivari. What did not in the worker's preview, and what became of it:
 
 | Found | Worker | Vivari |
 |---|---|---|

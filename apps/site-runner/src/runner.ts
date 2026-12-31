@@ -54,8 +54,9 @@ async function run(args: string[], phase: string): Promise<VivariProcess> {
   void (async () => {
     for await (const text of process.output) {
       say({ phase, output: text });
-      // Said after a first build with errors too, when no server is ready yet.
       if (text.includes('Watching for file changes')) watches();
+      if (text.includes('Changes detected')) early = undefined;
+      if (/sent to client/.test(text) && shows === 'live' && opening) goLive();
     }
   })();
   return process;
@@ -91,37 +92,51 @@ async function packages(): Promise<{ archive: ArrayBuffer; fresh: boolean }> {
 /** What the frame shows: nothing yet, the page as it was last built (src/kept.ts), or the running server's. */
 let shows: 'nothing' | 'kept' | 'live' = 'nothing';
 let ready = false;
-/** Where in the site the visitor is. */
-let route = '/';
 /** Counts the changes, so that nothing is kept that one of them has overtaken. */
 let edition = 0;
 let quiet = 0;
 
 /**
- * Files changed since the server started and before it watches any. `ng serve` begins to watch after its first
- * build and does not see what changed during it, so those are written once more then.
+ * Files changed since the server started and before it is known to watch them. `ng serve` begins to watch after
+ * its first build and does not see what changed during it, so those are written again then.
  */
 let early: Set<string> | undefined;
 
+/**
+ * Said by `ng serve`, after a first build with errors too. Its watcher first reads the folders and takes what it
+ * finds for the state it starts from, which takes longer on a busy machine: written until it notices.
+ */
 function watches(): void {
   const mine = early;
-  // The watcher first reads the folders, and takes what it finds there for the state it starts from.
-  window.setTimeout(() => {
-    void next(async () => {
-      if (!mine || mine !== early) return;
-      early = undefined;
-      await write(Object.fromEntries([...mine].filter((path) => path in files).map((path) => [path, files[path]])));
-    });
-  }, 500);
+  const tries = [500, 1500, 4000, 9000];
+  for (const after of tries) {
+    window.setTimeout(() => {
+      void next(async () => {
+        if (!mine || mine !== early) return;
+        if (after === tries.at(-1)) early = undefined;
+        await write(Object.fromEntries([...mine].filter((path) => path in files).map((path) => [path, files[path]])));
+      });
+    }, after);
+  }
 }
 
-function leaveKept(): void {
-  route = frame.contentWindow!.location.pathname.slice(BASE.length - 1) || '/';
-  shows = 'nothing';
-}
+/**
+ * The running server's page is on its way in. `ng serve` sends a page only what changed, and one that has not
+ * loaded all of itself yet misses that: it is opened again instead.
+ */
+let opening = false;
+let opened = 0;
+frame.addEventListener('load', () => {
+  clearTimeout(opened);
+  if (shows === 'live') opened = window.setTimeout(() => (opening = false), 3000);
+});
 
 function goLive(): void {
+  // Where the visitor is in the page before this one, if there is one.
+  const route = frame.contentWindow!.location.pathname.slice(BASE.length - 1) || '/';
   shows = 'live';
+  opening = true;
+  clearTimeout(opened);
   vivari!.attachPreview(frame);
   frame.src = vivari!.previewUrl(PORT, route);
   say({ phase: 'ready' });
@@ -183,7 +198,6 @@ async function open(message: { files: Files; script: string }): Promise<void> {
     vivari.on('server-ready', (port) => {
       if (port !== PORT) return;
       ready = true;
-      watches();
       if (shows !== 'kept') goLive();
     });
     // The site is served under its port's path, which Angular and Vite are told: it is not to be cut off.
@@ -213,10 +227,8 @@ addEventListener('message', (event: MessageEvent<FromConsole & { __dcms?: string
   if (data.dcms === 'files') void next(() => open(data));
   else if (data.dcms === 'built') keepSoon(data.ok);
   else if (data.dcms === 'reload') {
-    if (shows === 'kept' && ready) {
-      leaveKept();
-      goLive();
-    } else frame.contentWindow?.location.reload();
+    if (shows === 'kept' && ready) goLive();
+    else frame.contentWindow?.location.reload();
   } else if (data.dcms === 'change') {
     edition++;
     void next(async () => {
@@ -229,7 +241,7 @@ addEventListener('message', (event: MessageEvent<FromConsole & { __dcms?: string
       for (const path of Object.keys(data.put)) early?.add(path);
       const again = [...Object.keys(data.put), ...data.remove].some(needsRestart);
       if (shows === 'kept') {
-        leaveKept(); // It is of before the change.
+        shows = 'nothing'; // It is of before the change.
         if (ready && !again) goLive();
         else say({ phase: 'starting' });
       }
