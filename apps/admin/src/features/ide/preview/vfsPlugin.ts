@@ -87,6 +87,7 @@ export function vfsPlugin(
   // Which installed package a CDN module belongs to: what its own imports are looked up from.
   const owners = new Map<string, string>();
   const nodeWarned = new Set<string>();
+  const ownFile = projectImports(files);
 
   /** An import that leads nowhere. Angular's files reach esbuild compiled, where their lines are others. */
   const unresolved = (text: string, importer: string, spec: string): esbuild.OnResolveResult => {
@@ -137,10 +138,12 @@ export function vfsPlugin(
           args.namespace === 'vfs' &&
           (args.path.startsWith('./') || args.path.startsWith('../'))
         ) {
-          const resolved = resolveRelative(args.importer, args.path, files);
+          const resolved = ownFile(args.importer, args.path);
           if (resolved) return { path: resolved, namespace: 'vfs' };
           return unresolved(`Cannot resolve ${args.path} from ${args.importer}`, args.importer, args.path);
         }
+        const own = args.namespace === 'vfs' ? ownFile(args.importer, args.path) : null;
+        if (own) return { path: own, namespace: own.endsWith('.css') ? 'cssnoop' : 'vfs' };
         // Relative or absolute-path import from a CDN module. esm.sh emits
         // absolute paths (e.g. "/react@19.2.7/es2022/react.mjs") between its own
         // modules — resolve them against the importer's origin, not as bare specs.
@@ -357,6 +360,42 @@ export function resolveRelative(
   return candidates.find((c) => files[c] != null) ?? null;
 }
 
+/** The first tsconfig with `paths` or a `baseUrl`, which may have comments and trailing commas. */
+function aliasesOf(files: Record<string, string>): { base?: string; paths: Record<string, string[]> } {
+  for (const name of ['tsconfig.json', 'tsconfig.app.json']) {
+    const text = (files[name] ?? '').replace(/("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/.*/g, '$1').replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1');
+    try {
+      const { baseUrl, paths } = (JSON.parse(text) as { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } }).compilerOptions ?? {};
+      if (baseUrl !== undefined || paths) return { base: baseUrl, paths: paths ?? {} };
+    } catch {
+      // Half-typed, or not there: the editor says so.
+    }
+  }
+  return { paths: {} };
+}
+
+/** Finds the project file an import means: a relative one, or one of tsconfig's `paths` (`@app/x`). */
+export function projectImports(files: Record<string, string>): (importer: string, spec: string) => string | null {
+  const { base, paths } = aliasesOf(files);
+  // As TypeScript: the name itself first, then the longest beginning that fits.
+  const patterns = Object.keys(paths).sort((a, b) => Number(a.includes('*')) - Number(b.includes('*')) || b.indexOf('*') - a.indexOf('*'));
+  return (importer, spec) => {
+    if (/^\.{1,2}\//.test(spec)) return resolveRelative(importer, spec, files);
+    for (const pattern of patterns) {
+      const [start, end] = pattern.split('*');
+      const fits = end === undefined ? spec === pattern : spec.length >= start.length + end.length && spec.startsWith(start) && spec.endsWith(end);
+      if (!fits) continue;
+      const rest = end === undefined ? '' : spec.slice(start.length, spec.length - end.length);
+      for (const target of paths[pattern]) {
+        const found = resolveRelative('', `${base ?? '.'}/${target.replace('*', () => rest)}`, files);
+        if (found) return found;
+      }
+      return null;
+    }
+    return base === undefined ? null : resolveRelative('', `${base}/${spec}`, files);
+  };
+}
+
 // Side-effect CSS imports in JS/TS ("import './styles/index.css'").
 const SIDE_EFFECT_IMPORT_RE = /import\s+["']([^"']+)["'];?/g;
 // CSS @import (bare, relative, or url()).
@@ -471,6 +510,7 @@ export async function collectCss(
 ): Promise<{ css: string; usesTailwind: boolean }> {
   const jsRe = /\.(tsx?|jsx?|mjs|cjs)$/;
   const { inline, urlOf, seen, found } = stylesheets(files, versions);
+  const ownFile = projectImports(files);
 
   let out = '';
   for (const root of roots) {
@@ -484,11 +524,9 @@ export async function collectCss(
   for (const js of jsFiles) {
     for (const m of files[js].matchAll(SIDE_EFFECT_IMPORT_RE)) {
       const spec = m[1];
-      if (/^\.{1,2}\//.test(spec)) {
-        const resolved = spec.endsWith('.css') ? resolveRelative(js, spec, files) : null;
-        if (resolved) out += await inline(resolved);
-        continue;
-      }
+      const own = ownFile(js, spec);
+      if (own?.endsWith('.css')) out += await inline(own);
+      if (own || /^\.{1,2}\//.test(spec)) continue;
       const sheet = styles.get(urlOf(spec));
       if (sheet) out += await packageCss(sheet, seen);
     }

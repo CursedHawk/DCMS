@@ -3,7 +3,7 @@
 import * as esbuild from 'esbuild-wasm/esm/browser.js';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
 import { angularBuild, isAngular } from '../../site-source/framework';
-import { arrivals, collectCss, NG_ENTRY, resolveRelative, stylesheets, vfsPlugin, type PackageStyles } from './vfsPlugin';
+import { arrivals, collectCss, NG_ENTRY, projectImports, stylesheets, vfsPlugin, type PackageStyles } from './vfsPlugin';
 
 // In-browser bundler for the live preview. It transpiles + bundles the Mode B
 // project entirely client-side: local files come from the posted file map;
@@ -86,7 +86,7 @@ self.onmessage = async (e: MessageEvent<BuildRequest>) => {
       ...ng,
       compiler: await (await import('./angular')).angularCompiler(
         files,
-        (importer, spec) => resolveRelative(importer, spec, files),
+        projectImports(files),
         // Each component has its own copy of what it imports.
         (path) => stylesheets(files, versions).inline(path),
       ),

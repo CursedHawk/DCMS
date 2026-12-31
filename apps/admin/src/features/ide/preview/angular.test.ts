@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { angularCompiler } from './angular';
-import { resolveRelative, stylesheets } from './vfsPlugin';
+import { projectImports, stylesheets } from './vfsPlugin';
 
 const compiler = (files: Record<string, string>) =>
-  angularCompiler(files, (importer, spec) => resolveRelative(importer, spec, files), (path) => stylesheets(files, {}).inline(path));
+  angularCompiler(files, projectImports(files), (path) => stylesheets(files, {}).inline(path));
 
 const COMPONENT = `import { Component, input } from '@angular/core';
 import { Service } from './service';

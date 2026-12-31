@@ -2,7 +2,7 @@ import * as esbuild from 'esbuild-wasm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { lockPathOf, siteVersions, untyped } from './packages';
 import { angularCompiler } from './angular';
-import { collectCss, NG_ENTRY, resolveRelative, vfsPlugin, type PackageStyles } from './vfsPlugin';
+import { collectCss, NG_ENTRY, projectImports, vfsPlugin, type PackageStyles } from './vfsPlugin';
 
 // esbuild insists that TextEncoder makes this realm's Uint8Array, which jsdom's does not.
 vi.hoisted(() => {
@@ -23,6 +23,29 @@ describe('package versions', () => {
   it("prefers the site's own version to the palette's", () => {
     const files = { 'package.json': json({ dependencies: { react: '19.1.0', recharts: '^3.0.0', odd: 'npm:x@1' } }) };
     expect(siteVersions(files, { react: '19.2.7', zod: '4.0.0' })).toEqual({ react: '19.1.0', recharts: '^3.0.0', zod: '4.0.0' });
+  });
+});
+
+describe('the names tsconfig.json gives folders', () => {
+  const files = {
+    'tsconfig.json': '/* As the CLI writes it. */ { "compilerOptions": { "baseUrl": "./", // here\n "paths": { "@app/*": ["src/app/*"], "@app/env": ["src/env.dev.ts"], "~": ["src/index.ts"], }, }, }',
+    'src/app/a/card.ts': '',
+    'src/env.dev.ts': '',
+    'src/index.ts': '',
+    'src/theme.css': '',
+  };
+
+  it('finds the file, the most exact name first', () => {
+    const find = projectImports(files);
+    expect(['@app/a/card', '@app/env', '~', './card', 'src/theme.css', '@app/none', 'rxjs', '@angular/core'].map((spec) => find('src/app/a/x.ts', spec))).toEqual([
+      'src/app/a/card.ts', 'src/env.dev.ts', 'src/index.ts', 'src/app/a/card.ts', 'src/theme.css', null, null, null,
+    ]);
+  });
+
+  it('works without a baseUrl, and leaves packages alone without any names', () => {
+    expect(projectImports({ ...files, 'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }' })('src/x.ts', '@/theme.css')).toBe('src/theme.css');
+    expect(projectImports({ 'src/x.ts': '', 'react.ts': '' })('src/x.ts', 'react')).toBeNull();
+    expect(projectImports({ ...files, 'tsconfig.json': '{ "compilerOptions": {' })('src/x.ts', '@app/env')).toBeNull();
   });
 });
 
@@ -72,7 +95,7 @@ describe('bundling packages', () => {
     const packages = Object.fromEntries(['core', 'common', 'compiler', 'platform-browser'].map((n) => [`node_modules/@angular/${n}`, { version: '21.0.0' }]));
     const build = async (main: string) => {
       const files = { 'src/main.ts': main, 'package-lock.json': json({ packages: { '': {}, ...packages } }) };
-      const compiler = await angularCompiler(files, (from, spec) => resolveRelative(from, spec, files), async () => '');
+      const compiler = await angularCompiler(files, projectImports(files), async () => '');
       return esbuild.build({ entryPoints: [NG_ENTRY], bundle: true, write: false, format: 'esm', logLevel: 'silent', plugins: [vfsPlugin(files, {}, new Map(), { compiler, entry: 'src/main.ts', polyfills: [] })] });
     };
     const main = "import { Component } from '@angular/core';\nimport { bootstrapApplication } from '@angular/platform-browser';\n// A line that is not in the compiled file.\ninterface Gone {}\n@Component({ template: 'x' })\nclass App {}\nbootstrapApplication(App);\nconsole.log('main');\n";

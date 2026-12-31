@@ -131,6 +131,8 @@ async function __keptPage({ request, resultingClientId, clientId }) {
 	}
 	// The set is gone when the browser has restarted this worker; a client's address stays the first one.
 	if (!__frames.has(clientId) && !(await clients.get(clientId))?.url.includes("?__kept")) return;
+	// Angular asks its server for each component's changes since the page was built: there are none.
+	if (request.url.includes("/@ng/component?")) return new Response("", { headers: { "content-type": "text/javascript" } });
 	return caches.match(request.url, { cacheName: "page", ignoreVary: true });
 }
 `;

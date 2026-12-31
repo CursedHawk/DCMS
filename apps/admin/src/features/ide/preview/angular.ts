@@ -26,7 +26,7 @@ export interface AngularCompiler {
   compile(path: string): { js: string } | { errors: EsbuildMessage[] };
 }
 
-/** `css` gives a component's stylesheet with its imports inlined. `resolve` finds a file relative to another. */
+/** `css` gives a component's stylesheet with its imports inlined. `resolve` finds the project file an import means. */
 export async function angularCompiler(
   files: Readonly<Record<string, string>>,
   resolve: (importer: string, spec: string) => string | null,
@@ -57,7 +57,7 @@ export async function angularCompiler(
       getNewLine: () => '\n',
       resolveModuleNameLiterals: (names, importer) =>
         names.map(({ text }) => {
-          const path = /^\.{1,2}\//.test(text) ? resolve(importer, text) : null;
+          const path = resolve(importer, text);
           if (!path || !sources.has(path)) return { resolvedModule: undefined };
           return { resolvedModule: { resolvedFileName: path, extension: path.slice(path.lastIndexOf('.')), isExternalLibraryImport: false } };
         }),

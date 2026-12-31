@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dcms.Shared.Contracts.Sandbox;
 using Dcms.Shared.Contracts.Sites;
 using Dcms.Shared.Data.Sites;
@@ -141,6 +142,7 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
             await File.WriteAllTextAsync(Path.Combine(workDir, "package.json"), DefaultPackageJson, ct);
         }
 
+        await KeepFontLinksAsync(workDir, log, ct);
         var pm = PackageManager.Detect(workDir);
         log.AppendLine($"› Detected {pm.Name} project.");
 
@@ -178,6 +180,59 @@ public sealed class ReactAppBuilder(ILogger<ReactAppBuilder> logger, IHttpClient
             {
                 logger.LogWarning(e, "Could not remove sandbox workspace {Workspace}; the runner's sweep will.", workspace.Id);
             }
+        }
+    }
+
+    /// <summary>
+    /// Has <c>ng build</c> leave a page's Google Fonts links as they are. By default it copies what they
+    /// lead to into the page, and fails here: a build has no network. Changes this build's copy only.
+    /// </summary>
+    public static async Task KeepFontLinksAsync(string workDir, StringBuilder log, CancellationToken ct)
+    {
+        var path = Path.Combine(workDir, "angular.json");
+        if (!File.Exists(path)) return;
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(await File.ReadAllTextAsync(path, ct), documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        }
+        catch (JsonException)
+        {
+            return; // The Angular CLI says what is wrong with it.
+        }
+
+        var changed = false;
+        foreach (var (_, project) in root?["projects"] as JsonObject ?? [])
+        {
+            if ((project?["architect"] ?? project?["targets"])?["build"] is not JsonObject build) continue;
+            if (build["options"] is not JsonObject options) build["options"] = options = [];
+            Keep(options, whenUnset: true);
+            foreach (var (_, configuration) in build["configurations"] as JsonObject ?? [])
+            {
+                if (configuration is JsonObject named) Keep(named, whenUnset: false);
+            }
+        }
+        if (!changed) return;
+        await File.WriteAllTextAsync(path, root!.ToJsonString(), ct);
+        log.AppendLine("› Web fonts stay links in the page: a build has no network to copy them in.");
+
+        void Keep(JsonObject options, bool whenUnset)
+        {
+            var optimization = options["optimization"];
+            if (optimization is JsonObject parts)
+            {
+                if (parts["fonts"] is null || parts["fonts"] is JsonValue fonts && fonts.TryGetValue(out bool on) && !on) return;
+                parts["fonts"] = false;
+            }
+            else if (optimization is null ? whenUnset : optimization is JsonValue value && value.TryGetValue(out bool all) && all)
+            {
+                options["optimization"] = new JsonObject { ["scripts"] = true, ["styles"] = true, ["fonts"] = false };
+            }
+            else
+            {
+                return;
+            }
+            changed = true;
         }
     }
 
