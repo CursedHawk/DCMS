@@ -57,4 +57,4 @@ as their implementation phase lands.
 - [0049](0049-drag-and-drop.md) — drag and drop: one shared module on dnd-kit in `@dcms/ui` (sortable lists with keyboard and announcements, drop areas for pointer and touch), never the only way to move something
 - [0050](0050-dynamic-apps-diagram.md) — a Dynamic App's data model as a diagram: React Flow in one folder, the arrangement shared and outside the configuration, undo as reversed change sets
 - [0051](0051-site-packages.md) — any npm package in React sites: installs reach only the npm registries, known malware is refused, versions wait three days
-- [0052](0052-angular-sites.md) — Angular sites: the framework is read from package.json, one starter, Angular in the in-browser preview and its language service in the editor; a second preview engine (Vivari) is built to compare
+- [0052](0052-angular-sites.md) — Angular sites: the framework is read from package.json, one starter, Angular in the in-browser preview and its language service in the editor; a second preview engine (Vivari) is built to compare; measured in [preview-engines.md](../preview-engines.md)
