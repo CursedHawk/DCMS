@@ -52,7 +52,11 @@ async function run(args: string[], phase: string): Promise<VivariProcess> {
   };
   const process = await vivari!.spawn(command, rest, { cwd: DIR, env });
   void (async () => {
-    for await (const text of process.output) say({ phase, output: text });
+    for await (const text of process.output) {
+      say({ phase, output: text });
+      // Said after a first build with errors too, when no server is ready yet.
+      if (text.includes('Watching for file changes')) watches();
+    }
   })();
   return process;
 }
@@ -93,6 +97,24 @@ let route = '/';
 let edition = 0;
 let quiet = 0;
 
+/**
+ * Files changed since the server started and before it watches any. `ng serve` begins to watch after its first
+ * build and does not see what changed during it, so those are written once more then.
+ */
+let early: Set<string> | undefined;
+
+function watches(): void {
+  const mine = early;
+  // The watcher first reads the folders, and takes what it finds there for the state it starts from.
+  window.setTimeout(() => {
+    void next(async () => {
+      if (!mine || mine !== early) return;
+      early = undefined;
+      await write(Object.fromEntries([...mine].filter((path) => path in files).map((path) => [path, files[path]])));
+    });
+  }, 500);
+}
+
 function leaveKept(): void {
   route = frame.contentWindow!.location.pathname.slice(BASE.length - 1) || '/';
   shows = 'nothing';
@@ -121,6 +143,7 @@ async function start(): Promise<void> {
   server?.kill();
   server = undefined;
   ready = false;
+  early = new Set();
   progress('packages');
   const lock = String(files['package-lock.json']);
   if (installed !== lock) {
@@ -160,6 +183,7 @@ async function open(message: { files: Files; script: string }): Promise<void> {
     vivari.on('server-ready', (port) => {
       if (port !== PORT) return;
       ready = true;
+      watches();
       if (shows !== 'kept') goLive();
     });
     // The site is served under its port's path, which Angular and Vite are told: it is not to be cut off.
@@ -202,6 +226,7 @@ addEventListener('message', (event: MessageEvent<FromConsole & { __dcms?: string
         await vivari!.fs.rm(`${DIR}/${path}`);
       }
       await write(data.put);
+      for (const path of Object.keys(data.put)) early?.add(path);
       const again = [...Object.keys(data.put), ...data.remove].some(needsRestart);
       if (shows === 'kept') {
         leaveKept(); // It is of before the change.
