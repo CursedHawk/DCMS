@@ -19,6 +19,9 @@ container; its edit is one of two, and Vivari there kept no packages between ope
 | Firefox | 24 s | 19 s | 17 s | 219 s | 130 s | 7.1 s |
 | WebKit | 11 s | 11 s | 8 s | 233 s | 238 s | not measured |
 
+Signed in on dev, in Chromium, with the test1 workspace's real content (sites `angular-check` and `node-check`):
+worker 13 s first, 7.5 s later, 7.7 s per edit; Vivari 84 s, 49 s and 2.6 s. No console errors in either.
+
 | Chromium | Worker | Vivari |
 |---|---|---|
 | Downloaded the first time | 21 MB | 43 MB |
@@ -58,10 +61,15 @@ it runs the same compiler.
 | Our code | about 300 lines | about 700 lines, plus an address per site, an isolated editor page and a 12 MB static app |
 | Depends on | esbuild, Angular's compiler, esm.sh | Vivari: first release July 2026, 43 versions since, one main author; patches esbuild for Angular |
 
+## Isolation, on dev
+
+From inside the Vivari preview, framed by a signed-in console: reading and writing admin-api, a request without
+reading its answer, the live-update socket, and the preview's own bridge for anything but the site's calls were
+all refused. The site's code saw no cookie and could not touch the console's window.
+
 ## Not measured
 
-The agent's work in each kind of site, sign-in, forms and media in the preview, a real project of ours, and
-Vivari signed in on dev. The rendered pages were compared by the same browser tests, not pixel by pixel.
+The agent's work in each kind of site, sign-in and forms in the preview, and a real project of ours. The rendered pages were compared by the same browser tests, not pixel by pixel.
 
 ## Recommendation
 

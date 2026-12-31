@@ -11,6 +11,9 @@ import { ErrorMessage, Loading } from './status';
   selector: 'app-latest',
   imports: [ErrorMessage, ItemCard, Loading, RouterLink],
   templateUrl: './latest.html',
+  // The component's own element is the section: the page's rules for one section after another see it.
+  styles: ':host { display: block; }',
+  host: { class: 'section', role: 'region', '[attr.aria-labelledby]': 'headingId()' },
 })
 export class Latest {
   readonly collection = input.required<CollectionInfo>();

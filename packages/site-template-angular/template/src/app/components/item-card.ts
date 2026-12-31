@@ -7,6 +7,8 @@ import { dateOf, formatDate, imageOf, itemPath, summaryOf, titleOf, type Item } 
   selector: 'app-item-card',
   imports: [RouterLink],
   templateUrl: './item-card.html',
+  // The card fills its place in the grid, so that the cards of a row are of one height.
+  styles: ':host { display: grid; }',
 })
 export class ItemCard {
   readonly collection = input.required<CollectionInfo>();
