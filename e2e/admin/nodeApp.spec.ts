@@ -52,7 +52,14 @@ test('the preview is the site’s own dev server, in the browser', async ({ page
     expect(reach).toEqual({ page: 'SecurityError', storage: 'SecurityError', window: 'SecurityError', bridge: 'Error' });
     await expect(page).toHaveURL(`/sites/${SITE}/node`);
 
-    // A mistake in a template is the compiler's own, placed in the file.
+    // Opened again with the same files it shows what was built last, before anything has started.
+    const kept = () => page.frames().find((frame) => frame.url().startsWith(runner.url) && frame.parentFrame() === page.mainFrame())!.evaluate(async () => !!(await caches.match('/page/key')));
+    await expect.poll(kept, { timeout: 60_000 }).toBe(true);
+    await page.reload();
+    await expect(preview(page).getByRole('heading', { level: 1, name: 'Your site' })).toBeVisible({ timeout: 10_000 });
+    await expect(preview(page).getByRole('link', { name: 'First post' }).first()).toBeVisible();
+
+    // A mistake is the compiler's own, placed in the file. It is also the change that brings in the server's page.
     await page.getByRole('button', { name: 'site.ts', exact: true }).click();
     await page.locator('.monaco-editor .view-lines').first().click();
     await page.keyboard.press('Control+Home');

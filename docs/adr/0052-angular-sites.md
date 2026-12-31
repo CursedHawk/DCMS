@@ -70,9 +70,25 @@ site, and what is stored cannot disagree with the repository.
   page load. Isolation cuts a popup off from its opener, so the preview's sign-in also reports on a
   `BroadcastChannel`.
 - The site's API calls go through the runner to the same `previewBridge` and `previewProxyTarget` as before.
-- The runner changes its own copy of the project: esbuild and Rollup as WebAssembly in `package.json` and the
-  lockfile, `baseHref`, and a patch that runs esbuild in Angular's own process. A site without a
-  `package-lock.json` cannot be previewed this way.
+- The runner changes its own copy of the project: esbuild and Rollup as WebAssembly, `baseHref`, and Angular's
+  build cache switched on. A site without a `package-lock.json` cannot be previewed this way.
+
+#### What makes it fast (2026-12-31)
+
+As published, Vivari took 81 s to a first preview and 44 s to a later one. Every file operation in it is a
+blocking call to another thread (about 0.1 ms), and it made some 330,000 of them. What the runner does instead:
+
+- **It installs the packages itself** (`install.ts`): downloads what the lockfile names, checks the hashes and hands
+  Vivari one archive, which it also keeps for the next opening. Packages only Angular's command line uses,
+  more than half, are left out, and `serve.ts` starts the dev server in its place.
+- **Processes know what is in `node_modules`** (`scripts/patch.mjs`), from a list the installer writes, and ask the
+  file system only for what is in files. This is a change to Vivari's own code, made when the runner is built; the
+  build fails when an upgrade of the pinned version words that code differently.
+- **What was made of the packages is kept**: Angular's bundles of them, and the large modules as rewritten for
+  Vivari's loader. Both go when the lockfile changes.
+- **The page as last built is kept** (`kept.ts`). When the draft is still exactly what it was built from, the
+  next opening shows it at once, with live data, while the server starts behind it; the first change
+  brings in the server's page.
 
 ## Consequences
 

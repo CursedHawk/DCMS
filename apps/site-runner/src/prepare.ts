@@ -13,21 +13,31 @@ export const BASE = `/preview/${PORT}/`;
 const WASM: Record<string, string> = { esbuild: 'esbuild-wasm', rollup: '@rollup/wasm-node' };
 
 interface LockEntry {
-  name?: string;
   version?: string;
   resolved?: string;
   integrity?: string;
   os?: string[];
   cpu?: string[];
   bin?: Record<string, string>;
+  link?: boolean;
+  inBundle?: boolean;
   dependencies?: Record<string, string>;
-  [key: string]: unknown;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
 }
 /** A published version as the npm registry describes it. */
 export interface Published {
   dist: { tarball: string; integrity: string };
   bin?: Record<string, string>;
-  dependencies?: Record<string, string>;
+}
+/** One package to put at `path` of the site. */
+export interface Package {
+  path: string;
+  version: string;
+  url: string;
+  integrity?: string;
+  bin?: Record<string, string>;
 }
 
 const text = (files: Files, path: string): string | undefined => {
@@ -43,35 +53,66 @@ const parse = (files: Files, path: string): Record<string, unknown> => {
   }
 };
 
+/** Angular's command line, and what src/serve.ts uses of its packages in its place. */
+const CLI = '@angular/cli';
+const CLI_PARTS = ['@angular-devkit/architect', '@angular-devkit/core'];
+
 /**
- * package.json and package-lock.json with esbuild and Rollup swapped for their WebAssembly builds
- * and everything made for one processor left out.
+ * The packages something of the site leads to, as Node would find them. More than half of an Angular
+ * project's are there for its command line alone, which the preview does not run.
  */
-export async function lockForBrowser(files: Files, published: (name: string, version: string) => Promise<Published>): Promise<{ manifest: string; lock: string }> {
-  if (files['package-lock.json'] === undefined) throw new Error('This site has no package-lock.json. Change any package in the Packages view and it gets one.');
-  const manifest = parse(files, 'package.json');
-  const lock = parse(files, 'package-lock.json') as { packages?: Record<string, LockEntry> };
-  const overrides: Record<string, string> = {};
-  const packages: Record<string, LockEntry> = {};
-  for (const [path, entry] of Object.entries(lock.packages ?? {})) {
-    if (entry.os || entry.cpu) continue;
-    const { optionalDependencies: _, ...kept } = entry;
-    const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
-    const wasm = WASM[name];
-    if (!wasm) {
-      packages[path] = kept;
-      continue;
+export function reached(packages: Record<string, LockEntry>): Set<string> {
+  const find = (from: string, name: string): string | undefined => {
+    for (let at = from; ; at = at.slice(0, Math.max(0, at.lastIndexOf('/node_modules/')))) {
+      const path = `${at && `${at}/`}node_modules/${name}`;
+      if (packages[path]) return path;
+      if (!at) return undefined;
     }
-    // A second copy deeper down would be of another version: the one at the top serves both.
-    if (path !== `node_modules/${name}` || !entry.version) continue;
-    const { dist, bin, dependencies } = await published(wasm, entry.version);
-    packages[path] = { name: wasm, version: entry.version, resolved: dist.tarball, integrity: dist.integrity, dev: entry.dev, bin, dependencies };
-    overrides[name] = `npm:${wasm}@${entry.version}`;
-  }
-  return {
-    manifest: JSON.stringify({ ...manifest, overrides: { ...(manifest.overrides as object | undefined), ...overrides } }),
-    lock: JSON.stringify({ ...lock, packages }),
   };
+  const found = new Set<string>();
+  const follow = (from: string, names: string[]) => {
+    for (const name of names) {
+      const path = find(from, name);
+      if (!path || found.has(path)) continue;
+      if (!from && name === CLI) {
+        follow(path, CLI_PARTS);
+        continue;
+      }
+      found.add(path);
+      const { dependencies, peerDependencies, optionalDependencies } = packages[path];
+      follow(path, Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies }));
+    }
+  };
+  const { dependencies, devDependencies, optionalDependencies, peerDependencies } = packages[''] ?? {};
+  follow('', Object.keys({ ...dependencies, ...devDependencies, ...optionalDependencies, ...peerDependencies }));
+  return found;
+}
+
+/**
+ * What package-lock.json names, with esbuild and Rollup swapped for their WebAssembly builds and
+ * everything made for one processor left out.
+ */
+export async function packagesForBrowser(files: Files, published: (name: string, version: string) => Promise<Published>): Promise<Package[]> {
+  if (files['package-lock.json'] === undefined) throw new Error('This site has no package-lock.json. Change any package in the Packages view and it gets one.');
+  const { packages } = parse(files, 'package-lock.json') as { packages?: Record<string, LockEntry> };
+  if (!packages) throw new Error('package-lock.json is of an npm older than 7. Change any package in the Packages view and it gets a newer one.');
+  const needed = reached(packages);
+  const wanted = Object.entries(packages).map(async ([path, entry]): Promise<Package | undefined> => {
+    // What nothing here uses, what comes inside another package, and what is for one processor.
+    if (!needed.has(path) || entry.inBundle || entry.os || entry.cpu) return undefined;
+    if (entry.link || !entry.version) throw new Error(`${path} is a folder of this project, which the preview cannot install.`);
+    const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    const { version } = entry;
+    if (WASM[name]) {
+      // A second copy deeper down would be of another version: the one at the top serves both.
+      if (path !== `node_modules/${name}`) return undefined;
+      const { dist, bin } = await published(WASM[name], version);
+      return { path, version, url: dist.tarball, integrity: dist.integrity, bin };
+    }
+    const url = entry.resolved ?? `https://registry.npmjs.org/${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`;
+    return { path, version, url, integrity: entry.integrity, bin: entry.bin };
+  });
+  return (await Promise.all(wanted)).filter((one) => one !== undefined);
 }
 
 export const isAngular = (files: Files): boolean => {
@@ -79,20 +120,22 @@ export const isAngular = (files: Files): boolean => {
   return dependencies?.['@angular/core'] !== undefined;
 };
 
+/** Where the runner puts src/serve.ts. */
+export const SERVE_AT = '/tmp/serve.cjs';
+
 /** The site's own dev server, started by its own package rather than by a script that may do more. */
 export function startCommand(files: Files): string[] {
-  const at = ['--port', String(PORT), '--host', '127.0.0.1'];
   return isAngular(files)
-    ? ['node_modules/@angular/cli/bin/ng.js', 'serve', ...at]
-    : ['node_modules/vite/bin/vite.js', ...at, '--strictPort', '--base', BASE];
+    ? [SERVE_AT, String(PORT)]
+    : ['node_modules/vite/bin/vite.js', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort', '--base', BASE];
 }
 
-type AngularJson = { projects?: Record<string, { projectType?: string; architect?: Targets; targets?: Targets }> };
+type AngularJson = { cli?: Record<string, unknown>; projects?: Record<string, { projectType?: string; architect?: Targets; targets?: Targets }> };
 type Targets = { build?: { options?: Record<string, unknown> } };
 
 /**
  * One file as the runner writes it: the page with the console's script in it, and an Angular project
- * told that it is served under BASE.
+ * told that it is served under BASE and may keep what it built.
  */
 export function fileForBrowser(path: string, content: string | Uint8Array, script: string): string | Uint8Array {
   const source = content instanceof Uint8Array ? undefined : content;
@@ -105,6 +148,8 @@ export function fileForBrowser(path: string, content: string | Uint8Array, scrip
       const build = (project.architect ?? project.targets)?.build;
       if (build && project.projectType !== 'library') build.options = { ...build.options, baseHref: BASE };
     }
+    // Off by itself in a browser. With it the packages are bundled once and kept, not at every opening.
+    config.cli = { ...config.cli, cache: { enabled: true, environment: 'all' } };
     return JSON.stringify(config);
   } catch {
     return content; // Half typed: the dev server says so.

@@ -19,7 +19,7 @@ export type RunnerPhase = 'waiting' | 'booting' | 'packages' | 'starting' | 'rea
 type FromRunner = { dcms: 'runner'; phase?: RunnerPhase | 'server'; output?: string; text?: string; isolated?: boolean };
 
 /** Long enough for a word to be finished; the dev server then rebuilds by itself. */
-const DEBOUNCE_MS = 500;
+const DEBOUNCE_MS = 300;
 /** The last builds' worth of a server that runs all day. */
 const MAX_OUTPUT = 60_000;
 
@@ -95,6 +95,7 @@ export function useRunner(url: string | undefined): RunnerControls {
         const { files, rev: now } = useVfs.getState();
         const problems = build.problems.map((p) => (p.file && files[p.file] === undefined ? { ...p, file: undefined } : p));
         publishBuildResult(build.ok, problems, now);
+        post({ dcms: 'built', ok: build.ok });
         setState({ building: false, problems, error: build.ok ? null : problems.filter((p) => p.severity === 'error').map((p) => p.text).join('\n') || 'Build failed' });
         return;
       }
@@ -119,7 +120,7 @@ export function useRunner(url: string | undefined): RunnerControls {
       activity.current?.done();
       activity.current = undefined;
     };
-  }, [url]);
+  }, [url, post]);
 
   // The whole draft first, then what changed in it.
   useEffect(() => {

@@ -1,6 +1,8 @@
 import type { Vivari as VivariClass, VivariProcess } from '@vivari/core';
-import { runInProcess } from './esbuildInProcess';
-import { fileForBrowser, isAngular, lockForBrowser, needsRestart, PORT, startCommand, type Files, type Published } from './prepare';
+import { install } from './install';
+import { digest, isKept, keep, KEPT_AT, nameOf } from './kept';
+import { BASE, fileForBrowser, needsRestart, packagesForBrowser, PORT, SERVE_AT, startCommand, type Files, type Published } from './prepare';
+import { SERVE } from './serve';
 
 /**
  * Runs one site's dev server in this page, for the console that frames it.
@@ -13,11 +15,14 @@ import { fileForBrowser, isAngular, lockForBrowser, needsRestart, PORT, startCom
 type FromConsole =
   | { dcms: 'files'; files: Files; script: string }
   | { dcms: 'change'; put: Files; remove: string[] }
+  | { dcms: 'built'; ok: boolean }
   | { dcms: 'reload' };
 
 const DIR = '/site';
 const frame = document.getElementById('site') as HTMLIFrameElement;
 const say = (message: Record<string, unknown>) => parent.postMessage({ dcms: 'runner', ...message }, '*');
+/** How far the start is, unless there is a page to look at meanwhile. */
+const progress = (phase: string) => shows !== 'kept' && say({ phase });
 const failed = (error: unknown) => say({ phase: 'failed', text: error instanceof Error ? error.message : String(error) });
 
 // Vivari's own files are served beside this one, as its package has them.
@@ -52,32 +57,82 @@ async function run(args: string[], phase: string): Promise<VivariProcess> {
   return process;
 }
 
+/** Raised when src/install.ts makes something else of the same lockfile. */
+const FORMAT = 1;
 let installed = '';
+/** The packages of the first start, on their way while Vivari boots. */
+let ahead: ReturnType<typeof packages> | undefined;
+/** What was made of the packages: the loader's rewrites (scripts/patch.mjs) and what Angular bundled. */
+const MADE = ['/home/user/.cache/modules', `${DIR}/.angular`];
+
+/** node_modules as package-lock.json has it: what this browser kept of the last time, or downloaded now. */
+async function packages(): Promise<{ archive: ArrayBuffer; fresh: boolean }> {
+  const key = `/packages/${FORMAT}-${await digest(String(files['package-lock.json']))}`;
+  const kept = await caches.open('packages');
+  const found = await kept.match(key);
+  if (found) return { archive: await found.arrayBuffer(), fresh: false };
+  let said = 0;
+  const { buffer } = await install(await packagesForBrowser(files, published), (done, of) => {
+    if (Date.now() - said < 1000 && done < of) return;
+    said = Date.now();
+    say({ phase: 'packages', output: `${done} of ${of} packages\n` });
+  });
+  const archive = buffer as ArrayBuffer;
+  const copy = new Response(archive.slice(0));
+  // Without room for it the next opening downloads again.
+  void Promise.all((await kept.keys()).map((old) => kept.delete(old))).then(() => kept.put(key, copy)).catch(() => undefined);
+  return { archive, fresh: true };
+}
+
+/** What the frame shows: nothing yet, the page as it was last built (src/kept.ts), or the running server's. */
+let shows: 'nothing' | 'kept' | 'live' = 'nothing';
+let ready = false;
+/** Where in the site the visitor is. */
+let route = '/';
+/** Counts the changes, so that nothing is kept that one of them has overtaken. */
+let edition = 0;
+let quiet = 0;
+
+function leaveKept(): void {
+  route = frame.contentWindow!.location.pathname.slice(BASE.length - 1) || '/';
+  shows = 'nothing';
+}
+
+function goLive(): void {
+  shows = 'live';
+  vivari!.attachPreview(frame);
+  frame.src = vivari!.previewUrl(PORT, route);
+  say({ phase: 'ready' });
+}
+
+/** Once nothing has happened for a while after a build without errors. */
+function keepSoon(ok: boolean): void {
+  clearTimeout(quiet);
+  if (!ok) return;
+  const mine = edition;
+  quiet = window.setTimeout(async () => {
+    const name = await nameOf(files, script);
+    const loaded = frame.contentWindow?.performance.getEntriesByType('resource').map((entry) => entry.name).filter((href) => !/[?&]t=\d/.test(href)) ?? [];
+    if (ready && mine === edition && !(await isKept(name))) await keep(name, loaded, () => mine === edition).catch(() => undefined);
+  }, 3000);
+}
 
 async function start(): Promise<void> {
   server?.kill();
   server = undefined;
-  say({ phase: 'packages' });
-  const { manifest, lock } = await lockForBrowser(files, published);
-  await vivari!.fs.writeFile(`${DIR}/package.json`, manifest);
-  await vivari!.fs.writeFile(`${DIR}/package-lock.json`, lock);
+  ready = false;
+  progress('packages');
+  const lock = String(files['package-lock.json']);
   if (installed !== lock) {
+    const { archive, fresh } = await (ahead ?? packages());
+    ahead = undefined;
+    if (fresh) for (const path of MADE) await vivari!.fs.rm(path);
+    await vivari!.fs.mkdir(MADE[0]);
     if (installed) await vivari!.fs.rm(`${DIR}/node_modules`);
-    const { status } = await vivari!.ensureDeps(DIR);
-    if (status === 'missing') {
-      const code = await (await run(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'packages')).exit;
-      if (code !== 0) throw new Error('The packages could not be installed. The Output view says why.');
-    }
-    const version = (JSON.parse(lock) as { packages: Record<string, { version: string }> }).packages['node_modules/esbuild']?.version;
-    if (isAngular(files) && version) {
-      const path = `${DIR}/node_modules/esbuild/lib/main.js`;
-      const patched = runInProcess(await vivari!.fs.readFile(path, 'utf-8'), version);
-      if (!patched) throw new Error(`esbuild ${version}, which this Angular version builds with, does not run in the browser yet.`);
-      await vivari!.fs.writeFile(path, patched);
-    }
+    await vivari!.restore(archive, { mountPoint: DIR });
     installed = lock;
   }
-  say({ phase: 'starting' });
+  progress('starting');
   server = await run(['node', ...startCommand(files)], 'server');
   const mine = server;
   void mine.exit.then((code) => mine === server && say({ phase: 'failed', text: `The dev server stopped (${code}). The Output view says why.` }));
@@ -85,7 +140,6 @@ async function start(): Promise<void> {
 
 async function write(put: Files): Promise<void> {
   for (const [path, content] of Object.entries(put)) {
-    if (path === 'package.json' || path === 'package-lock.json') continue; // start() writes its own.
     await vivari!.fs.writeFile(`${DIR}/${path}`, fileForBrowser(path, content, script));
   }
 }
@@ -93,20 +147,27 @@ async function write(put: Files): Promise<void> {
 async function open(message: { files: Files; script: string }): Promise<void> {
   ({ files, script } = message);
   if (!vivari) {
-    say({ phase: 'booting' });
-    vivari = await Vivari.boot({ timeout: 60_000 });
+    if (await isKept(await nameOf(files, script))) {
+      shows = 'kept';
+      frame.src = KEPT_AT;
+      say({ phase: 'ready' });
+    }
+    progress('booting');
+    ahead = packages();
+    ahead.catch(() => undefined); // start() waits for it, and says what went wrong.
+    vivari = await Vivari.boot({ timeout: 60_000, compress: false, depCache: false });
     vivari.on('error', failed);
     vivari.on('server-ready', (port) => {
       if (port !== PORT) return;
-      vivari!.attachPreview(frame);
-      frame.src = vivari!.previewUrl(PORT);
-      say({ phase: 'ready' });
+      ready = true;
+      if (shows !== 'kept') goLive();
     });
     // The site is served under its port's path, which Angular and Vite are told: it is not to be cut off.
     vivari.internal.setKeepPrefixPorts([PORT]);
-    // The last session's files may be here still.
+    // The last session's files may be here still. What Angular built from the packages is of use again.
+    await vivari.fs.writeFile(SERVE_AT, SERVE);
     if (await vivari.fs.exists(`${DIR}/package.json`)) {
-      for (const name of await vivari.fs.readdir(DIR)) if (name !== 'node_modules') await vivari.fs.rm(`${DIR}/${name}`);
+      for (const name of await vivari.fs.readdir(DIR)) if (name !== '.angular') await vivari.fs.rm(`${DIR}/${name}`);
     }
   }
   await write(files);
@@ -126,8 +187,14 @@ addEventListener('message', (event: MessageEvent<FromConsole & { __dcms?: string
     return;
   }
   if (data.dcms === 'files') void next(() => open(data));
-  else if (data.dcms === 'reload') frame.contentWindow?.location.reload();
-  else if (data.dcms === 'change') {
+  else if (data.dcms === 'built') keepSoon(data.ok);
+  else if (data.dcms === 'reload') {
+    if (shows === 'kept' && ready) {
+      leaveKept();
+      goLive();
+    } else frame.contentWindow?.location.reload();
+  } else if (data.dcms === 'change') {
+    edition++;
     void next(async () => {
       files = { ...files, ...data.put };
       for (const path of data.remove) {
@@ -135,7 +202,13 @@ addEventListener('message', (event: MessageEvent<FromConsole & { __dcms?: string
         await vivari!.fs.rm(`${DIR}/${path}`);
       }
       await write(data.put);
-      if ([...Object.keys(data.put), ...data.remove].some(needsRestart)) await start();
+      const again = [...Object.keys(data.put), ...data.remove].some(needsRestart);
+      if (shows === 'kept') {
+        leaveKept(); // It is of before the change.
+        if (ready && !again) goLive();
+        else say({ phase: 'starting' });
+      }
+      if (again) await start();
     });
   }
 });

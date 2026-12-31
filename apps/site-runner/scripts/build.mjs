@@ -1,14 +1,12 @@
-// The runner page: its own script, Vivari as its package has it, and npm packed the way Vivari reads it.
+// The runner page: its own script, and Vivari as its package has it but for scripts/patch.mjs.
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { dirname, join, relative } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
+import { patch, processWorker, serviceWorker } from './patch.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(root, 'dist');
-const require = createRequire(import.meta.url);
 
 await rm(dist, { recursive: true, force: true });
 await build({
@@ -24,24 +22,7 @@ await mkdir(join(dist, 'vv'), { recursive: true });
 await cp(join(vivari, 'index.js'), join(dist, 'vv/index.js'));
 // Its script names its workers from the origin's root, and a service worker's scope starts at its own folder.
 await cp(join(vivari, 'assets'), join(dist, 'assets'), { recursive: true });
-await cp(join(vivari, 'assets/sw.js'), join(dist, 'sw.js'));
+await writeFile(join(dist, 'sw.js'), patch(await readFile(join(vivari, 'assets/sw.js'), 'utf8'), serviceWorker));
 
-await mkdir(join(dist, 'vendor'), { recursive: true });
-await writeFile(join(dist, 'vendor/npm-pack.bin'), await packNpm(dirname(require.resolve('npm/package.json'))));
-
-/** Vivari's archive format (its scripts/vendor-npm.mjs): length and JSON of the index, then the files, gzipped. */
-async function packNpm(folder) {
-  const { version } = JSON.parse(await readFile(join(folder, 'package.json'), 'utf8'));
-  const paths = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => relative(folder, join(e.parentPath, e.name)));
-  const contents = await Promise.all(paths.sort().map((path) => readFile(join(folder, path))));
-  let offset = 0;
-  const files = paths.map((p, i) => {
-    const entry = { p, o: offset, l: contents[i].length };
-    offset += entry.l;
-    return entry;
-  });
-  const header = Buffer.from(JSON.stringify({ version, files }));
-  const length = Buffer.alloc(4);
-  length.writeUInt32LE(header.length);
-  return gzipSync(Buffer.concat([length, header, ...contents]), { level: 9 });
-}
+const worker = (await readdir(join(dist, 'assets'))).find((name) => name.startsWith('process-worker'));
+await writeFile(join(dist, 'assets', worker), patch(await readFile(join(dist, 'assets', worker), 'utf8'), processWorker));
