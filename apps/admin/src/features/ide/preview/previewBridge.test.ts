@@ -297,6 +297,53 @@ describe('lent storage', () => {
   });
 });
 
+describe('storage for the site itself', () => {
+  function page(seed: Record<string, string>) {
+    const sent: unknown[] = [];
+    const win = { __dcmsPreviewStore: seed, addEventListener: () => {}, fetch: () => {} } as unknown as { localStorage: Storage; sessionStorage: Storage };
+    // As in a frame without an origin.
+    for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(win, name, { configurable: true, get: () => { throw new DOMException('sandboxed', 'SecurityError'); } });
+    // The script as the page runs it.
+    new Function('window', 'parent', 'document', 'console', BRIDGE_SCRIPT)(win, { postMessage: (m: unknown) => sent.push(m) }, document, { error() {}, warn() {} });
+    return { win, sent };
+  }
+
+  it('has cookies, where the frame has none', () => {
+    vi.spyOn(document, 'cookie', 'get').mockImplementation(() => { throw new DOMException('sandboxed', 'SecurityError'); });
+    try {
+      page({});
+      expect(document.cookie).toBe('');
+      document.cookie = 'theme=dark; path=/; max-age=60';
+      document.cookie = 'token=a=b';
+      expect(document.cookie).toBe('theme=dark; token=a=b');
+      document.cookie = 'theme=; max-age=0';
+      document.cookie = 'token=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+      expect(document.cookie).toBe('');
+    } finally {
+      Reflect.deleteProperty(document, 'cookie');
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('behaves as storage does, and is kept by the console', () => {
+    const { win, sent } = page({ 'dcms.visitor': 'x', 'localStorage:old': '1' });
+    const { localStorage } = win;
+    expect(localStorage.getItem('old')).toBe('1');
+    localStorage.setItem('n', 5 as unknown as string);
+    localStorage.jwtToken = 'abc';
+    expect([localStorage.getItem('n'), localStorage.jwtToken, localStorage.nothing, localStorage.getItem('nothing')]).toEqual(['5', 'abc', undefined, null]);
+    expect(Object.keys(localStorage)).toEqual(['old', 'n', 'jwtToken']);
+    expect([localStorage.length, localStorage.key(0), 'n' in localStorage]).toEqual([3, 'old', true]);
+    expect(sent).toContainEqual({ __dcms: 'preview-store', key: 'localStorage:jwtToken', value: 'abc' });
+    expect(win.sessionStorage.length).toBe(0);
+    delete localStorage.jwtToken;
+    localStorage.clear();
+    expect(localStorage.length).toBe(0);
+    // The signed-in visitor is not the site's to clear.
+    expect(sent).not.toContainEqual(expect.objectContaining({ key: 'dcms.visitor' }));
+  });
+});
+
 describe('address bar', () => {
   it('hears where the app has gone, and sends it back, forward or to a typed path', () => {
     const postMessage = vi.fn();

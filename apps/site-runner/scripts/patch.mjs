@@ -139,4 +139,9 @@ async function __keptPage({ request, resultingClientId, clientId }) {
 
 export const serviceWorker = [
   ['async function handlePreview(event, port, path, keepPrefix) {\n', `${KEPT}async function handlePreview(event, port, path, keepPrefix) {\n	const kept = await __keptPage(event);\n	if (kept) return kept;\n`],
+  // Pictures and stylesheets of other sites, which seldom say who may embed them. Safari has no such mode.
+  [
+    'respHeaders.set("Cross-Origin-Resource-Policy", "same-origin");\n    respHeaders.set("Cross-Origin-Embedder-Policy", "require-corp");',
+    'respHeaders.set("Cross-Origin-Resource-Policy", "same-origin");\n    respHeaders.set("Cross-Origin-Embedder-Policy", /chrom|firefox/i.test(navigator.userAgent) ? "credentialless" : "require-corp");',
+  ],
 ];

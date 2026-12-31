@@ -25,8 +25,7 @@ What a later opening of Vivari shows at once is the page as last built. The serv
 after opening (Firefox about 11 s), and **the first edit shows only then**; so does the page itself when the draft
 changed elsewhere since. Vite's starters for Vue, Svelte and SolidJS open in 4 to 5 s the first time (28 to 32 s before).
 
-These are not measured on dev yet. Before the change dev was within 3 s of this table (worker 13, 7.5 and 7.7 s;
-Vivari 84, 49 and 2.6 s).
+On dev the starter's site (`node-check`) opened in 20 s the first time and in 5 s later.
 
 | Chromium | Worker | Vivari |
 |---|---|---|
@@ -59,13 +58,43 @@ it runs the same compiler.
 | | Worker | Vivari |
 |---|---|---|
 | The same compiler as the release | no: just in time, in the page | yes |
-| Component SCSS | reported as not supported | by the project's own tools (not tried) |
-| Pictures from other sites | shown | blocked unless that site sends `Cross-Origin-Resource-Policy` (many do not) |
-| Storage in the preview (consent banner, sign-in kept) | none, lent by the console | its own |
+| Component SCSS | reported as not supported | by the project's own tools, variables and mixins too |
+| Pictures from other sites | shown | shown; in Safari only where that site sends `Cross-Origin-Resource-Policy` (many do not) |
+| Pictures of the project itself (`public/`) | not shown | shown |
+| Storage in the preview (consent banner, sign-in kept) | lent by the console | its own |
 | A site without `package-lock.json` | works | cannot be previewed |
 | Vue, Svelte, SolidJS (Vite's official starters) | each needs its compiler added to the worker | all three ran unchanged, edits in about 0.1 s |
 | Our code | about 300 lines | about 900 lines with tests, plus an address per site, an isolated editor page and a 12 MB static app (2.8 MB compressed) |
 | Depends on | esbuild, Angular's compiler, esm.sh | Vivari: first release July 2026, 43 versions since, one main author; and changes of ours to its code (`scripts/patch.mjs`), to be looked at with every upgrade |
+
+## Larger projects, on dev (2026-12-31)
+
+The starter is small. These two are not, and each is in test1 as both kinds of site, signed in and used step by step in Chromium:
+
+- **Harbor** (`angular-harbor`, `node-harbor`): written for this. Angular Material and CDK, a signal store, charts, a table
+  of 480 rows, a booking wizard with its own form control and validators, drag and drop, `@defer`, lazy nested routes, path aliases,
+  beside the workspace's content. 79 files, 414 packages.
+- **Conduit** (`angular-conduit`, `node-conduit`): the open-source RealWorld example app as published, with an npm lockfile added.
+  It talks to an API of its own elsewhere. 80 files, 523 packages.
+
+| | Worker, first | later | edit | Vivari, first | later | first edit | edit |
+|---|---|---|---|---|---|---|---|
+| Harbor | 27 s | 17 s | 12 s | 28 s | 6 s | 10 s | 2.6 s |
+| Conduit | 11 s | 10 s | 7.5 s | 23 s | 4 s | 3.5 s | 1.2 s |
+
+Everything tried worked in Vivari. What did not in the worker's preview, and what became of it:
+
+| Found | Worker | Vivari |
+|---|---|---|
+| Names from tsconfig's `paths` (`@shared/x`) | nothing showed; **fixed**, for React sites too | worked |
+| `localStorage` read while the app starts | nothing showed; **fixed**, for React sites too | worked |
+| Any POST through Angular's `HttpClient` (it reads cookies) | failed, so no form could be sent; **fixed** | worked |
+| Pictures of the project itself (`public/`, `assets`) | do not load, in React sites neither | worked |
+| Component SCSS | refused, with a message | worked |
+| Stylesheets and pictures of other sites | worked | blocked; **fixed** but in Safari |
+
+Publishing Conduit failed at first in both: `ng build` copies Google Fonts into the page and a build has no network. The builder
+now leaves the links as they are.
 
 ## Isolation, on dev
 
@@ -75,7 +104,7 @@ all refused. The site's code saw no cookie and could not touch the console's win
 
 ## Not measured
 
-The agent's work in each kind of site, sign-in and forms in the preview, and a real project of ours. The rendered pages were compared by the same browser tests, not pixel by pixel.
+The agent's work in each kind of site, DCMS sign-in and Forms in the preview, and a real project of ours. The rendered pages were compared by the same browser tests, not pixel by pixel.
 
 ## Recommendation
 
@@ -84,9 +113,10 @@ opposite, for one reason: 6 seconds against 49 at every opening. That reason is 
 than the worker and shows an edit in a fifth of the time, with the release's own compiler, and Vue, Svelte
 and SolidJS need no code of ours.
 
-What speaks against it: a first opening takes about twice as long, it uses 0.6 GB more memory, pictures from many other
-sites are blocked, and it rests on a young project with one main author whose code we now change in a few places. It is pinned, so
+What speaks against it: a first opening of a small site takes about twice as long, it uses 0.6 GB more memory, and it rests on a young project with one main author whose code we now change in a few places. It is pinned, so
 nothing changes until we upgrade.
+
+The larger projects say the same more clearly: they are where the worker's preview fell short, and where an edit takes 7 to 12 s in it.
 
 The worker could be made faster as well: it reads and joins all of Angular at every edit, about 2 s of a build, and
 waits 3 s for a pause. That has not been tried, and each further framework would still have to be added to it.

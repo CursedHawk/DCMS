@@ -191,6 +191,57 @@ export const BRIDGE_SCRIPT = `
       try { parent.postMessage({ __dcms: 'preview-store', key: String(k), value: v === null ? null : String(v) }, '*'); } catch (e) {}
     },
   };
+  // The site's own code gets one as well, kept in the same store: reading localStorage throws here,
+  // and a site that does so while it starts would show nothing.
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { if (window[name]) return; } catch (e) {}
+    var store = window.__dcmsPreviewStorage;
+    var start = name + ':';
+    var keys = function () {
+      return Object.keys(lent).filter(function (k) { return k.indexOf(start) === 0; }).map(function (k) { return k.slice(start.length); });
+    };
+    var api = {
+      getItem: function (k) { return store.get(start + k); },
+      setItem: function (k, v) { store.set(start + k, String(v)); },
+      removeItem: function (k) { store.set(start + k, null); },
+      clear: function () { keys().forEach(api.removeItem); },
+      key: function (i) { return keys()[i] || null; },
+    };
+    // Also as localStorage.token = '...', which is allowed.
+    Object.defineProperty(window, name, { configurable: true, value: new Proxy(api, {
+      get: function (t, k) {
+        if (k === 'length') return keys().length;
+        if (k in t || typeof k !== 'string') return t[k];
+        var v = t.getItem(k);
+        return v === null ? undefined : v;
+      },
+      set: function (t, k, v) { t.setItem(k, v); return true; },
+      deleteProperty: function (t, k) { t.removeItem(k); return true; },
+      has: function (t, k) { return k in t || t.getItem(String(k)) !== null; },
+      ownKeys: keys,
+      getOwnPropertyDescriptor: function (t, k) {
+        var v = t.getItem(String(k));
+        return v === null ? undefined : { value: v, writable: true, enumerable: true, configurable: true };
+      },
+    }) });
+  });
+  // And cookies, for as long as the page lives: Angular's HttpClient reads them before each POST.
+  try { document.cookie; } catch (e) {
+    var jar = {};
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: function () { return Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; '); },
+      set: function (text) {
+        var pair = String(text).split(';')[0];
+        var at = pair.indexOf('=');
+        var name = pair.slice(0, Math.max(at, 0)).trim();
+        var age = /;\\s*max-age=(-?\\d+)/i.exec(text);
+        var until = /;\\s*expires=([^;]+)/i.exec(text);
+        if (age ? Number(age[1]) <= 0 : until && Date.parse(until[1]) <= Date.now()) delete jar[name];
+        else jar[name] = pair.slice(at + 1).trim();
+      },
+    });
+  }
   // The address bar: the app's router (the bundler's router shim) reports where it is, and the
   // bar's back, forward and typed paths come back as 'preview-go'.
   window.__dcmsPreviewNav = function (path) {
