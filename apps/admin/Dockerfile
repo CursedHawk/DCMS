@@ -17,7 +17,9 @@ COPY src/Plugins/ src/Plugins/
 COPY samples/ samples/
 # The console compiles every built-in plugin's admin UI in; Node's default heap is not always enough.
 ENV NODE_OPTIONS=--max-old-space-size=4096
-RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/site-runner build && pnpm --filter @dcms/admin build
+# Compressed here once, not by the web server at every request. Not index.html: it is written at start.
+RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/site-runner build && pnpm --filter @dcms/admin build \
+  && find apps/admin/dist apps/site-runner/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.json' -o -name '*.svg' \) -size +1k -exec gzip -k {} +
 
 # The dcms command line (ADR 0032), served by the console that it talks to: one self-contained
 # file per platform, their SHA256SUMS and the version, which `dcms version` compares with its own.

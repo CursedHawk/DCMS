@@ -12,7 +12,9 @@ COPY packages/ packages/
 # them, so the install needs them even where the app does not compile them in.
 COPY src/Plugins/ src/Plugins/
 COPY samples/ samples/
-RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/platform build
+# Compressed here once, not by the web server at every request. Not index.html: it is written at start.
+RUN pnpm install --frozen-lockfile && pnpm --filter @dcms/platform build \
+  && find apps/platform/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.json' -o -name '*.svg' \) -size +1k -exec gzip -k {} +
 
 FROM nginx:alpine AS runtime
 # The tag trails Alpine security fixes (zlib, libxml2) by weeks; take them at build time.
